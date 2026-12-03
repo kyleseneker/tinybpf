@@ -2,6 +2,7 @@ package transform
 
 import (
 	"bytes"
+	"slices"
 	"strings"
 	"testing"
 
@@ -148,6 +149,17 @@ func TestAddLicenseModule(t *testing.T) {
 				{Kind: ir.TopFunction, Function: &ir.Function{Name: "my_func", Raw: "define i32 @my_func() {"}},
 				{Kind: ir.TopBlank, Raw: ""},
 			},
+			functions:   []*ir.Function{{Name: "my_func", Raw: "define i32 @my_func() {"}},
+			wantAdded:   true,
+			wantGlobals: 1,
+		},
+		{
+			// The slice has no room beyond the function, which used to be sliced past.
+			name: "adds license before a function that is the last entry",
+			entries: slices.Clip([]ir.TopLevelEntry{
+				{Kind: ir.TopGlobal, Raw: "@g = global i32 0"},
+				{Kind: ir.TopFunction, Function: &ir.Function{Name: "my_func", Raw: "define i32 @my_func() {"}},
+			}),
 			functions:   []*ir.Function{{Name: "my_func", Raw: "define i32 @my_func() {"}},
 			wantAdded:   true,
 			wantGlobals: 1,

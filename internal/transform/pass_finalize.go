@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -280,10 +281,7 @@ func addLicenseModule(m *ir.Module) {
 	}
 
 	if insertIdx >= 0 {
-		blankEntry := ir.TopLevelEntry{Kind: ir.TopBlank, Raw: ""}
-		m.Entries = append(m.Entries[:insertIdx+2], m.Entries[insertIdx:]...)
-		m.Entries[insertIdx] = entry
-		m.Entries[insertIdx+1] = blankEntry
+		m.Entries = slices.Insert(m.Entries, insertIdx, entry, ir.TopLevelEntry{Kind: ir.TopBlank, Raw: ""})
 	} else {
 		m.Entries = append(m.Entries, entry)
 	}
