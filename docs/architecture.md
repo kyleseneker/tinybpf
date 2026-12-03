@@ -99,7 +99,7 @@ graph LR
 | 7 | **rewrite-helpers** | | Convert mangled `@main.bpfXxx(args, ptr undef)` calls to `inttoptr (i64 ID to ptr)(args)` | Collect-all |
 | 8 | **core** | rewrite-core-access, rewrite-core-exists, sanitize-core-fields | Replace getelementptr on `bpfCore` structs with preserve intrinsics; rewrite field/type existence calls; convert CamelCase metadata field names to snake_case. Activates only on types prefixed `bpfCore`; no-op otherwise. | Collect-all |
 | 9 | **sections** | assign-data-sections, assign-program-sections | Place user-defined globals into `.data`/`.rodata`/`.bss`; apply BPF section attributes to functions and `.maps` to map globals; promote `internal` linkage to global | Fail-fast |
-| 10 | **map-btf** | strip-map-prefix, rewrite-map-btf, sanitize-btf-names | Rename package-qualified map globals (`@main.events` -> `@events`); transform `bpfMapDef` globals to libbpf-compatible BTF encoding; replace `.` with `_` in type names | Collect-all |
+| 10 | **map-btf** | strip-map-prefix, rewrite-map-btf, func-btf, sanitize-btf-names | Rename package-qualified map globals (`@main.events` -> `@events`); transform `bpfMapDef` globals to libbpf-compatible BTF encoding; add each function's return type to its debug signature, which TinyGo leaves out, and name each program's after its symbol; replace `.` with `_` in type names | Collect-all |
 | 11 | **finalize** | strip-kfunc-prefix, add-license, cleanup | Rename `@main.bpfKfuncXxx` declarations and call sites to the kernel kfunc name (`stripKfuncPrefixModule`); inject `license` section with `"GPL"` if not present; remove orphaned declares, unreferenced globals, and stale attribute groups | Fail-fast |
 
 **Error behavior** falls into two camps that match the structural-vs-item-level

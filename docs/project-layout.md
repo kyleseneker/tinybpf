@@ -94,6 +94,7 @@ internal/
     pass_core_sanitize.go  CO-RE BTF field-name CamelCase -> snake_case sanitization
     pass_sections.go       ELF section assignment
     pass_map_btf.go        Map prefix strip, BTF encoding, name sanitization
+    pass_func_btf.go       Function signatures in BTF: return types, and program names
     pass_finalize.go       License injection, dead code removal, cleanup
     helpers.go             BPF helper name-to-ID mapping
     bpfhelpers_gen.go      Generated helper table (from kernel bpf.h)

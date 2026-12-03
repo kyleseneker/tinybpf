@@ -66,6 +66,7 @@ func mapBTFPassModule(m *ir.Module) error {
 		return err
 	}
 	stripStringDebugInfoModule(m)
+	funcBTFModule(m)
 	sanitizeBTFNamesModule(m)
 	return nil
 }
