@@ -40,13 +40,18 @@ func rewriteHelpersModule(m *ir.Module) error {
 }
 
 // helperName returns the name to look a call's callee up by, "main.bpfXxx", when it is a BPF helper: a function
-// without a body named bpfXxx in package main, other than a CO-RE intrinsic or kfunc, or one in the bpf package.
+// without a body named bpfXxx in package main, other than a CO-RE intrinsic or kfunc, or an exported one in the bpf
+// package. The bpf package's unexported functions without a body, such as coreTypeInfo, are markers other passes
+// replace.
 func helperName(callee string, defined map[string]bool) (string, bool) {
 	name := strings.Trim(strings.TrimPrefix(callee, "@"), `"`)
 	if defined[name] {
 		return "", false
 	}
 	if rest, ok := strings.CutPrefix(name, bpfPackage+"."); ok {
+		if rest == "" || rest[0] < 'A' || rest[0] > 'Z' {
+			return "", false
+		}
 		return "main.bpf" + rest, true
 	}
 	if strings.HasPrefix(name, "main.bpf") && !strings.HasPrefix(name, "main.bpfCore") &&

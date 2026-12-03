@@ -325,17 +325,28 @@ declare i32 @main.bpfCoreFieldExists(ptr, ptr)
 
 define i32 @my_func(ptr %ctx) {
 entry:
-  %0 = call i32 @main.bpfCoreTypeExists(ptr %ctx, ptr undef)
+  %0 = call i32 @"github.com/kyleseneker/tinybpf/bpf.CoreTypeExists[named:main.bpfCoreTaskStruct]"(ptr undef)
   ret i32 %0
 }
 
-declare i32 @main.bpfCoreTypeExists(ptr, ptr)
+define internal i32 @"github.com/kyleseneker/tinybpf/bpf.CoreTypeExists[named:main.bpfCoreTaskStruct]"(ptr %context) !dbg !10 {
+entry:
+  %0 = call i32 @"github.com/kyleseneker/tinybpf/bpf.coreTypeInfo"(i64 0, ptr undef), !dbg !15
+  ret i32 %0
+}
 
-!0 = !DICompositeType(tag: DW_TAG_structure_type, name: "main.bpfCoreTaskStruct", size: 64, elements: !1)
-!1 = !{}`,
+declare i32 @"github.com/kyleseneker/tinybpf/bpf.coreTypeInfo"(i64, ptr)
+
+!10 = distinct !DISubprogram(name: "CoreTypeExists", spFlags: DISPFlagDefinition)
+!11 = !DILocalVariable(name: "t", scope: !10, type: !12)
+!12 = !DIDerivedType(tag: DW_TAG_pointer_type, baseType: !13, size: 64)
+!13 = !DIDerivedType(tag: DW_TAG_typedef, name: "main.bpfCoreTaskStruct", baseType: !14)
+!14 = !DICompositeType(tag: DW_TAG_structure_type, size: 64, elements: !16)
+!15 = !DILocation(line: 1, scope: !10)
+!16 = !{}`,
 			opts:     Options{},
-			contains: []string{"llvm.bpf.preserve.type.info"},
-			absent:   []string{"@main.bpfCoreTypeExists"},
+			contains: []string{"call i32 @llvm.bpf.preserve.type.info(i32 0, i64 0)", "!llvm.preserve.access.index !14", `name: "task_struct"`},
+			absent:   []string{"bpf.coreTypeInfo"},
 		},
 		{
 			name: "rodata section for constant",

@@ -51,6 +51,13 @@ func TestRewriteHelpersModule(t *testing.T) {
 			want: []string{"%0 = call i64 @main.bpfWrapper(ptr undef)"},
 		},
 		{
+			name: "unexported bpf package marker is not a helper",
+			src: "declare i32 " + bpfPkg + "coreTypeInfo\"(ptr, i64, ptr)\n\n" +
+				"define i32 @prog() {\nentry:\n  %0 = call i32 " + bpfPkg + "coreTypeInfo\"(ptr null, i64 0, ptr undef)\n  ret i32 %0\n}\n",
+			want:   []string{"%0 = call i32 " + bpfPkg + "coreTypeInfo\"(ptr null, i64 0, ptr undef)"},
+			absent: []string{"inttoptr"},
+		},
+		{
 			name:   "CO-RE intrinsic and kfunc are not helpers",
 			src:    "define i64 @prog() {\nentry:\n  %0 = call i32 @main.bpfCoreFieldExists(ptr null, ptr undef)\n  %1 = call ptr @main.bpfKfuncBpfTaskFromPid(i32 1, ptr undef)\n  ret i64 0\n}\n",
 			want:   []string{"@main.bpfCoreFieldExists(", "@main.bpfKfuncBpfTaskFromPid("},

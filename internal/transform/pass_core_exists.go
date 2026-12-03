@@ -236,8 +236,8 @@ func fieldIndexFromOffset(offsets []int, byteOffset int) int {
 	return -1
 }
 
-// rewriteCoreExistsModule converts bpfCoreFieldExists/bpfCoreTypeExists calls
-// to BPF CO-RE intrinsics.
+// rewriteCoreExistsModule converts bpfCoreFieldExists calls to BPF CO-RE
+// intrinsics.
 func rewriteCoreExistsModule(m *ir.Module) error {
 	ctx, err := buildCoreExistsCtxFromAST(m)
 	if err != nil {
@@ -245,7 +245,7 @@ func rewriteCoreExistsModule(m *ir.Module) error {
 	}
 	ensureFallbackArtifactsInModule(m, ctx)
 
-	needField, needType, needAccessIdx := false, false, false
+	needField, needAccessIdx := false, false
 	var errs []error
 
 	for _, fn := range m.Functions {
@@ -253,12 +253,9 @@ func rewriteCoreExistsModule(m *ir.Module) error {
 			continue
 		}
 		ir.EnsureBlocks(fn)
-		f, ty, acc := rewriteCoreExistsInFunc(fn, ctx, &errs)
+		f, acc := rewriteCoreExistsInFunc(fn, ctx, &errs)
 		if f {
 			needField = true
-		}
-		if ty {
-			needType = true
 		}
 		if acc {
 			needAccessIdx = true
@@ -270,14 +267,14 @@ func rewriteCoreExistsModule(m *ir.Module) error {
 		return err
 	}
 
-	addCoreExistsIntrinsics(m, needField, needType, needAccessIdx)
+	addCoreExistsIntrinsics(m, needField, needAccessIdx)
 	stripCoreExistsDeclsFromModule(m)
 	return nil
 }
 
 // rewriteCoreExistsInFunc processes a single function for CO-RE exists rewrites,
-// returning whether field, type, and access-index intrinsics are needed.
-func rewriteCoreExistsInFunc(fn *ir.Function, ctx *coreExistsContext, errs *[]error) (needField, needType, needAccessIdx bool) {
+// returning whether field and access-index intrinsics are needed.
+func rewriteCoreExistsInFunc(fn *ir.Function, ctx *coreExistsContext, errs *[]error) (needField, needAccessIdx bool) {
 	for bi, block := range fn.Blocks {
 		for ii, inst := range block.Instructions {
 			if inst.Kind == ir.InstCall && inst.Call != nil &&
@@ -298,11 +295,9 @@ func rewriteCoreExistsInFunc(fn *ir.Function, ctx *coreExistsContext, errs *[]er
 					}
 					needField = true
 				case "bpfCoreTypeExists":
-					inst.Call.Callee = "@llvm.bpf.preserve.type.info.p0"
-					inst.Call.Args = args + ", i64 0"
-					inst.Modified = true
-					fn.Modified = true
-					needType = true
+					// Its argument, the address of a value, carries no type: TinyGo allocates the value by size.
+					*errs = append(*errs, fmt.Errorf("bpfCoreTypeExists cannot tell which type its argument points "+
+						"to; use bpf.CoreTypeExists[T](), such as bpf.CoreTypeExists[bpfCoreTaskStruct]()"))
 				}
 			} else if inst.Kind == ir.InstOther &&
 				strings.Contains(inst.Raw, "@main.bpfCore") &&
@@ -317,12 +312,9 @@ func rewriteCoreExistsInFunc(fn *ir.Function, ctx *coreExistsContext, errs *[]er
 }
 
 // addCoreExistsIntrinsics adds LLVM intrinsic declarations required by CO-RE exists rewrites.
-func addCoreExistsIntrinsics(m *ir.Module, needField, needType, needAccessIdx bool) {
+func addCoreExistsIntrinsics(m *ir.Module, needField, needAccessIdx bool) {
 	if needField {
 		addIntrinsicDeclToModule(m, "llvm.bpf.preserve.field.info", fieldInfoIntrinsicDecl)
-	}
-	if needType {
-		addIntrinsicDeclToModule(m, "llvm.bpf.preserve.type.info", typeInfoIntrinsicDecl)
 	}
 	if needAccessIdx {
 		addIntrinsicDeclToModule(m, "llvm.preserve.struct.access.index", coreIntrinsicDecl)

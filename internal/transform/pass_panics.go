@@ -74,7 +74,7 @@ func rewritePanicPaths(fn *ir.Function) (int, string) {
 		kept := block.Instructions[:0]
 		for i, inst := range block.Instructions {
 			switch {
-			case isRuntimePanicCall(block.Instructions, i) && runtimeCallee(inst) == nilPanicCallee:
+			case isRuntimePanicCall(block.Instructions, i) && unquotedCallee(inst) == nilPanicCallee:
 				modified = true
 				continue
 			case isAbortCall(inst) || isRuntimePanicCall(block.Instructions, i):
@@ -99,14 +99,6 @@ func rewritePanicPaths(fn *ir.Function) (int, string) {
 
 // nilPanicCallee is the TinyGo runtime function a failed nil check calls.
 const nilPanicCallee = "runtime.nilPanic"
-
-// runtimeCallee returns the unquoted name of the function inst calls.
-func runtimeCallee(inst *ir.Instruction) string {
-	if inst.Call == nil {
-		return ""
-	}
-	return strings.Trim(strings.TrimPrefix(inst.Call.Callee, "@"), `"`)
-}
 
 // addPanicDeclare adds panicDeclare to m unless it is already declared.
 func addPanicDeclare(m *ir.Module) {
@@ -140,7 +132,7 @@ func isRuntimePanicCall(insts []*ir.Instruction, i int) bool {
 	if inst.Kind != ir.InstCall || inst.Call == nil {
 		return false
 	}
-	if !strings.HasPrefix(runtimeCallee(inst), "runtime.") {
+	if !strings.HasPrefix(unquotedCallee(inst), "runtime.") {
 		return false
 	}
 	for _, next := range insts[i+1:] {

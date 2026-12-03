@@ -201,3 +201,11 @@ func entryTextLines(e ir.TopLevelEntry) []string {
 	}
 	return []string{e.Raw}
 }
+
+// unquotedCallee returns the name of the function inst calls, without its @ or quotes, or "" if inst is not a call.
+func unquotedCallee(inst *ir.Instruction) string {
+	if inst.Call == nil {
+		return ""
+	}
+	return strings.Trim(strings.TrimPrefix(inst.Call.Callee, "@"), `"`)
+}

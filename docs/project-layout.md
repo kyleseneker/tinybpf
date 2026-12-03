@@ -28,6 +28,7 @@ bpf/                       For BPF programs: helpers, map definitions, register 
   syscall.go               PtRegs.SyscallParm1-5, a system call's arguments in a syscall kprobe (bpf_tracing.h's BPF_KSYSCALL)
   endian*.go               Htons, Ntohs, Htonl, and Ntohl (bpf_endian.h)
   structops.go             StructOps, which declares a struct_ops map (C's SEC(".struct_ops.link"))
+  core.go                  CoreTypeExists[T], bpf_core_type_exists
   *_stub.go                Panicking bodies for standard Go builds (vet, gopls, and tests)
 
 config/                    Project config loading (tinybpf.json), validation, and merge
@@ -88,7 +89,8 @@ internal/
     pass_rewrite_helpers.go BPF helper inttoptr injection
     pass_core.go           CO-RE pass entry point and shared helpers
     pass_core_access.go    CO-RE struct field access rewrite (preserve.struct.access.index)
-    pass_core_exists.go    CO-RE field/type existence intrinsic rewrite
+    pass_core_exists.go    CO-RE field existence intrinsic rewrite
+    pass_core_type_info.go CO-RE type relocations for bpf.CoreTypeExists[T], from the instance's type argument
     pass_core_sanitize.go  CO-RE BTF field-name CamelCase -> snake_case sanitization
     pass_sections.go       ELF section assignment
     pass_map_btf.go        Map prefix strip, BTF encoding, name sanitization

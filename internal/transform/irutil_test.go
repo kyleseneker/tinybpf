@@ -494,3 +494,22 @@ func TestReplaceSymbol(t *testing.T) {
 		}
 	}
 }
+
+func TestUnquotedCallee(t *testing.T) {
+	tests := []struct {
+		name string
+		inst *ir.Instruction
+		want string
+	}{
+		{"bare name", &ir.Instruction{Kind: ir.InstCall, Call: &ir.CallInst{Callee: "@abort"}}, "abort"},
+		{"quoted name", &ir.Instruction{Kind: ir.InstCall, Call: &ir.CallInst{Callee: `@"github.com/x/bpf.f"`}}, "github.com/x/bpf.f"},
+		{"not a call", &ir.Instruction{Kind: ir.InstOther}, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := unquotedCallee(tt.inst); got != tt.want {
+				t.Errorf("unquotedCallee() = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}

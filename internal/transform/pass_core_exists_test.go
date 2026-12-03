@@ -372,19 +372,18 @@ func TestAddCoreExistsIntrinsics(t *testing.T) {
 	tests := []struct {
 		name      string
 		field     bool
-		typ       bool
 		access    bool
 		wantDecls int
 	}{
-		{"none needed", false, false, false, 0},
-		{"field only", true, false, false, 1},
-		{"type only", false, true, false, 1},
-		{"all three", true, true, true, 3},
+		{"none needed", false, false, 0},
+		{"field only", true, false, 1},
+		{"access only", false, true, 1},
+		{"both", true, true, 2},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			m := &ir.Module{Entries: []ir.TopLevelEntry{{Kind: ir.TopFunction}}}
-			addCoreExistsIntrinsics(m, tt.field, tt.typ, tt.access)
+			addCoreExistsIntrinsics(m, tt.field, tt.access)
 			if len(m.Declares) != tt.wantDecls {
 				t.Errorf("declares = %d, want %d", len(m.Declares), tt.wantDecls)
 			}
@@ -548,6 +547,15 @@ func TestRewriteCoreExistsInFunc(t *testing.T) {
 			bodyRaw: []string{
 				"entry:",
 				"  call void @main.bpfCoreFieldExists(badargs)",
+			},
+			wantErrs: 1,
+		},
+		{
+			name: "bpfCoreTypeExists, whose argument carries no type",
+			bodyRaw: []string{
+				"entry:",
+				"  %0 = call i32 @main.bpfCoreTypeExists(ptr %t, ptr undef)",
+				"  ret i32 %0",
 			},
 			wantErrs: 1,
 		},

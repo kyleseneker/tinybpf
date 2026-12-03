@@ -231,22 +231,29 @@ The struct type name is also converted: `bpfCoreTaskStruct` becomes `task_struct
 
 ### Field and type existence checks
 
-Check whether a field or type exists in the running kernel's BTF before accessing it. Declare these two in package `main`:
+Check whether a field or type exists in the running kernel's BTF before accessing it.
+
+`bpf.CoreTypeExists[T]()` returns 1 if the kernel has the type a `bpfCore` struct is named after, as `bpf_core_type_exists` does in C:
+
+```go
+if bpf.CoreTypeExists[bpfCoreSchedExtEntity]() != 0 {
+    // read through a *bpfCoreSchedExtEntity
+}
+```
+
+The type must be used elsewhere in the program, such as through a typed pointer variable, as it is when the program goes on to read it; otherwise the build fails, since TinyGo describes only the types a program uses.
+
+For a field, declare `bpfCoreFieldExists` in package `main` and pass the field's address:
 
 ```go
 func bpfCoreFieldExists(field unsafe.Pointer) int32
-func bpfCoreTypeExists(typePtr unsafe.Pointer) int32
-```
 
-Usage:
-
-```go
 if bpfCoreFieldExists(unsafe.Pointer(&task.Tgid)) != 0 {
     bpf.ProbeReadKernel(unsafe.Pointer(&ev.Tgid), 4, unsafe.Pointer(&task.Tgid))
 }
 ```
 
-These are compile-time relocation markers, not kernel helpers. `tinybpf` rewrites them to `llvm.bpf.preserve.field.info` and `llvm.bpf.preserve.type.info` intrinsics. The BPF loader resolves them to 0 or 1 at load time.
+These are compile-time relocation markers, not kernel helpers. `tinybpf` rewrites them to `llvm.bpf.preserve.type.info` and `llvm.bpf.preserve.field.info` intrinsics. The BPF loader resolves them to 0 or 1 at load time.
 
 ### CO-RE conventions
 
@@ -256,7 +263,7 @@ These are compile-time relocation markers, not kernel helpers. `tinybpf` rewrite
 | Field names | CamelCase in Go, automatically converted to snake_case for kernel BTF |
 | Activation | Automatic -- no flag needed, transforms are no-ops without `bpfCore*` types |
 | Field exists | `bpfCoreFieldExists(unsafe.Pointer(&s.Field))` returns 1 if the field exists |
-| Type exists | `bpfCoreTypeExists(unsafe.Pointer(&s))` returns 1 if the type exists |
+| Type exists | `bpf.CoreTypeExists[bpfCoreX]()` returns 1 if the type exists |
 
 ## Common patterns
 
