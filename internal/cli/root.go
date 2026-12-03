@@ -98,7 +98,7 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	case "version", "--version", "-version":
 		return runVersion(stdout)
 	default:
-		fmt.Fprintf(stderr, "unknown command: %s\n", args[0])
+		fmt.Fprintf(stderr, "error: unknown command: %s\n", args[0])
 		printUsage(stderr)
 		return 2
 	}
@@ -318,8 +318,7 @@ func runBuildAndReport(ctx context.Context, req tinybpf.Request, stdout, stderr 
 	req.Stderr = stderr
 	result, err := tinybpf.Build(ctx, req)
 	if err != nil {
-		fmt.Fprintln(stderr, err.Error())
-		return 1
+		return cliErrorf(stderr, "%v", err)
 	}
 	// Intermediates are deleted after the build unless kept, dumped, or written to a directory of the user's.
 	if req.KeepTemp || req.DumpIR || req.TempDir != "" {

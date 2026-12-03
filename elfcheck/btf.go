@@ -57,7 +57,7 @@ func validateBTFNames(f *elf.File) error {
 	}
 	data, err := sec.Data()
 	if err != nil {
-		return diag.Wrap(diag.StageValidate, fmt.Errorf("read .BTF: %w", err), "output .BTF section is unreadable")
+		return diag.Wrap(diag.StageValidate, fmt.Errorf("reading the .BTF section: %w", err), "")
 	}
 	if err := checkBTFNames(data); err != nil {
 		return diag.Wrap(diag.StageValidate, err,

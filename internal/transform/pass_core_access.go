@@ -76,7 +76,7 @@ func rewriteCoreAccessModule(m *ir.Module) error {
 	}
 
 	if err := diag.WrapErrors(diag.StageTransform, "core-access", errs,
-		"check that bpfCore GEP instructions match the expected pattern"); err != nil {
+		"read a kernel struct's fields one at a time through a typed pointer to its bpfCore struct, as in task.Tgid"); err != nil {
 		return err
 	}
 

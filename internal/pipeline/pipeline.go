@@ -105,7 +105,7 @@ func prepareRunContext(ctx context.Context, cfg Config) (*runContext, func(), er
 	// The IR snapshots are written into the work directory, so --dump-ir keeps it.
 	workDir, cleanup, err := makeWorkDir(cfg.TempDir, cfg.KeepTemp || cfg.DumpIR)
 	if err != nil {
-		return nil, nil, diag.Wrap(diag.StageInput, err, "failed to create temporary workspace")
+		return nil, nil, diag.Wrap(diag.StageInput, fmt.Errorf("creating the work directory: %w", err), "")
 	}
 
 	var store *cache.Store
@@ -214,7 +214,7 @@ func (rc *runContext) runTransformStage() error {
 	}
 
 	if err := stripHostPaths(rc.artifacts.TransformedLL, rc.workDir); err != nil {
-		return diag.Wrap(diag.StageOpt, err, "failed to sanitize paths in intermediate IR")
+		return diag.Wrap(diag.StageOpt, fmt.Errorf("removing the work directory's path from the IR: %w", err), "")
 	}
 	return nil
 }
@@ -234,7 +234,15 @@ func (rc *runContext) runOptStage() error {
 	if err := rc.runOpt(); err != nil {
 		return err
 	}
-	return scrubAbortFromOptimized(rc.artifacts.OptimizedLL, rc.cfg.Stdout)
+	return scrubAbortFromOptimized(rc.artifacts.OptimizedLL, rc.verboseLog())
+}
+
+// verboseLog returns the writer for progress messages: stdout in verbose mode, and otherwise none.
+func (rc *runContext) verboseLog() io.Writer {
+	if rc.cfg.Verbose {
+		return rc.cfg.Stdout
+	}
+	return io.Discard
 }
 
 // runOpt runs the opt pass with optional custom passes, or copies its cached output.
@@ -243,7 +251,7 @@ func (rc *runContext) runOpt() error {
 	if len(rc.cfg.CustomPasses) > 0 {
 		validated, vErr := llvm.AppendCustomPasses(optArgs, rc.cfg.CustomPasses)
 		if vErr != nil {
-			return diag.Wrap(diag.StageOpt, vErr, "custom pass validation failed; check tinybpf.json custom_passes")
+			return diag.Wrap(diag.StageOpt, vErr, "check custom_passes in tinybpf.json")
 		}
 		optArgs = validated
 	}
@@ -329,10 +337,10 @@ var reMemCall = regexp.MustCompile(`built-in function 'mem(?:move|cpy|set)'`)
 // finalizeOutput copies the codegen object to the output path and optionally injects BTF.
 func (rc *runContext) finalizeOutput() error {
 	if err := os.MkdirAll(filepath.Dir(rc.cfg.Output), 0o755); err != nil {
-		return diag.Wrap(diag.StageFinalize, err, "failed to create output directory")
+		return diag.Wrap(diag.StageFinalize, fmt.Errorf("creating the output directory: %w", err), "")
 	}
 	if err := copyFile(rc.artifacts.CodegenObj, rc.cfg.Output); err != nil {
-		return diag.Wrap(diag.StageFinalize, err, "failed to produce final output object")
+		return diag.Wrap(diag.StageFinalize, fmt.Errorf("writing %s: %w", rc.cfg.Output, err), "")
 	}
 	if rc.cfg.EnableBTF {
 		if err := injectBTF(rc.ctx, rc.cfg, rc.tools); err != nil {
@@ -351,7 +359,7 @@ func setupDumpIR(cfg Config, workDir string) (string, error) {
 	}
 	dir := filepath.Join(workDir, "dump-ir")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return "", diag.Wrap(diag.StageTransform, err, "failed to create dump-ir directory")
+		return "", diag.Wrap(diag.StageTransform, fmt.Errorf("creating the dump-ir directory: %w", err), "")
 	}
 	if cfg.Verbose {
 		fmt.Fprintf(cfg.Stdout, "[dump-ir] writing stage snapshots to %s\n", dir)

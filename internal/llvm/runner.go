@@ -171,7 +171,7 @@ func DiscoverTools(o ToolOverrides) (Tools, error) {
 			if !s.required {
 				hint = fmt.Sprintf("install %s or pass %s explicitly", s.name, s.flag)
 			}
-			return Tools{}, diag.WrapCmd(diag.StageDiscover, err, s.name, "", hint)
+			return Tools{}, diag.Wrap(diag.StageDiscover, fmt.Errorf("finding %s: %w", s.name, err), hint)
 		}
 		paths[i] = path
 	}

@@ -244,10 +244,10 @@ func TestInjectKfuncBTF(t *testing.T) {
 	}
 	addBTFSection(t, objcopy, obj, progFunc)
 
-	var stdout bytes.Buffer
+	var stdout, stderr bytes.Buffer
 	rc := &runContext{
 		ctx:   context.Background(),
-		cfg:   Config{Output: obj, Stdout: &stdout, Timeout: 10 * time.Second},
+		cfg:   Config{Output: obj, Stdout: &stdout, Stderr: &stderr, Timeout: 10 * time.Second},
 		tools: llvm.Tools{Objcopy: objcopy},
 	}
 	err := rc.injectKfuncBTF()
@@ -258,10 +258,13 @@ func TestInjectKfuncBTF(t *testing.T) {
 		t.Fatalf("injectKfuncBTF: %v", err)
 	}
 	if _, kerr := btf.LoadKernelSpec(); kerr != nil {
-		if !strings.Contains(stdout.String(), "skipping kfunc injection") {
-			t.Errorf("no kernel BTF: expected skip notice, got %q", stdout.String())
+		if want := "warning: the object calls kfuncs (" + kfunc + ") but has no BTF for them"; !strings.Contains(stderr.String(), want) {
+			t.Errorf("no kernel BTF: stderr = %q, want a warning containing %q", stderr.String(), want)
 		}
 		return
+	}
+	if stdout.Len() > 0 {
+		t.Errorf("without verbose, stdout = %q, want nothing", stdout.String())
 	}
 	requireKsyms(t, obj, kfunc)
 }

@@ -2,7 +2,6 @@ package cli
 
 import (
 	"context"
-	"fmt"
 	"io"
 	"time"
 
@@ -31,8 +30,7 @@ func runDoctor(ctx context.Context, args []string, stdout, stderr io.Writer) int
 	}
 
 	if err := doctor.Run(ctx, cfg); err != nil {
-		fmt.Fprintln(stderr, err.Error())
-		return 1
+		return cliErrorf(stderr, "%v", err)
 	}
 	return 0
 }

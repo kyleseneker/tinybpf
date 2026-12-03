@@ -27,8 +27,7 @@ func rewriteCoreExistsModule(m *ir.Module) error {
 		}
 	}
 
-	if err := diag.WrapErrors(diag.StageTransform, "core-exists", errs,
-		"check bpfCore*Exists calls match the expected pattern"); err != nil {
+	if err := diag.WrapErrors(diag.StageTransform, "core-exists", errs, ""); err != nil {
 		return err
 	}
 

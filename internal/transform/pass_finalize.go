@@ -3,21 +3,12 @@ package transform
 import (
 	"fmt"
 	"io"
-	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/kyleseneker/tinybpf/diag"
 	"github.com/kyleseneker/tinybpf/internal/ir"
 )
-
-const (
-	bpfStackLimit      = 512
-	stackWarnThreshold = 384
-)
-
-var allocaSizeRe = regexp.MustCompile(`alloca \[(\d+) x i8\]`)
 
 // finalizeModule adds a GPL license if missing and removes unreferenced definitions.
 func finalizeModule(m *ir.Module, w io.Writer) {
@@ -474,34 +465,4 @@ func compactModuleEntries(m *ir.Module) {
 		m.Entries = m.Entries[:len(m.Entries)-1]
 	}
 	m.Entries = append(m.Entries, ir.TopLevelEntry{Kind: ir.TopBlank, Raw: ""})
-}
-
-// warnStackUsage estimates per-function stack usage from alloca instructions
-// and warns when it approaches the 512-byte BPF stack limit.
-func warnStackUsage(m *ir.Module, w io.Writer) {
-	for _, fn := range m.Functions {
-		if fn.Removed {
-			continue
-		}
-		ir.EnsureBlocks(fn)
-		var total int64
-		for _, block := range fn.Blocks {
-			for _, inst := range block.Instructions {
-				if inst.Kind != ir.InstAlloca || inst.Alloca == nil {
-					continue
-				}
-				// Extract array size from types like "[16 x i8]"
-				if locs := allocaSizeRe.FindStringSubmatch(inst.Raw); locs != nil {
-					n, err := strconv.ParseInt(locs[1], 10, 64)
-					if err == nil {
-						total += n
-					}
-				}
-			}
-		}
-		if total >= stackWarnThreshold {
-			fmt.Fprintf(w, "[transform] %s: estimated stack usage ~%d bytes (BPF limit is %d); consider reducing local variable size or using map storage\n",
-				fn.Name, total, bpfStackLimit)
-		}
-	}
 }

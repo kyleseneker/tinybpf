@@ -125,8 +125,7 @@ func expandArchive(ctx context.Context, cfg Config, tools llvm.Tools, archivePat
 
 	listRes, err := llvm.Run(ctx, cfg.Timeout, tools.LLVMAr, "t", archivePath)
 	if err != nil {
-		return nil, diag.WrapCmd(diag.StageInput, err, listRes.Command, listRes.Stderr,
-			"failed to list archive members")
+		return nil, diag.WrapCmd(diag.StageInput, err, listRes.Command, listRes.Stderr, "")
 	}
 
 	var out []string
@@ -138,14 +137,13 @@ func expandArchive(ctx context.Context, cfg Config, tools llvm.Tools, archivePat
 
 		printRes, printErr := llvm.Run(ctx, cfg.Timeout, tools.LLVMAr, "p", archivePath, member)
 		if printErr != nil {
-			return nil, diag.WrapCmd(diag.StageInput, printErr, printRes.Command, printRes.Stderr,
-				"failed to read archive member")
+			return nil, diag.WrapCmd(diag.StageInput, printErr, printRes.Command, printRes.Stderr, "")
 		}
 
 		memberPath := filepath.Join(workDir,
 			fmt.Sprintf("%s_member_%d_%s", filepath.Base(archivePath), i, sanitizeName(member)))
 		if err := os.WriteFile(memberPath, []byte(printRes.Stdout), 0o600); err != nil {
-			return nil, diag.Wrap(diag.StageInput, err, "failed to materialize archive member")
+			return nil, diag.Wrap(diag.StageInput, fmt.Errorf("writing archive member %s: %w", member, err), "")
 		}
 
 		ext := strings.ToLower(filepath.Ext(memberPath))
@@ -189,15 +187,13 @@ func extractBitcodeFromObject(ctx context.Context, cfg Config, tools llvm.Tools,
 	info, statErr := os.Stat(outPath)
 	if statErr != nil {
 		if errors.Is(statErr, os.ErrNotExist) {
-			return diag.WrapCmd(diag.StageInput, fmt.Errorf("no .llvmbc section found in %q", objectPath),
-				res.Command, res.Stderr, "object likely does not contain embedded bitcode")
+			return diag.Wrap(diag.StageInput, fmt.Errorf("no .llvmbc section found in %q", objectPath),
+				"the object likely does not contain embedded bitcode")
 		}
-		return diag.WrapCmd(diag.StageInput, statErr, res.Command, res.Stderr,
-			"failed to verify extracted bitcode")
+		return diag.Wrap(diag.StageInput, fmt.Errorf("reading the bitcode extracted from %q: %w", objectPath, statErr), "")
 	}
 	if info.Size() == 0 {
-		return diag.WrapCmd(diag.StageInput, fmt.Errorf("empty .llvmbc section in %q", objectPath),
-			res.Command, res.Stderr, ".llvmbc section was empty")
+		return diag.Wrap(diag.StageInput, fmt.Errorf("empty .llvmbc section in %q", objectPath), "")
 	}
 	return nil
 }

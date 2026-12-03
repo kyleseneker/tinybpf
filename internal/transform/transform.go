@@ -73,7 +73,6 @@ func transformModule(ctx context.Context, m *ir.Module, opts Options) error {
 		}
 		dump(s.name)
 	}
-	warnStackUsage(m, opts.Stdout)
 	return nil
 }
 

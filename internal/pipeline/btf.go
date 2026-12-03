@@ -35,8 +35,7 @@ func injectBTF(ctx context.Context, cfg Config, tools llvm.Tools) error {
 		fmt.Fprintf(cfg.Stderr, "%s\n", res.Stderr)
 	}
 	if err != nil {
-		return diag.WrapCmd(diag.StageBTF, err, res.Command, res.Stderr,
-			"failed to inject BTF data into output object")
+		return diag.WrapCmd(diag.StageBTF, err, res.Command, res.Stderr, "")
 	}
 	return nil
 }
@@ -49,18 +48,18 @@ func injectBTF(ctx context.Context, cfg Config, tools llvm.Tools) error {
 func (rc *runContext) injectKfuncBTF() error {
 	kfuncs, err := findUndefinedFuncSymbols(rc.cfg.Output)
 	if err != nil {
-		return diag.Wrap(diag.StageBTF, err, "scan ELF for kfunc externs")
+		return diag.Wrap(diag.StageBTF, fmt.Errorf("reading the object's kfunc calls: %w", err), "")
 	}
 	if len(kfuncs) == 0 {
 		return nil
 	}
-	kernelSpec := loadKernelBTFOrSkip(rc.cfg.Stdout)
+	kernelSpec := loadKernelBTFOrSkip(rc.cfg.Stderr, kfuncs)
 	if kernelSpec == nil {
 		return nil
 	}
 	progSpec, err := loadELFBTFSection(rc.cfg.Output)
 	if err != nil {
-		return diag.Wrap(diag.StageBTF, err, "read .BTF section from ELF")
+		return diag.Wrap(diag.StageBTF, fmt.Errorf("reading the object's .BTF section: %w", err), "")
 	}
 	if progSpec == nil {
 		return diag.Wrap(diag.StageBTF, fmt.Errorf("object calls kfuncs %v but has no .BTF section", kfuncs),
@@ -75,26 +74,25 @@ func (rc *runContext) injectKfuncBTF() error {
 	}
 	newBTF, err := builder.Marshal(nil, nil)
 	if err != nil {
-		return diag.Wrap(diag.StageBTF, err, "marshal augmented BTF")
+		return diag.Wrap(diag.StageBTF, fmt.Errorf("encoding the object's BTF with its kfuncs: %w", err), "")
 	}
 	if err := replaceELFSection(rc.ctx, rc.cfg, rc.tools.Objcopy, rc.cfg.Output, ".BTF", newBTF); err != nil {
-		return diag.Wrap(diag.StageBTF, err, "update .BTF section in ELF")
+		return diag.Wrap(diag.StageBTF, fmt.Errorf("writing the object's .BTF section: %w", err), "")
 	}
-	if rc.cfg.Stdout != nil {
-		fmt.Fprintf(rc.cfg.Stdout, "[btf] injected %d kfunc FUNC entries from kernel BTF (%s)\n",
-			added, strings.Join(kfuncs, ", "))
-	}
+	fmt.Fprintf(rc.verboseLog(), "[btf] injected %d kfunc FUNC entries from kernel BTF (%s)\n",
+		added, strings.Join(kfuncs, ", "))
 	return nil
 }
 
-// loadKernelBTFOrSkip returns the kernel BTF spec, or nil with a diagnostic
-// when the host cannot provide one (e.g. building on macOS). Callers should
-// treat nil as "skip kfunc injection silently".
-func loadKernelBTFOrSkip(w io.Writer) *btf.Spec {
+// loadKernelBTFOrSkip returns the kernel BTF spec, or nil with a warning on w when the host cannot provide one, as on
+// macOS: the object's kfuncs then have no BTF, without which a loader cannot resolve them.
+func loadKernelBTFOrSkip(w io.Writer, kfuncs []string) *btf.Spec {
 	spec, err := btf.LoadKernelSpec()
 	if err != nil {
 		if w != nil {
-			fmt.Fprintf(w, "[btf] skipping kfunc injection: kernel BTF unavailable (%v); build on Linux with CONFIG_DEBUG_INFO_BTF=y to populate kfunc entries\n", err)
+			fmt.Fprintf(w, "warning: the object calls kfuncs (%s) but has no BTF for them, which loaders need: this "+
+				"machine has no kernel BTF (%v); build on Linux with CONFIG_DEBUG_INFO_BTF=y\n",
+				strings.Join(kfuncs, ", "), err)
 		}
 		return nil
 	}
@@ -112,7 +110,7 @@ func buildAugmentedBTF(progSpec, kernelSpec *btf.Spec, kfuncs []string) (*btf.Bu
 	}
 	builder, err := btf.NewBuilder(existing, nil)
 	if err != nil {
-		return nil, 0, diag.Wrap(diag.StageBTF, err, "construct BTF builder from program BTF")
+		return nil, 0, diag.Wrap(diag.StageBTF, fmt.Errorf("copying the object's BTF: %w", err), "")
 	}
 
 	added := 0
@@ -127,8 +125,7 @@ func buildAugmentedBTF(progSpec, kernelSpec *btf.Spec, kfuncs []string) (*btf.Bu
 			return nil, 0, err
 		}
 		if _, err := builder.Add(fn); err != nil {
-			return nil, 0, diag.Wrap(diag.StageBTF, err,
-				fmt.Sprintf("add kfunc %q to program BTF", name))
+			return nil, 0, diag.Wrap(diag.StageBTF, fmt.Errorf("adding kfunc %s to the object's BTF: %w", name, err), "")
 		}
 		ksyms.add(fn)
 		added++
@@ -137,7 +134,7 @@ func buildAugmentedBTF(progSpec, kernelSpec *btf.Spec, kfuncs []string) (*btf.Bu
 		return nil, 0, nil
 	}
 	if _, err := builder.Add(ksyms.sec); err != nil {
-		return nil, 0, diag.Wrap(diag.StageBTF, err, "add .ksyms DATASEC to program BTF")
+		return nil, 0, diag.Wrap(diag.StageBTF, fmt.Errorf("adding the .ksyms section to the object's BTF: %w", err), "")
 	}
 	return builder, added, nil
 }
@@ -165,7 +162,7 @@ func splitKsyms(progSpec *btf.Spec) ([]btf.Type, *ksymsSec, error) {
 	var existing []btf.Type
 	for t, err := range progSpec.All() {
 		if err != nil {
-			return nil, nil, diag.Wrap(diag.StageBTF, err, "iterate existing BTF types")
+			return nil, nil, diag.Wrap(diag.StageBTF, fmt.Errorf("reading the object's BTF: %w", err), "")
 		}
 		if ds, ok := t.(*btf.Datasec); ok && ds.Name == ".ksyms" {
 			for _, v := range ds.Vars {
@@ -183,8 +180,8 @@ func splitKsyms(progSpec *btf.Spec) ([]btf.Type, *ksymsSec, error) {
 func externKfunc(kernelSpec *btf.Spec, name string) (*btf.Func, error) {
 	var kernelFn *btf.Func
 	if err := kernelSpec.TypeByName(name, &kernelFn); err != nil {
-		return nil, diag.Wrap(diag.StageBTF, err,
-			fmt.Sprintf("kfunc %q not found in kernel BTF; ensure the kernel registers it (kernel >= 6.1 for task kfuncs)", name))
+		return nil, diag.Wrap(diag.StageBTF, fmt.Errorf("kfunc %q not found in kernel BTF: %w", name, err),
+			"ensure the kernel registers it (kernel >= 6.1 for task kfuncs)")
 	}
 	return &btf.Func{
 		Name:    kernelFn.Name,

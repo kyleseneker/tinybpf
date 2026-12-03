@@ -16,6 +16,7 @@ func TestExtractProgramsModule(t *testing.T) {
 		programs    []string
 		verbose     bool
 		wantOutput  string
+		wantSilent  bool
 		wantRemoved []bool
 	}{
 		{
@@ -32,8 +33,14 @@ func TestExtractProgramsModule(t *testing.T) {
 			wantOutput: "keeping program: prog_a\n[transform] keeping program: prog_b\n[transform] keeping program: prog_c\n",
 		},
 		{
-			name:       "auto-detect warns on multiple programs, in name order",
+			name:       "quiet without verbose",
 			funcs:      []*ir.Function{{Name: "prog_b"}, {Name: "prog_a"}},
+			wantSilent: true,
+		},
+		{
+			name:       "verbose reports the programs it detected, in name order",
+			funcs:      []*ir.Function{{Name: "prog_b"}, {Name: "prog_a"}},
+			verbose:    true,
 			wantOutput: "auto-detected 2 programs: [prog_a prog_b] (use --program to select explicitly)",
 		},
 		{
@@ -74,6 +81,9 @@ func TestExtractProgramsModule(t *testing.T) {
 				t.Fatal(err)
 			}
 
+			if tt.wantSilent && buf.Len() > 0 {
+				t.Errorf("expected no output, got: %q", buf.String())
+			}
 			if tt.wantOutput != "" && !strings.Contains(buf.String(), tt.wantOutput) {
 				t.Errorf("expected output containing %q, got: %q", tt.wantOutput, buf.String())
 			}

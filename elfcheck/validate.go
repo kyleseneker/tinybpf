@@ -12,7 +12,7 @@ import (
 func Validate(path string) error {
 	f, err := elf.Open(path)
 	if err != nil {
-		return diag.Wrap(diag.StageValidate, err, "output is not a readable ELF object")
+		return diag.Wrap(diag.StageValidate, fmt.Errorf("reading %s as an ELF object: %w", path, err), "")
 	}
 	defer func() { _ = f.Close() }()
 

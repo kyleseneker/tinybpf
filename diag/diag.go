@@ -4,6 +4,7 @@ package diag
 import (
 	"errors"
 	"fmt"
+	"path/filepath"
 	"strings"
 )
 
@@ -37,26 +38,47 @@ type Error struct {
 	Err error
 }
 
-// Error formats the diagnostic into a multi-section string with stage, command,
-// stderr snippet, and hint.
+// Error formats the diagnostic: the error, the command that failed and its output, if any, and the hint. A failed
+// command's error names the tool, as in "llc failed: exit status 1".
 func (e *Error) Error() string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "stage %q failed", e.Stage)
 	if e.Command != "" {
-		fmt.Fprintf(&b, ": %s", e.Command)
-	}
-	if e.Err != nil {
-		fmt.Fprintf(&b, ": %v", e.Err)
+		fmt.Fprintf(&b, "%s failed", toolName(e.Command))
+		if e.Err != nil {
+			fmt.Fprintf(&b, ": %v", e.Err)
+		}
+		fmt.Fprintf(&b, "\ncommand: %s", e.Command)
+	} else if e.Err != nil {
+		b.WriteString(e.Err.Error())
 	}
 	if e.Stderr != "" {
-		b.WriteString("\n--- stderr ---\n")
-		b.WriteString(trimLong(e.Stderr, 20))
+		b.WriteString("\noutput:\n")
+		b.WriteString(indent(trimLong(e.Stderr, 20)))
 	}
-	if e.Hint != "" {
-		b.WriteString("\n--- hint ---\n")
-		b.WriteString(e.Hint)
-	}
+	writeHint(&b, e.Hint)
 	return b.String()
+}
+
+// toolName returns the name of the program a command runs, without its directory.
+func toolName(command string) string {
+	fields := strings.Fields(command)
+	if len(fields) == 0 {
+		return command
+	}
+	return filepath.Base(fields[0])
+}
+
+// indent indents each line of s by two spaces.
+func indent(s string) string {
+	return "  " + strings.ReplaceAll(s, "\n", "\n  ")
+}
+
+// writeHint appends hint to b on a line of its own, if there is one.
+func writeHint(b *strings.Builder, hint string) {
+	if hint != "" {
+		b.WriteString("\nhint: ")
+		b.WriteString(hint)
+	}
 }
 
 // Unwrap returns the underlying error for use with [errors.Is] and [errors.As].
@@ -89,17 +111,18 @@ type Errors struct {
 	Hint string
 }
 
-// Error formats the aggregated diagnostics into a numbered list with an optional hint.
+// Error formats the aggregated diagnostics: a single error as it is, or several as a list, and the hint.
 func (e *Errors) Error() string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "stage %q failed: %d problem(s) in %s:", e.Stage, len(e.Errs), e.PassName)
-	for _, err := range e.Errs {
-		fmt.Fprintf(&b, "\n  %v", err)
+	if len(e.Errs) == 1 {
+		b.WriteString(e.Errs[0].Error())
+	} else {
+		fmt.Fprintf(&b, "%d problems:", len(e.Errs))
+		for _, err := range e.Errs {
+			fmt.Fprintf(&b, "\n  %v", err)
+		}
 	}
-	if e.Hint != "" {
-		b.WriteString("\n--- hint ---\n")
-		b.WriteString(e.Hint)
-	}
+	writeHint(&b, e.Hint)
 	return b.String()
 }
 

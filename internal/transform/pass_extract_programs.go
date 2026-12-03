@@ -26,20 +26,21 @@ func extractProgramsModule(m *ir.Module, programNames []string, verbose bool, w 
 	return nil
 }
 
-// logProgramSelection reports kept programs and subprograms, and warns when several programs were auto-detected.
+// logProgramSelection reports, in verbose mode, the kept programs and subprograms, and the programs it detected.
 func logProgramSelection(w io.Writer, programNames []string, programSet, subprograms map[string]bool, verbose bool) {
-	programs := slices.Sorted(maps.Keys(programSet))
-	if verbose {
-		for _, name := range programs {
-			fmt.Fprintf(w, "[transform] keeping program: %s\n", name)
-		}
-		for _, name := range slices.Sorted(maps.Keys(subprograms)) {
-			fmt.Fprintf(w, "[transform] keeping subprogram: %s\n", name)
-		}
+	if !verbose {
+		return
 	}
+	programs := slices.Sorted(maps.Keys(programSet))
 	if len(programNames) == 0 && len(programSet) > 1 {
 		fmt.Fprintf(w, "[transform] auto-detected %d programs: %v (use --program to select explicitly)\n",
 			len(programs), programs)
+	}
+	for _, name := range programs {
+		fmt.Fprintf(w, "[transform] keeping program: %s\n", name)
+	}
+	for _, name := range slices.Sorted(maps.Keys(subprograms)) {
+		fmt.Fprintf(w, "[transform] keeping subprogram: %s\n", name)
 	}
 }
 

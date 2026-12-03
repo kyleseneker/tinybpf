@@ -31,7 +31,7 @@ func TestRunLink(t *testing.T) {
 				}
 			},
 			wantCode: 1,
-			wantErr:  "failed",
+			wantErr:  `error: unsupported input format "/dev/null"`,
 		},
 		{
 			name:     "--help",

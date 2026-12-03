@@ -25,8 +25,7 @@ func runVerify(_ context.Context, args []string, stdout, stderr io.Writer) int {
 	}
 
 	if err := elfcheck.Validate(input); err != nil {
-		fmt.Fprintln(stderr, err.Error())
-		return 1
+		return cliErrorf(stderr, "%v", err)
 	}
 
 	fmt.Fprintf(stdout, "%s: valid BPF ELF object\n", input)

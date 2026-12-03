@@ -10,11 +10,15 @@ The contributor-facing project rules:
 - Use one-line conventional commits (`type(scope): subject`); no body
   paragraphs and no `Co-Authored-By` trailer.
 - Transform passes are split into two error modes. Item-level passes
-  (`struct-ops`, `panics`, `force-inline`, `replace-alloc`, `rewrite-helpers`,
-  `core`, `map-btf`) are **collect-all**:
+  (`struct-ops`, `unsupported`, `panics`, `force-inline`, `replace-alloc`,
+  `rewrite-helpers`, `core`, `sections`, `map-btf`) are **collect-all**:
   accumulate every problem in one traversal. Structural passes
-  (`module-rewrite`, `extract-programs`, `sections`, `finalize`) are
-  **fail-fast**.
+  (`module-rewrite`, `extract-programs`, `finalize`) are **fail-fast**.
+- Errors say what is wrong in terms of the Go program, with its Go line
+  where there is one; a hint says what to do, not what failed (put that in
+  the error: `fmt.Errorf("creating the output directory: %w", err)`). An
+  error only a tinybpf bug can cause gets the hint that says so. Progress
+  messages print only with `--verbose`; warnings start with `warning:`.
 - Transforms must **fail loud on partial match**. If a pass recognizes *what*
   a construct is but cannot parse *how*, return an error -- do not silently
   skip it.

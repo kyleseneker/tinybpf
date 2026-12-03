@@ -289,10 +289,9 @@ func TestValidate(t *testing.T) {
 			path: validBPFObject,
 		},
 		{
-			name:     "non-ELF file",
-			path:     nonELFFile,
-			wantErr:  "ELF",
-			wantHint: "not a readable ELF object",
+			name:    "non-ELF file",
+			path:    nonELFFile,
+			wantErr: "as an ELF object",
 		},
 		{
 			name: "wrong class (32-bit)",
@@ -393,8 +392,7 @@ func TestValidate(t *testing.T) {
 				t.Helper()
 				return testutil.BadPath("input.o")
 			},
-			wantErr:  "input.o",
-			wantHint: "not a readable ELF object",
+			wantErr: "input.o as an ELF object",
 		},
 	}
 	for _, tt := range tests {

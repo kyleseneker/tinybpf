@@ -57,7 +57,7 @@ func TestRunVerify(t *testing.T) {
 				return []string{"verify", "--input", p}
 			},
 			wantCode: 1,
-			wantErr:  "elf-validate",
+			wantErr:  "error: reading ",
 		},
 		{
 			name: "missing file",
@@ -66,7 +66,7 @@ func TestRunVerify(t *testing.T) {
 				return []string{"verify", "--input", testutil.BadPath("no-such.o")}
 			},
 			wantCode: 1,
-			wantErr:  "elf-validate",
+			wantErr:  "error: reading ",
 		},
 		{
 			name: "-i shorthand",

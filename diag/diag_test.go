@@ -8,52 +8,41 @@ import (
 
 func TestErrorFormat(t *testing.T) {
 	tests := []struct {
-		name    string
-		err     *Error
-		want    []string
-		notWant []string
+		name string
+		err  *Error
+		want string
 	}{
 		{
-			name: "full",
+			name: "failed command",
 			err: &Error{
-				Stage:   StageLink,
-				Command: "llvm-link in.ll",
-				Stderr:  "some error output",
-				Hint:    "check your IR",
+				Stage:   StageCodegen,
+				Command: "/usr/lib/llvm-22/bin/llc -march=bpf in.ll",
+				Stderr:  "error: probe.go:20:17: unsupported signed division\nerror: second line",
+				Hint:    "divide unsigned values",
 				Err:     errors.New("exit status 1"),
 			},
-			want: []string{
-				`stage "llvm-link" failed`,
-				"llvm-link in.ll",
-				"exit status 1",
-				"--- stderr ---",
-				"some error output",
-				"--- hint ---",
-				"check your IR",
-			},
+			want: "llc failed: exit status 1\n" +
+				"command: /usr/lib/llvm-22/bin/llc -march=bpf in.ll\n" +
+				"output:\n" +
+				"  error: probe.go:20:17: unsupported signed division\n" +
+				"  error: second line\n" +
+				"hint: divide unsigned values",
 		},
 		{
-			name: "minimal",
+			name: "error with a hint",
+			err:  &Error{Stage: StageBTF, Err: errors.New("pahole not found"), Hint: "install pahole"},
+			want: "pahole not found\nhint: install pahole",
+		},
+		{
+			name: "error alone",
 			err:  &Error{Stage: StageOpt, Err: errors.New("fail")},
-			want: []string{`stage "opt" failed`},
-			notWant: []string{
-				"--- stderr ---",
-				"--- hint ---",
-			},
+			want: "fail",
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			s := tt.err.Error()
-			for _, w := range tt.want {
-				if !strings.Contains(s, w) {
-					t.Errorf("missing %q in:\n%s", w, s)
-				}
-			}
-			for _, nw := range tt.notWant {
-				if strings.Contains(s, nw) {
-					t.Errorf("should not include %q when empty", nw)
-				}
+			if got := tt.err.Error(); got != tt.want {
+				t.Errorf("Error() =\n%s\nwant:\n%s", got, tt.want)
 			}
 		})
 	}
@@ -105,50 +94,30 @@ func TestIsStage(t *testing.T) {
 
 func TestErrorsFormat(t *testing.T) {
 	tests := []struct {
-		name    string
-		errs    *Errors
-		want    []string
-		notWant []string
+		name string
+		errs *Errors
+		want string
 	}{
 		{
-			name: "multiple errors with hint",
+			name: "several errors with a hint",
 			errs: &Errors{
 				Stage:    StageTransform,
 				PassName: "rewrite-helpers",
 				Errs:     []error{errors.New("unknown helper A"), errors.New("unknown helper B")},
 				Hint:     "check helper names",
 			},
-			want: []string{
-				`stage "transform" failed: 2 problem(s) in rewrite-helpers:`,
-				"unknown helper A",
-				"unknown helper B",
-				"--- hint ---",
-				"check helper names",
-			},
+			want: "2 problems:\n  unknown helper A\n  unknown helper B\nhint: check helper names",
 		},
 		{
-			name: "single error no hint",
-			errs: &Errors{
-				Stage:    StageTransform,
-				PassName: "core",
-				Errs:     []error{errors.New("bad GEP")},
-			},
-			want:    []string{`1 problem(s) in core:`},
-			notWant: []string{"--- hint ---"},
+			name: "one error without a hint",
+			errs: &Errors{Stage: StageTransform, PassName: "core", Errs: []error{errors.New("bad GEP")}},
+			want: "bad GEP",
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			s := tt.errs.Error()
-			for _, w := range tt.want {
-				if !strings.Contains(s, w) {
-					t.Errorf("missing %q in:\n%s", w, s)
-				}
-			}
-			for _, nw := range tt.notWant {
-				if strings.Contains(s, nw) {
-					t.Errorf("should not include %q when empty", nw)
-				}
+			if got := tt.errs.Error(); got != tt.want {
+				t.Errorf("Error() =\n%s\nwant:\n%s", got, tt.want)
 			}
 		})
 	}

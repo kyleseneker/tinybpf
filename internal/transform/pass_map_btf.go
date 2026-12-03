@@ -176,7 +176,7 @@ func rewriteMapForBTFModule(m *ir.Module) error {
 	}
 
 	return diag.WrapErrors(diag.StageTransform, "map-btf", errs,
-		"map globals must carry TinyGo debug info (!dbg -> DIGlobalVariableExpression -> DIGlobalVariable)")
+		"a map needs the debug information TinyGo emits; build the IR with TinyGo, without -no-debug")
 }
 
 // emitMapDefStruct appends a libbpf-style map definition struct and returns its ID and the next free ID.
@@ -299,7 +299,7 @@ func collectMapDefs(m *ir.Module, fieldCount int) ([]astMapDef, error) {
 		}
 	}
 	if err := diag.WrapErrors(diag.StageTransform, "map-btf", errs,
-		"check that bpfMapDef globals have valid initializers"); err != nil {
+		"give each map's fields constant values, as in bpf.MapDef{Type: bpf.MapTypeHash, KeySize: 4, ValueSize: 8, MaxEntries: 1024}"); err != nil {
 		return nil, err
 	}
 	return maps, nil

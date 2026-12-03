@@ -106,9 +106,9 @@ graph LR
 
 **Error behavior** falls into two camps that match the structural-vs-item-level
 split. Item-level passes (`struct-ops`, `unsupported`, `panics`, `force-inline`, `replace-alloc`,
-`rewrite-helpers`, `core`, `map-btf`) are **collect-all**: they accumulate every problem in one
+`rewrite-helpers`, `core`, `sections`, `map-btf`) are **collect-all**: they accumulate every problem in one
 traversal and return them together, so the user sees every error at once.
-Structural passes (`module-rewrite`, `extract-programs`, `sections`,
+Structural passes (`module-rewrite`, `extract-programs`,
 `finalize`) are **fail-fast**: they stop on the first failure because their
 errors cascade and a follow-on pass cannot make progress against a partly
 rewritten module.
@@ -147,5 +147,9 @@ TinyGo-output drift the user needs to know about.
   inputs; ELF validation runs against that final mutated output.
 - **Inspectable intermediates.** `--keep-temp`, `--tmpdir`, and `--dump-ir`
   preserve every stage output plus a numbered dump after each transform pass.
-- **Diagnostics.** Errors name the pipeline stage that failed, the command
-  and its stderr when an LLVM tool failed, and, where one applies, a hint.
+- **Diagnostics.** Errors say what is wrong in terms of the Go program, at
+  its Go line where there is one, such as a Go map, which BPF programs can't
+  have. When a tool failed, they add the command and its output, and, where
+  one applies, a hint says what to do. An error that IR tinybpf did not
+  expect causes says it is a tinybpf bug. Progress messages print only with
+  `--verbose`, and warnings start with `warning:`.

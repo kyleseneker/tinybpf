@@ -58,15 +58,40 @@ Run `tinybpf doctor`; each tool lists its resolved path and version. If a requir
 
 ## Build errors
 
-### Stage `tinygo-compile` -- TOOL_EXECUTION_FAILED
+`tinybpf` prints `error:` and what went wrong. When an external tool failed, it adds the command it ran and the tool's output, and most errors end with a `hint:` that says what to do. `--verbose` prints each step as it runs.
 
-TinyGo could not compile the Go package.
+### A Go construct is not supported
+
+```
+error: Go maps are not supported in BPF programs (probe.go:20)
+hint: BPF programs have no Go runtime: use a bpf.MapDef map for a Go map, ...
+```
+
+TinyGo compiles maps, `append`, `defer`, string comparison and conversion, `print`/`println`, channels, interfaces, and a `make` or `new` of a size known only at run time to calls into the Go runtime, which a BPF program does not have. The error names the construct and its line. A use inside a library function is reported at your call to it:
+
+```
+error: strings.HasPrefix is not supported in BPF programs: it needs internal/stringslite.HasPrefix at strings.go:521 (probe.go:22)
+```
+
+**Fix:** Use a `bpf.MapDef` map instead of a Go map, a fixed-size array instead of a slice that grows, and a `[N]byte` compared byte by byte instead of a string. See [Writing Go for eBPF](writing-go-for-ebpf.md#unsupported).
+
+### Program sections
+
+```
+error: program prog has no section
+```
+
+Every program needs a section, from `build.programs` in `tinybpf.json` or from `--section prog=<section>`. A section that isn't a BPF program type's fails with the nearest one suggested, and a section for a name that isn't a function of the package fails too. See [Config Reference](config-reference.md#programs).
+
+### `tinygo failed`
+
+TinyGo could not compile the Go package. When TinyGo reports a Go error, such as a type error, its message has the file and line, and the hint says to fix it.
 
 **Common causes:**
 - Syntax or type errors in the Go source
 - Missing build tags (`//go:build tinygo`)
 - Package path is wrong or not a valid Go package
-- TinyGo not found on PATH
+- A goroutine: a BPF program has no scheduler
 
 **Fix:**
 1. Verify the package compiles directly:
@@ -79,38 +104,29 @@ TinyGo could not compile the Go package.
    ```
 3. Run `tinybpf doctor` to check your full toolchain.
 
-## Pipeline errors
-
-`tinybpf` reports errors as structured diagnostics with a stage name, error code, and remediation hint. The stage tells you where in the pipeline the failure occurred.
-
-### Stage `discover-tools` -- TOOL_NOT_FOUND
-
-One or more required LLVM binaries could not be found on `PATH`.
+### An LLVM tool is not found
 
 ```
-stage "discover-tools" failed [TOOL_NOT_FOUND]: llvm-link: ...
---- hint ---
-install LLVM tools or pass --llvm-link explicitly
+error: finding llvm-link: exec: "llvm-link": executable file not found in $PATH
+hint: install LLVM tools or pass --llvm-link explicitly
 ```
 
 **Fix:** Install LLVM or provide explicit paths. See [LLVM version mismatch](#llvm-version-mismatch) above.
 
-### Stage `input-normalization` -- INPUT_FAILED
+### Input files
 
-`tinybpf` could not normalize an input file (extract bitcode from a `.o`,
-expand a `.a` archive, or stage a raw `.ll` / `.bc`).
+`tinybpf link` could not read an input file: it extracts bitcode from a `.o`, expands a `.a` archive, or reads a `.ll` / `.bc` as it is.
 
 **Common causes:**
 - Unsupported input extension (only `.ll`, `.bc`, `.o`, `.a` are accepted).
-- `.o` was produced without embedded bitcode and `llvm-objcopy` cannot
-  extract a `.llvmbc` section.
+- `.o` was produced without embedded bitcode, so it has no `.llvmbc` section.
 - `.a` archive is empty or contains nothing `llvm-ar` can extract.
 
 **Fix:** Pass IR-bearing inputs. For `.o` files compiled by Clang, use
 `-flto=thin` or `-flto` so a `.llvmbc` section is present. For TinyGo
 output, prefer `.ll` or `.bc` directly.
 
-### Stage `llvm-link` -- TOOL_EXECUTION_FAILED
+### `llvm-link failed`
 
 The input IR modules could not be linked together.
 
@@ -121,27 +137,19 @@ The input IR modules could not be linked together.
 
 **Fix:** Verify the input was produced by TinyGo (`tinygo build -o program.ll ...`), and check LLVM version compatibility.
 
-### Stage `transform` -- TOOL_EXECUTION_FAILED
+### Errors from the IR transform
 
-The IR rewrite step failed. This is the `tinybpf`-specific transformation that converts TinyGo IR to BPF-compatible IR.
-
-**Common causes:**
-- Input IR was not produced by TinyGo (or was compiled without `-gc=none -scheduler=none -panic=trap -opt=0`)
-- Input uses an unrecognized BPF helper name (error includes "did you mean?" suggestions)
-- A `bpfKfunc`-prefixed extern does not match any kernel BTF `FUNC` entry on the build host (see [kfunc not found](#kfunc-not-found-in-kernel-btf))
-- IR structure does not match expected TinyGo output patterns
+The transform turns TinyGo's IR into BPF IR. Most of its errors are about the program and say what to change, such as an unknown helper (with a "did you mean?" suggestion), a function that can panic marked `//go:noinline`, or a kernel struct field read that cannot be relocated. An error whose hint calls it a tinybpf bug is one: please report it with the Go source.
 
 **Fix:**
-1. Ensure your TinyGo compilation uses the correct flags:
+1. Check that BPF helper declarations use recognized names (see [Writing Go for eBPF](writing-go-for-ebpf.md#supported-bpf-helpers)).
+2. For `tinybpf link`, ensure the IR was compiled with the flags `tinybpf build` uses:
    ```bash
    tinygo build -gc=none -scheduler=none -panic=trap -opt=0 -o program.ll ./bpf
    ```
-2. Check that BPF helper declarations use recognized names (see [Writing Go for eBPF](writing-go-for-ebpf.md#supported-bpf-helpers)).
-3. If using `bpfKfunc`-prefixed externs, ensure the name matches a kernel BTF `FUNC` entry (`bpfKfuncBpfTaskFromPid` resolves to `bpf_task_from_pid`).
-4. Use `--keep-temp` to inspect the linked IR before transformation.
-5. Use `--dump-ir` to see the IR after each transform pass and isolate which pass introduced the problem.
+3. Use `--dump-ir` to see the IR after each transform pass.
 
-### Stage `opt` -- TOOL_EXECUTION_FAILED
+### `opt failed`
 
 The LLVM optimization pass failed.
 
@@ -153,31 +161,30 @@ tinybpf build --opt-profile conservative ./bpf
 
 Or inspect the intermediate IR with `--keep-temp` and `--tmpdir ./debug`.
 
-### Stage `llc` -- TOOL_EXECUTION_FAILED
+### `llc failed`
 
-BPF code generation failed.
+BPF code generation failed. llc reports the Go file and line, and the hint says what BPF lacks:
 
-**Common causes:**
-- The IR contains constructs the BPF backend cannot lower (floating point, unsupported instructions)
-- The transform step did not fully clean up non-BPF constructs
+- **Signed division or remainder** at the default `--cpu v3`: divide unsigned values, or build with `--cpu v4` (Linux 6.6 or later).
+- **Floating point**: BPF has none; use integer arithmetic.
+- **`memmove` or `memcpy`**: a `copy` of a length that isn't a constant, or of a large array, becomes a call BPF can't make. Copy a constant number of bytes, or copy in a bounded loop.
+- **The 512-byte stack limit**: move large variables into a per-CPU array map.
 
-**Fix:** Inspect the optimized IR (`03-optimized.ll` in the temp directory) and check for constructs listed in [unsupported features](writing-go-for-ebpf.md#unsupported). File an issue if the IR looks correct but `llc` rejects it.
+**Fix:** For any other error, inspect the optimized IR (`03-optimized.ll` with `--keep-temp`) and file an issue if the IR looks correct but `llc` rejects it.
 
-### Stage `finalize` -- FINALIZE_FAILED
+### Writing the output
 
-`tinybpf` could not write the codegen object to the output path.
+`tinybpf` could not write the object to the output path.
 
 **Common causes:**
 - Output directory is not writable.
 - Output path collides with a directory.
 
-**Fix:** Check `--output` / `build.output`. Run with `--verbose` to see the
-exact path being written.
+**Fix:** Check `--output` / `build.output`.
 
-### Stage `btf` -- BTF_FAILED
+### BTF
 
-`pahole -J` could not inject BTF, or the kfunc BTF augmentation step
-failed.
+`pahole -J` could not add BTF, or adding the BTF of the program's kfuncs failed.
 
 **Common causes:**
 - The program calls kfuncs but the object has no `.BTF` section. `llc` emits
@@ -187,34 +194,30 @@ failed.
   older than the version that supports `-J`. Run `tinybpf doctor` to confirm.
 - A kfunc is missing from the kernel's BTF, see
   [kfunc not found](#kfunc-not-found-in-kernel-btf).
-- Building on a host without `/sys/kernel/btf/vmlinux` (macOS): kfunc
-  augmentation is skipped and produces a notice in `--verbose`.
+
+On a host without kernel BTF, such as macOS, a program that calls kfuncs builds with a warning that the object has no BTF for them, which loaders need.
 
 **Fix:** Keep debug info in the build, or build on a Linux host with
 `CONFIG_DEBUG_INFO_BTF=y` if you need kfunc resolution at load time.
 
-### Stage `elf-validate` -- ELF_VALIDATION_FAILED
+### ELF validation
 
-The output file is not a valid BPF ELF object.
+The output file is not a valid BPF ELF object, or its BTF has names the kernel rejects.
 
-**Fix:** This usually indicates a problem in an earlier stage. Use `--keep-temp --verbose` and inspect each intermediate file. The output should be `ELF 64-bit LSB relocatable, eBPF`.
+**Fix:** This usually indicates a problem in an earlier step; an error that calls itself a tinybpf bug is one. Use `--keep-temp --verbose` and inspect each intermediate file. The output should be `ELF 64-bit LSB relocatable, eBPF`.
 
 ### kfunc not found in kernel BTF
 
-When kfunc resolution fails the BTF stage emits an error like:
+When kfunc resolution fails, the build stops with an error like:
 
 ```
-stage "btf" failed: kfunc "bpf_task_from_pid" not found in kernel BTF
---- hint ---
-ensure the kernel registers it (kernel >= 6.1 for task kfuncs)
+error: kfunc "bpf_task_from_pid" not found in kernel BTF: type name bpf_task_from_pid: not found
+hint: ensure the kernel registers it (kernel >= 6.1 for task kfuncs)
 ```
 
 **Common causes:**
 - The kfunc name does not match a kernel BTF `FUNC` entry (typo, or the
   kfunc was added in a newer kernel than the build host runs).
-- Building on a host without `/sys/kernel/btf/vmlinux` (e.g. macOS) -- the
-  augmentation step is silently skipped, and the resulting object will not
-  load on a Linux target that expects the kfunc.
 - Kernel was built without `CONFIG_DEBUG_INFO_BTF=y`.
 
 **Fix:**
@@ -224,7 +227,6 @@ ensure the kernel registers it (kernel >= 6.1 for task kfuncs)
   snake_case. `bpfKfuncBpfTaskFromPid` -> `bpf_task_from_pid`.
 - Build on a Linux host with kernel BTF available, or downgrade to a kernel
   that registers the kfunc you need (task kfuncs require kernel >= 6.1).
-- See `internal/pipeline/btf.go` for the augmentation logic.
 
 ## Verifier issues
 

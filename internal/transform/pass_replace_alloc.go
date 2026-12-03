@@ -20,6 +20,10 @@ type allocSite struct {
 	align    int
 }
 
+// bugHint is the hint for an error that tinybpf, not the program, causes: IR that does not have the shape a pass
+// expects.
+const bugHint = "this is a tinybpf bug; please report it with the Go source"
+
 // defaultAllocAlign is the alignment of an alloca whose runtime.alloc call gives none: BPF's largest access size, as
 // the verifier rejects misaligned stack accesses.
 const defaultAllocAlign = 8
@@ -47,7 +51,7 @@ func replaceAllocModule(m *ir.Module) error {
 	}
 
 	if err := diag.WrapErrors(diag.StageTransform, "replace-alloc", errs,
-		"check that @runtime.alloc calls match the expected pattern"); err != nil {
+		bugHint); err != nil {
 		return err
 	}
 
