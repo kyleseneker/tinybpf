@@ -101,7 +101,8 @@ func prepareRunContext(ctx context.Context, cfg Config) (*runContext, func(), er
 		return nil, nil, err
 	}
 
-	workDir, cleanup, err := makeWorkDir(cfg.TempDir, cfg.KeepTemp)
+	// The IR snapshots are written into the work directory, so --dump-ir keeps it.
+	workDir, cleanup, err := makeWorkDir(cfg.TempDir, cfg.KeepTemp || cfg.DumpIR)
 	if err != nil {
 		return nil, nil, diag.Wrap(diag.StageInput, err, "failed to create temporary workspace")
 	}
@@ -180,7 +181,8 @@ func (rc *runContext) runTransformStage() error {
 	}
 	rc.artifacts.DumpIRDir = dumpDir
 
-	if rc.store != nil {
+	// A cached transform runs no passes, so it would write no snapshots.
+	if rc.store != nil && dumpDir == "" {
 		inputHash, hashErr := cache.HashFile(rc.artifacts.LinkedBC)
 		if hashErr == nil {
 			key := cache.Key("transform", inputHash, cache.SelfFingerprint(),

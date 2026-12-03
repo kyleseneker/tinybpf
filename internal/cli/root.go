@@ -321,8 +321,8 @@ func runBuildAndReport(ctx context.Context, req tinybpf.Request, stdout, stderr 
 		fmt.Fprintln(stderr, err.Error())
 		return 1
 	}
-	// Intermediates are deleted after the build unless kept or written to a directory of the user's.
-	if req.KeepTemp || req.TempDir != "" {
+	// Intermediates are deleted after the build unless kept, dumped, or written to a directory of the user's.
+	if req.KeepTemp || req.DumpIR || req.TempDir != "" {
 		fmt.Fprintf(stdout, "intermediates: %s\n", result.TempDir)
 	}
 	fmt.Fprintf(stdout, "wrote %s\n", result.Output)

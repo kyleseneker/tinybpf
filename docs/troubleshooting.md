@@ -309,7 +309,7 @@ Ubuntu 24.04 ships LLVM 18 by default. TinyGo 0.44.x requires LLVM 22+. See [LLV
 | Flag | Purpose |
 |------|---------|
 | `--verbose` / `-v` | Print each pipeline stage with commands and timing |
-| `--dump-ir` | Write numbered `.ll` file after each transform pass |
+| `--dump-ir` | Write numbered `.ll` file after each transform pass, into `dump-ir/` in the intermediates directory |
 | `--keep-temp` | Preserve all intermediate files |
 | `--tmpdir <dir>` | Set a specific directory for intermediates |
 

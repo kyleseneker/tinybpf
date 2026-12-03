@@ -377,6 +377,45 @@ func TestSetupDumpIR(t *testing.T) {
 	}
 }
 
+func TestRunDumpIR(t *testing.T) {
+	tests := []struct {
+		name    string
+		tempDir bool
+	}{
+		{"in the given directory", true},
+		{"in a temporary directory, which is kept", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv("XDG_CACHE_HOME", t.TempDir())
+			env := newPipelineEnv(t)
+			// The second run would hit the transform cache, and must still write the snapshots.
+			for run := range 2 {
+				cfg := env.cfg()
+				cfg.Cache = true
+				cfg.DumpIR = true
+				if tt.tempDir {
+					cfg.TempDir = filepath.Join(env.Dir, "work")
+				}
+				artifacts, err := Run(context.Background(), cfg)
+				if err != nil {
+					t.Fatalf("run %d: %v", run, err)
+				}
+				if !tt.tempDir {
+					t.Cleanup(func() { os.RemoveAll(artifacts.TempDir) })
+				}
+				snapshots, err := os.ReadDir(artifacts.DumpIRDir)
+				if err != nil || len(snapshots) == 0 {
+					t.Fatalf("run %d: no snapshots in %s: %v", run, artifacts.DumpIRDir, err)
+				}
+				if err := os.RemoveAll(artifacts.DumpIRDir); err != nil {
+					t.Fatal(err)
+				}
+			}
+		})
+	}
+}
+
 func TestValidateRequiredFields(t *testing.T) {
 	tests := []struct {
 		name      string

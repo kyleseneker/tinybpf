@@ -203,7 +203,7 @@ accepts `-h` / `--help`.
 | `--btf` | | `false` | Generate `.BTF` with `pahole` if `llc` did not emit one (it does whenever the IR has debug info) |
 | `--verbose` | `-v` | `false` | Print each pipeline stage |
 | `--timeout` | | `30s` | Per-stage timeout |
-| `--dump-ir` | | `false` | Write intermediate IR after each transform pass |
+| `--dump-ir` | | `false` | Write the IR after each transform pass into `dump-ir/` in the intermediates directory, which is kept |
 | `--cache` | | `true` | Enable content-addressed build cache |
 | `--program-type` | | | Validate sections match a BPF program type, named as in libbpf's section names (e.g. `kprobe`, `xdp`, `cgroup_skb`) |
 | `--keep-temp` | | `false` | Preserve intermediate files |

@@ -68,7 +68,7 @@ type Request struct {
 	// Cache enables the content-addressed build cache.
 	Cache bool
 
-	// DumpIR writes intermediate IR after each transform stage.
+	// DumpIR writes the IR after each transform stage into the dump-ir directory of the intermediates, which it keeps.
 	DumpIR bool
 
 	// Verbose enables detailed stage logging to Stdout/Stderr.
@@ -94,8 +94,8 @@ type Result struct {
 	// Output is the path to the final BPF ELF object.
 	Output string
 
-	// TempDir is the directory containing intermediate artifacts,
-	// populated when KeepTemp is true or TempDir was specified.
+	// TempDir is the directory containing intermediate artifacts, which are kept when KeepTemp or DumpIR is set or
+	// TempDir was specified.
 	TempDir string
 
 	// Programs lists the BPF program symbol names found in the output ELF.
