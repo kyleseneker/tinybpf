@@ -1,7 +1,10 @@
 version: 2
 updates:
   - package-ecosystem: github-actions
-    directory: /
+    # The composite actions under .github/actions use actions too, and Dependabot reads only the workflows from /.
+    directories:
+      - /
+      - /.github/actions/*
     schedule:
       interval: weekly
 
