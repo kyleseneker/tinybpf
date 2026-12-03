@@ -34,7 +34,7 @@ signal to move the pinned versions below forward.
 | Dependency | Versions | Required | Purpose |
 |------------|----------|----------|---------|
 | Go | 1.26.x, 1.27.x | Yes | Build `tinybpf` and userspace loaders; TinyGo compiles against it |
-| TinyGo | 0.44.x [^tinygo-patch] | Yes | Compile Go to LLVM IR (bundles LLVM 22) |
+| TinyGo | 0.45.x [^tinygo-patch] | Yes | Compile Go to LLVM IR (bundles LLVM 22) |
 | `llvm-link` | 22, 23 | Yes | Link IR modules |
 | `opt` | 22, 23 | Yes | Optimization pass pipeline |
 | `llc` | 22, 23 | Yes | BPF code generation |
@@ -53,7 +53,7 @@ every example without loading.
 if system LLVM is older. The full allowed-tool basename list lives in
 `internal/llvm/runner.go`.
 
-[^tinygo-patch]: Tested patch release: 0.44.0 (bundles LLVM 22.1.4).
+[^tinygo-patch]: Tested patch release: 0.45.0 (bundles LLVM 22.1.4).
 
 ## Platforms
 

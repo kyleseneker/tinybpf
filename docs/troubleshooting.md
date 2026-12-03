@@ -6,7 +6,7 @@
 
 **Symptom:** `tinybpf` fails at the `llvm-link` or `opt` stage with parse errors, or `tinybpf doctor` warns about version.
 
-**Cause:** System LLVM must be >= TinyGo's bundled version (LLVM 22 for TinyGo 0.44). `tinygo version` prints the bundled LLVM.
+**Cause:** System LLVM must be >= TinyGo's bundled version (LLVM 22 for TinyGo 0.45). `tinygo version` prints the bundled LLVM.
 
 **Fix:**
 
@@ -40,7 +40,7 @@ Then add the LLVM bin directory to your `PATH` (the `make setup` script does thi
 
 **Cause:** each TinyGo release supports a fixed range of Go versions, and older TinyGo releases reject current Go.
 
-**Fix:** upgrade to the latest TinyGo (0.44 accepts Go 1.25 through 1.27), or put a Go version the installed TinyGo supports first on `PATH`. See [Support Matrix](support-matrix.md) for tested versions.
+**Fix:** upgrade to the latest TinyGo (0.45 accepts Go 1.26 through 1.27), or put a Go version the installed TinyGo supports first on `PATH`. See [Support Matrix](support-matrix.md) for tested versions.
 
 ### TinyGo not found
 
@@ -300,7 +300,7 @@ sudo make e2e    # full validation
 
 ### Ubuntu 24.04
 
-Ubuntu 24.04 ships LLVM 18 by default. TinyGo 0.44.x requires LLVM 22+. See [LLVM version mismatch](#llvm-version-mismatch) for installation instructions.
+Ubuntu 24.04 ships LLVM 18 by default. TinyGo 0.45.x requires LLVM 22+. See [LLVM version mismatch](#llvm-version-mismatch) for installation instructions.
 
 ## Debugging summary
 

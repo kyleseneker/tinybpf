@@ -76,7 +76,7 @@ jobs:
           for gv in 1.26 1.27; do
             row "Go" | grep -q "${gv}\.x" || { echo "::error::Go ${gv}.x tested in CI but missing from the Go row"; status=1; }
           done
-          for tv in 0.44; do
+          for tv in 0.45; do
             row "TinyGo" | grep -q "${tv}\.x" || { echo "::error::TinyGo ${tv}.x tested in CI but missing from the TinyGo row"; status=1; }
           done
           for lv in 22 23; do

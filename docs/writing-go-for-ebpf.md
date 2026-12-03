@@ -495,7 +495,7 @@ The transform pipeline preserves kfunc extern declarations (instead of rewriting
 
 ### Build / host limits
 
-- **LLVM version must be >= TinyGo's bundled LLVM.** TinyGo 0.44.x bundles LLVM 22. See [LLVM version mismatch](troubleshooting.md#llvm-version-mismatch) for distro-specific install notes (e.g. Ubuntu 24.04 ships LLVM 18 by default).
+- **LLVM version must be >= TinyGo's bundled LLVM.** TinyGo 0.45.x bundles LLVM 22. See [LLVM version mismatch](troubleshooting.md#llvm-version-mismatch) for distro-specific install notes (e.g. Ubuntu 24.04 ships LLVM 18 by default).
 - **macOS: compile only.** The build pipeline works on macOS, but loading programs into the kernel requires Linux.
 
 ### Design limits

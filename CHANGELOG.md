@@ -8,6 +8,7 @@ All notable changes to tinybpf are documented in this file. Format follows [Keep
 - `bpf.CoreTypeExists[T]()`, which returns 1 if the kernel the program is loaded on has the type a `bpfCore` struct is named after, as libbpf's `bpf_core_type_exists` does
 
 ### Changed
+- TinyGo 0.45 is the supported TinyGo, in place of 0.44, as the support policy moves to each new release; it requires Go 1.26 or 1.27 and bundles LLVM 22
 - `bpfCoreTypeExists` declared in package `main` fails the build with a message pointing to `bpf.CoreTypeExists[T]()`: its argument, the address of a value, does not tell tinybpf the value's type
 - Input that tinybpf ignored or misread now fails the build with a message saying what is wrong:
   - an unknown key in `tinybpf.json`, such as a misspelled one;
@@ -20,6 +21,7 @@ All notable changes to tinybpf are documented in this file. Format follows [Keep
   - an extern variable (`//go:extern`), which was put in `.data` and left undefined, so the object could not load
 
 ### Fixed
+- With TinyGo 0.45, a struct_ops variable with an operation failed to build with "takes 2 arguments": TinyGo 0.45 gives a function's closure context parameter attributes, and tinybpf matched its text exactly
 - A variable in a `.data.<name>` or `.rodata.<name>` section failed ELF validation with "VAR has name ..., tinybpf bug": it kept its `main.` prefix, and opt split it or folded it into a constant. It is now exported as `.data` variables are, so the loader can set it, and in `.rodata.<name>` it is read-only once loaded, as C's `const volatile` options are
 - Setting `toolchain.llvm_dir` failed every build: tinybpf looked in that directory for `pahole`, which is not an LLVM tool
 - `--dump-ir` wrote nothing: without `--tmpdir` the snapshots were deleted with the intermediates, and a cached transform wrote none. It now keeps the intermediates, prints their path, and runs the transform

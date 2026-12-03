@@ -38,13 +38,13 @@ jobs:
       matrix:
         runner: [ubuntu-24.04, ubuntu-24.04-arm]
         toolchain:
-          - { tinygo: "0.44.0", go: "1.26.x", llvm: "22" }
-          - { tinygo: "0.44.0", go: "1.26.x", llvm: "23" }
-          - { tinygo: "0.44.0", go: "1.27.x", llvm: "22" }
-          - { tinygo: "0.44.0", go: "1.27.x", llvm: "23" }
+          - { tinygo: "0.45.0", go: "1.26.x", llvm: "22" }
+          - { tinygo: "0.45.0", go: "1.26.x", llvm: "23" }
+          - { tinygo: "0.45.0", go: "1.27.x", llvm: "22" }
+          - { tinygo: "0.45.0", go: "1.27.x", llvm: "23" }
         include:
           - runner: macos-latest
-            toolchain: { tinygo: "0.44.0", go: "1.27.x", llvm: "22" }
+            toolchain: { tinygo: "0.45.0", go: "1.27.x", llvm: "22" }
           - runner: ubuntu-24.04
             toolchain: { canary: true }
     runs-on: ${{ matrix.runner }}

@@ -90,8 +90,8 @@ setup_linux() {
   esac
 
   GO_VERSION="1.26.11"
-  TINYGO_VERSION="0.44.0"
-  # Must be >= TinyGo's bundled LLVM major version. TinyGo 0.44.x ships LLVM 22.
+  TINYGO_VERSION="0.45.0"
+  # Must be >= TinyGo's bundled LLVM major version. TinyGo 0.45.x ships LLVM 22.
   LLVM_VERSION="22"
 
   echo "=== tinybpf setup (Linux) ==="

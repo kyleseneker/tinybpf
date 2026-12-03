@@ -10,7 +10,7 @@ inputs:
     default: "1.26.x"
   tinygo-version:
     description: TinyGo version to install.
-    default: "0.44.0"
+    default: "0.45.0"
   llvm-version:
     description: LLVM major version to install (apt.llvm.org on Linux, Homebrew llvm@N on macOS; empty to skip).
     default: "22"
