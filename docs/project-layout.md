@@ -101,6 +101,7 @@ internal/
     gen.go                 Generates bpfhelpers_gen.go and the bpf package's helpers and map types from bpf.h
     suggest.go             Fuzzy-match suggestions for unknown helper names
     irutil.go              IR utility functions shared across passes
+    irlayout.go            Sizes, alignments, and field offsets of IR types under the BPF datalayout
 ```
 
 ### LLVM tooling

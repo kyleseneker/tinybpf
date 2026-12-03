@@ -300,22 +300,31 @@ entry:
 
 %main.bpfCoreTaskStruct = type { i32, i32 }
 
-define i32 @my_func(ptr %ctx) {
+define i32 @my_func(ptr %ctx) !dbg !10 {
 entry:
-  %0 = getelementptr i8, ptr %ctx, i64 4
+    #dbg_value(ptr %ctx, !11, !DIExpression(), !15)
+  %0 = getelementptr inbounds %main.bpfCoreTaskStruct, ptr %ctx, i32 0, i32 1, !dbg !15
   %1 = call i32 @main.bpfCoreFieldExists(ptr %0, ptr undef)
   ret i32 %1
 }
 
 declare i32 @main.bpfCoreFieldExists(ptr, ptr)
 
-!0 = !DICompositeType(tag: DW_TAG_structure_type, name: "main.bpfCoreTaskStruct", size: 64, elements: !1)
+!0 = !DICompositeType(tag: DW_TAG_structure_type, size: 64, elements: !1)
 !1 = !{!2, !3}
 !2 = !DIDerivedType(tag: DW_TAG_member, name: "Pid", size: 32, offset: 0)
-!3 = !DIDerivedType(tag: DW_TAG_member, name: "Tgid", size: 32, offset: 32)`,
-			opts:     Options{},
-			contains: []string{"llvm.bpf.preserve.field.info"},
-			absent:   []string{"@main.bpfCoreFieldExists"},
+!3 = !DIDerivedType(tag: DW_TAG_member, name: "Tgid", size: 32, offset: 32)
+!10 = distinct !DISubprogram(name: "my_func", spFlags: DISPFlagDefinition)
+!11 = !DILocalVariable(name: "task", scope: !10, type: !12)
+!12 = !DIDerivedType(tag: DW_TAG_pointer_type, baseType: !13, size: 64)
+!13 = !DIDerivedType(tag: DW_TAG_typedef, name: "main.bpfCoreTaskStruct", baseType: !0)
+!15 = !DILocation(line: 1, scope: !10)`,
+			opts: Options{},
+			contains: []string{
+				"call ptr @llvm.preserve.struct.access.index.p0.p0(ptr elementtype(%main.bpfCoreTaskStruct) %ctx, i32 1, i32 1)",
+				"call i32 @llvm.bpf.preserve.field.info.p0(ptr %0, i64 2)",
+			},
+			absent: []string{"@main.bpfCoreFieldExists"},
 		},
 		{
 			name: "core type exists rewrite",
@@ -362,78 +371,35 @@ entry:
 			contains: []string{`section ".rodata"`},
 		},
 		{
-			name: "core field exists no typedef (metadata-only path)",
-			input: `target triple = "x86_64-unknown-linux-gnu"
-
-define i32 @my_func(ptr %ctx) {
-entry:
-  %0 = getelementptr i8, ptr %ctx, i64 4
-  %1 = call i32 @main.bpfCoreFieldExists(ptr %0, ptr undef)
-  ret i32 %1
-}
-
-declare i32 @main.bpfCoreFieldExists(ptr, ptr)
-
-!0 = !DICompositeType(tag: DW_TAG_structure_type, name: "main.bpfCoreTaskStruct", size: 64, elements: !1)
-!1 = !{!2, !3}
-!2 = !DIDerivedType(tag: DW_TAG_member, name: "Pid", size: 32, offset: 0)
-!3 = !DIDerivedType(tag: DW_TAG_member, name: "Tgid", size: 32, offset: 32)`,
-			opts:     Options{},
-			contains: []string{"llvm.bpf.preserve.field.info"},
-			absent:   []string{"@main.bpfCoreFieldExists"},
-		},
-		{
-			name: "core field exists non-GEP pointer",
+			name: "core field exists on a byte offset",
 			input: `target triple = "x86_64-unknown-linux-gnu"
 
 %main.bpfCoreTaskStruct = type { i32, i32 }
 
 define i32 @my_func(ptr %ctx) {
 entry:
-  %1 = call i32 @main.bpfCoreFieldExists(ptr %ctx, ptr undef)
-  ret i32 %1
-}
-
-declare i32 @main.bpfCoreFieldExists(ptr, ptr)
-
-!0 = !DICompositeType(tag: DW_TAG_structure_type, name: "main.bpfCoreTaskStruct", size: 64, elements: !1)
-!1 = !{!2, !3}
-!2 = !DIDerivedType(tag: DW_TAG_member, name: "Pid", size: 32, offset: 0)
-!3 = !DIDerivedType(tag: DW_TAG_member, name: "Tgid", size: 32, offset: 32)`,
-			opts:     Options{},
-			contains: []string{"llvm.bpf.preserve.field.info"},
-			absent:   []string{"@main.bpfCoreFieldExists"},
-		},
-		{
-			name: "core field exists non-GEP fallback (no typedef)",
-			input: `target triple = "x86_64-unknown-linux-gnu"
-
-define i32 @my_func(ptr %ctx) {
-entry:
-  %1 = call i32 @main.bpfCoreFieldExists(ptr %ctx, ptr undef)
-  ret i32 %1
-}
-
-declare i32 @main.bpfCoreFieldExists(ptr, ptr)`,
-			opts:     Options{},
-			contains: []string{"llvm.bpf.preserve.field.info"},
-			absent:   []string{"@main.bpfCoreFieldExists"},
-		},
-		{
-			name: "core field exists fallback type (no typedef, no metadata)",
-			input: `target triple = "x86_64-unknown-linux-gnu"
-
-define i32 @my_func(ptr %ctx) {
-entry:
   %0 = getelementptr i8, ptr %ctx, i64 4
   %1 = call i32 @main.bpfCoreFieldExists(ptr %0, ptr undef)
   ret i32 %1
 }
 
 declare i32 @main.bpfCoreFieldExists(ptr, ptr)`,
-			opts:     Options{},
-			contains: []string{"llvm.bpf.preserve.field.info", "__tinybpfCoreFallback"},
-			absent:   []string{"@main.bpfCoreFieldExists"},
+			opts:    Options{},
+			wantErr: "bpfCoreFieldExists needs the address of a field of a bpfCore struct",
+		},
+		{
+			name: "core field exists on a pointer that is not a field's address",
+			input: `target triple = "x86_64-unknown-linux-gnu"
+
+define i32 @my_func(ptr %ctx) {
+entry:
+  %1 = call i32 @main.bpfCoreFieldExists(ptr %ctx, ptr undef)
+  ret i32 %1
+}
+
+declare i32 @main.bpfCoreFieldExists(ptr, ptr)`,
+			opts:    Options{},
+			wantErr: "bpfCoreFieldExists needs the address of a field of a bpfCore struct",
 		},
 		{
 			name: "per-cpu hash map BTF rewrite",

@@ -197,7 +197,7 @@ func TestEntryTextLines(t *testing.T) {
 	}
 }
 
-func TestFindSSADefInBlocks(t *testing.T) {
+func TestFindSSADef(t *testing.T) {
 	blocks := []*ir.BasicBlock{
 		{
 			Label: "entry",
@@ -210,66 +210,27 @@ func TestFindSSADefInBlocks(t *testing.T) {
 			Label: "body",
 			Instructions: []*ir.Instruction{
 				{SSAName: "%2", Kind: ir.InstOther, Raw: "  %2 = add i32 %1, 1"},
-				{SSAName: "%3", Kind: ir.InstCall, Raw: "  %3 = call i32 @foo(i32 %2)"},
-				{SSAName: "", Kind: ir.InstOther, Raw: "  store i32 %3, ptr %0"},
+				{SSAName: "", Kind: ir.InstOther, Raw: "  store i32 %2, ptr %0"},
 			},
 		},
 	}
 	tests := []struct {
-		name      string
-		ssaName   string
-		blockIdx  int
-		instIdx   int
-		wantFound bool
-		wantRaw   string
+		name    string
+		ssaName string
+		wantRaw string
 	}{
-		{
-			name:      "found in same block",
-			ssaName:   "%2",
-			blockIdx:  1,
-			instIdx:   2,
-			wantFound: true,
-			wantRaw:   "  %2 = add i32 %1, 1",
-		},
-		{
-			name:      "found in previous block",
-			ssaName:   "%1",
-			blockIdx:  1,
-			instIdx:   1,
-			wantFound: true,
-			wantRaw:   "  %1 = load i32, ptr %0",
-		},
-		{
-			name:      "not found",
-			ssaName:   "%99",
-			blockIdx:  1,
-			instIdx:   2,
-			wantFound: false,
-		},
-		{
-			name:      "window limit",
-			ssaName:   "%0",
-			blockIdx:  1,
-			instIdx:   2,
-			wantFound: true,
-			wantRaw:   "  %0 = alloca i32",
-		},
+		{"first block", "%0", "  %0 = alloca i32"},
+		{"later block", "%2", "  %2 = add i32 %1, 1"},
+		{"not defined", "%99", ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			inst := findSSADefInBlocks(blocks, tt.ssaName, tt.blockIdx, tt.instIdx)
-			if tt.wantFound {
-				if inst == nil {
-					t.Fatalf("findSSADefInBlocks(_, %q, %d, %d) returned nil, want non-nil",
-						tt.ssaName, tt.blockIdx, tt.instIdx)
-				}
-				if inst.Raw != tt.wantRaw {
-					t.Errorf("findSSADefInBlocks(_, %q, %d, %d) Raw = %q, want %q",
-						tt.ssaName, tt.blockIdx, tt.instIdx, inst.Raw, tt.wantRaw)
-				}
-			} else if inst != nil {
-				t.Errorf("findSSADefInBlocks(_, %q, %d, %d) = non-nil, want nil",
-					tt.ssaName, tt.blockIdx, tt.instIdx)
+			got := ""
+			if inst := findSSADef(blocks, tt.ssaName); inst != nil {
+				got = inst.Raw
+			}
+			if got != tt.wantRaw {
+				t.Errorf("findSSADef(_, %q) = %q, want %q", tt.ssaName, got, tt.wantRaw)
 			}
 		})
 	}
@@ -509,6 +470,119 @@ func TestUnquotedCallee(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			if got := unquotedCallee(tt.inst); got != tt.want {
 				t.Errorf("unquotedCallee() = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestResolveMetaRefsFromAST(t *testing.T) {
+	tests := []struct {
+		name        string
+		elementsRef string
+		metaByID    map[int]*ir.MetadataNode
+		wantLen     int
+	}{
+		{
+			name:        "bad ref",
+			elementsRef: "not_a_ref",
+			wantLen:     0,
+		},
+		{
+			name:        "missing node",
+			elementsRef: "!99",
+			metaByID:    map[int]*ir.MetadataNode{},
+			wantLen:     0,
+		},
+		{
+			name:        "empty tuple",
+			elementsRef: "!0",
+			metaByID:    map[int]*ir.MetadataNode{0: {ID: 0, Tuple: nil}},
+			wantLen:     0,
+		},
+		{
+			name:        "direct refs",
+			elementsRef: "!0",
+			metaByID: map[int]*ir.MetadataNode{
+				0: {ID: 0, Tuple: []string{"!1", "!2"}},
+				1: {ID: 1, Kind: "DIDerivedType"},
+				2: {ID: 2, Kind: "DIDerivedType"},
+			},
+			wantLen: 2,
+		},
+		{
+			name:        "nested tuple",
+			elementsRef: "!0",
+			metaByID: map[int]*ir.MetadataNode{
+				0: {ID: 0, Tuple: []string{"!1"}},
+				1: {ID: 1, Kind: "", Tuple: []string{"!2", "!3"}},
+				2: {ID: 2, Kind: "DIDerivedType"},
+				3: {ID: 3, Kind: "DIDerivedType"},
+			},
+			wantLen: 2,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := resolveMetaRefsFromAST(tt.elementsRef, tt.metaByID)
+			if len(got) != tt.wantLen {
+				t.Errorf("resolveMetaRefsFromAST() returned %d refs, want %d: %v", len(got), tt.wantLen, got)
+			}
+		})
+	}
+}
+
+func TestFindMaxMetaIDFromModule(t *testing.T) {
+	tests := []struct {
+		name  string
+		nodes []*ir.MetadataNode
+		extra []ir.TopLevelEntry
+		want  int
+	}{
+		{
+			name:  "from nodes",
+			nodes: []*ir.MetadataNode{{ID: 3}, {ID: 7}, {ID: 1}},
+			want:  7,
+		},
+		{
+			name:  "from entries",
+			extra: []ir.TopLevelEntry{{Kind: ir.TopMetadata, Raw: "!42 = !{}"}},
+			want:  42,
+		},
+		{
+			name: "empty",
+			want: -1,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m := &ir.Module{MetadataNodes: tt.nodes, Entries: tt.extra}
+			if got := findMaxMetaIDFromModule(m); got != tt.want {
+				t.Errorf("findMaxMetaIDFromModule() = %d, want %d", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestAppendMetaEntryToModule(t *testing.T) {
+	tests := []struct {
+		name    string
+		raw     string
+		wantLen int
+		wantRaw string
+	}{
+		{
+			name:    "appends single metadata entry",
+			raw:     "!0 = !{}",
+			wantLen: 1,
+			wantRaw: "!0 = !{}",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m := &ir.Module{}
+			appendMetaEntryToModule(m, tt.raw)
+			if len(m.Entries) != tt.wantLen || m.Entries[0].Raw != tt.wantRaw {
+				t.Errorf("unexpected entries: %v", m.Entries)
 			}
 		})
 	}

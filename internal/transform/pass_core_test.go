@@ -113,3 +113,15 @@ func TestFindCoreTypeMetaFromAST(t *testing.T) {
 		t.Errorf("anonymous struct not named from its typedef:\n%s", ir.Serialize(m))
 	}
 }
+
+const coreTypedefIR = `%main.bpfCoreTaskStruct = type { i32, i32, ptr }
+!1 = !DIDerivedType(tag: DW_TAG_typedef, name: "main.bpfCoreTaskStruct", baseType: !2)
+!2 = !DICompositeType(tag: DW_TAG_structure_type, size: 128, align: 64, elements: !3)
+!3 = !{!4, !5, !6}
+!4 = !DIDerivedType(tag: DW_TAG_member, name: "Pid", baseType: !9, size: 32, align: 32)
+!5 = !DIDerivedType(tag: DW_TAG_member, name: "Tgid", baseType: !9, size: 32, align: 32, offset: 32)
+!6 = !DIDerivedType(tag: DW_TAG_member, name: "RealParent", baseType: !9, size: 64, align: 64, offset: 64)
+!7 = !DICompositeType(tag: DW_TAG_structure_type, name: "main.otherStruct", elements: !8)
+!8 = !{}
+!9 = !DIBasicType(name: "int32", size: 32, encoding: DW_ATE_signed)
+`

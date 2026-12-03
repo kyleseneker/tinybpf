@@ -87,18 +87,10 @@ func firstCommaArg(args string) string {
 	return strings.TrimSpace(strings.SplitN(args, ",", 2)[0])
 }
 
-// findSSADefInBlocks searches backward from (blockIdx, instIdx) for an instruction
-// that defines ssaName, within a 30-instruction window.
-func findSSADefInBlocks(blocks []*ir.BasicBlock, ssaName string, blockIdx, instIdx int) *ir.Instruction {
-	count := 0
-	for bi := blockIdx; bi >= 0 && count < 30; bi-- {
-		startInst := len(blocks[bi].Instructions) - 1
-		if bi == blockIdx {
-			startInst = instIdx - 1
-		}
-		for ii := startInst; ii >= 0 && count < 30; ii-- {
-			count++
-			inst := blocks[bi].Instructions[ii]
+// findSSADef returns the instruction in blocks that defines ssaName, or nil.
+func findSSADef(blocks []*ir.BasicBlock, ssaName string) *ir.Instruction {
+	for _, block := range blocks {
+		for _, inst := range block.Instructions {
 			if inst.SSAName == ssaName {
 				return inst
 			}
@@ -208,4 +200,65 @@ func unquotedCallee(inst *ir.Instruction) string {
 		return ""
 	}
 	return strings.Trim(strings.TrimPrefix(inst.Call.Callee, "@"), `"`)
+}
+
+// resolveMetaRefsFromAST follows a metadata elements reference to collect the contained member IDs.
+func resolveMetaRefsFromAST(elementsRef string, metaByID map[int]*ir.MetadataNode) []int {
+	elemID := parseMetaID(elementsRef)
+	if elemID < 0 {
+		return nil
+	}
+	node, ok := metaByID[elemID]
+	if !ok {
+		return nil
+	}
+	if len(node.Tuple) == 0 {
+		return nil
+	}
+	var result []int
+	seen := make(map[int]bool)
+	for _, ref := range node.Tuple {
+		id := parseMetaID(ref)
+		if id < 0 || seen[id] {
+			continue
+		}
+		seen[id] = true
+		if inner, ok := metaByID[id]; ok && inner.Kind == "" && len(inner.Tuple) > 0 {
+			for _, innerRef := range inner.Tuple {
+				iid := parseMetaID(innerRef)
+				if iid >= 0 && !seen[iid] {
+					seen[iid] = true
+					result = append(result, iid)
+				}
+			}
+		} else {
+			result = append(result, id)
+		}
+	}
+	return result
+}
+
+// findMaxMetaIDFromModule returns the highest metadata ID used in the module.
+func findMaxMetaIDFromModule(m *ir.Module) int {
+	maxID := -1
+	for _, mn := range m.MetadataNodes {
+		if mn.ID > maxID {
+			maxID = mn.ID
+		}
+	}
+	for _, e := range m.Entries {
+		if e.Removed || e.Kind != ir.TopMetadata {
+			continue
+		}
+		id := parseMetaID(strings.TrimSpace(e.Raw))
+		if id > maxID {
+			maxID = id
+		}
+	}
+	return maxID
+}
+
+// appendMetaEntryToModule appends a raw metadata entry to the module's entry list.
+func appendMetaEntryToModule(m *ir.Module, raw string) {
+	m.Entries = append(m.Entries, ir.TopLevelEntry{Kind: ir.TopMetadata, Raw: raw})
 }
