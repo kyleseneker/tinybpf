@@ -820,6 +820,20 @@ func TestParseGlobalBody(t *testing.T) {
 			wantInit:    "42",
 		},
 		{
+			name:        "declaration with attributes",
+			input:       "external global i64, align 8",
+			wantLinkage: "external global",
+			wantType:    "i64",
+			wantInit:    "",
+		},
+		{
+			name:        "declaration",
+			input:       "external global i32",
+			wantLinkage: "external global",
+			wantType:    "i32",
+			wantInit:    "",
+		},
+		{
 			name:        "unmatched braces no init",
 			input:       "global %t { unclosed",
 			wantLinkage: "global",

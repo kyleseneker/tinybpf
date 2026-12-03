@@ -226,8 +226,8 @@ func parseGlobalBody(rest string) (linkage, typeName, init string) {
 			init = rest[:qEnd+3]
 		}
 	default:
-		commaIdx := strings.IndexByte(rest, ',')
-		if commaIdx > 0 {
+		// A declaration, such as an extern variable, has no initializer: a comma or nothing follows its type.
+		if commaIdx := strings.IndexByte(rest, ','); commaIdx >= 0 {
 			init = strings.TrimSpace(rest[:commaIdx])
 		} else {
 			init = strings.TrimSpace(rest)
