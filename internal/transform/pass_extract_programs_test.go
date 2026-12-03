@@ -205,7 +205,7 @@ func TestBuildProgramSet(t *testing.T) {
 		globals  []*ir.Global
 		programs []string
 		wantSet  map[string]bool
-		wantErr  bool
+		wantErr  string
 	}{
 		{
 			name:     "explicit valid names",
@@ -214,10 +214,19 @@ func TestBuildProgramSet(t *testing.T) {
 			wantSet:  map[string]bool{"my_prog": true},
 		},
 		{
-			name:     "explicit missing name",
-			funcs:    []*ir.Function{{Name: "my_prog"}},
-			programs: []string{"nonexistent"},
-			wantErr:  true,
+			name: "explicit missing name lists the exported functions",
+			funcs: []*ir.Function{
+				{Name: "zeta"}, {Name: "my_prog"}, {Name: "runtime.run"},
+				{Name: "main.helper", Raw: "define internal i32 @main.helper(ptr %context) {"},
+			},
+			programs: []string{"my_porg"},
+			wantErr:  "program my_porg is not a function of the package; its exported functions are my_prog, zeta",
+		},
+		{
+			name:     "explicit missing name in a package without exports",
+			funcs:    []*ir.Function{{Name: "runtime.run"}},
+			programs: []string{"my_prog"},
+			wantErr:  "program my_prog is not a function of the package; it exports no functions",
 		},
 		{
 			name:    "auto-detect skips runtime",
@@ -227,7 +236,7 @@ func TestBuildProgramSet(t *testing.T) {
 		{
 			name:    "all runtime returns error",
 			funcs:   []*ir.Function{{Name: "runtime.run"}},
-			wantErr: true,
+			wantErr: "the package exports no functions, so it has no programs",
 		},
 		{
 			name:     "explicit names with struct_ops programs",
@@ -246,9 +255,9 @@ func TestBuildProgramSet(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			m := &ir.Module{Functions: tt.funcs, Globals: tt.globals}
 			got, err := buildProgramSet(m, tt.programs)
-			if tt.wantErr {
-				if err == nil {
-					t.Fatal("expected error")
+			if tt.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+					t.Fatalf("buildProgramSet error = %v, want one containing %q", err, tt.wantErr)
 				}
 				return
 			}

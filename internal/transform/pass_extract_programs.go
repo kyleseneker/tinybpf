@@ -1,6 +1,7 @@
 package transform
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -8,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/kyleseneker/tinybpf/diag"
 	"github.com/kyleseneker/tinybpf/internal/ir"
 )
 
@@ -65,48 +67,61 @@ func applyProgramSelection(m *ir.Module, programSet, subprograms map[string]bool
 
 // buildProgramSet resolves which functions to keep based on explicit names or auto-detection.
 func buildProgramSet(m *ir.Module, programNames []string) (map[string]bool, error) {
+	exported := exportedFuncs(m)
 	programSet := make(map[string]bool)
-	if len(programNames) > 0 {
-		defined := make(map[string]bool, len(m.Functions))
-		for _, fn := range m.Functions {
-			defined[fn.Name] = true
+	if len(programNames) == 0 {
+		for _, name := range exported {
+			programSet[name] = true
 		}
-		var missing []string
-		for _, n := range programNames {
-			if !defined[n] {
-				missing = append(missing, n)
-			}
-			programSet[n] = true
+		if len(programSet) == 0 && !hasStructOps(m) {
+			return nil, diag.WrapErrors(diag.StageTransform, "extract-programs",
+				[]error{errors.New("the package exports no functions, so it has no programs")}, programHint)
 		}
-		// The struct-ops pass made the functions a struct_ops variable holds programs; the config does not list them.
-		for _, fn := range m.Functions {
-			if strings.HasPrefix(fn.Section, "struct_ops/") {
-				programSet[fn.Name] = true
-			}
+		return programSet, nil
+	}
+	defined := make(map[string]bool, len(m.Functions))
+	for _, fn := range m.Functions {
+		defined[fn.Name] = true
+	}
+	var errs []error
+	for _, n := range programNames {
+		if !defined[n] {
+			errs = append(errs, fmt.Errorf("program %s is not a function of the package; %s", n, exportedList(exported)))
 		}
-		if len(missing) > 0 {
-			available := make([]string, len(m.Functions))
-			for i, fn := range m.Functions {
-				available[i] = fn.Name
-			}
-			return nil, fmt.Errorf("requested program(s) not found in IR: %v (available: %v)", missing, available)
-		}
-	} else {
-		metaByID := metadataByID(m)
-		for _, fn := range m.Functions {
-			if !isRuntimeFuncInModule(fn, metaByID) && !hasLocalLinkage(fn) {
-				programSet[fn.Name] = true
-			}
+		programSet[n] = true
+	}
+	// The struct-ops pass made the functions a struct_ops variable holds programs; the config does not list them.
+	for _, fn := range m.Functions {
+		if strings.HasPrefix(fn.Section, "struct_ops/") {
+			programSet[fn.Name] = true
 		}
 	}
-	if len(programSet) == 0 && !hasStructOps(m) {
-		names := make([]string, len(m.Functions))
-		for i, fn := range m.Functions {
-			names[i] = fn.Name
+	return programSet, diag.WrapErrors(diag.StageTransform, "extract-programs", errs, programHint)
+}
+
+// programHint is the hint for errors naming programs.
+const programHint = "a program is a function marked //export <name>, which build.programs in tinybpf.json or " +
+	"--program <name> names"
+
+// exportedFuncs returns the names of the functions the package exports, which are its programs by default.
+func exportedFuncs(m *ir.Module) []string {
+	metaByID := metadataByID(m)
+	var names []string
+	for _, fn := range m.Functions {
+		if !isRuntimeFuncInModule(fn, metaByID) && !hasLocalLinkage(fn) {
+			names = append(names, fn.Name)
 		}
-		return nil, fmt.Errorf("no program functions found among: %v", names)
 	}
-	return programSet, nil
+	slices.Sort(names)
+	return names
+}
+
+// exportedList describes the exported functions names for an error message.
+func exportedList(names []string) string {
+	if len(names) == 0 {
+		return "it exports no functions"
+	}
+	return "its exported functions are " + strings.Join(names, ", ")
 }
 
 // hasLocalLinkage reports whether fn has internal or private linkage, as TinyGo gives non-exported functions.

@@ -235,7 +235,7 @@ entry:
   ret i32 0
 }`,
 			opts:    Options{Programs: []string{"nonexistent"}},
-			wantErr: "not found in IR",
+			wantErr: "program nonexistent is not a function of the package; its exported functions are my_func",
 		},
 		{
 			name: "verbose mode prints",
