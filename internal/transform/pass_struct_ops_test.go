@@ -204,6 +204,15 @@ func TestStructOpsModuleFunctions(t *testing.T) {
 			},
 		},
 		{
+			name:   "function member whose context has attributes, as from TinyGo 0.45",
+			fn:     "@main.countRunning",
+			params: "ptr readnone captures(none) %context",
+			want: []string{
+				`define i32 @countRunning(ptr %ctx) unnamed_addr #0 section "struct_ops/countRunning" !dbg !20 {`,
+				`call void @main.helper(ptr undef)`,
+			},
+		},
+		{
 			name:    "function with more than its context",
 			fn:      "@main.countRunning",
 			params:  "i64 %x, ptr %context",
@@ -238,6 +247,27 @@ func TestStructOpsModuleFunctions(t *testing.T) {
 				if !strings.Contains(out, want) {
 					t.Errorf("output does not contain %q:\n%s", want, out)
 				}
+			}
+		})
+	}
+}
+
+func TestIsContextParam(t *testing.T) {
+	tests := []struct {
+		param string
+		want  bool
+	}{
+		{"ptr %context", true},
+		{"ptr readnone captures(none) %context", true},
+		{"ptr %ctx", false},
+		{"i64 %context", false},
+		{"%context", false},
+		{"ptr %context2", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.param, func(t *testing.T) {
+			if got := isContextParam(tt.param); got != tt.want {
+				t.Errorf("isContextParam(%q) = %v, want %v", tt.param, got, tt.want)
 			}
 		})
 	}

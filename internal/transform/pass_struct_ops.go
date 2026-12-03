@@ -218,7 +218,7 @@ func makeStructOpsProgram(fn *ir.Function, metaByID map[int]*ir.MetadataNode) (s
 	for _, linkage := range []string{"define internal ", "define private "} {
 		fn.Raw = strings.Replace(fn.Raw, linkage, "define ", 1)
 	}
-	if params := fn.ParamList(); len(params) > 0 && params[len(params)-1] == "ptr %context" {
+	if params := fn.ParamList(); len(params) > 0 && isContextParam(params[len(params)-1]) {
 		kept := strings.Join(params[:len(params)-1], ", ")
 		fn.Raw = strings.Replace(fn.Raw, "("+fn.Params+")", "("+kept+")", 1)
 		fn.Params = kept
@@ -242,6 +242,13 @@ func makeStructOpsProgram(fn *ir.Function, metaByID map[int]*ir.MetadataNode) (s
 		sp.SetString("linkageName", name)
 	}
 	return name, nil
+}
+
+// isContextParam reports whether param is TinyGo's closure context parameter, a ptr named %context, with any
+// attributes, such as the readnone captures(none) TinyGo 0.45 adds.
+func isContextParam(param string) bool {
+	fields := strings.Fields(param)
+	return len(fields) >= 2 && fields[0] == "ptr" && fields[len(fields)-1] == "%context"
 }
 
 // reIdentifier matches a Go identifier that is also a valid BPF program and BTF name.
