@@ -415,6 +415,13 @@ objs, err := loader.LoadWith(objectPath, func(specs *loader.Specs) error {
 
 Without the generated loader, set them through `CollectionSpec.Variables["targUID"]` in `cilium/ebpf`. Variables in other packages are not exported.
 
+A `//go:section` line puts a variable in another section. In `.rodata` or `.rodata.<name>` it is read-only once loaded, like C's `const volatile` options, so the verifier treats its value as a constant. In `.data.<name>` it gets a map of its own. Any other section fails the build, and so does an extern variable (`//go:extern`).
+
+```go
+//go:section .rodata
+var targUID uint32 = invalidUID // set by the loader; a constant to the verifier
+```
+
 ### struct_ops maps
 
 A struct_ops map sets the members of a kernel struct of operations, such as a sched_ext scheduler's `struct sched_ext_ops`, and registers it with the kernel. In C it is a variable of the kernel's struct type in the `.struct_ops.link` section. In Go, declare the struct with the `bpfCore` prefix, which names it after the kernel's (`bpfCoreSchedExtOps` for `sched_ext_ops`, its members in snake_case), and pass the variable's address to `bpf.StructOps` in `main`:

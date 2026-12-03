@@ -1,6 +1,7 @@
 package transform
 
 import (
+	"errors"
 	"strings"
 	"testing"
 
@@ -184,6 +185,55 @@ func TestAssignProgramSectionsMapGlobal(t *testing.T) {
 	}
 }
 
+func TestAssignDataSectionsModule(t *testing.T) {
+	tests := []struct {
+		name        string
+		ir          string
+		wantSection string
+		wantErr     string
+	}{
+		{"variable without a section", "@main.n = internal global i32 3, align 4", ".data", ""},
+		{"custom data section", `@main.n = internal global i32 3, section ".data.custom", align 4`, ".data.custom", ""},
+		{"custom rodata section", `@main.n = internal global i32 3, section ".rodata.cfg", align 4`, ".rodata.cfg", ""},
+		{"license section", `@main._license = internal global [4 x i8] c"GPL\00", section "license"`, "license", ""},
+		{
+			"custom bss section", `@main.n = internal global i32 0, section ".bss.extra", align 4`, ".bss.extra",
+			"variable main.n is in section .bss.extra; cilium/ebpf reads variables from .bss, but not from .bss.<name>",
+		},
+		{
+			"section loaders do not read", `@main.n = internal global i32 0, section "mydata", align 4`, "mydata",
+			"variable main.n is in section mydata, which loaders do not read variables from",
+		},
+		{
+			"extern variable a program uses", "@KVER = external global i64, align 8\n" + useKVER, "",
+			"variable KVER is extern (//go:extern), which is not supported",
+		},
+		{"extern variable no program uses", "@KVER = external global i64, align 8", "", ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m, err := ir.Parse(tt.ir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			errs := assignDataSectionsModule(m)
+			if got := errors.Join(errs...); tt.wantErr == "" && got != nil || tt.wantErr != "" && (got == nil || got.Error() != tt.wantErr) {
+				t.Fatalf("assignDataSectionsModule errors = %v, want %q", got, tt.wantErr)
+			}
+			if got := m.Globals[0].Section; got != tt.wantSection {
+				t.Errorf("Section = %q, want %q", got, tt.wantSection)
+			}
+		})
+	}
+}
+
+// useKVER is a program that reads the extern variable KVER.
+const useKVER = `define i64 @prog(ptr %ctx) section "xdp" {
+entry:
+  %0 = load i64, ptr @KVER, align 8
+  ret i64 %0
+}`
+
 func TestClassifyGlobalSectionFromAST(t *testing.T) {
 	tests := []struct {
 		name   string
@@ -215,6 +265,8 @@ func TestExportUserGlobalsModule(t *testing.T) {
 	src := `@main.targUID = internal global i32 -1, align 4, !dbg !0
 @main.count = internal global i64 zeroinitializer, align 8
 @main.minimalSched = internal global [128 x i8] c"minimal", section ".struct_ops.link", align 1
+@main.customArr = internal global [16 x i64] zeroinitializer, section ".data.custom", align 8
+@main.cfgVal = internal global i32 7, section ".rodata.cfg", align 4
 @"main$string" = internal unnamed_addr constant [3 x i8] c"hi\00", align 1
 @"other/pkg.var" = internal global i32 0, align 4
 
@@ -246,6 +298,8 @@ entry:
 		`@targUID = global i32 -1, section ".data"`,
 		`@count = global i64 zeroinitializer, section ".bss"`,
 		`@minimalSched = global [128 x i8] c"minimal", section ".struct_ops.link"`,
+		`@customArr = global [16 x i64] zeroinitializer, section ".data.custom"`,
+		`@cfgVal = global i32 7, section ".rodata.cfg"`,
 		`load i32, ptr @targUID`,
 		`call i32 @main.targUIDHelper(ptr undef)`,
 		`name: "targUID", linkageName: "targUID"`,

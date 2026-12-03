@@ -12,7 +12,11 @@ import (
 
 // sectionsPassModule assigns ELF sections to globals and program functions in a single pass.
 func sectionsPassModule(m *ir.Module, sections map[string]string) error {
-	assignDataSectionsModule(m)
+	if err := diag.WrapErrors(diag.StageTransform, "sections", assignDataSectionsModule(m),
+		"a variable's section, from //go:section, must be one that loaders read variables from: .data, .bss, "+
+			".rodata, .data.<name>, or .rodata.<name>; extern variables, from //go:extern, are not supported"); err != nil {
+		return err
+	}
 	if err := assignProgramSectionsModule(m, sections); err != nil {
 		return err
 	}
@@ -46,33 +50,63 @@ func exportUserGlobalsModule(m *ir.Module) error {
 	return nil
 }
 
-// isUserVariable reports whether g is a main-package variable placed in a data or struct_ops section.
+// isUserVariable reports whether g is a main-package variable placed in a data or struct_ops section, which loaders
+// can set.
 func isUserVariable(g *ir.Global) bool {
 	if !strings.HasPrefix(g.Name, "main.") || strings.Contains(g.Linkage, "constant") ||
 		strings.Contains(g.Linkage, "unnamed_addr") || !strings.HasSuffix(g.Linkage, "global") {
 		return false
 	}
-	return g.Section == ".data" || g.Section == ".bss" || g.Section == ".rodata" || g.Section == structOpsSection
+	return isDataSection(g.Section) || g.Section == structOpsSection
 }
 
-// assignDataSectionsModule assigns .data, .bss, or .rodata sections to globals that lack one.
-func assignDataSectionsModule(m *ir.Module) {
-	for _, g := range m.Globals {
-		if g.Section != "" {
+// isDataSection reports whether sec is a section that both libbpf and cilium/ebpf read variables from.
+func isDataSection(sec string) bool {
+	return sec == ".data" || sec == ".bss" || sec == ".rodata" ||
+		strings.HasPrefix(sec, ".data.") || strings.HasPrefix(sec, ".rodata.")
+}
+
+// assignDataSectionsModule places each variable without a section in .data, .bss, or .rodata, and returns an error for
+// each variable in a section loaders do not read variables from, and for each extern variable a program uses.
+func assignDataSectionsModule(m *ir.Module) []error {
+	refs := buildModuleIdentRefs(m)
+	var errs []error
+	for i := range m.Entries {
+		e := &m.Entries[i]
+		g := e.Global
+		if e.Removed || e.Kind != ir.TopGlobal || g == nil || isRuntimeGlobal(g.Name) || isMapDefRef(g.Raw) {
 			continue
 		}
-		if isRuntimeGlobal(g.Name) {
-			continue
+		switch {
+		case g.Initializer == "":
+			// A declaration: the loader would have to provide the value, from BTF that tinybpf does not emit.
+			if identReferencedElsewhere(refs, "@"+g.Name, i) {
+				errs = append(errs, fmt.Errorf("variable %s is extern (//go:extern), which is not supported", g.Name))
+			}
+		case g.Section == "":
+			if section := classifyGlobalSectionFromAST(g); section != "" {
+				g.Section = section
+				g.Modified = true
+			}
+		default:
+			if err := checkVariableSection(g); err != nil {
+				errs = append(errs, err)
+			}
 		}
-		raw := g.Raw
-		if isMapDefRef(raw) {
-			continue
-		}
-		section := classifyGlobalSectionFromAST(g)
-		if section != "" {
-			g.Section = section
-			g.Modified = true
-		}
+	}
+	return errs
+}
+
+// checkVariableSection returns an error unless g is in a data section, the license section, or a section of maps.
+func checkVariableSection(g *ir.Global) error {
+	switch {
+	case isDataSection(g.Section) || g.Section == "license" || g.Section == ".maps" || g.Section == structOpsSection:
+		return nil
+	case strings.HasPrefix(g.Section, ".bss."):
+		return fmt.Errorf("variable %s is in section %s; cilium/ebpf reads variables from .bss, but not from .bss.<name>",
+			g.Name, g.Section)
+	default:
+		return fmt.Errorf("variable %s is in section %s, which loaders do not read variables from", g.Name, g.Section)
 	}
 }
 
