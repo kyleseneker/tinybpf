@@ -13,14 +13,15 @@ func TestBuildModuleStagesOrder(t *testing.T) {
 		{0, "module-rewrite"},
 		{1, "struct-ops"},
 		{2, "extract-programs"},
-		{3, "panics"},
-		{4, "force-inline"},
-		{5, "replace-alloc"},
-		{6, "rewrite-helpers"},
-		{7, "core"},
-		{8, "sections"},
-		{9, "map-btf"},
-		{10, "finalize"},
+		{3, "unsupported"},
+		{4, "panics"},
+		{5, "force-inline"},
+		{6, "replace-alloc"},
+		{7, "rewrite-helpers"},
+		{8, "core"},
+		{9, "sections"},
+		{10, "map-btf"},
+		{11, "finalize"},
 	}
 
 	stages := buildModuleStages(Options{Stdout: io.Discard})

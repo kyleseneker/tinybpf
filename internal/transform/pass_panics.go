@@ -192,6 +192,15 @@ var reDbgRef = regexp.MustCompile(`!dbg !(\d+)`)
 // atSource returns " at <file>:<line>" for the debug location attached to the instruction text inst, or "" if it has
 // none that resolves to a file.
 func atSource(metaByID map[int]*ir.MetadataNode, inst string) string {
+	if loc := sourceLoc(metaByID, inst); loc != "" {
+		return " at " + loc
+	}
+	return ""
+}
+
+// sourceLoc returns "<file>:<line>" for the debug location attached to the instruction text inst, or "" if it has
+// none that resolves to a file.
+func sourceLoc(metaByID map[int]*ir.MetadataNode, inst string) string {
 	mat := reDbgRef.FindStringSubmatch(inst)
 	if mat == nil {
 		return ""
@@ -211,7 +220,7 @@ func atSource(metaByID map[int]*ir.MetadataNode, inst string) string {
 			if f == nil || f.Fields["filename"] == "" {
 				return ""
 			}
-			return fmt.Sprintf(" at %s:%s", f.Fields["filename"], loc.Fields["line"])
+			return f.Fields["filename"] + ":" + loc.Fields["line"]
 		}
 		scope = node.Fields["scope"]
 	}

@@ -144,6 +144,7 @@ func TestPanicsModule(t *testing.T) {
 }
 
 func TestAtSource(t *testing.T) {
+	// sourceLoc gives the same location without " at ".
 	m, err := ir.Parse(strings.NewReplacer("PROG_PANIC", "  ret i32 0", "HELPER_PANIC", "  ret i32 0",
 		"HELPER_ATTRS", "#0").Replace(panicsIR))
 	if err != nil {
@@ -163,6 +164,9 @@ func TestAtSource(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			if got := atSource(metaByID, tt.inst); got != tt.want {
 				t.Errorf("atSource(%q) = %q, want %q", tt.inst, got, tt.want)
+			}
+			if got, want := sourceLoc(metaByID, tt.inst), strings.TrimPrefix(tt.want, " at "); got != want {
+				t.Errorf("sourceLoc(%q) = %q, want %q", tt.inst, got, want)
 			}
 		})
 	}

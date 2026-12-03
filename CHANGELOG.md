@@ -10,6 +10,7 @@ All notable changes to tinybpf are documented in this file. Format follows [Keep
 ### Changed
 - TinyGo 0.45 is the supported TinyGo, in place of 0.44, as the support policy moves to each new release; it requires Go 1.26 or 1.27 and bundles LLVM 22
 - `bpfCoreTypeExists` declared in package `main` fails the build with a message pointing to `bpf.CoreTypeExists[T]()`: its argument, the address of a value, does not tell tinybpf the value's type
+- A Go construct that BPF programs can't have, such as a Go map, `append`, `defer`, a string comparison or conversion, `println`, a channel, or an interface, fails the build with the construct and its Go line, as in "Go maps are not supported in BPF programs (probe.go:20)". The build failed in opt with "use of undefined value '@runtime.hash32'", or in ELF validation with a BTF name error that called itself a tinybpf bug. A use inside a library function is reported at the program's call to it: "strings.HasPrefix is not supported in BPF programs: it needs internal/stringslite.HasPrefix at strings.go:521 (probe.go:22)". A `make` or `new` of a size known only at run time, which produced IR opt rejected, is reported the same way
 - Input that tinybpf ignored or misread now fails the build with a message saying what is wrong:
   - an unknown key in `tinybpf.json`, such as a misspelled one;
   - an unknown optimization profile, which built with the default;

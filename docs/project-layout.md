@@ -76,13 +76,14 @@ internal/
     serialize.go           Serializes AST back to IR text (round-trip safe)
     testdata/              IR fixture files for parser/serializer tests
 
-  transform/               TinyGo IR -> BPF IR rewriting (11 passes)
+  transform/               TinyGo IR -> BPF IR rewriting (12 passes)
     transform.go           Run, which parses the IR, runs the passes, and writes the result
     stages.go              Pass registration and sequencing
     pass_module_rewrite.go BPF target retarget and attribute stripping
     pass_atomics.go        Atomics: system scope, loads and stores lowered to volatile, unused adds relaxed (post-opt)
     pass_struct_ops.go     struct_ops maps and the Go functions in them, which become struct_ops programs
     pass_extract_programs.go Program filtering and runtime removal
+    pass_unsupported.go    Go constructs BPF programs can't have, such as maps and defer, reported at their Go lines
     pass_panics.go         Panic paths: kept as calls opt can't delete, then ended with a return of 0 after opt
     pass_force_inline.go   Inlining of functions a BPF call can't express (aggregate return or parameter, >5 parameters)
     pass_replace_alloc.go  malloc -> alloca + memset rewrite
