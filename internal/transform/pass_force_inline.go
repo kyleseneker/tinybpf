@@ -16,12 +16,7 @@ const maxBPFCallArgs = 5
 // five, so this covers a function that returns an aggregate, as a Go function returning a struct or several values
 // does, or that takes one by value, or that has more than five parameters, counting TinyGo's context parameter.
 func forceInlineModule(m *ir.Module) error {
-	noInline := map[string]bool{}
-	for _, ag := range m.AttrGroups {
-		if hasAttr(ag.Body, "noinline") || hasAttr(ag.Body, "optnone") {
-			noInline["#"+ag.ID] = true
-		}
-	}
+	noInline := noInlineAttrRefs(m)
 	var errs []error
 	for _, fn := range m.Functions {
 		if fn.Removed {
@@ -35,7 +30,9 @@ func forceInlineModule(m *ir.Module) error {
 			errs = append(errs, fmt.Errorf("function %s %s, which a BPF call cannot do, and is marked noinline", fn.Name, reason))
 			continue
 		}
-		fn.AddAttribute("alwaysinline")
+		if !hasAttr(fn.Attrs, "alwaysinline") {
+			fn.AddAttribute("alwaysinline")
+		}
 	}
 	return diag.WrapErrors(diag.StageTransform, "force-inline", errs,
 		"remove //go:noinline from the function, or return a pointer instead of a value")

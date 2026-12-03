@@ -10,7 +10,8 @@ The contributor-facing project rules:
 - Use one-line conventional commits (`type(scope): subject`); no body
   paragraphs and no `Co-Authored-By` trailer.
 - Transform passes are split into two error modes. Item-level passes
-  (`replace-alloc`, `rewrite-helpers`, `core`, `map-btf`) are **collect-all**:
+  (`struct-ops`, `panics`, `force-inline`, `replace-alloc`, `rewrite-helpers`,
+  `core`, `map-btf`) are **collect-all**:
   accumulate every problem in one traversal. Structural passes
   (`module-rewrite`, `extract-programs`, `sections`, `finalize`) are
   **fail-fast**.

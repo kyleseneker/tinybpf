@@ -33,6 +33,42 @@ Only a subset of Go is compatible with the BPF sandbox.
 | Floating point | Not supported by BPF instruction set |
 | Unbounded loops | Rejected by verifier |
 
+### Panics and runtime checks
+
+A panic ends the program, which returns 0. That covers an explicit `panic` and
+two checks Go adds itself: an index out of range and a division by zero. So the
+checks stay in the program, and the verifier sees them: an index that Go checks
+against an array's length is in bounds on every path the verifier explores, as
+a C program would have to check by hand.
+
+```go
+var counts [16]uint64
+
+//export count
+func count(ctx unsafe.Pointer) int32 {
+    cpu := bpf.GetSmpProcessorID()
+    counts[cpu]++ // a CPU above 15 ends the program, returning 0
+    return 1
+}
+```
+
+What 0 means depends on the program type: XDP's `XDP_ABORTED`, TC's
+`TC_ACT_OK`, a socket filter dropping the packet, an LSM hook allowing the
+operation. Where that is the wrong answer, check the condition yourself and
+return the value you want. Do the same while the program holds a reference,
+such as a reserved ring buffer record: a panic that ends the program before
+the record is submitted or discarded fails the verifier with "Unreleased
+reference".
+
+Go's nil checks are not kept, as C has none. The verifier still rejects
+dereferencing a pointer it can't prove is not nil, such as a map lookup's
+result, so check those as you would in C; taking a field's address from a
+kernel pointer for `bpf.ProbeReadKernel` does not panic.
+
+A function that can panic is inlined into the programs that call it, since
+only a program can end itself; marking one `//go:noinline` fails the build,
+and so does a function that is not inlined because its address is taken.
+
 ## Program structure
 
 A BPF program needs a map definition, helper calls, and an exported entry point. The `bpf` package, `github.com/kyleseneker/tinybpf/bpf`, provides the helpers, map definitions, and register layouts, as `bpf_helpers.h` and `bpf_tracing.h` do for C:

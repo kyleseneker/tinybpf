@@ -210,7 +210,7 @@ See the [`Request`](https://pkg.go.dev/github.com/kyleseneker/tinybpf#Request) d
 | [CLI Reference](docs/cli-reference.md) | Every command, flag, and default |
 | [Config Reference](docs/config-reference.md) | `tinybpf.json` schema and merge rules |
 | [Troubleshooting](docs/troubleshooting.md) | Setup issues, pipeline errors, verifier debugging |
-| [Architecture](docs/architecture.md) | Pipeline design and the 10-pass IR transformation |
+| [Architecture](docs/architecture.md) | Pipeline design and the 11-pass IR transformation |
 | [Project Layout](docs/project-layout.md) | Package map |
 | [Support Matrix](docs/support-matrix.md) | Tested toolchain versions and platforms |
 

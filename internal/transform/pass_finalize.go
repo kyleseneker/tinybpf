@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/kyleseneker/tinybpf/diag"
 	"github.com/kyleseneker/tinybpf/internal/ir"
 )
 
@@ -20,74 +21,75 @@ var allocaSizeRe = regexp.MustCompile(`alloca \[(\d+) x i8\]`)
 // finalizeModule adds a GPL license if missing and removes unreferenced definitions.
 func finalizeModule(m *ir.Module, w io.Writer) {
 	stripKfuncPrefixModule(m)
-	stripAbortCallsModule(m, w)
 	addLicenseModule(m)
 	cleanupModule(m)
 }
 
-// stripAbortCallsModule removes `call void @abort()` and runtime panic calls from
-// function bodies. TinyGo pairs them with an `unreachable` terminator on panic and
-// bounds-check paths; the terminator alone preserves semantics and is
-// BPF-compatible, but the BPF llc backend rejects `abort`. A diagnostic is
-// emitted when stripping happens so users see their code contains a
-// TinyGo-flagged panic path -- if reachable at runtime the kernel verifier
-// will reject the program with a clearer message. The now-unused
-// declarations are pruned by removeUnreferencedDeclares later.
-func stripAbortCallsModule(m *ir.Module, w io.Writer) {
-	total := 0
-	for _, fn := range m.Functions {
-		if fn.Removed {
-			continue
-		}
-		total += stripAbortFromFunction(fn)
-	}
-	removeAbortDeclare(m)
-	if total > 0 && w != nil {
-		fmt.Fprintf(w, "[transform] stripped %d call(s) from TinyGo panic paths; "+
-			"if reachable at runtime the BPF verifier will reject the program\n", total)
-	}
-}
-
 // PostOptScrub runs the post-opt passes on m: relax atomic adds whose results
-// opt left unused, strip @abort and @llvm.trap calls, then replace unreachable
-// terminators with default returns. It is exported for use by package pipeline
-// after the opt stage.
+// opt left unused, then end each panic path with a return of 0 and replace any
+// other unreachable terminator with a default return. It is exported for use by
+// package pipeline after the opt stage.
 func PostOptScrub(m *ir.Module, w io.Writer) error {
 	relaxUnusedAtomicAddsModule(m)
-	stripAbortCallsModule(m, w)
 	return rewriteUnreachableModule(m, w)
 }
 
-// rewriteUnreachableModule strips @llvm.trap calls and replaces unreachable
-// terminators with a default ret appropriate to the enclosing function's return
-// type. opt re-introduces these on TinyGo panic paths; the BPF llc backend
-// rejects both constructs. A diagnostic is emitted when rewrites occur.
+// rewriteUnreachableModule ends each panic path, a call to panicCallee, with a
+// return of 0 from its program, strips @llvm.trap calls, and replaces any other
+// unreachable terminator with a default ret for the enclosing function's return
+// type; the BPF llc backend rejects all three. It fails if a panic path is left
+// in a subprogram, which opt did not inline into a program: the subprogram
+// could not end the program that called it.
 func rewriteUnreachableModule(m *ir.Module, w io.Writer) error {
-	total := 0
+	metaByID := metadataByID(m)
+	var errs []error
+	total, panics := 0, 0
 	for _, fn := range m.Functions {
 		if fn.Removed {
 			continue
 		}
-		total += rewriteUnreachableInFunction(fn)
+		n, p, first := rewriteUnreachableInFunction(fn)
+		total += n
+		panics += p
+		if p > 0 && fn.Section == ".text" {
+			errs = append(errs, fmt.Errorf("function %s can panic%s, but it is not inlined into a program, so a "+
+				"panic could not end the program", fn.Name, atSource(metaByID, first)))
+		}
 	}
 	removeTrapDeclare(m)
-	if total > 0 && w != nil {
-		fmt.Fprintf(w, "[opt-scrub] rewrote %d TinyGo panic path(s) to return default values; "+
-			"the BPF kernel verifier will reject the program if such a path is reachable at runtime\n", total)
+	removePanicDeclare(m)
+	if len(errs) > 0 {
+		return diag.WrapErrors(diag.StageOpt, "post-opt scrub", errs,
+			"a function whose address is taken, such as a callback, is not inlined; check the condition that panics "+
+				"before the call and return instead")
+	}
+	if panics > 0 && w != nil {
+		fmt.Fprintf(w, "[opt-scrub] %d panic path(s) end their program with a return of 0\n", panics)
+	}
+	if other := total - panics; other > 0 && w != nil {
+		fmt.Fprintf(w, "[opt-scrub] replaced %d unreachable terminator(s) with a default return\n", other)
 	}
 	return nil
 }
 
-// rewriteUnreachableInFunction strips @llvm.trap calls and replaces unreachable
-// instructions with default ret instructions in fn's blocks, returning the count
-// of rewrites performed.
-func rewriteUnreachableInFunction(fn *ir.Function) int {
+// rewriteUnreachableInFunction removes panicCallee and @llvm.trap calls and
+// replaces unreachable instructions with default ret instructions in fn's
+// blocks. It returns the number of rewrites, how many were panic paths, and the
+// first panic call's text.
+func rewriteUnreachableInFunction(fn *ir.Function) (int, int, string) {
 	ir.EnsureBlocks(fn)
-	count := 0
+	count, panics, first := 0, 0, ""
 	retStmt := defaultRetForType(fn.RetType)
 	for _, block := range fn.Blocks {
 		kept := block.Instructions[:0]
 		for _, inst := range block.Instructions {
+			if isPanicCall(inst) {
+				if panics == 0 {
+					first = inst.Raw
+				}
+				panics++
+				continue
+			}
 			if isTrapCall(inst) {
 				count++
 				continue
@@ -102,10 +104,20 @@ func rewriteUnreachableInFunction(fn *ir.Function) int {
 		}
 		block.Instructions = kept
 	}
-	if count > 0 {
+	if count > 0 || panics > 0 {
 		fn.Modified = true
 	}
-	return count
+	return count, panics, first
+}
+
+// removePanicDeclare marks the declaration of panicCallee as removed.
+func removePanicDeclare(m *ir.Module) {
+	for i := range m.Entries {
+		e := &m.Entries[i]
+		if !e.Removed && e.Kind == ir.TopDeclare && e.Declare != nil && e.Declare.Name == panicCallee {
+			e.Removed = true
+		}
+	}
 }
 
 // removeTrapDeclare marks `declare void @llvm.trap()` as removed.
@@ -175,106 +187,6 @@ func defaultRetForType(retType string) string {
 	default:
 		return "ret " + retType + " 0"
 	}
-}
-
-// stripAbortFromFunction removes @abort and runtime panic calls from fn and returns the number removed.
-func stripAbortFromFunction(fn *ir.Function) int {
-	ir.EnsureBlocks(fn)
-	count := 0
-	for _, block := range fn.Blocks {
-		kept := block.Instructions[:0]
-		for i, inst := range block.Instructions {
-			if isAbortCall(inst) || isRuntimePanicCall(block.Instructions, i) {
-				count++
-				continue
-			}
-			kept = append(kept, inst)
-		}
-		block.Instructions = kept
-	}
-	if len(fn.Blocks) == 0 {
-		kept := fn.BodyRaw[:0]
-		for _, line := range fn.BodyRaw {
-			if isAbortCallLine(line) {
-				count++
-				continue
-			}
-			kept = append(kept, line)
-		}
-		fn.BodyRaw = kept
-	}
-	if count > 0 {
-		fn.Modified = true
-	}
-	return count
-}
-
-// removeAbortDeclare marks `declare void @abort()` as removed. cleanupModule's
-// unreferenced-declare pass would normally catch it; doing it here guarantees
-// removal even if a parser edge case leaves a stray reference.
-func removeAbortDeclare(m *ir.Module) {
-	for i := range m.Entries {
-		e := &m.Entries[i]
-		if e.Removed || e.Kind != ir.TopDeclare || e.Declare == nil {
-			continue
-		}
-		if e.Declare.Name == "abort" {
-			e.Removed = true
-		}
-	}
-}
-
-// isRuntimePanicCall reports whether insts[i] is a runtime call followed by `unreachable` (a panic path).
-func isRuntimePanicCall(insts []*ir.Instruction, i int) bool {
-	inst := insts[i]
-	if inst.Kind != ir.InstCall || inst.Call == nil {
-		return false
-	}
-	callee := strings.TrimPrefix(inst.Call.Callee, "@")
-	callee = strings.Trim(callee, `"`)
-	if !strings.HasPrefix(callee, "runtime.") {
-		return false
-	}
-	for _, next := range insts[i+1:] {
-		s := strings.TrimSpace(next.Raw)
-		if strings.HasPrefix(s, "#dbg_") || s == "" {
-			continue
-		}
-		return isUnreachable(next)
-	}
-	return false
-}
-
-// isAbortCall reports whether an instruction is `call void @abort()`.
-func isAbortCall(inst *ir.Instruction) bool {
-	if inst.Kind == ir.InstCall && inst.Call != nil && inst.Call.Callee == "@abort" {
-		return true
-	}
-	return isAbortCallLine(inst.Raw)
-}
-
-// isAbortCallLine reports whether a raw IR line is a direct call to @abort.
-// Matches `call void @abort()` with optional leading whitespace, tail/musttail
-// prefixes, and trailing attributes or debug metadata.
-func isAbortCallLine(line string) bool {
-	s := strings.TrimSpace(line)
-	// Strip optional tail/notail/musttail prefix.
-	for _, pfx := range []string{"tail ", "notail ", "musttail "} {
-		if strings.HasPrefix(s, pfx) {
-			s = s[len(pfx):]
-			break
-		}
-	}
-	if !strings.HasPrefix(s, "call ") {
-		return false
-	}
-	rest := strings.TrimSpace(s[len("call "):])
-	if !strings.HasPrefix(rest, "void ") {
-		return false
-	}
-	rest = strings.TrimSpace(rest[len("void "):])
-	// Match `@abort(` — stop before attributes / debug info.
-	return strings.HasPrefix(rest, "@abort(")
 }
 
 // kernelKfuncName translates a Go kfunc symbol like `main.bpfKfuncBpfTaskFromPid`
