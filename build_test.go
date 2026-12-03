@@ -67,7 +67,17 @@ func TestBuildTinyGoFailureHint(t *testing.T) {
 		{
 			name:   "compile error",
 			stderr: "bpf/main.go:3:2: undefined: x",
-			want:   "tinygo build -gc=none -scheduler=none -panic=trap -opt=0 ./bpf",
+			want:   "fix the Go errors above; tinybpf compiles the package with: tinygo build -gc=none -scheduler=none -panic=trap -opt=0 ./bpf",
+		},
+		{
+			name:   "goroutine",
+			stderr: "bpf/probe.go:19:2: attempted to start a goroutine without a scheduler",
+			want:   "a BPF program has no scheduler, so it cannot start a goroutine",
+		},
+		{
+			name:   "TinyGo failed without a Go error",
+			stderr: "error: could not find wasm-opt",
+			want:   "ensure TinyGo is installed and the package compiles with: tinygo build -gc=none -scheduler=none -panic=trap -opt=0 ./bpf",
 		},
 	}
 	for _, tt := range tests {

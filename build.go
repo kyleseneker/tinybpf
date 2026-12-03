@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 
@@ -156,12 +157,21 @@ func compileTinyGo(ctx context.Context, req Request, tinygo, pkg, workDir string
 
 // tinygoCompileHint picks a user-facing hint for a failed TinyGo compile.
 func tinygoCompileHint(stderr, pkg string) string {
-	if strings.Contains(stderr, "requires go version") {
+	build := "tinygo build " + strings.Join(tinygoFlags, " ") + " " + pkg
+	switch {
+	case strings.Contains(stderr, "requires go version"):
 		return "this TinyGo release does not support the Go toolchain on PATH; " +
 			"upgrade TinyGo or put a supported Go first on PATH (see docs/support-matrix.md)"
+	case strings.Contains(stderr, "goroutine without a scheduler"):
+		return "a BPF program has no scheduler, so it cannot start a goroutine"
+	case reGoError.MatchString(stderr):
+		return "fix the Go errors above; tinybpf compiles the package with: " + build
 	}
-	return "ensure TinyGo is installed and the package compiles with: tinygo build " + strings.Join(tinygoFlags, " ") + " " + pkg
+	return "ensure TinyGo is installed and the package compiles with: " + build
 }
+
+// reGoError matches an error that TinyGo reports at a Go source position, such as "bpf/main.go:3:2: undefined: x".
+var reGoError = regexp.MustCompile(`(?m)^\S+\.go:\d+(:\d+)?: `)
 
 // resolveTinyGo resolves the TinyGo binary and returns the path.
 func resolveTinyGo(override string) (string, error) {

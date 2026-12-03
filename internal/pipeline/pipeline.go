@@ -4,6 +4,7 @@ package pipeline
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -288,12 +289,42 @@ func (rc *runContext) runCodegenAndFinalize() error {
 	}
 
 	llcArgs := buildLLCArgs(rc.cfg.CPU, rc.artifacts.OptimizedLL, rc.artifacts.CodegenObj)
-	if err := runStage(rc.ctx, rc.cfg, diag.StageCodegen, rc.tools.LLC, llcArgs,
-		"ensure llc supports BPF target and input IR is valid"); err != nil {
+	if err := runStage(rc.ctx, rc.cfg, diag.StageCodegen, rc.tools.LLC, llcArgs, ""); err != nil {
+		var derr *diag.Error
+		if errors.As(err, &derr) {
+			derr.Hint = llcHint(derr.Stderr)
+		}
 		return err
 	}
 	return rc.finalizeOutput()
 }
+
+// llcHint returns the hint for an llc failure with stderr: what the program used that BPF lacks, which llc reports at
+// its Go line, or a general hint.
+func llcHint(stderr string) string {
+	switch {
+	case strings.Contains(stderr, "unsupported signed division"):
+		return "BPF CPU v3 has no signed division or remainder: divide unsigned values, or build with --cpu v4, " +
+			"which needs Linux 6.6 or later"
+	case reSoftFloat.MatchString(stderr):
+		return "BPF has no floating point: use integer arithmetic, such as values scaled by a power of ten"
+	case reMemCall.MatchString(stderr):
+		return "BPF cannot call memmove or memcpy, and llc expands a copy into loads and stores only when its length " +
+			"is a constant and small: copy a constant number of bytes, or copy in a bounded loop"
+	case strings.Contains(stderr, "BPF stack limit is exceeded"):
+		return "a BPF program's stack is 512 bytes: move large variables into a per-CPU array map, and use them " +
+			"through the pointer bpf.MapLookupElem returns"
+	}
+	return "ensure llc supports the BPF target and the IR is valid"
+}
+
+// reSoftFloat matches llc's error for a call to a compiler-rt floating point routine, such as __muldf3 or
+// __floatundidf, which a float operation becomes on a target without floating point.
+var reSoftFloat = regexp.MustCompile(`built-in function '__(?:float\w*|fix\w*|\w*[dst]f\d?)'`)
+
+// reMemCall matches llc's error for a call to memmove, memcpy, or memset, which a copy or zeroing of a length that is
+// not a small constant becomes.
+var reMemCall = regexp.MustCompile(`built-in function 'mem(?:move|cpy|set)'`)
 
 // finalizeOutput copies the codegen object to the output path and optionally injects BTF.
 func (rc *runContext) finalizeOutput() error {

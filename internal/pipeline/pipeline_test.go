@@ -801,6 +801,51 @@ func TestStripHostPaths(t *testing.T) {
 	})
 }
 
+func TestLLCHint(t *testing.T) {
+	tests := []struct {
+		name, stderr, want string
+	}{
+		{
+			"signed division",
+			"error: probe.go:20:17: in function prog i32 (ptr): unsupported signed division, please convert to unsigned div/mod.",
+			"BPF CPU v3 has no signed division or remainder",
+		},
+		{
+			"floating point",
+			"error: probe.go:18:33: in function prog i32 (ptr): A call to built-in function '__muldf3' is not supported.",
+			"BPF has no floating point",
+		},
+		{
+			"conversion to floating point",
+			"error: probe.go:18:14: in function prog i32 (ptr): A call to built-in function '__floatundidf' is not supported.",
+			"BPF has no floating point",
+		},
+		{
+			"memmove",
+			"error: probe.go:27:6: in function prog i32 (ptr): A call to built-in function 'memmove' is not supported.",
+			"BPF cannot call memmove or memcpy",
+		},
+		{
+			"integer division routine is not floating point",
+			"error: probe.go:5:1: in function prog i32 (ptr): A call to built-in function '__udivti3' is not supported.",
+			"ensure llc supports the BPF target and the IR is valid",
+		},
+		{
+			"stack limit",
+			"error: probe.go:19:6: in function prog i32 (ptr): Looks like the BPF stack limit is exceeded. Please move large on stack variables into BPF per-cpu array map.",
+			"a BPF program's stack is 512 bytes",
+		},
+		{"other", "error: something else", "ensure llc supports the BPF target and the IR is valid"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := llcHint(tt.stderr); !strings.HasPrefix(got, tt.want) {
+				t.Errorf("llcHint(%q) = %q, want it to start with %q", tt.stderr, got, tt.want)
+			}
+		})
+	}
+}
+
 func TestBuildLLCArgs(t *testing.T) {
 	tests := []struct {
 		name   string
