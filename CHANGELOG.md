@@ -9,8 +9,23 @@ All notable changes to tinybpf are documented in this file. Format follows [Keep
 
 ### Changed
 - `bpfCoreTypeExists` declared in package `main` fails the build with a message pointing to `bpf.CoreTypeExists[T]()`: its argument, the address of a value, does not tell tinybpf the value's type
+- Input that tinybpf ignored or misread now fails the build with a message saying what is wrong:
+  - an unknown key in `tinybpf.json`, such as a misspelled one;
+  - an unknown optimization profile, which built with the default;
+  - a section that isn't a BPF program type's, such as `tracepiont/...`, with the nearest type's suggested;
+  - a `struct_ops/`, `struct_ops.s/`, or `iter.s/` section: a struct_ops program's section comes from its `bpf.StructOps` variable, and sleepable struct_ops and iterator programs are not supported;
+  - a program without a section, which was put in a section named after it and failed in llc with "symbol is already defined";
+  - a section for a name that isn't a function of the package, which was ignored;
+  - a variable in a section loaders don't read variables from, such as `.bss.<name>`, which cilium/ebpf does not read;
+  - an extern variable (`//go:extern`), which was put in `.data` and left undefined, so the object could not load
 
 ### Fixed
+- A variable in a `.data.<name>` or `.rodata.<name>` section failed ELF validation with "VAR has name ..., tinybpf bug": it kept its `main.` prefix, and opt split it or folded it into a constant. It is now exported as `.data` variables are, so the loader can set it, and in `.rodata.<name>` it is read-only once loaded, as C's `const volatile` options are
+- Setting `toolchain.llvm_dir` failed every build: tinybpf looked in that directory for `pahole`, which is not an LLVM tool
+- `--dump-ir` wrote nothing: without `--tmpdir` the snapshots were deleted with the intermediates, and a cached transform wrote none. It now keeps the intermediates, prints their path, and runs the transform
+- A relative `--tmpdir` broke the IR, so opt failed: tinybpf replaced each occurrence of the directory's name, such as each `t` for `--tmpdir t`, rather than only its path
+- A build with several programs in `tinybpf.json` rarely hit the transform cache, as the programs were listed in random order
+- A program name that isn't a function of the package listed every function in the module, runtime ones included, with a hint about TinyGo's flags; it now lists the package's exported functions
 - A program with a value that TinyGo allocates under a number rather than a name, such as the temporary of a large array copy or an interface conversion, failed in opt with "instruction expected to be numbered": tinybpf moved the allocation to the top of the function under that number, ahead of values numbered before it. The allocation now gets a name of its own
 - `bpfCoreFieldExists` given anything but the address of a field read through a typed `bpfCore` pointer was relocated against a guess: the field at the same byte offset in any `bpfCore` struct, or the first field of the only one. It now fails the build with an example of the form it needs
 - Every function's BTF signature was shifted by one: a program returned its context pointer and took no arguments, and a function taking two arguments took one. TinyGo's debug information lists a function's parameter types without its return type, which LLVM reads first. tinybpf now adds the return type, and names a program's BTF function after the program rather than after its Go function (`prog`, not `main_prog`), as clang does, so tools that find a BPF function by its BTF name, such as freplace programs, find it
