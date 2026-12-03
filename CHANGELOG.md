@@ -5,6 +5,7 @@ All notable changes to tinybpf are documented in this file. Format follows [Keep
 ## [Unreleased]
 
 ### Fixed
+- A field of a struct a kernel struct embeds by value, such as `sk.__sk_common.skc_dport`, was read at the wrong offset when the inner struct was declared as an anonymous struct: only the access to the outer field was relocated, so the inner field was read at its offset in the Go struct rather than the kernel's. Declared as a `bpfCore` struct, it failed the build with "unsupported IR type". Accesses through a struct nested in a `bpfCore` struct are now relocated through each struct, as clang does for C, and one that cannot be relocated fails the build
 - A `panic`, and the checks Go adds for an index out of range and a division by zero, were deleted along with the condition that led to them: `if x > lim { panic(...) }` compiled as if the check were absent. TinyGo ends a panic path with `unreachable`, which LLVM's optimizer treats as impossible, and tinybpf removed the call before it. A panic now ends the program, which returns 0, so the checks stay and the verifier sees them, as it would a C program's own checks. A function that can panic is inlined into the programs that call it; one marked `//go:noinline` fails the build. Go's nil checks are still left out, as C has none: the verifier rejects dereferencing a pointer it can't prove is not nil
 
 ## [0.9.0] - 2026-11-29

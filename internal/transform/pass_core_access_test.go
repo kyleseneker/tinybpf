@@ -25,12 +25,20 @@ func TestExtractDBG(t *testing.T) {
 }
 
 func TestRewriteCoreGEPInst(t *testing.T) {
+	gep := func() *ir.Instruction {
+		return &ir.Instruction{
+			Kind:    ir.InstGEP,
+			SSAName: "%0",
+			GEP:     &ir.GEPInst{BaseType: "%main.bpfCoreTaskStruct", Base: "%p", Indices: []string{"i32 0", "i32 2"}},
+			Raw:     "  %0 = getelementptr %main.bpfCoreTaskStruct, ptr %p, i32 0, i32 2",
+		}
+	}
 	tests := []struct {
-		name      string
-		inst      *ir.Instruction
-		coreTypes map[string]bool
-		wantOk    bool
-		wantErr   string
+		name     string
+		inst     *ir.Instruction
+		accesses map[string]int
+		wantOk   bool
+		wantErr  string
 	}{
 		{
 			name: "unparsed GEP on bpfCore type returns error",
@@ -38,43 +46,19 @@ func TestRewriteCoreGEPInst(t *testing.T) {
 				Kind: ir.InstOther,
 				Raw:  "  %0 = getelementptr %main.bpfCoreTaskStruct, ptr %p, i32 0",
 			},
-			coreTypes: map[string]bool{"%main.bpfCoreTaskStruct": true},
-			wantErr:   "does not match expected GEP pattern",
+			wantErr: "does not match expected GEP pattern",
 		},
-		{
-			name: "GEP with too few indices returns error",
-			inst: &ir.Instruction{
-				Kind: ir.InstGEP,
-				GEP: &ir.GEPInst{
-					BaseType: "%main.bpfCoreTaskStruct",
-					Base:     "%p",
-					Indices:  []string{"i32 0"},
-				},
-				Raw: "  %0 = getelementptr %main.bpfCoreTaskStruct, ptr %p, i32 0",
-			},
-			coreTypes: map[string]bool{"%main.bpfCoreTaskStruct": true},
-			wantErr:   "too few indices",
-		},
-		{
-			name: "non-bpfCore GEP is skipped",
-			inst: &ir.Instruction{
-				Kind: ir.InstGEP,
-				GEP:  &ir.GEPInst{BaseType: "%main.otherType", Base: "%p", Indices: []string{"i32 0", "i32 1"}},
-				Raw:  "  %0 = getelementptr %main.otherType, ptr %p, i32 0, i32 1",
-			},
-			coreTypes: map[string]bool{"%main.bpfCoreTaskStruct": true},
-		},
+		{name: "CO-RE access is rewritten", inst: gep(), accesses: map[string]int{"%0": 7}, wantOk: true},
+		{name: "access that failed is skipped", inst: gep(), accesses: map[string]int{"%0": -1}},
+		{name: "other GEP is skipped", inst: gep()},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			fn := &ir.Function{Name: "f"}
-			ok, err := rewriteCoreGEPInst(tt.inst, fn, nil, &coreAccessContext{coreTypes: tt.coreTypes})
+			ok, err := rewriteCoreGEPInst(tt.inst, fn, tt.accesses)
 			if tt.wantErr != "" {
-				if err == nil {
-					t.Fatal("expected error")
-				}
-				if !strings.Contains(err.Error(), tt.wantErr) {
-					t.Errorf("error = %q, want substring %q", err, tt.wantErr)
+				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+					t.Fatalf("err = %v, want it to contain %q", err, tt.wantErr)
 				}
 				return
 			}
@@ -84,9 +68,55 @@ func TestRewriteCoreGEPInst(t *testing.T) {
 			if ok != tt.wantOk {
 				t.Errorf("ok = %v, want %v", ok, tt.wantOk)
 			}
+			if ok {
+				got := ir.SerializeInstruction(tt.inst)
+				want := "call ptr @llvm.preserve.struct.access.index.p0.p0(ptr elementtype(%main.bpfCoreTaskStruct) %p, " +
+					"i32 2, i32 2), !llvm.preserve.access.index !7"
+				if !strings.Contains(got, want) {
+					t.Errorf("rewritten = %q, want it to contain %q", got, want)
+				}
+			}
 		})
 	}
 }
+
+// nestedCoreIR reads a field of a struct nested in a bpfCore struct, sock.__sk_common.skc_dport, and an element of
+// an array field, with the nested struct's IR type and the member's debug type filled in by each test: the typedef
+// !28 for the named bpfCoreSockCommon, or the struct !21 for an anonymous struct.
+const nestedCoreIR = `%main.bpfCoreSock = type { %main.bpfCoreSockCommon, i32 }
+%main.bpfCoreSockCommon = type { i32, i16, [16 x i8] }
+
+define i32 @prog(ptr %ctx) !dbg !10 {
+entry:
+  %1 = load ptr, ptr %ctx, align 8
+    #dbg_value(ptr %1, !11, !DIExpression(), !15)
+  %2 = getelementptr inbounds %main.bpfCoreSock, ptr %1, i32 0, i32 0, !dbg !15
+  %4 = getelementptr inbounds INNER, ptr %2, i32 0, i32 1, !dbg !15
+  %6 = getelementptr inbounds INNER, ptr %2, i32 0, i32 2, !dbg !15
+  %5 = getelementptr inbounds [16 x i8], ptr %6, i32 0, i64 3, !dbg !15
+  ret i32 0
+}
+
+!10 = distinct !DISubprogram(name: "prog", spFlags: DISPFlagDefinition)
+!11 = !DILocalVariable(name: "sk", scope: !10, type: !12)
+!12 = !DIDerivedType(tag: DW_TAG_pointer_type, baseType: !13, size: 64)
+!13 = !DIDerivedType(tag: DW_TAG_typedef, name: "main.bpfCoreSock", baseType: !14)
+!14 = !DICompositeType(tag: DW_TAG_structure_type, size: 224, elements: !16)
+!15 = !DILocation(line: 1, scope: !10)
+!16 = !{!17, !18}
+!17 = !DIDerivedType(tag: DW_TAG_member, name: "__skCommon", baseType: MEMBER, size: 192)
+!18 = !DIDerivedType(tag: DW_TAG_member, name: "SkMark", baseType: !19, size: 32, offset: 192)
+!19 = !DIBasicType(name: "uint32", size: 32, encoding: DW_ATE_unsigned)
+!20 = !DIBasicType(name: "uint16", size: 16, encoding: DW_ATE_unsigned)
+!21 = !DICompositeType(tag: DW_TAG_structure_type, size: 192, elements: !22)
+!22 = !{!23, !24, !25}
+!23 = !DIDerivedType(tag: DW_TAG_member, name: "SkcDaddr", baseType: !19, size: 32)
+!24 = !DIDerivedType(tag: DW_TAG_member, name: "SkcDport", baseType: !20, size: 16, offset: 32)
+!25 = !DIDerivedType(tag: DW_TAG_member, name: "SkcV6Daddr", baseType: !26, size: 128, offset: 48)
+!26 = !DICompositeType(tag: DW_TAG_array_type, baseType: !27, size: 128, elements: !{})
+!27 = !DIBasicType(name: "uint8", size: 8, encoding: DW_ATE_unsigned)
+!28 = !DIDerivedType(tag: DW_TAG_typedef, name: "main.bpfCoreSockCommon", baseType: !21)
+`
 
 func TestRewriteCoreAccessModule(t *testing.T) {
 	tests := []struct {
@@ -164,6 +194,25 @@ entry:
 				`%0 = getelementptr inbounds %runtime._defer, ptr %ctx, i32 0, i32 1`,
 			},
 		},
+		{
+			name: "field of a named bpfCore struct nested in another",
+			src:  strings.NewReplacer("INNER", "%main.bpfCoreSockCommon", "MEMBER", "!28").Replace(nestedCoreIR),
+			want: []string{
+				`%2 = call ptr @llvm.preserve.struct.access.index.p0.p0(ptr elementtype(%main.bpfCoreSock) %1, i32 0, i32 0), !dbg !15, !llvm.preserve.access.index !14`,
+				`%4 = call ptr @llvm.preserve.struct.access.index.p0.p0(ptr elementtype(%main.bpfCoreSockCommon) %2, i32 1, i32 1), !dbg !15, !llvm.preserve.access.index !21`,
+			},
+			// An array element's offset within a relocated field stays a GEP.
+			absent: []string{"preserve.array"},
+		},
+		{
+			name: "field of an anonymous struct nested in a bpfCore struct",
+			src:  strings.NewReplacer("INNER", "{ i32, i16, [16 x i8] }", "MEMBER", "!21").Replace(nestedCoreIR),
+			want: []string{
+				`%2 = call ptr @llvm.preserve.struct.access.index.p0.p0(ptr elementtype(%main.bpfCoreSock) %1, i32 0, i32 0), !dbg !15, !llvm.preserve.access.index !14`,
+				`%4 = call ptr @llvm.preserve.struct.access.index.p0.p0(ptr elementtype({ i32, i16, [16 x i8] }) %2, i32 1, i32 1), !dbg !15, !llvm.preserve.access.index !21`,
+				`%5 = getelementptr inbounds [16 x i8], ptr %6, i32 0, i64 3`,
+			},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -184,6 +233,40 @@ entry:
 				if strings.Contains(out, absent) {
 					t.Errorf("unexpected %q in:\n%s", absent, out)
 				}
+			}
+		})
+	}
+}
+
+func TestRewriteCoreAccessModuleErrors(t *testing.T) {
+	tests := []struct {
+		name    string
+		src     string
+		wantErr string
+	}{
+		{
+			name: "pointer arithmetic on a bpfCore struct",
+			src: strings.NewReplacer("INNER", "%main.bpfCoreSockCommon", "MEMBER", "!28",
+				"%main.bpfCoreSock, ptr %1, i32 0, i32 0", "%main.bpfCoreSock, ptr %1, i64 1").Replace(nestedCoreIR),
+			wantErr: "is not a single field access",
+		},
+		{
+			name: "nested struct whose debug type has another layout",
+			src: strings.NewReplacer("INNER", "{ i32, i32, [16 x i8] }", "MEMBER", "!21",
+				"%main.bpfCoreSockCommon = type { i32, i16, [16 x i8] }", "%main.bpfCoreSockCommon = type { i32, i32, [12 x i8] }",
+			).Replace(nestedCoreIR),
+			wantErr: "has no debug type of the same layout, so it cannot be relocated",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m, err := ir.Parse(tt.src)
+			if err != nil {
+				t.Fatal(err)
+			}
+			err = rewriteCoreAccessModule(m)
+			if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+				t.Fatalf("err = %v, want it to contain %q", err, tt.wantErr)
 			}
 		})
 	}

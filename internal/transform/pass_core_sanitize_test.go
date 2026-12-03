@@ -35,16 +35,43 @@ func TestCamelToSnake(t *testing.T) {
 }
 
 func TestSanitizeCoreFieldNamesModule(t *testing.T) {
-	m, err := ir.Parse(coreTypedefIR)
-	if err != nil {
-		t.Fatal(err)
+	nestedNames := []string{`name: "sock"`, `name: "__sk_common"`, `name: "sk_mark"`, `name: "skc_daddr"`,
+		`name: "skc_dport"`, `name: "skc_v6_daddr"`}
+	tests := []struct {
+		name string
+		src  string
+		want []string
+	}{
+		{
+			name: "bpfCore struct, other struct unchanged",
+			src:  coreTypedefIR,
+			want: []string{`name: "task_struct"`, `name: "pid"`, `name: "tgid"`, `name: "real_parent"`, `name: "main.otherStruct"`},
+		},
+		{
+			name: "named bpfCore struct nested in another",
+			src:  strings.NewReplacer("INNER", "%main.bpfCoreSockCommon", "MEMBER", "!28").Replace(nestedCoreIR),
+			want: append([]string{`name: "sock_common"`}, nestedNames...),
+		},
+		{
+			name: "anonymous struct nested in a bpfCore struct",
+			src:  strings.NewReplacer("INNER", "{ i32, i16, [16 x i8] }", "MEMBER", "!21").Replace(nestedCoreIR),
+			want: nestedNames,
+		},
 	}
-	findCoreTypeMetaFromAST(m)
-	sanitizeCoreFieldNamesModule(m)
-	out := ir.Serialize(m)
-	for _, want := range []string{`name: "task_struct"`, `name: "pid"`, `name: "tgid"`, `name: "real_parent"`, `name: "main.otherStruct"`} {
-		if !strings.Contains(out, want) {
-			t.Errorf("missing %s in:\n%s", want, out)
-		}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m, err := ir.Parse(tt.src)
+			if err != nil {
+				t.Fatal(err)
+			}
+			findCoreTypeMetaFromAST(m)
+			sanitizeCoreFieldNamesModule(m)
+			out := ir.Serialize(m)
+			for _, want := range tt.want {
+				if !strings.Contains(out, want) {
+					t.Errorf("missing %s in:\n%s", want, out)
+				}
+			}
+		})
 	}
 }

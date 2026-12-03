@@ -197,6 +197,22 @@ var ppid int32
 bpf.ProbeReadKernel(unsafe.Pointer(&ppid), 4, unsafe.Pointer(&parent.Tgid))
 ```
 
+A struct the kernel embeds by value, such as `struct sock`'s `__sk_common`, is a field of struct type. Declare it as a `bpfCore` struct named after the kernel's, or as an anonymous struct, and read through it as in C (`sk->__sk_common.skc_dport`); the access is relocated through both structs:
+
+```go
+type bpfCoreSockCommon struct {
+    SkcDaddr uint32
+    SkcDport uint16
+}
+
+type bpfCoreSock struct {
+    __skCommon bpfCoreSockCommon
+}
+
+var dport uint16
+bpf.ProbeReadKernel(unsafe.Pointer(&dport), 2, unsafe.Pointer(&sk.__skCommon.SkcDport))
+```
+
 Do not copy the whole struct with one read (`bpf.ProbeReadKernel(&local, size, task)`): the stub's layout is not the kernel's, so the copy contains the wrong bytes. `tinybpf` emits `llvm.preserve.struct.access.index` intrinsics for each `bpfCore` field access and fails the build when an access has no type information to relocate against.
 
 ### Field naming convention

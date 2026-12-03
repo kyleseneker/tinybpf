@@ -222,6 +222,40 @@ func TestIRTypeSize(t *testing.T) {
 	}
 }
 
+func TestIRLayout(t *testing.T) {
+	layout := irLayout{named: map[string][]string{
+		"%main.inner": {"i32", "i16", "[16 x i8]"},
+		"%main.outer": {"%main.inner", "i64"},
+	}}
+	tests := []struct {
+		name      string
+		typ       string
+		wantSize  int
+		wantAlign int
+		wantErr   bool
+	}{
+		{"named struct", "%main.inner", 24, 4, false},
+		{"named struct holding a named struct", "%main.outer", 32, 8, false},
+		{"literal struct holding a named struct", "{ i8, %main.inner }", 28, 4, false},
+		{"array of a named struct", "[2 x %main.inner]", 48, 4, false},
+		{"unknown named type", "%main.missing", 0, 1, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			size, err := layout.size(tt.typ)
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("size(%q) error = %v, wantErr %v", tt.typ, err, tt.wantErr)
+			}
+			if size != tt.wantSize {
+				t.Errorf("size(%q) = %d, want %d", tt.typ, size, tt.wantSize)
+			}
+			if align := layout.align(tt.typ); align != tt.wantAlign {
+				t.Errorf("align(%q) = %d, want %d", tt.typ, align, tt.wantAlign)
+			}
+		})
+	}
+}
+
 func TestIRTypeAlign(t *testing.T) {
 	tests := []struct {
 		name string

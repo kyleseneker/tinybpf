@@ -93,8 +93,45 @@ func fallbackTotalSize(offsets []int) int {
 	return offsets[last] + fallbackSegmentSize(offsets, last)
 }
 
-// irTypeSize returns the size in bytes of an LLVM IR type.
-func irTypeSize(t string) (int, error) {
+// irLayout lays out LLVM IR types under the BPF datalayout (e-m:e-p:64:64-i64:64-i128:128-n32:64-S128), resolving
+// named struct types, such as a bpfCore struct's field of another bpfCore struct, through the module's type
+// definitions.
+type irLayout struct {
+	named map[string][]string // named struct type -> its field types
+}
+
+// newIRLayout returns an irLayout for m's named struct types.
+func newIRLayout(m *ir.Module) irLayout {
+	named := make(map[string][]string, len(m.TypeDefs))
+	for _, td := range m.TypeDefs {
+		if len(td.Fields) > 0 {
+			named[td.Name] = td.Fields
+		}
+	}
+	return irLayout{named: named}
+}
+
+// structFields returns the field types of t if it is a literal or named struct type.
+func (l irLayout) structFields(t string) ([]string, bool) {
+	t = strings.TrimSpace(t)
+	if strings.HasPrefix(t, "{") && strings.HasSuffix(t, "}") {
+		return splitAggregate(t[1 : len(t)-1]), true
+	}
+	fields, ok := l.named[t]
+	return fields, ok
+}
+
+// irTypeSize returns the size in bytes of an LLVM IR type without named struct types.
+func irTypeSize(t string) (int, error) { return irLayout{}.size(t) }
+
+// irTypeAlign returns the alignment in bytes of an LLVM IR type without named struct types.
+func irTypeAlign(t string) int { return irLayout{}.align(t) }
+
+// alignedFieldOffsets returns the byte offsets of struct fields without named struct types.
+func alignedFieldOffsets(fields []string) ([]int, error) { return irLayout{}.fieldOffsets(fields) }
+
+// size returns the size in bytes of an LLVM IR type.
+func (l irLayout) size(t string) (int, error) {
 	t = strings.TrimSpace(t)
 	switch t {
 	case "i1", "i8":
@@ -106,19 +143,17 @@ func irTypeSize(t string) (int, error) {
 	case "i64", "double", "ptr":
 		return 8, nil
 	}
-	if strings.HasPrefix(t, "{") && strings.HasSuffix(t, "}") {
-		// A literal struct, such as TinyGo's { ptr, ptr } for a function value: its fields laid out with their
-		// alignments, and padded to a multiple of the largest.
-		fields := splitAggregate(t[1 : len(t)-1])
-		offsets, err := alignedFieldOffsets(fields)
+	if fields, ok := l.structFields(t); ok {
+		// A struct: its fields laid out with their alignments, and padded to a multiple of the largest.
+		offsets, err := l.fieldOffsets(fields)
 		if err != nil || len(fields) == 0 {
 			return 0, err
 		}
-		last, err := irTypeSize(fields[len(fields)-1])
+		last, err := l.size(fields[len(fields)-1])
 		if err != nil {
 			return 0, err
 		}
-		align := irTypeAlign(t)
+		align := l.align(t)
 		return (offsets[len(fields)-1] + last + align - 1) / align * align, nil
 	}
 	if strings.HasPrefix(t, "[") {
@@ -132,7 +167,7 @@ func irTypeSize(t string) (int, error) {
 		if err != nil {
 			return 0, fmt.Errorf("unsupported array count in %s: %w", t, err)
 		}
-		elemSize, err := irTypeSize(parts[1])
+		elemSize, err := l.size(parts[1])
 		if err != nil {
 			return 0, err
 		}
@@ -141,9 +176,8 @@ func irTypeSize(t string) (int, error) {
 	return 0, fmt.Errorf("unsupported IR type: %s", t)
 }
 
-// irTypeAlign returns the natural ABI alignment in bytes for an LLVM IR type
-// under the BPF datalayout (e-m:e-p:64:64-i64:64-i128:128-n32:64-S128).
-func irTypeAlign(t string) int {
+// align returns the natural ABI alignment in bytes for an LLVM IR type.
+func (l irLayout) align(t string) int {
 	t = strings.TrimSpace(t)
 	switch t {
 	case "i1", "i8":
@@ -155,10 +189,10 @@ func irTypeAlign(t string) int {
 	case "i64", "double", "ptr":
 		return 8
 	}
-	if strings.HasPrefix(t, "{") && strings.HasSuffix(t, "}") {
+	if fields, ok := l.structFields(t); ok {
 		align := 1
-		for _, f := range splitAggregate(t[1 : len(t)-1]) {
-			align = max(align, irTypeAlign(f))
+		for _, f := range fields {
+			align = max(align, l.align(f))
 		}
 		return align
 	}
@@ -167,23 +201,22 @@ func irTypeAlign(t string) int {
 		inner = strings.TrimSuffix(inner, "]")
 		parts := strings.SplitN(inner, " x ", 2)
 		if len(parts) == 2 {
-			return irTypeAlign(parts[1])
+			return l.align(parts[1])
 		}
 	}
 	return 1
 }
 
-// alignedFieldOffsets computes byte offsets for struct fields respecting natural
-// alignment, matching the BPF datalayout.
-func alignedFieldOffsets(fields []string) ([]int, error) {
+// fieldOffsets computes byte offsets for struct fields respecting natural alignment.
+func (l irLayout) fieldOffsets(fields []string) ([]int, error) {
 	offsets := make([]int, len(fields))
 	off := 0
 	for i, f := range fields {
-		size, err := irTypeSize(f)
+		size, err := l.size(f)
 		if err != nil {
 			return nil, err
 		}
-		align := irTypeAlign(f)
+		align := l.align(f)
 		if align > 1 {
 			off = (off + align - 1) &^ (align - 1)
 		}
@@ -326,12 +359,13 @@ func buildCoreExistsCtxFromAST(m *ir.Module) (*coreExistsContext, error) {
 func discoverCorefieldLayouts(m *ir.Module, coreTypes map[string]bool) (map[string]fieldLayout, error) {
 	if len(coreTypes) > 0 {
 		typeMeta := findCoreTypeMetaFromAST(m)
+		layout := newIRLayout(m)
 		layouts := make(map[string]fieldLayout, len(coreTypes))
 		for _, td := range m.TypeDefs {
 			if !coreTypes[td.Name] {
 				continue
 			}
-			offsets, err := alignedFieldOffsets(td.Fields)
+			offsets, err := layout.fieldOffsets(td.Fields)
 			if err != nil {
 				return nil, fmt.Errorf("type %s: %w", td.Name, err)
 			}

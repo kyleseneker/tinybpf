@@ -37,9 +37,12 @@ func kernelTypeName(name string) string {
 	return camelToSnake(name)
 }
 
-// sanitizeCoreFieldNamesModule renames bpfCore struct types and their members to kernel-style snake_case.
+// sanitizeCoreFieldNamesModule renames bpfCore struct types and their members to kernel-style snake_case, and the
+// members of the structs nested in them by value, such as an anonymous struct field, which CO-RE relocations reach
+// through the same accesses.
 func sanitizeCoreFieldNamesModule(m *ir.Module) {
 	byID := metadataByID(m)
+	visited := make(map[int]bool)
 	for _, mn := range m.MetadataNodes {
 		name := mn.Fields["name"]
 		if mn.Kind != "DICompositeType" || mn.Fields["tag"] != "DW_TAG_structure_type" ||
@@ -47,10 +50,32 @@ func sanitizeCoreFieldNamesModule(m *ir.Module) {
 			continue
 		}
 		mn.SetString("name", kernelTypeName(name))
-		for _, id := range resolveMetaRefsFromAST(mn.Fields["elements"], byID) {
-			if member := byID[id]; member != nil && member.Fields["tag"] == "DW_TAG_member" {
-				member.SetString("name", camelToSnake(member.Fields["name"]))
-			}
+		sanitizeMemberNames(mn, byID, visited)
+	}
+}
+
+// sanitizeMemberNames renames comp's members to snake_case, then those of each struct or union a member holds by
+// value, directly or as an array's elements. A nested bpfCore struct is renamed when the loop reaches it.
+func sanitizeMemberNames(comp *ir.MetadataNode, byID map[int]*ir.MetadataNode, visited map[int]bool) {
+	if visited[comp.ID] {
+		return
+	}
+	visited[comp.ID] = true
+	for _, id := range resolveMetaRefsFromAST(comp.Fields["elements"], byID) {
+		member := byID[id]
+		if member == nil || member.Fields["tag"] != "DW_TAG_member" {
+			continue
+		}
+		member.SetString("name", camelToSnake(member.Fields["name"]))
+		t := resolveTypedefs(byID[parseMetaID(member.Fields["baseType"])], byID)
+		for t != nil && t.Kind == "DICompositeType" && t.Fields["tag"] == "DW_TAG_array_type" {
+			t = resolveTypedefs(byID[parseMetaID(t.Fields["baseType"])], byID)
+		}
+		if t == nil || t.Kind != "DICompositeType" || strings.Contains(t.Fields["name"], "bpfCore") {
+			continue
+		}
+		if tag := t.Fields["tag"]; tag == "DW_TAG_structure_type" || tag == "DW_TAG_union_type" {
+			sanitizeMemberNames(t, byID, visited)
 		}
 	}
 }
