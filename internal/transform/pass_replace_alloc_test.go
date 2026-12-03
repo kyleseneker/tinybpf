@@ -94,6 +94,15 @@ func TestReplaceAllocMultiError(t *testing.T) {
 			wantErrs:  2,
 			wantError: true,
 		},
+		{
+			name: "size known only at run time",
+			bodyRaw: []string{
+				"entry:",
+				"  %buf = call align 1 ptr @runtime.alloc(i64 %n, ptr null, ptr undef)",
+			},
+			wantErrs:  1,
+			wantError: true,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

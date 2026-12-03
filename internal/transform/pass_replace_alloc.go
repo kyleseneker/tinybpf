@@ -88,7 +88,8 @@ func tryParseAllocSite(inst *ir.Instruction, bi, ii int) (*allocSite, error) {
 	}
 	firstArg := firstCommaArg(inst.Call.Args)
 	parts := strings.Fields(firstArg)
-	if len(parts) < 2 || parts[0] != "i64" || inst.SSAName == "" {
+	// An alloca's size is a constant; the unsupported pass reports an allocation of a size known only at run time.
+	if len(parts) < 2 || parts[0] != "i64" || !isDecimal(parts[1]) || inst.SSAName == "" {
 		return nil, allocErr()
 	}
 	align := defaultAllocAlign
