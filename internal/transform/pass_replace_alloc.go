@@ -98,32 +98,53 @@ func tryParseAllocSite(inst *ir.Instruction, bi, ii int) (*allocSite, error) {
 	return &allocSite{blockIdx: bi, instIdx: ii, varName: inst.SSAName, size: parts[1], align: align}, nil
 }
 
-// applyAllocReplacements rewrites alloc call sites to memset calls and inserts
-// alloca instructions at the top of the entry block, with the alignment each
-// call gives its result.
+// applyAllocReplacements replaces each alloc call with an alloca at the top of the entry block, with the alignment
+// the call gives its result, which a memset zeroes where the call was. The alloca gets a new name, and a zero-offset
+// GEP of it defines the call's own name where the call was, since LLVM requires unnamed values, such as %5, to be
+// numbered in the order they are defined; opt folds the GEP away.
 func applyAllocReplacements(fn *ir.Function, sites []allocSite) {
 	fn.Modified = true
-	for _, a := range sites {
-		inst := fn.Blocks[a.blockIdx].Instructions[a.instIdx]
-		inst.SSAName = ""
-		inst.Call.Callee = "@" + memsetIntrinsicName
-		inst.Call.RetType = "void"
-		inst.Call.Args = fmt.Sprintf("ptr align %d %s, i8 0, i64 %s, i1 false", a.align, a.varName, a.size)
-		inst.Modified = true
-	}
-
-	entryBlock := fn.Blocks[0]
-	newInsts := make([]*ir.Instruction, len(sites))
+	at := make(map[[2]int]int, len(sites))
+	allocas := make([]*ir.Instruction, len(sites))
 	for j, a := range sites {
-		newInsts[j] = &ir.Instruction{
-			SSAName:  a.varName,
+		at[[2]int{a.blockIdx, a.instIdx}] = j
+		allocas[j] = &ir.Instruction{
+			SSAName:  allocaName(j),
 			Kind:     ir.InstAlloca,
 			Alloca:   &ir.AllocaInst{Type: fmt.Sprintf("[%s x i8]", a.size), Align: a.align},
-			Raw:      fmt.Sprintf("  %s = alloca [%s x i8], align %d", a.varName, a.size, a.align),
+			Raw:      fmt.Sprintf("  %s = alloca [%s x i8], align %d", allocaName(j), a.size, a.align),
 			Modified: true,
 		}
 	}
-	entryBlock.Instructions = append(newInsts, entryBlock.Instructions...)
+	for bi, block := range fn.Blocks {
+		insts := make([]*ir.Instruction, 0, len(block.Instructions))
+		for ii, inst := range block.Instructions {
+			j, ok := at[[2]int{bi, ii}]
+			if !ok {
+				insts = append(insts, inst)
+				continue
+			}
+			a := sites[j]
+			def := &ir.Instruction{
+				SSAName: a.varName,
+				Kind:    ir.InstOther,
+				Raw:     fmt.Sprintf("  %s = getelementptr inbounds i8, ptr %s, i64 0", a.varName, allocaName(j)),
+			}
+			inst.SSAName = ""
+			inst.Call.Callee = "@" + memsetIntrinsicName
+			inst.Call.RetType = "void"
+			inst.Call.Args = fmt.Sprintf("ptr align %d %s, i8 0, i64 %s, i1 false", a.align, allocaName(j), a.size)
+			inst.Modified = true
+			insts = append(insts, def, inst)
+		}
+		block.Instructions = insts
+	}
+	fn.Blocks[0].Instructions = append(allocas, fn.Blocks[0].Instructions...)
+}
+
+// allocaName returns the name of the alloca that replaces a function's j-th alloc call.
+func allocaName(j int) string {
+	return fmt.Sprintf("%%tinybpf.alloca.%d", j)
 }
 
 // hasMemsetDecl reports whether the module already declares llvm.memset.p0.i64.
