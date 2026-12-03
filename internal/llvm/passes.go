@@ -46,6 +46,19 @@ func Profiles() []string {
 	return names
 }
 
+// ValidateProfile returns an error unless name is empty, which selects the default profile, or a named profile.
+func ValidateProfile(name string) error {
+	if _, ok := profiles[normalizeProfile(name)]; ok || normalizeProfile(name) == "" {
+		return nil
+	}
+	return fmt.Errorf("unknown optimization profile %q; the profiles are %s", name, strings.Join(Profiles(), ", "))
+}
+
+// normalizeProfile returns name as profiles keys it.
+func normalizeProfile(name string) string {
+	return strings.ToLower(strings.TrimSpace(name))
+}
+
 // validPassName matches safe LLVM pass identifiers.
 var validPassName = regexp.MustCompile(`^-?[a-zA-Z][a-zA-Z0-9-]*(<[a-zA-Z0-9=,;-]*>)?$`)
 
@@ -97,7 +110,7 @@ func resolvePassPipeline(passPipeline, profile string) (pipeline string, optSize
 	if p := strings.TrimSpace(passPipeline); p != "" {
 		return p, false
 	}
-	name := strings.ToLower(strings.TrimSpace(profile))
+	name := normalizeProfile(profile)
 	if p, ok := profiles[name]; ok && name != "default" {
 		return p, false
 	}

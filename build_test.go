@@ -30,6 +30,14 @@ func TestBuildValidation(t *testing.T) {
 			},
 			want: "exactly one of Package or Inputs",
 		},
+		{
+			name: "unknown opt profile",
+			req: tinybpf.Request{
+				Package:    "./bpf",
+				OptProfile: "fast",
+			},
+			want: `unknown optimization profile "fast"`,
+		},
 	}
 
 	for _, tt := range tests {

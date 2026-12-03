@@ -150,6 +150,8 @@ CLI flags always override config file values. For each field, the config value i
 
 ## Validation
 
+- **Keys**: An unknown key, such as a misspelled one, fails the build.
+- **Optimization profile**: Must be one of the [profiles](#optimization-profiles), in `opt_profile` or `--opt-profile`.
 - **Timeout**: Must be a valid Go duration string and non-negative.
 - **Custom passes**: Each pass is validated against a strict pattern. Prohibited characters: `/ \ $ \` | ; & ( ) { } [ ] ! ~`.
 - **Section format**: When using `--section` flags, the format must be `name=section` with both sides non-empty.

@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -45,7 +46,7 @@ func TestLoad(t *testing.T) {
 		name    string
 		json    string
 		noFile  bool
-		wantErr bool
+		wantErr string
 		check   func(t *testing.T, cfg *Config)
 	}{
 		{
@@ -96,27 +97,56 @@ func TestLoad(t *testing.T) {
 		{
 			name:    "invalid json",
 			json:    `{not json}`,
-			wantErr: true,
+			wantErr: "invalid character 'n'",
+		},
+		{
+			name:    "unknown top-level key",
+			json:    `{"biuld": {}}`,
+			wantErr: `json: unknown field "biuld"`,
+		},
+		{
+			name:    "unknown build key",
+			json:    `{"build": {"outptu": "x.o"}}`,
+			wantErr: `json: unknown field "outptu"`,
+		},
+		{
+			name:    "unknown toolchain key",
+			json:    `{"toolchain": {"llvmdir": "/usr/lib/llvm-22/bin"}}`,
+			wantErr: `json: unknown field "llvmdir"`,
+		},
+		{
+			name:    "data after the object",
+			json:    `{} {}`,
+			wantErr: "unexpected data after the top-level object",
+		},
+		{
+			name: "whitespace after the object",
+			json: "{}\n\n",
+		},
+		{
+			name:    "unknown opt profile",
+			json:    `{"build": {"opt_profile": "fastest"}}`,
+			wantErr: `opt_profile: unknown optimization profile "fastest"`,
 		},
 		{
 			name:    "invalid custom pass",
 			json:    `{"build": {"custom_passes": ["inline;rm -rf /"]}}`,
-			wantErr: true,
+			wantErr: "custom_passes[0]",
 		},
 		{
 			name:    "invalid timeout",
 			json:    `{"build": {"timeout": "not-a-duration"}}`,
-			wantErr: true,
+			wantErr: `invalid timeout "not-a-duration"`,
 		},
 		{
 			name:    "negative timeout",
 			json:    `{"build": {"timeout": "-5s"}}`,
-			wantErr: true,
+			wantErr: "timeout must be positive",
 		},
 		{
 			name:    "missing file",
 			noFile:  true,
-			wantErr: true,
+			wantErr: "reading config",
 		},
 	}
 
@@ -132,9 +162,9 @@ func TestLoad(t *testing.T) {
 				}
 			}
 			cfg, err := Load(path)
-			if tt.wantErr {
-				if err == nil {
-					t.Fatal("expected error")
+			if tt.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+					t.Fatalf("Load error = %v, want one containing %q", err, tt.wantErr)
 				}
 				return
 			}

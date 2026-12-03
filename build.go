@@ -13,6 +13,7 @@ import (
 
 	"github.com/kyleseneker/tinybpf/diag"
 	"github.com/kyleseneker/tinybpf/internal/codegen"
+	"github.com/kyleseneker/tinybpf/internal/llvm"
 	"github.com/kyleseneker/tinybpf/internal/pipeline"
 )
 
@@ -80,7 +81,7 @@ func validateRequest(req *Request) error {
 	if hasPackage == hasInputs {
 		return fmt.Errorf("exactly one of Package or Inputs must be set")
 	}
-	return nil
+	return llvm.ValidateProfile(req.OptProfile)
 }
 
 // applyRequestDefaults applies the default values to the request.

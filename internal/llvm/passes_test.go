@@ -38,6 +38,35 @@ func TestOptProfiles(t *testing.T) {
 	}
 }
 
+func TestValidateProfile(t *testing.T) {
+	tests := []struct {
+		name    string
+		profile string
+		wantErr string
+	}{
+		{"empty selects the default", "", ""},
+		{"named profile", "verifier-safe", ""},
+		{"case and space are ignored", " Aggressive ", ""},
+		{"unknown profile", "fastest", `unknown optimization profile "fastest"; the profiles are aggressive, conservative, default, verifier-safe`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := ValidateProfile(tt.profile)
+			if got := errString(err); got != tt.wantErr {
+				t.Errorf("ValidateProfile(%q) = %q, want %q", tt.profile, got, tt.wantErr)
+			}
+		})
+	}
+}
+
+// errString returns err's message, or "" for nil.
+func errString(err error) string {
+	if err == nil {
+		return ""
+	}
+	return err.Error()
+}
+
 func TestVerifierSafePipeline(t *testing.T) {
 	tests := []struct {
 		name    string

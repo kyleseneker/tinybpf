@@ -3,8 +3,11 @@
 package config
 
 import (
+	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -52,12 +55,26 @@ func Load(path string) (*Config, error) {
 	if err != nil {
 		return nil, fmt.Errorf("reading config %q: %w", path, err)
 	}
-	var cfg Config
-	if err := json.Unmarshal(data, &cfg); err != nil {
+	cfg, err := parse(data)
+	if err != nil {
 		return nil, fmt.Errorf("parsing config %q: %w", path, err)
 	}
-	if err := validate(&cfg, path); err != nil {
+	if err := validate(cfg, path); err != nil {
 		return nil, err
+	}
+	return cfg, nil
+}
+
+// parse decodes one JSON object of known keys, so that a misspelled key fails rather than being ignored.
+func parse(data []byte) (*Config, error) {
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.DisallowUnknownFields()
+	var cfg Config
+	if err := dec.Decode(&cfg); err != nil {
+		return nil, err
+	}
+	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
+		return nil, errors.New("unexpected data after the top-level object")
 	}
 	return &cfg, nil
 }
@@ -103,6 +120,9 @@ func validate(cfg *Config, path string) error {
 		if err := llvm.ValidatePassFlag(p); err != nil {
 			return fmt.Errorf("config %q: custom_passes[%d]: %w", path, i, err)
 		}
+	}
+	if err := llvm.ValidateProfile(cfg.Build.OptProfile); err != nil {
+		return fmt.Errorf("config %q: opt_profile: %w", path, err)
 	}
 	if cfg.Build.Timeout != "" {
 		if _, err := ParseTimeout(cfg.Build.Timeout); err != nil {
