@@ -674,6 +674,20 @@ func TestMakeWorkDir(t *testing.T) {
 			},
 		},
 		{
+			name: "relative dir is made absolute",
+			setup: func(t *testing.T) (string, bool) {
+				t.Helper()
+				t.Chdir(t.TempDir())
+				return "t", false
+			},
+			check: func(t *testing.T, dir string, cleanup func()) {
+				t.Helper()
+				if !filepath.IsAbs(dir) || filepath.Base(dir) != "t" {
+					t.Fatalf("dir = %q, want an absolute path ending in t", dir)
+				}
+			},
+		},
+		{
 			name:  "explicit dir permissions",
 			setup: func(t *testing.T) (string, bool) { t.Helper(); return filepath.Join(t.TempDir(), "workdir"), false },
 			check: func(t *testing.T, dir string, cleanup func()) {
@@ -758,58 +772,33 @@ func TestMakeWorkDir(t *testing.T) {
 func TestStripHostPaths(t *testing.T) {
 	tests := []struct {
 		name    string
-		setup   func(t *testing.T) (ll, workDir string)
-		wantErr bool
-		check   func(t *testing.T, ll, workDir string)
+		content string
+		want    string
 	}{
-		{
-			name: "replaces temp dir",
-			setup: func(t *testing.T) (string, string) {
-				t.Helper()
-				tmp := t.TempDir()
-				ll := filepath.Join(tmp, "test.ll")
-				content := `source_filename = "` + tmp + `/input.ll"` + "\ndefine void @f() { ret void }\n"
-				os.WriteFile(ll, []byte(content), 0o600)
-				return ll, tmp
-			},
-			check: func(t *testing.T, ll, workDir string) {
-				t.Helper()
-				got, _ := os.ReadFile(ll)
-				if strings.Contains(string(got), workDir) {
-					t.Fatalf("temp dir not stripped: %s", got)
-				}
-				if !strings.Contains(string(got), "./input.ll") {
-					t.Fatalf("expected relative path: %s", got)
-				}
-			},
-		},
-		{
-			name: "missing file",
-			setup: func(t *testing.T) (string, string) {
-				t.Helper()
-				return testutil.BadPath("input.ll"), "/tmp"
-			},
-			wantErr: true,
-		},
+		{"path in a string", `source_filename = "/w/t/input.ll"`, `source_filename = "./input.ll"`},
+		{"the directory itself", `!1 = !DIFile(filename: "x.go", directory: "/w/t")`, `!1 = !DIFile(filename: "x.go", directory: ".")`},
+		{"longer path that starts with it", `!1 = !DIFile(filename: "x.go", directory: "/w/tests")`, `!1 = !DIFile(filename: "x.go", directory: "/w/tests")`},
+		{"no reference", "define void @f() {\nentry:\n  ret void\n}", "define void @f() {\nentry:\n  ret void\n}"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			ll, workDir := tt.setup(t)
-			err := stripHostPaths(ll, workDir)
-			if tt.wantErr {
-				if err == nil {
-					t.Fatal("expected error")
-				}
-				return
-			}
-			if err != nil {
+			ll := filepath.Join(t.TempDir(), "test.ll")
+			if err := os.WriteFile(ll, []byte(tt.content), 0o600); err != nil {
 				t.Fatal(err)
 			}
-			if tt.check != nil {
-				tt.check(t, ll, workDir)
+			if err := stripHostPaths(ll, "/w/t"); err != nil {
+				t.Fatal(err)
+			}
+			if got, _ := os.ReadFile(ll); string(got) != tt.want {
+				t.Errorf("stripHostPaths gave %q, want %q", got, tt.want)
 			}
 		})
 	}
+	t.Run("missing file", func(t *testing.T) {
+		if err := stripHostPaths(testutil.BadPath("input.ll"), "/tmp"); err == nil {
+			t.Fatal("expected error")
+		}
+	})
 }
 
 func TestBuildLLCArgs(t *testing.T) {

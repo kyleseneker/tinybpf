@@ -3,12 +3,12 @@
 package pipeline
 
 import (
-	"bytes"
 	"context"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -410,16 +410,20 @@ func runStage(ctx context.Context, cfg Config, stage diag.Stage, bin string, arg
 	return nil
 }
 
-// makeWorkDir creates or reuses a directory for intermediate artifacts.
+// makeWorkDir creates or reuses a directory for intermediate artifacts, and returns its absolute path.
 func makeWorkDir(baseDir string, keepTemp bool) (string, func(), error) {
 	if strings.TrimSpace(baseDir) != "" {
-		if err := os.MkdirAll(baseDir, 0o700); err != nil {
+		dir, err := filepath.Abs(baseDir)
+		if err != nil {
 			return "", nil, err
 		}
-		if err := os.Chmod(baseDir, 0o700); err != nil { //nolint:gosec
+		if err := os.MkdirAll(dir, 0o700); err != nil {
 			return "", nil, err
 		}
-		return baseDir, nil, nil
+		if err := os.Chmod(dir, 0o700); err != nil { //nolint:gosec
+			return "", nil, err
+		}
+		return dir, nil, nil
 	}
 	dir, err := os.MkdirTemp("", "tinybpf-")
 	if err != nil {
@@ -431,15 +435,15 @@ func makeWorkDir(baseDir string, keepTemp bool) (string, func(), error) {
 	return dir, func() { _ = os.RemoveAll(dir) }, nil
 }
 
-// stripHostPaths rewrites absolute temp-directory references in an LLVM IR
-// text file to relative paths.
+// stripHostPaths rewrites references to tempDir, an absolute path, in an LLVM IR text file to relative paths. A
+// reference is tempDir followed by a / or the end of a string, so a longer path that starts with it is left alone.
 func stripHostPaths(llPath, tempDir string) error {
 	llPath = filepath.Clean(llPath)
 	data, err := os.ReadFile(llPath)
 	if err != nil {
 		return err
 	}
-	cleaned := bytes.ReplaceAll(data, []byte(tempDir), []byte("."))
+	cleaned := regexp.MustCompile(regexp.QuoteMeta(tempDir)+`([/"])`).ReplaceAll(data, []byte(".${1}"))
 	return os.WriteFile(llPath, cleaned, 0o600) //nolint:gosec // llPath is the just-read internal IR artifact
 }
 
