@@ -113,12 +113,11 @@ func TestAssignProgramSectionsModule(t *testing.T) {
 			wantErr:     "program xdp_prog is in section xdp, so it cannot be mapped to xdp/other",
 		},
 		{
-			name:        "struct_ops program mapped to struct_ops.s",
+			name:        "struct_ops program mapped to another section",
 			fn:          &ir.Function{Name: "sched_init", Section: "struct_ops/sched_init", Raw: `define i32 @sched_init(ptr %ctx) section "struct_ops/sched_init" {`},
-			sections:    map[string]string{"sched_init": "struct_ops.s/sched_init"},
+			sections:    map[string]string{"sched_init": "kprobe/sched_init"},
 			wantSection: "struct_ops/sched_init",
-			wantErr: "program sched_init is in section struct_ops/sched_init, so it cannot be mapped to " +
-				"struct_ops.s/sched_init: sleepable struct_ops programs are not supported",
+			wantErr:     "program sched_init is in section struct_ops/sched_init, so it cannot be mapped to kprobe/sched_init",
 		},
 		{
 			name:        "subprogram is not a program",

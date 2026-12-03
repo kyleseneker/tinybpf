@@ -141,11 +141,7 @@ func assignProgramSection(fn *ir.Function, sec string) error {
 		fn.Section = sec
 		fn.Modified = true
 	case sec != "" && sec != fn.Section:
-		err := fmt.Errorf("program %s is in section %s, so it cannot be mapped to %s", fn.Name, fn.Section, sec)
-		if strings.HasPrefix(sec, "struct_ops.s/") {
-			err = fmt.Errorf("%w: sleepable struct_ops programs are not supported", err)
-		}
-		return err
+		return fmt.Errorf("program %s is in section %s, so it cannot be mapped to %s", fn.Name, fn.Section, sec)
 	}
 	return nil
 }

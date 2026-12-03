@@ -1,9 +1,6 @@
 package pipeline
 
-import (
-	"strings"
-	"testing"
-)
+import "testing"
 
 func TestInferProgramType(t *testing.T) {
 	tests := []struct {
@@ -137,105 +134,112 @@ func TestValidateProgramType(t *testing.T) {
 		sections    map[string]string
 		wantErr     string
 	}{
+		{"empty type skips type matching", "", map[string]string{"prog": "kprobe/do_sys_openat2"}, ""},
+		{"matching kprobe", "kprobe", map[string]string{"prog": "kprobe/do_sys_openat2"}, ""},
+		{"matching xdp", "xdp", map[string]string{"prog": "xdp"}, ""},
+		{"matching tracepoint", "tracepoint", map[string]string{"prog": "tracepoint/syscalls/sys_enter_connect"}, ""},
+		{"matching cgroup/connect4", "cgroup/connect4", map[string]string{"check": "cgroup/connect4"}, ""},
+		{"matching fentry", "fentry", map[string]string{"trace": "fentry/do_sys_openat2"}, ""},
+		{"matching classifier", "classifier", map[string]string{"cls": "classifier/ingress"}, ""},
+		{"matching lsm", "lsm", map[string]string{"check": "lsm/bprm_check_security"}, ""},
+		{"matching lsm sleepable", "lsm.s", map[string]string{"check": "lsm.s/bprm_check_security"}, ""},
 		{
-			"empty type skips validation",
-			"",
-			map[string]string{"prog": "kprobe/do_sys_openat2"},
-			"",
+			"mismatched type", "xdp", map[string]string{"prog": "kprobe/do_sys_openat2"},
+			`section "kprobe/do_sys_openat2" for program "prog" does not match --program-type "xdp"`,
 		},
 		{
-			"matching kprobe",
-			"kprobe",
-			map[string]string{"prog": "kprobe/do_sys_openat2"},
-			"",
+			"unknown program type", "bogus", map[string]string{"prog": "kprobe/do_sys_openat2"},
+			`unknown --program-type "bogus"; known types: ` + knownTypeList(),
+		},
+		{"nil sections with valid type", "xdp", nil, ""},
+		{"iter program-type rejected", "iter", nil, `--program-type "iter": ` + iterReason},
+		{"iter section rejected", "", map[string]string{"prog": "iter/task"}, `section "iter/task" for program "prog": ` + iterReason},
+		{
+			"sleepable iter section rejected", "", map[string]string{"prog": "iter.s/task_file"},
+			`section "iter.s/task_file" for program "prog": ` + iterReason,
 		},
 		{
-			"matching xdp",
-			"xdp",
-			map[string]string{"prog": "xdp"},
-			"",
+			"struct_ops section rejected", "", map[string]string{"sched_init": "struct_ops/sched_init"},
+			`section "struct_ops/sched_init" for program "sched_init": a struct_ops program's section comes from ` +
+				"the bpf.StructOps variable that holds it, so it takes no mapping",
 		},
 		{
-			"matching tracepoint",
-			"tracepoint",
-			map[string]string{"prog": "tracepoint/syscalls/sys_enter_connect"},
-			"",
+			"sleepable struct_ops section rejected", "", map[string]string{"sched_init": "struct_ops.s/sched_init"},
+			`section "struct_ops.s/sched_init" for program "sched_init": sleepable struct_ops programs are not supported`,
 		},
 		{
-			"matching cgroup/connect4",
-			"cgroup/connect4",
-			map[string]string{"check": "cgroup/connect4"},
-			"",
+			"misspelled type", "", map[string]string{"prog": "tracepiont/syscalls/sys_enter_write"},
+			`section "tracepiont/syscalls/sys_enter_write" for program "prog" is not the section of a BPF program ` +
+				`type; did you mean "tracepoint/syscalls/sys_enter_write"?`,
 		},
 		{
-			"matching fentry",
-			"fentry",
-			map[string]string{"trace": "fentry/do_sys_openat2"},
-			"",
+			"misspelled type of two segments", "", map[string]string{"prog": "cgroup/skbb"},
+			`section "cgroup/skbb" for program "prog" is not the section of a BPF program type; did you mean "cgroup/skb"?`,
 		},
 		{
-			"matching classifier",
-			"classifier",
-			map[string]string{"cls": "classifier/ingress"},
-			"",
+			"section that names no type", "", map[string]string{"prog": "license"},
+			`section "license" for program "prog" is not the section of a BPF program type`,
 		},
 		{
-			"matching lsm",
-			"lsm",
-			map[string]string{"check": "lsm/bprm_check_security"},
-			"",
-		},
-		{
-			"matching lsm sleepable",
-			"lsm.s",
-			map[string]string{"check": "lsm.s/bprm_check_security"},
-			"",
-		},
-		{
-			"mismatched type",
-			"xdp",
-			map[string]string{"prog": "kprobe/do_sys_openat2"},
-			"does not match",
-		},
-		{
-			"unknown program type",
-			"bogus",
-			map[string]string{"prog": "bogus/foo"},
-			"unknown --program-type",
-		},
-		{
-			"nil sections with valid type",
-			"xdp",
-			nil,
-			"",
-		},
-		{
-			"iter program-type rejected as unsupported",
-			"iter",
-			nil,
-			"iterator programs are not supported",
-		},
-		{
-			"iter section rejected as unsupported",
-			"",
-			map[string]string{"prog": "iter/task"},
-			"iterator programs are not supported",
+			"first bad section by program name", "", map[string]string{"b": "kprob/x", "a": "xpd"},
+			`section "xpd" for program "a" is not the section of a BPF program type; did you mean "xdp"?`,
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			err := ValidateProgramType(tt.programType, tt.sections)
-			if tt.wantErr == "" {
-				if err != nil {
-					t.Fatalf("unexpected error: %v", err)
-				}
-				return
+			got := ""
+			if err != nil {
+				got = err.Error()
 			}
-			if err == nil {
-				t.Fatal("expected error")
+			if got != tt.wantErr {
+				t.Errorf("ValidateProgramType(%q, %v) = %q, want %q", tt.programType, tt.sections, got, tt.wantErr)
 			}
-			if !strings.Contains(err.Error(), tt.wantErr) {
-				t.Fatalf("expected %q in error, got: %v", tt.wantErr, err)
+		})
+	}
+}
+
+func TestSuggestSection(t *testing.T) {
+	tests := []struct {
+		section string
+		want    string
+	}{
+		{"kprob/do_unlinkat", `; did you mean "kprobe/do_unlinkat"?`},
+		{"kprobe.mutli/do_*", `; did you mean "kprobe.multi/do_*"?`},
+		{"fentyr/tcp_connect", `; did you mean "fentry/tcp_connect"?`},
+		{"raw_tracepont/sched_switch", `; did you mean "raw_tracepoint/sched_switch"?`},
+		{"sk_skbb/stream_parser", `; did you mean "sk_skb/stream_parser"?`},
+		{"xx/foo", ""},
+		{"license", ""},
+		{"", ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.section, func(t *testing.T) {
+			if got := suggestSection(tt.section); got != tt.want {
+				t.Errorf("suggestSection(%q) = %q, want %q", tt.section, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestEditDistance(t *testing.T) {
+	tests := []struct {
+		a, b string
+		want int
+	}{
+		{"", "", 0},
+		{"xdp", "xdp", 0},
+		{"", "xdp", 3},
+		{"kprob", "kprobe", 1},
+		{"xpd", "xdp", 1},
+		{"tracepiont", "tracepoint", 1},
+		{"tc", "tp", 1},
+		{"cgroup", "lsm", 6},
+	}
+	for _, tt := range tests {
+		t.Run(tt.a+"/"+tt.b, func(t *testing.T) {
+			if got := editDistance(tt.a, tt.b); got != tt.want {
+				t.Errorf("editDistance(%q, %q) = %d, want %d", tt.a, tt.b, got, tt.want)
 			}
 		})
 	}

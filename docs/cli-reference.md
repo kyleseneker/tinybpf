@@ -212,7 +212,7 @@ accepts `-h` / `--help`.
 ### Flag behavior notes
 
 - **`--program`**: Repeatable. When omitted, programs are auto-detected from exported functions. When specified, only the named functions are kept in the output.
-- **`--section`**: Repeatable. Format: `name=section` (e.g. `handle_connect=tracepoint/syscalls/sys_enter_connect`). Maps program functions to ELF section names, which determine the program type and kernel attachment point.
+- **`--section`**: Repeatable. Format: `name=section` (e.g. `handle_connect=tracepoint/syscalls/sys_enter_connect`). Maps program functions to ELF section names, which determine the program type and kernel attachment point. A section that isn't a BPF program type's, such as a misspelled one, fails the build.
 - **`--program-type`**: Optional. When set, every section must belong to that type. When omitted, it is inferred if all sections share one type; sections of different types, such as a `kprobe`/`kretprobe` or `fentry`/`fexit` pair, are allowed and each is checked by the kernel at load time.
 - **`--opt-profile`**: See [Config Reference](config-reference.md#optimization-profiles) for what each profile does.
 - **`--pass-pipeline`**: Overrides `--opt-profile` entirely. Uses the raw `opt` pass pipeline string.

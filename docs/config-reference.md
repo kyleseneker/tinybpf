@@ -155,3 +155,4 @@ CLI flags always override config file values. For each field, the config value i
 - **Timeout**: Must be a valid Go duration string and non-negative.
 - **Custom passes**: Each pass is validated against a strict pattern. Prohibited characters: `/ \ $ \` | ; & ( ) { } [ ] ! ~`.
 - **Section format**: When using `--section` flags, the format must be `name=section` with both sides non-empty.
+- **Section names**: A program's section must be the section of a BPF program type, named as in libbpf (`kprobe/<function>`, `xdp`, `tracepoint/<category>/<event>`). A misspelled one fails the build, with the nearest type's section suggested.

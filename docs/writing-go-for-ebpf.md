@@ -450,7 +450,7 @@ func countRunning(ctx unsafe.Pointer) int32 {
 var countingSched = bpfCoreSchedExtOps{Running: countRunning, Name: [128]byte{'c', 'o', 'u', 'n', 't', 'i', 'n', 'g'}}
 ```
 
-tinybpf makes each function a struct_ops program, in section `struct_ops/<name>` with the `main.` prefix dropped, and the member a pointer to it, as a C variable holds `.running = (void *)count_running`. The loader loads the program for the operation of the member's name. Its context holds the operation's arguments as an fentry program's does, and it returns the operation's result, or 0 for an operation without one. See [`examples/sched_ext_counter`](../examples/sched_ext_counter/).
+tinybpf makes each function a struct_ops program, in section `struct_ops/<name>` with the `main.` prefix dropped (a mapping in `build.programs` or `--section` is an error, and sleepable `struct_ops.s` programs are not supported), and the member a pointer to it, as a C variable holds `.running = (void *)count_running`. The loader loads the program for the operation of the member's name. Its context holds the operation's arguments as an fentry program's does, and it returns the operation's result, or 0 for an operation without one. See [`examples/sched_ext_counter`](../examples/sched_ext_counter/).
 
 ## kfuncs (kernel functions)
 
@@ -493,6 +493,6 @@ The transform pipeline preserves kfunc extern declarations (instead of rewriting
 
 ### Design limits
 
-- **Iterator programs (`iter/`) are not supported.** BPF iterators rely on iterator-specific context struct handling and `bpf_iter_*` kfunc sequencing that tinybpf does not implement. Passing `--program-type iter` or an `iter/` section is rejected with an explicit error. Not implemented; use C + libbpf for iterators.
+- **Iterator programs (`iter/`) are not supported.** BPF iterators rely on iterator-specific context struct handling and `bpf_iter_*` kfunc sequencing that tinybpf does not implement. Passing `--program-type iter` or an `iter/` or `iter.s/` section is rejected with an explicit error. Not implemented; use C + libbpf for iterators.
 - **Stack usage is estimated, not exact.** tinybpf warns when `alloca` instructions approach the 512-byte BPF stack limit, but the estimate does not account for register spills or call frame overhead. The BPF verifier is the authoritative check.
 
