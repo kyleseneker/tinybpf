@@ -111,7 +111,7 @@ function(sroa, early-cse<memssa>, instcombine<no-verify-fixpoint>,
 
 | Field | JSON key | Type | Default | Description |
 |-------|----------|------|---------|-------------|
-| LLVM directory | `llvm_dir` | string | | Common directory for all LLVM tools |
+| LLVM directory | `llvm_dir` | string | | Common directory for the LLVM tools |
 | llvm-link | `llvm_link` | string | | Path to `llvm-link` |
 | opt | `opt` | string | | Path to `opt` |
 | llc | `llc` | string | | Path to `llc` |
@@ -128,7 +128,7 @@ For each LLVM tool, the resolution order is:
 2. `toolchain.llvm_dir` + tool basename (e.g. `/usr/lib/llvm-22/bin/llvm-link`)
 3. `PATH` lookup
 
-TinyGo resolution: `toolchain.tinygo` > `tinygo` on `PATH`.
+`pahole` and TinyGo are not LLVM tools, so `llvm_dir` does not apply to them: `toolchain.pahole` > `pahole` on `PATH`, and `toolchain.tinygo` > `tinygo` on `PATH`.
 
 ## Precedence
 

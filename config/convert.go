@@ -51,8 +51,8 @@ func ToRequest(cfg *Config) tinybpf.Request {
 	return req
 }
 
-// ResolveToolchain builds a [tinybpf.Toolchain] from the config Toolchain,
-// applying llvm_dir as a prefix for any tool not explicitly set.
+// ResolveToolchain builds a [tinybpf.Toolchain] from the config Toolchain, applying llvm_dir as a prefix for any LLVM
+// tool not explicitly set. pahole is not an LLVM tool, so llvm_dir does not apply to it.
 func ResolveToolchain(tc Toolchain) tinybpf.Toolchain {
 	resolve := func(explicit, name string) string {
 		if explicit != "" {
@@ -70,7 +70,7 @@ func ResolveToolchain(tc Toolchain) tinybpf.Toolchain {
 			LLC:      resolve(tc.LLC, "llc"),
 			LLVMAr:   resolve(tc.LLVMAr, "llvm-ar"),
 			Objcopy:  resolve(tc.LLVMObjcopy, "llvm-objcopy"),
-			Pahole:   resolve(tc.Pahole, "pahole"),
+			Pahole:   tc.Pahole,
 		},
 		TinyGo: tc.TinyGo,
 	}

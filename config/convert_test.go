@@ -116,6 +116,29 @@ func TestResolveToolchain(t *testing.T) {
 				if tools.LLC != "/opt/llvm/bin/llc" {
 					t.Errorf("llc = %q", tools.LLC)
 				}
+				if tools.Objcopy != "/opt/llvm/bin/llvm-objcopy" {
+					t.Errorf("llvm-objcopy = %q", tools.Objcopy)
+				}
+			},
+		},
+		{
+			name: "llvm_dir leaves pahole, which is not an LLVM tool, to PATH",
+			tc:   Toolchain{LLVMDir: "/opt/llvm/bin"},
+			check: func(t *testing.T, tools tinybpf.Toolchain) {
+				t.Helper()
+				if tools.Pahole != "" {
+					t.Errorf("pahole = %q, want empty", tools.Pahole)
+				}
+			},
+		},
+		{
+			name: "explicit pahole",
+			tc:   Toolchain{LLVMDir: "/opt/llvm/bin", Pahole: "/usr/local/bin/pahole"},
+			check: func(t *testing.T, tools tinybpf.Toolchain) {
+				t.Helper()
+				if tools.Pahole != "/usr/local/bin/pahole" {
+					t.Errorf("pahole = %q, want /usr/local/bin/pahole", tools.Pahole)
+				}
 			},
 		},
 		{
