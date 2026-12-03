@@ -1,6 +1,7 @@
 package config
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/kyleseneker/tinybpf"
@@ -23,8 +24,8 @@ func checkFullRequest(t *testing.T, req tinybpf.Request) {
 	if req.Timeout.Seconds() != 45 {
 		t.Errorf("Timeout = %v", req.Timeout)
 	}
-	if len(req.Programs) != 2 {
-		t.Fatalf("Programs len = %d, want 2", len(req.Programs))
+	if strings.Join(req.Programs, ",") != "handler,prog2" {
+		t.Errorf("Programs = %v, want [handler prog2]", req.Programs)
 	}
 	if req.Sections["handler"] != "kprobe/sys_connect" {
 		t.Errorf("Sections[handler] = %q", req.Sections["handler"])
@@ -60,7 +61,7 @@ func TestToRequest(t *testing.T) {
 					OptProfile:   "aggressive",
 					BTF:          &trueVal,
 					Timeout:      "45s",
-					Programs:     map[string]string{"handler": "kprobe/sys_connect", "prog2": ""},
+					Programs:     map[string]string{"prog2": "", "handler": "kprobe/sys_connect"},
 					CustomPasses: []string{"inline"},
 				},
 				Toolchain: Toolchain{

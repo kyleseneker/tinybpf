@@ -1,7 +1,9 @@
 package config
 
 import (
+	"maps"
 	"path/filepath"
+	"slices"
 
 	"github.com/kyleseneker/tinybpf"
 	"github.com/kyleseneker/tinybpf/internal/llvm"
@@ -32,10 +34,10 @@ func ToRequest(cfg *Config) tinybpf.Request {
 	}
 
 	if len(cfg.Build.Programs) > 0 {
-		programs := make([]string, 0, len(cfg.Build.Programs))
+		// Sorted, as a map's order changes from run to run and would change the build's cache keys.
+		programs := slices.Sorted(maps.Keys(cfg.Build.Programs))
 		sections := make(map[string]string, len(cfg.Build.Programs))
 		for name, section := range cfg.Build.Programs {
-			programs = append(programs, name)
 			if section != "" {
 				sections[name] = section
 			}

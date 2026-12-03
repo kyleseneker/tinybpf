@@ -3,7 +3,9 @@ package transform
 import (
 	"fmt"
 	"io"
+	"maps"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/kyleseneker/tinybpf/internal/ir"
@@ -24,21 +26,18 @@ func extractProgramsModule(m *ir.Module, programNames []string, verbose bool, w 
 
 // logProgramSelection reports kept programs and subprograms, and warns when several programs were auto-detected.
 func logProgramSelection(w io.Writer, programNames []string, programSet, subprograms map[string]bool, verbose bool) {
+	programs := slices.Sorted(maps.Keys(programSet))
 	if verbose {
-		for name := range programSet {
+		for _, name := range programs {
 			fmt.Fprintf(w, "[transform] keeping program: %s\n", name)
 		}
-		for name := range subprograms {
+		for _, name := range slices.Sorted(maps.Keys(subprograms)) {
 			fmt.Fprintf(w, "[transform] keeping subprogram: %s\n", name)
 		}
 	}
 	if len(programNames) == 0 && len(programSet) > 1 {
-		names := make([]string, 0, len(programSet))
-		for name := range programSet {
-			names = append(names, name)
-		}
-		fmt.Fprintf(w, "[transform] auto-detected %d programs: %v (use --programs to select explicitly)\n",
-			len(names), names)
+		fmt.Fprintf(w, "[transform] auto-detected %d programs: %v (use --program to select explicitly)\n",
+			len(programs), programs)
 	}
 }
 

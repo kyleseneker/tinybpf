@@ -26,9 +26,15 @@ func TestExtractProgramsModule(t *testing.T) {
 			wantOutput: "keeping program: my_prog",
 		},
 		{
-			name:       "auto-detect warns on multiple programs",
-			funcs:      []*ir.Function{{Name: "prog_a"}, {Name: "prog_b"}},
-			wantOutput: "auto-detected 2 programs",
+			name:       "verbose logs kept programs in name order",
+			funcs:      []*ir.Function{{Name: "prog_c"}, {Name: "prog_a"}, {Name: "prog_b"}},
+			verbose:    true,
+			wantOutput: "keeping program: prog_a\n[transform] keeping program: prog_b\n[transform] keeping program: prog_c\n",
+		},
+		{
+			name:       "auto-detect warns on multiple programs, in name order",
+			funcs:      []*ir.Function{{Name: "prog_b"}, {Name: "prog_a"}},
+			wantOutput: "auto-detected 2 programs: [prog_a prog_b] (use --program to select explicitly)",
 		},
 		{
 			name:  "marks runtime function entries removed",

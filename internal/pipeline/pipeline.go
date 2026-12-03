@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -183,7 +184,7 @@ func (rc *runContext) runTransformStage() error {
 		inputHash, hashErr := cache.HashFile(rc.artifacts.LinkedBC)
 		if hashErr == nil {
 			key := cache.Key("transform", inputHash, cache.SelfFingerprint(),
-				strings.Join(rc.cfg.Programs, ","),
+				strings.Join(slices.Sorted(slices.Values(rc.cfg.Programs)), ","),
 				cache.SortedSections(rc.cfg.Sections))
 			if cached, hit := rc.store.Lookup(key); hit {
 				rc.logCache("transform", key, true)
