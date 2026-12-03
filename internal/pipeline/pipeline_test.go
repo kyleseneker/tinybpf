@@ -62,12 +62,13 @@ func newPipelineEnv(t *testing.T) *pipelineEnv {
 
 func (e *pipelineEnv) cfg() Config {
 	return Config{
-		Inputs:  []string{e.Input},
-		Output:  e.Output,
-		Tools:   e.Tools,
-		Timeout: 10 * time.Second,
-		Stdout:  &bytes.Buffer{},
-		Stderr:  &bytes.Buffer{},
+		Inputs:   []string{e.Input},
+		Output:   e.Output,
+		Sections: map[string]string{"handle_connect": "kprobe/sys_connect"},
+		Tools:    e.Tools,
+		Timeout:  10 * time.Second,
+		Stdout:   &bytes.Buffer{},
+		Stderr:   &bytes.Buffer{},
 	}
 }
 

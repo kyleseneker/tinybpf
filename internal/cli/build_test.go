@@ -72,6 +72,7 @@ func TestRunBuildHappyPath(t *testing.T) {
 
 			args := append([]string{
 				"link", "--input", irFile, "--output", filepath.Join(dir, "out.o"), "--verbose",
+				"--section", tt.funcName + "=kprobe/sys_connect",
 			}, testutil.FakeLLVMArgs(toolDir)...)
 
 			stdout, stderr, code := runCLI(t, args...)

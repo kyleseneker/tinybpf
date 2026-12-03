@@ -2,15 +2,20 @@ package transform
 
 import (
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 
+	"github.com/kyleseneker/tinybpf/diag"
 	"github.com/kyleseneker/tinybpf/internal/ir"
 )
 
 // sectionsPassModule assigns ELF sections to globals and program functions in a single pass.
 func sectionsPassModule(m *ir.Module, sections map[string]string) error {
 	assignDataSectionsModule(m)
-	assignProgramSectionsModule(m, sections)
+	if err := assignProgramSectionsModule(m, sections); err != nil {
+		return err
+	}
 	return exportUserGlobalsModule(m)
 }
 
@@ -98,25 +103,18 @@ func isZeroInitializer(init string) bool {
 	return zeroInitializers[strings.TrimSpace(init)]
 }
 
-// assignProgramSectionsModule adds ELF section attributes to function definitions and map globals.
-func assignProgramSectionsModule(m *ir.Module, sections map[string]string) {
+// assignProgramSectionsModule places each program in the section sections maps it to, and map globals in .maps. A
+// program without a section, and a section for a function the module lacks, fail the build.
+func assignProgramSectionsModule(m *ir.Module, sections map[string]string) error {
+	var errs []error
 	for i := range m.Entries {
 		e := &m.Entries[i]
 		if e.Removed {
 			continue
 		}
-		if e.Kind == ir.TopFunction && e.Function != nil && !e.Function.Removed {
-			fn := e.Function
-			sec := ""
-			if sections != nil {
-				sec = sections[fn.Name]
-			}
-			if sec == "" {
-				sec = fn.Name
-			}
-			if fn.Section == "" {
-				fn.Section = sec
-				fn.Modified = true
+		if e.Kind == ir.TopFunction && e.Function != nil && !e.Function.Removed && e.Function.Section != ".text" {
+			if err := assignProgramSection(e.Function, sections[e.Function.Name]); err != nil {
+				errs = append(errs, err)
 			}
 		}
 		if e.Kind == ir.TopGlobal && e.Global != nil && isMapDefRef(e.Raw) {
@@ -128,4 +126,43 @@ func assignProgramSectionsModule(m *ir.Module, sections map[string]string) {
 			g.Modified = true
 		}
 	}
+	errs = append(errs, unknownSectionFuncs(m, sections)...)
+	return diag.WrapErrors(diag.StageTransform, "sections", errs,
+		"a program's section, such as kprobe/<function> or xdp, comes from build.programs in tinybpf.json or from "+
+			"--section <program>=<section>; a struct_ops program's comes from the bpf.StructOps variable that holds it")
+}
+
+// assignProgramSection places program fn in sec, the section it is mapped to, or keeps the section it has.
+func assignProgramSection(fn *ir.Function, sec string) error {
+	switch {
+	case fn.Section == "" && sec == "":
+		return fmt.Errorf("program %s has no section", fn.Name)
+	case fn.Section == "":
+		fn.Section = sec
+		fn.Modified = true
+	case sec != "" && sec != fn.Section:
+		err := fmt.Errorf("program %s is in section %s, so it cannot be mapped to %s", fn.Name, fn.Section, sec)
+		if strings.HasPrefix(sec, "struct_ops.s/") {
+			err = fmt.Errorf("%w: sleepable struct_ops programs are not supported", err)
+		}
+		return err
+	}
+	return nil
+}
+
+// unknownSectionFuncs returns an error for each function sections maps that the module does not define. A program
+// that --program left out is still defined, as removed.
+func unknownSectionFuncs(m *ir.Module, sections map[string]string) []error {
+	defined := make(map[string]bool, len(m.Functions))
+	for _, fn := range m.Functions {
+		defined[fn.Name] = true
+	}
+	var errs []error
+	for _, name := range slices.Sorted(maps.Keys(sections)) {
+		if !defined[name] {
+			errs = append(errs, fmt.Errorf("section %s is mapped to %s, which is not a function of the program's package",
+				sections[name], name))
+		}
+	}
+	return errs
 }

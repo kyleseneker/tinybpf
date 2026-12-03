@@ -103,6 +103,7 @@ func TestRunLink(t *testing.T) {
 					"link", "--input", input,
 					"--output", filepath.Join(tmp, "out.o"),
 					"--verbose",
+					"--section", "handle_connect=kprobe/sys_connect",
 				}, testutil.FakeLLVMArgs(toolDir)...)
 			},
 			wantCode: 0,

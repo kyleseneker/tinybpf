@@ -80,6 +80,7 @@ func TestAssignProgramSectionsModule(t *testing.T) {
 		sections     map[string]string
 		wantSection  string
 		wantModified bool
+		wantErr      string
 	}{
 		{
 			name:         "section from map",
@@ -89,27 +90,63 @@ func TestAssignProgramSectionsModule(t *testing.T) {
 			wantModified: true,
 		},
 		{
-			name:         "section defaults to function name",
-			fn:           &ir.Function{Name: "xdp_prog", Raw: "define i32 @xdp_prog(ptr %ctx) {"},
-			sections:     nil,
-			wantSection:  "xdp_prog",
-			wantModified: true,
+			name:    "program without a section",
+			fn:      &ir.Function{Name: "xdp_prog", Raw: "define i32 @xdp_prog(ptr %ctx) {"},
+			wantErr: "program xdp_prog has no section",
 		},
 		{
-			name:         "already has section is not overwritten",
-			fn:           &ir.Function{Name: "xdp_prog", Section: "xdp", Raw: `define i32 @xdp_prog(ptr %ctx) section "xdp" {`},
-			sections:     map[string]string{"xdp_prog": "xdp/other"},
-			wantSection:  "xdp",
-			wantModified: false,
+			name:        "struct_ops program keeps its section",
+			fn:          &ir.Function{Name: "sched_init", Section: "struct_ops/sched_init", Raw: `define i32 @sched_init(ptr %ctx) section "struct_ops/sched_init" {`},
+			wantSection: "struct_ops/sched_init",
+		},
+		{
+			name:        "mapped to the section it has",
+			fn:          &ir.Function{Name: "xdp_prog", Section: "xdp", Raw: `define i32 @xdp_prog(ptr %ctx) section "xdp" {`},
+			sections:    map[string]string{"xdp_prog": "xdp"},
+			wantSection: "xdp",
+		},
+		{
+			name:        "mapped to a section other than the one it has",
+			fn:          &ir.Function{Name: "xdp_prog", Section: "xdp", Raw: `define i32 @xdp_prog(ptr %ctx) section "xdp" {`},
+			sections:    map[string]string{"xdp_prog": "xdp/other"},
+			wantSection: "xdp",
+			wantErr:     "program xdp_prog is in section xdp, so it cannot be mapped to xdp/other",
+		},
+		{
+			name:        "struct_ops program mapped to struct_ops.s",
+			fn:          &ir.Function{Name: "sched_init", Section: "struct_ops/sched_init", Raw: `define i32 @sched_init(ptr %ctx) section "struct_ops/sched_init" {`},
+			sections:    map[string]string{"sched_init": "struct_ops.s/sched_init"},
+			wantSection: "struct_ops/sched_init",
+			wantErr: "program sched_init is in section struct_ops/sched_init, so it cannot be mapped to " +
+				"struct_ops.s/sched_init: sleepable struct_ops programs are not supported",
+		},
+		{
+			name:        "subprogram is not a program",
+			fn:          &ir.Function{Name: "main.helper", Section: ".text", Raw: `define internal i32 @main.helper(ptr %context) section ".text" {`},
+			wantSection: ".text",
+		},
+		{
+			name:     "program left out by Programs",
+			fn:       &ir.Function{Name: "tc_prog", Removed: true, Raw: "define i32 @tc_prog(ptr %ctx) {"},
+			sections: map[string]string{"tc_prog": "tc"},
+		},
+		{
+			name:     "section for a function the module lacks",
+			fn:       &ir.Function{Name: "xdp_prog", Removed: true, Raw: "define i32 @xdp_prog(ptr %ctx) {"},
+			sections: map[string]string{"xdp_porg": "xdp"},
+			wantErr:  "section xdp is mapped to xdp_porg, which is not a function of the program's package",
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			m := &ir.Module{
 				Functions: []*ir.Function{tt.fn},
-				Entries:   []ir.TopLevelEntry{{Kind: ir.TopFunction, Function: tt.fn}},
+				Entries:   []ir.TopLevelEntry{{Kind: ir.TopFunction, Function: tt.fn, Removed: tt.fn.Removed}},
 			}
-			assignProgramSectionsModule(m, tt.sections)
+			err := assignProgramSectionsModule(m, tt.sections)
+			if tt.wantErr == "" && err != nil || tt.wantErr != "" && (err == nil || !strings.Contains(err.Error(), tt.wantErr)) {
+				t.Fatalf("assignProgramSectionsModule error = %v, want %q", err, tt.wantErr)
+			}
 			if tt.fn.Section != tt.wantSection {
 				t.Errorf("Section = %q, want %q", tt.fn.Section, tt.wantSection)
 			}
@@ -134,7 +171,9 @@ func TestAssignProgramSectionsMapGlobal(t *testing.T) {
 			{Kind: ir.TopGlobal, Global: g, Raw: g.Raw},
 		},
 	}
-	assignProgramSectionsModule(m, nil)
+	if err := assignProgramSectionsModule(m, nil); err != nil {
+		t.Fatal(err)
+	}
 	if g.Section != ".maps" {
 		t.Errorf("Section = %q, want %q", g.Section, ".maps")
 	}
@@ -187,7 +226,7 @@ entry:
   ret i32 %v
 }
 
-define internal i32 @main.targUIDHelper(ptr %context) {
+define internal i32 @main.targUIDHelper(ptr %context) section ".text" {
 entry:
   ret i32 0
 }
@@ -200,7 +239,7 @@ entry:
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := sectionsPassModule(m, nil); err != nil {
+	if err := sectionsPassModule(m, map[string]string{"prog": "xdp"}); err != nil {
 		t.Fatal(err)
 	}
 	out := ir.Serialize(m)

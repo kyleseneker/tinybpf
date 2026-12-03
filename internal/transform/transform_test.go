@@ -32,7 +32,7 @@ func TestRun(t *testing.T) {
 				tmp := t.TempDir()
 				input := filepath.Join(tmp, "in.ll")
 				os.WriteFile(input, []byte("define i32 @my_func(ptr %ctx) {\nentry:\n  ret i32 0\n}\n"), 0o600)
-				return context.Background(), input, filepath.Join(input, "out.ll"), Options{}
+				return context.Background(), input, filepath.Join(input, "out.ll"), Options{Sections: myFuncSections}
 			},
 			wantErr: "write",
 		},
@@ -64,6 +64,9 @@ func TestRun(t *testing.T) {
 	}
 }
 
+// myFuncSections places the program my_func that most test inputs define.
+var myFuncSections = map[string]string{"my_func": "kprobe/sys_open"}
+
 func TestTransformLines(t *testing.T) {
 	tests := []struct {
 		name     string
@@ -81,7 +84,7 @@ define i32 @my_func(ptr %ctx) {
 entry:
   ret i32 0
 }`,
-			opts:     Options{},
+			opts:     Options{Sections: myFuncSections},
 			contains: []string{`target triple = "bpf"`},
 			absent:   []string{`x86_64`},
 		},
@@ -95,7 +98,7 @@ entry:
 }
 
 attributes #0 = { "target-cpu"="generic" "target-features"="+neon" }`,
-			opts:   Options{},
+			opts:   Options{Sections: myFuncSections},
 			absent: []string{`target-cpu`, `target-features`},
 		},
 		{
@@ -109,7 +112,7 @@ entry:
 }
 
 declare i64 @main.bpfGetCurrentPidTgid(ptr)`,
-			opts:     Options{},
+			opts:     Options{Sections: myFuncSections},
 			contains: []string{"inttoptr (i64 14 to ptr)"},
 			absent:   []string{"@main.bpfGetCurrentPidTgid"},
 		},
@@ -124,7 +127,7 @@ entry:
 }
 
 declare ptr @runtime.alloc(i64, ptr, ptr)`,
-			opts:     Options{},
+			opts:     Options{Sections: myFuncSections},
 			contains: []string{"alloca [16 x i8]", "llvm.memset.p0.i64"},
 			absent:   []string{"@runtime.alloc"},
 		},
@@ -138,7 +141,7 @@ define i32 @my_func(ptr %ctx) {
 entry:
   ret i32 0
 }`,
-			opts:     Options{},
+			opts:     Options{Sections: myFuncSections},
 			contains: []string{`section ".data"`},
 		},
 		{
@@ -151,7 +154,7 @@ define i32 @my_func(ptr %ctx) {
 entry:
   ret i32 0
 }`,
-			opts:     Options{},
+			opts:     Options{Sections: myFuncSections},
 			contains: []string{`section ".bss"`},
 		},
 		{
@@ -173,7 +176,7 @@ define i32 @my_func(ptr %ctx) {
 entry:
   ret i32 0
 }`,
-			opts:     Options{},
+			opts:     Options{Sections: myFuncSections},
 			contains: []string{`section "license"`, `c"GPL\00"`},
 		},
 		{
@@ -189,7 +192,7 @@ define i32 @my_func(ptr %ctx) {
 entry:
   ret i32 0
 }`,
-			opts:   Options{},
+			opts:   Options{Sections: myFuncSections},
 			absent: []string{"@runtime.runMain"},
 		},
 		{
@@ -204,7 +207,7 @@ define i32 @my_func(ptr %ctx) {
 entry:
   ret i32 0
 }`,
-			opts:     Options{},
+			opts:     Options{Sections: myFuncSections},
 			contains: []string{`section ".maps"`},
 		},
 		{
@@ -220,7 +223,7 @@ define i32 @handler_b(ptr %ctx) {
 entry:
   ret i32 0
 }`,
-			opts:     Options{Programs: []string{"handler_a"}},
+			opts:     Options{Programs: []string{"handler_a"}, Sections: map[string]string{"handler_a": "xdp"}},
 			contains: []string{"@handler_a"},
 		},
 		{
@@ -242,7 +245,7 @@ define i32 @my_func(ptr %ctx) {
 entry:
   ret i32 0
 }`,
-			opts:     Options{Verbose: true},
+			opts:     Options{Verbose: true, Sections: myFuncSections},
 			contains: []string{`target triple = "bpf"`},
 		},
 		{
@@ -256,7 +259,7 @@ entry:
 }
 
 declare i64 @main.bpfFakeHelper(ptr)`,
-			opts:    Options{},
+			opts:    Options{Sections: myFuncSections},
 			wantErr: "unknown BPF helper",
 		},
 		{
@@ -272,7 +275,7 @@ entry:
   %0 = load ptr, ptr @main.events
   ret i32 0
 }`,
-			opts:     Options{},
+			opts:     Options{Sections: myFuncSections},
 			contains: []string{"@events"},
 			absent:   []string{"@main.events"},
 		},
@@ -291,7 +294,7 @@ entry:
 
 !0 = !DICompositeType(tag: DW_TAG_structure_type, name: "main.bpfCoreTaskStruct", size: 64, elements: !1)
 !1 = !{}`,
-			opts:     Options{},
+			opts:     Options{Sections: myFuncSections},
 			contains: []string{"llvm.preserve.struct.access.index"},
 		},
 		{
@@ -319,7 +322,7 @@ declare i32 @main.bpfCoreFieldExists(ptr, ptr)
 !12 = !DIDerivedType(tag: DW_TAG_pointer_type, baseType: !13, size: 64)
 !13 = !DIDerivedType(tag: DW_TAG_typedef, name: "main.bpfCoreTaskStruct", baseType: !0)
 !15 = !DILocation(line: 1, scope: !10)`,
-			opts: Options{},
+			opts: Options{Sections: myFuncSections},
 			contains: []string{
 				"call ptr @llvm.preserve.struct.access.index.p0.p0(ptr elementtype(%main.bpfCoreTaskStruct) %ctx, i32 1, i32 1)",
 				"call i32 @llvm.bpf.preserve.field.info.p0(ptr %0, i64 2)",
@@ -353,7 +356,7 @@ declare i32 @"github.com/kyleseneker/tinybpf/bpf.coreTypeInfo"(i64, ptr)
 !14 = !DICompositeType(tag: DW_TAG_structure_type, size: 64, elements: !16)
 !15 = !DILocation(line: 1, scope: !10)
 !16 = !{}`,
-			opts:     Options{},
+			opts:     Options{Sections: myFuncSections},
 			contains: []string{"call i32 @llvm.bpf.preserve.type.info(i32 0, i64 0)", "!llvm.preserve.access.index !14", `name: "task_struct"`},
 			absent:   []string{"bpf.coreTypeInfo"},
 		},
@@ -367,7 +370,7 @@ define i32 @my_func(ptr %ctx) {
 entry:
   ret i32 0
 }`,
-			opts:     Options{},
+			opts:     Options{Sections: myFuncSections},
 			contains: []string{`section ".rodata"`},
 		},
 		{
@@ -384,7 +387,7 @@ entry:
 }
 
 declare i32 @main.bpfCoreFieldExists(ptr, ptr)`,
-			opts:    Options{},
+			opts:    Options{Sections: myFuncSections},
 			wantErr: "bpfCoreFieldExists needs the address of a field of a bpfCore struct",
 		},
 		{
@@ -398,7 +401,7 @@ entry:
 }
 
 declare i32 @main.bpfCoreFieldExists(ptr, ptr)`,
-			opts:    Options{},
+			opts:    Options{Sections: myFuncSections},
 			wantErr: "bpfCoreFieldExists needs the address of a field of a bpfCore struct",
 		},
 		{
@@ -413,7 +416,7 @@ define i32 @my_func(ptr %ctx) {
 entry:
   ret i32 0
 }`,
-			opts:     Options{},
+			opts:     Options{Sections: myFuncSections},
 			contains: []string{`section ".maps"`, `@counters`},
 			absent:   []string{`@main.counters`},
 		},
@@ -429,7 +432,7 @@ define i32 @my_func(ptr %ctx) {
 entry:
   ret i32 0
 }`,
-			opts:     Options{},
+			opts:     Options{Sections: myFuncSections},
 			contains: []string{`section ".maps"`, `@outer_map`},
 			absent:   []string{`@main.outer_map`},
 		},
@@ -446,7 +449,7 @@ entry:
 
 declare ptr @main.bpfRingbufReserve(ptr, i64, i64, ptr)
 declare void @main.bpfRingbufSubmit(ptr, i64, ptr)`,
-			opts:     Options{},
+			opts:     Options{Sections: myFuncSections},
 			contains: []string{"inttoptr (i64 131 to ptr)", "inttoptr (i64 132 to ptr)"},
 			absent:   []string{"@main.bpfRingbufReserve", "@main.bpfRingbufSubmit"},
 		},
@@ -465,7 +468,7 @@ entry:
 }
 
 declare void @main.bpfTailCall(ptr, ptr, i32, ptr)`,
-			opts:     Options{},
+			opts:     Options{Sections: map[string]string{"dispatcher": "kprobe/sys_open"}},
 			contains: []string{"inttoptr (i64 12 to ptr)", `section ".maps"`, "@jmp_table"},
 			absent:   []string{"@main.bpfTailCall"},
 		},
@@ -482,7 +485,7 @@ entry:
 
 declare void @main.bpfSpinLock(ptr, ptr)
 declare void @main.bpfSpinUnlock(ptr, ptr)`,
-			opts:     Options{},
+			opts:     Options{Sections: myFuncSections},
 			contains: []string{"inttoptr (i64 93 to ptr)", "inttoptr (i64 94 to ptr)"},
 			absent:   []string{"@main.bpfSpinLock", "@main.bpfSpinUnlock"},
 		},
@@ -508,7 +511,7 @@ entry:
 }
 
 declare void @main.bpfKfuncBpfCastToKernCtx(ptr, ptr)`,
-			opts:     Options{},
+			opts:     Options{Sections: myFuncSections},
 			contains: []string{"@bpf_cast_to_kern_ctx"},
 			absent:   []string{"inttoptr", "@main.bpfKfuncBpfCastToKernCtx", "@bpfKfuncBpfCastToKernCtx"},
 		},
@@ -532,6 +535,42 @@ entry:
 			contains: []string{`section "xdp"`, `section "tc"`, "@prog_a", "@prog_b"},
 		},
 		{
+			name: "program without a section",
+			input: `define i32 @my_func(ptr %ctx) {
+entry:
+  ret i32 0
+}`,
+			opts:    Options{},
+			wantErr: "program my_func has no section",
+		},
+		{
+			name: "section for a function the package lacks",
+			input: `define i32 @my_func(ptr %ctx) {
+entry:
+  ret i32 0
+}`,
+			opts:    Options{Sections: map[string]string{"my_func": "xdp", "my_fnuc": "kprobe/sys_open"}},
+			wantErr: "section kprobe/sys_open is mapped to my_fnuc, which is not a function of the program's package",
+		},
+		{
+			name: "section for a program left out by Programs",
+			input: `define i32 @handler_a(ptr %ctx) {
+entry:
+  ret i32 0
+}
+
+define i32 @handler_b(ptr %ctx) {
+entry:
+  ret i32 0
+}`,
+			opts: Options{
+				Programs: []string{"handler_a"},
+				Sections: map[string]string{"handler_a": "xdp", "handler_b": "tc"},
+			},
+			contains: []string{`define i32 @handler_a(ptr %ctx) section "xdp"`},
+			absent:   []string{"@handler_b"},
+		},
+		{
 			name: "dump dir writes snapshots",
 			input: `target triple = "x86_64-unknown-linux-gnu"
 
@@ -539,7 +578,7 @@ define i32 @my_func(ptr %ctx) {
 entry:
   ret i32 0
 }`,
-			opts: Options{},
+			opts: Options{Sections: myFuncSections},
 		},
 	}
 	for _, tt := range tests {
@@ -579,7 +618,7 @@ func TestDump(t *testing.T) {
 	t.Run("no-op when dir empty", func(t *testing.T) {
 		// Running with no DumpDir should not error and produce no files.
 		lines := strings.Split(src, "\n")
-		if _, err := transformLines(context.Background(), lines, Options{}); err != nil {
+		if _, err := transformLines(context.Background(), lines, Options{Sections: myFuncSections}); err != nil {
 			t.Fatal(err)
 		}
 	})
@@ -589,9 +628,10 @@ func TestDump(t *testing.T) {
 		var buf bytes.Buffer
 		lines := strings.Split(src, "\n")
 		if _, err := transformLines(context.Background(), lines, Options{
-			DumpDir: dir,
-			Verbose: true,
-			Stdout:  &buf,
+			DumpDir:  dir,
+			Verbose:  true,
+			Sections: myFuncSections,
+			Stdout:   &buf,
 		}); err != nil {
 			t.Fatal(err)
 		}
@@ -614,9 +654,10 @@ func TestDump(t *testing.T) {
 		var buf bytes.Buffer
 		lines := strings.Split(src, "\n")
 		if _, err := transformLines(context.Background(), lines, Options{
-			DumpDir: "/nonexistent/path/that/does/not/exist",
-			Verbose: true,
-			Stdout:  &buf,
+			DumpDir:  "/nonexistent/path/that/does/not/exist",
+			Verbose:  true,
+			Sections: myFuncSections,
+			Stdout:   &buf,
 		}); err != nil {
 			t.Fatal(err)
 		}

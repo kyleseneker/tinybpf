@@ -65,7 +65,7 @@ Maps exported Go function names to ELF section names. The section name determine
 }
 ```
 
-When omitted, programs are auto-detected from exported functions.
+When omitted, programs are auto-detected from exported functions. Every program needs a section, from here or from `--section`, except a struct_ops program, whose section comes from the `bpf.StructOps` variable that holds it. A program without a section, or a section for a name that isn't a function of the package, fails the build.
 
 ### Custom passes
 
