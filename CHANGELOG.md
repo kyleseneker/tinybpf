@@ -5,6 +5,7 @@ All notable changes to tinybpf are documented in this file. Format follows [Keep
 ## [Unreleased]
 
 ### Added
+- Each release file has a build provenance attestation, which `gh attestation verify <file> --repo kyleseneker/tinybpf` checks
 - [Debugging verifier rejections](docs/verifier-debugging.md), a guide to the verifier's log: getting it with cilium/ebpf, a generated loader, or bpftool; tracing a rejection to its Go line, which every object carries in its line info; and fixing the common rejections
 - The editor setup for gopls, which skips a BPF program's files unless the `tinygo` build tag is set
 - `bpf.CoreTypeExists[T]()`, which returns 1 if the kernel the program is loaded on has the type a `bpfCore` struct is named after, as libbpf's `bpf_core_type_exists` does

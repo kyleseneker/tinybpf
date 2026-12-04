@@ -41,7 +41,8 @@ go install github.com/kyleseneker/tinybpf/cmd/tinybpf@latest
 ```
 
 Either way, `tinybpf version` reports the module version you installed. Release binaries are on the
-[releases page](https://github.com/kyleseneker/tinybpf/releases).
+[releases page](https://github.com/kyleseneker/tinybpf/releases), each with a build provenance attestation that
+`gh attestation verify <archive> --repo kyleseneker/tinybpf` checks.
 
 ### Verify
 
