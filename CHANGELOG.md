@@ -4,6 +4,8 @@ All notable changes to tinybpf are documented in this file. Format follows [Keep
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-03
+
 ### Added
 - Each release file has a build provenance attestation, which `gh attestation verify <file> --repo kyleseneker/tinybpf` checks
 - [Debugging verifier rejections](docs/verifier-debugging.md), a guide to the verifier's log: getting it with cilium/ebpf, a generated loader, or bpftool; tracing a rejection to its Go line, which every object carries in its line info; and fixing the common rejections
