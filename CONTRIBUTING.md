@@ -1,6 +1,6 @@
 # Contributing / Development
 
-Notes for hacking on `tinybpf` itself.
+Notes for hacking on `tinybpf` itself. Everyone taking part follows the [Code of Conduct](CODE_OF_CONDUCT.md).
 
 ## Conventions
 
