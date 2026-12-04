@@ -1,0 +1,27 @@
+name: Feature request
+description: Something you would write in a C BPF program that you can't write in Go with tinybpf, or another improvement
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What is difficult or impossible today?
+    validations:
+      required: true
+  - type: textarea
+    id: c
+    attributes:
+      label: In C
+      description: How a C program does it with libbpf, if it can, such as a helper, a map type, or a SEC() name.
+      render: c
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: The behavior you'd like, including any Go API, CLI flags, or tinybpf.json fields.
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: Other approaches you evaluated.

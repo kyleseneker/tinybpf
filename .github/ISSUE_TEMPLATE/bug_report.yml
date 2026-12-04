@@ -1,0 +1,58 @@
+name: Bug report
+description: A build that fails or produces the wrong object, a crash, or a program that misbehaves when loaded
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what happened, and what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: source
+    attributes:
+      label: Go source
+      description: The smallest BPF program that shows the problem, with its tinybpf.json if it has one.
+      render: go
+    validations:
+      required: true
+  - type: textarea
+    id: output
+    attributes:
+      label: Command and output
+      description: The exact command and its full output. Add --verbose if the error is unclear.
+      render: text
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: tinybpf version
+      description: The output of `tinybpf version` (or `go tool tinybpf version`).
+    validations:
+      required: true
+  - type: textarea
+    id: doctor
+    attributes:
+      label: tinybpf doctor
+      description: The output of `tinybpf doctor`, which reports the TinyGo, Go, and LLVM versions.
+      render: text
+    validations:
+      required: true
+  - type: input
+    id: kernel
+    attributes:
+      label: Kernel
+      description: For a problem at load or run time, the output of `uname -r`.
+  - type: dropdown
+    id: loader
+    attributes:
+      label: Loader
+      description: For a problem at load or run time, what loads the object.
+      options:
+        - The loader from tinybpf generate
+        - cilium/ebpf
+        - libbpf
+        - bpftool
+        - Other
