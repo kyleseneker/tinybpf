@@ -19,7 +19,7 @@ import (
 
 // injectBTF runs pahole -J on the output object to embed BTF type information unless llc already emitted it.
 func injectBTF(ctx context.Context, cfg Config, tools llvm.Tools) error {
-	if spec, err := loadELFBTFSection(cfg.Output); err == nil && spec != nil {
+	if raw, err := readELFBTF(cfg.Output); err == nil && raw != nil && validBTF(raw) {
 		if cfg.Verbose && cfg.Stdout != nil {
 			fmt.Fprintln(cfg.Stdout, "[btf] .BTF already present (emitted by llc from debug info); skipping pahole -J")
 		}
@@ -57,24 +57,17 @@ func (rc *runContext) injectKfuncBTF() error {
 	if kernelSpec == nil {
 		return nil
 	}
-	progSpec, err := loadELFBTFSection(rc.cfg.Output)
+	raw, err := readELFBTF(rc.cfg.Output)
 	if err != nil {
 		return diag.Wrap(diag.StageBTF, fmt.Errorf("reading the object's .BTF section: %w", err), "")
 	}
-	if progSpec == nil {
+	if raw == nil {
 		return diag.Wrap(diag.StageBTF, fmt.Errorf("object calls kfuncs %v but has no .BTF section", kfuncs),
 			"llc emits .BTF from debug info; build without stripping debug info (TinyGo emits it unless -no-debug is set), or pass --btf to generate it with pahole")
 	}
-	builder, added, err := buildAugmentedBTF(progSpec, kernelSpec, kfuncs)
-	if err != nil {
+	newBTF, added, err := appendKfuncBTF(raw, kernelSpec, kfuncs)
+	if err != nil || newBTF == nil {
 		return err
-	}
-	if builder == nil {
-		return nil
-	}
-	newBTF, err := builder.Marshal(nil, nil)
-	if err != nil {
-		return diag.Wrap(diag.StageBTF, fmt.Errorf("encoding the object's BTF with its kfuncs: %w", err), "")
 	}
 	if err := replaceELFSection(rc.ctx, rc.cfg, rc.tools.Objcopy, rc.cfg.Output, ".BTF", newBTF); err != nil {
 		return diag.Wrap(diag.StageBTF, fmt.Errorf("writing the object's .BTF section: %w", err), "")
@@ -97,83 +90,6 @@ func loadKernelBTFOrSkip(w io.Writer, kfuncs []string) *btf.Spec {
 		return nil
 	}
 	return spec
-}
-
-// buildAugmentedBTF constructs a Builder seeded with all existing program BTF
-// types, then adds an extern FUNC entry for each requested kfunc (skipping any
-// the program already declares) and lists each in a .ksyms DATASEC. Returns the
-// builder (nil when the BTF needs no change) and the count of added FUNC entries.
-func buildAugmentedBTF(progSpec, kernelSpec *btf.Spec, kfuncs []string) (*btf.Builder, int, error) {
-	existing, ksyms, err := splitKsyms(progSpec)
-	if err != nil {
-		return nil, 0, err
-	}
-	builder, err := btf.NewBuilder(existing, nil)
-	if err != nil {
-		return nil, 0, diag.Wrap(diag.StageBTF, fmt.Errorf("copying the object's BTF: %w", err), "")
-	}
-
-	added := 0
-	for _, name := range kfuncs {
-		var already *btf.Func
-		if err := progSpec.TypeByName(name, &already); err == nil {
-			ksyms.add(already)
-			continue
-		}
-		fn, err := externKfunc(kernelSpec, name)
-		if err != nil {
-			return nil, 0, err
-		}
-		if _, err := builder.Add(fn); err != nil {
-			return nil, 0, diag.Wrap(diag.StageBTF, fmt.Errorf("adding kfunc %s to the object's BTF: %w", name, err), "")
-		}
-		ksyms.add(fn)
-		added++
-	}
-	if added == 0 && !ksyms.grew {
-		return nil, 0, nil
-	}
-	if _, err := builder.Add(ksyms.sec); err != nil {
-		return nil, 0, diag.Wrap(diag.StageBTF, fmt.Errorf("adding the .ksyms section to the object's BTF: %w", err), "")
-	}
-	return builder, added, nil
-}
-
-// ksymsSec accumulates the ".ksyms" DATASEC entries for kfunc externs.
-type ksymsSec struct {
-	sec  *btf.Datasec
-	have map[btf.Type]bool
-	grew bool
-}
-
-// add lists fn in the DATASEC if it is not already present.
-func (k *ksymsSec) add(fn *btf.Func) {
-	if k.have[fn] {
-		return
-	}
-	k.sec.Vars = append(k.sec.Vars, btf.VarSecinfo{Type: fn})
-	k.have[fn] = true
-	k.grew = true
-}
-
-// splitKsyms returns the program's BTF types without .ksyms and a ksymsSec seeded with its entries.
-func splitKsyms(progSpec *btf.Spec) ([]btf.Type, *ksymsSec, error) {
-	ksyms := &ksymsSec{sec: &btf.Datasec{Name: ".ksyms"}, have: map[btf.Type]bool{}}
-	var existing []btf.Type
-	for t, err := range progSpec.All() {
-		if err != nil {
-			return nil, nil, diag.Wrap(diag.StageBTF, fmt.Errorf("reading the object's BTF: %w", err), "")
-		}
-		if ds, ok := t.(*btf.Datasec); ok && ds.Name == ".ksyms" {
-			for _, v := range ds.Vars {
-				ksyms.sec.Vars = append(ksyms.sec.Vars, v)
-				ksyms.have[v.Type] = true
-			}
-			continue
-		}
-		existing = append(existing, t)
-	}
-	return existing, ksyms, nil
 }
 
 // externKfunc copies a kfunc's signature from kernel BTF as an extern FUNC.
@@ -226,9 +142,14 @@ func findUndefinedFuncSymbols(elfPath string) ([]string, error) {
 	return out, nil
 }
 
-// loadELFBTFSection reads the ELF's .BTF section and parses it via cilium/ebpf.
-// Returns (nil, nil) if the section is absent.
-func loadELFBTFSection(elfPath string) (*btf.Spec, error) {
+// validBTF reports whether raw is BTF that cilium/ebpf can read.
+func validBTF(raw []byte) bool {
+	_, err := btf.LoadSpecFromReader(bytes.NewReader(raw))
+	return err == nil
+}
+
+// readELFBTF returns the contents of the ELF's .BTF section, or nil if it has none.
+func readELFBTF(elfPath string) ([]byte, error) {
 	f, err := elf.Open(filepath.Clean(elfPath))
 	if err != nil {
 		return nil, err
@@ -238,11 +159,7 @@ func loadELFBTFSection(elfPath string) (*btf.Spec, error) {
 	if sec == nil {
 		return nil, nil
 	}
-	data, err := sec.Data()
-	if err != nil {
-		return nil, err
-	}
-	return btf.LoadSpecFromReader(bytes.NewReader(data))
+	return sec.Data()
 }
 
 // replaceELFSection rewrites the named section of the ELF at path using

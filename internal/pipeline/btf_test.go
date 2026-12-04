@@ -55,84 +55,6 @@ func specFrom(t *testing.T, types ...btf.Type) *btf.Spec {
 	return spec
 }
 
-func ksymsFuncs(t *testing.T, b *btf.Builder) map[string]btf.FuncLinkage {
-	t.Helper()
-	raw, err := b.Marshal(nil, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	spec, err := btf.LoadSpecFromReader(bytes.NewReader(raw))
-	if err != nil {
-		t.Fatalf("augmented BTF does not parse: %v", err)
-	}
-	var ds *btf.Datasec
-	if err := spec.TypeByName(".ksyms", &ds); err != nil {
-		t.Fatalf("no .ksyms DATASEC: %v", err)
-	}
-	out := map[string]btf.FuncLinkage{}
-	for _, v := range ds.Vars {
-		fn, ok := v.Type.(*btf.Func)
-		if !ok {
-			t.Fatalf(".ksyms entry %v is %T, want *btf.Func", v.Type, v.Type)
-		}
-		out[fn.Name] = fn.Linkage
-	}
-	return out
-}
-
-func TestBuildAugmentedBTFAddsKsymsDatasec(t *testing.T) {
-	i32 := &btf.Int{Name: "int", Size: 4, Encoding: btf.Signed}
-	task := &btf.Struct{Name: "task_struct", Size: 8, Members: []btf.Member{{Name: "pid", Type: i32}}}
-	kernel := specFrom(t,
-		&btf.Func{Name: "bpf_task_from_pid", Linkage: btf.GlobalFunc, Type: &btf.FuncProto{
-			Return: &btf.Pointer{Target: task}, Params: []btf.FuncParam{{Name: "pid", Type: i32}},
-		}},
-		&btf.Func{Name: "bpf_task_release", Linkage: btf.GlobalFunc, Type: &btf.FuncProto{
-			Return: &btf.Void{}, Params: []btf.FuncParam{{Name: "p", Type: &btf.Pointer{Target: task}}},
-		}},
-	)
-	prog := specFrom(t, &btf.Func{Name: "main_prog", Linkage: btf.GlobalFunc, Type: &btf.FuncProto{Return: i32}})
-
-	b, added, err := buildAugmentedBTF(prog, kernel, []string{"bpf_task_from_pid", "bpf_task_release"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if added != 2 || b == nil {
-		t.Fatalf("added=%d builder=%v, want 2 and non-nil", added, b)
-	}
-	got := ksymsFuncs(t, b)
-	for _, name := range []string{"bpf_task_from_pid", "bpf_task_release"} {
-		if got[name] != btf.ExternFunc {
-			t.Errorf(".ksyms[%s] linkage = %v, want extern (all: %v)", name, got[name], got)
-		}
-	}
-
-	// Declared but not in .ksyms: no new FUNC, but the DATASEC is added.
-	declared := specFrom(t, &btf.Func{Name: "bpf_task_release", Linkage: btf.ExternFunc, Type: &btf.FuncProto{Return: &btf.Void{}}})
-	b, added, err = buildAugmentedBTF(declared, kernel, []string{"bpf_task_release"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if added != 0 || b == nil {
-		t.Fatalf("added=%d builder=%v, want 0 and non-nil", added, b)
-	}
-	if _, ok := ksymsFuncs(t, b)["bpf_task_release"]; !ok {
-		t.Error("declared kfunc not placed in .ksyms")
-	}
-}
-
-func TestBuildAugmentedBTFNoChange(t *testing.T) {
-	fn := &btf.Func{Name: "bpf_task_release", Linkage: btf.ExternFunc, Type: &btf.FuncProto{Return: &btf.Void{}}}
-	prog := specFrom(t, fn, &btf.Datasec{Name: ".ksyms", Vars: []btf.VarSecinfo{{Type: fn}}})
-	b, added, err := buildAugmentedBTF(prog, specFrom(t), []string{"bpf_task_release"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if b != nil || added != 0 {
-		t.Fatalf("want no change, got builder=%v added=%d", b, added)
-	}
-}
-
 // lookPathOrSkip returns the path of an LLVM tool or skips the test when it is not installed.
 func lookPathOrSkip(t *testing.T, name string) string {
 	t.Helper()
@@ -166,9 +88,13 @@ func addBTFSection(t *testing.T, objcopy, obj string, types ...btf.Type) {
 // requireKsyms asserts that obj's .BTF has a .ksyms DATASEC listing exactly the named funcs.
 func requireKsyms(t *testing.T, obj string, want ...string) {
 	t.Helper()
-	spec, err := loadELFBTFSection(obj)
-	if err != nil || spec == nil {
-		t.Fatalf("load .BTF: spec=%v err=%v", spec, err)
+	raw, err := readELFBTF(obj)
+	if err != nil || raw == nil {
+		t.Fatalf("read .BTF: raw=%v err=%v", raw, err)
+	}
+	spec, err := btf.LoadSpecFromReader(bytes.NewReader(raw))
+	if err != nil {
+		t.Fatal(err)
 	}
 	var ds *btf.Datasec
 	if err := spec.TypeByName(".ksyms", &ds); err != nil {
@@ -192,24 +118,20 @@ func TestKfuncBTFELFRoundTrip(t *testing.T) {
 	if err := os.WriteFile(obj, testutil.MinimalBPFELF(), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if spec, err := loadELFBTFSection(obj); err != nil || spec != nil {
-		t.Fatalf("object without .BTF: spec=%v err=%v, want nil, nil", spec, err)
+	if raw, err := readELFBTF(obj); err != nil || raw != nil {
+		t.Fatalf("object without .BTF: raw=%v err=%v, want nil, nil", raw, err)
 	}
 	addBTFSection(t, objcopy, obj, progFunc)
 
-	progSpec, err := loadELFBTFSection(obj)
-	if err != nil || progSpec == nil {
-		t.Fatalf("load .BTF: spec=%v err=%v", progSpec, err)
+	raw, err := readELFBTF(obj)
+	if err != nil || raw == nil {
+		t.Fatalf("read .BTF: raw=%v err=%v", raw, err)
 	}
 	kernel := specFrom(t, &btf.Func{Name: "bpf_rcu_read_lock", Linkage: btf.GlobalFunc,
 		Type: &btf.FuncProto{Return: &btf.Void{}}})
-	builder, added, err := buildAugmentedBTF(progSpec, kernel, []string{"bpf_rcu_read_lock"})
+	newBTF, added, err := appendKfuncBTF(raw, kernel, []string{"bpf_rcu_read_lock"})
 	if err != nil || added != 1 {
-		t.Fatalf("augment: added=%d err=%v", added, err)
-	}
-	newBTF, err := builder.Marshal(nil, nil)
-	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("appendKfuncBTF: added=%d err=%v", added, err)
 	}
 	cfg := Config{Timeout: 10 * time.Second}
 	if err := replaceELFSection(context.Background(), cfg, objcopy, obj, ".BTF", newBTF); err != nil {
@@ -217,11 +139,11 @@ func TestKfuncBTFELFRoundTrip(t *testing.T) {
 	}
 
 	requireKsyms(t, obj, "bpf_rcu_read_lock")
-	final, _ := loadELFBTFSection(obj)
-	var mainProg *btf.Func
-	if err := final.TypeByName("main_prog", &mainProg); err != nil {
-		t.Errorf("original BTF lost: %v", err)
+	final, err := readELFBTF(obj)
+	if err != nil {
+		t.Fatal(err)
 	}
+	requireAppendedTo(t, raw, final)
 }
 
 func TestInjectKfuncBTF(t *testing.T) {

@@ -28,6 +28,7 @@ All notable changes to tinybpf are documented in this file. Format follows [Keep
   - an extern variable (`//go:extern`), which was put in `.data` and left undefined, so the object could not load
 
 ### Fixed
+- A program that calls kfuncs, built on Linux with kernel BTF, failed to load with cilium/ebpf, and so with its generated loader, with "lookup of line: offset ... is not the beginning of a string"; bpftool loaded it, with line information that pointed at the wrong source. Adding the kfuncs' BTF rebuilt the object's `.BTF` section, which moved the strings, and could renumber the types, that its line and function information refer to. tinybpf now appends the kfuncs' BTF, which leaves them in place
 - With TinyGo 0.45, a struct_ops variable with an operation failed to build with "takes 2 arguments": TinyGo 0.45 gives a function's closure context parameter attributes, and tinybpf matched its text exactly
 - A variable in a `.data.<name>` or `.rodata.<name>` section failed ELF validation with "VAR has name ..., tinybpf bug": it kept its `main.` prefix, and opt split it or folded it into a constant. It is now exported as `.data` variables are, so the loader can set it, and in `.rodata.<name>` it is read-only once loaded, as C's `const volatile` options are
 - Setting `toolchain.llvm_dir` failed every build: tinybpf looked in that directory for `pahole`, which is not an LLVM tool

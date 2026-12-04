@@ -53,9 +53,12 @@ kfunc augmentation always runs: `tinybpf` scans the ELF for undefined function
 symbols (kfunc externs), adds an extern `FUNC` for each, copied from the
 kernel's `vmlinux` BTF, and lists them in a `.ksyms` `DATASEC`. TinyGo emits no
 debug info for extern-only declarations, so without this step libbpf and
-cilium/ebpf cannot resolve the kfunc. The kernel BTF is read from
-`/sys/kernel/btf/vmlinux`; on hosts where it is unavailable (e.g. macOS), the
-step logs a notice and is skipped. See `internal/pipeline/btf.go`.
+cilium/ebpf cannot resolve the kfunc. It appends these types and their names
+after the section's own, which keeps the type IDs and string offsets that
+`.BTF.ext`, the object's function and line information, refers to. The kernel
+BTF is read from `/sys/kernel/btf/vmlinux`; on hosts where it is unavailable
+(e.g. macOS), the step prints a warning and is skipped. See
+`internal/pipeline/btf.go` and `internal/pipeline/btf_append.go`.
 
 ### Cache keys
 
