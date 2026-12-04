@@ -99,9 +99,7 @@ jobs:
         uses: ./.github/actions/setup-toolchain
 
       - name: Generate fresh IR fixtures
-        run: |
-          tinygo build -gc=none -scheduler=none -panic=trap -opt=0 -o internal/ir/testdata/tinygo_probe.ll ./internal/ir/testdata/probe
-          (cd examples/bootstrap && tinygo build -gc=none -scheduler=none -panic=trap -opt=0 -o ../../internal/ir/testdata/tinygo_core.ll ./bpf)
+        run: make fixtures
 
       - name: Print tool versions
         run: |
@@ -112,6 +110,9 @@ jobs:
 
       - name: Test
         run: go test -race -timeout 5m ./...
+
+      - name: Build every example
+        run: make test-examples
 
       - name: Build
         run: CGO_ENABLED=0 go build -ldflags "-s -w" -trimpath -o tinybpf ./cmd/tinybpf

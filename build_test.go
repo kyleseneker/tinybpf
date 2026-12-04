@@ -2,11 +2,18 @@ package tinybpf_test
 
 import (
 	"context"
+	"fmt"
+	"maps"
+	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/cilium/ebpf"
+
 	"github.com/kyleseneker/tinybpf"
+	"github.com/kyleseneker/tinybpf/config"
 	"github.com/kyleseneker/tinybpf/internal/testutil"
 )
 
@@ -98,4 +105,185 @@ func TestBuildTinyGoFailureHint(t *testing.T) {
 			}
 		})
 	}
+}
+
+// exampleObject is what an example's object holds: each program's section, each map's type with its key size, value
+// size, and maximum entries, and the variables a loader can set.
+type exampleObject struct {
+	programs  map[string]string
+	maps      map[string]string
+	variables []string
+}
+
+// exampleObjects is what each example in examples/ builds.
+var exampleObjects = map[string]exampleObject{
+	"attach-types": {
+		programs: map[string]string{
+			"fentry_bprm_check":   "fentry/security_bprm_check",
+			"kprobe_bprm_check":   "kprobe/security_bprm_check",
+			"kprobe_sys_execve":   "ksyscall/execve",
+			"raw_tp_exec":         "raw_tp/sched_process_exec",
+			"tp_btf_exec":         "tp_btf/sched_process_exec",
+			"tp_sys_enter_execve": "tp/syscalls/sys_enter_execve",
+		},
+		maps: map[string]string{".rodata": "Array 4/63/1", ".rodata.str1.1": "Array 4/113/1", "output": "PerfEventArray 4/4/0"},
+	},
+	"bootstrap": {
+		programs:  map[string]string{"handle_exec": "tracepoint/sched/sched_process_exec", "handle_exit": "tracepoint/sched/sched_process_exit"},
+		maps:      map[string]string{".bss": "Array 4/8/1", "execStart": "Hash 4/8/8192", "rb": "RingBuf 0/0/262144"},
+		variables: []string{"minDurationNs"},
+	},
+	"cgroup_skb": {
+		programs: map[string]string{"count_egress_packets": "cgroup_skb/egress"},
+		maps:     map[string]string{"pktCount": "Array 4/8/1"},
+	},
+	"execsnoop": {
+		programs: map[string]string{"execve_enter": "tracepoint/syscalls/sys_enter_execve", "execve_exit": "tracepoint/syscalls/sys_exit_execve"},
+		maps: map[string]string{
+			".bss": "Array 4/7720/1", ".data": "Array 4/12/1", "events": "PerfEventArray 4/4/0", "execs": "Hash 4/7720/10240",
+		},
+		variables: []string{"emptyEvent", "ignoreFailed", "maxArgs", "targUID"},
+	},
+	"fentry": {
+		programs: map[string]string{"do_unlinkat": "fentry/filename_unlinkat", "do_unlinkat_exit": "fexit/filename_unlinkat"},
+		maps:     map[string]string{".rodata.str1.1": "Array 4/76/1", "names": "Hash 4/256/10240"},
+	},
+	"kfunc-task": {
+		programs: map[string]string{"trace_openat2": "fentry/do_sys_openat2"},
+		maps:     map[string]string{"events": "RingBuf 0/0/16777216"},
+	},
+	"kprobe": {
+		programs: map[string]string{"do_unlinkat": "kprobe/do_unlinkat", "do_unlinkat_exit": "kretprobe/do_unlinkat"},
+		maps:     map[string]string{".rodata.str1.1": "Array 4/72/1"},
+	},
+	"lsm": {
+		programs: map[string]string{"lsm_bpf": "lsm/bpf", "lsm_bpf_kernel": "lsm/bpf"},
+		maps:     map[string]string{".rodata.str1.1": "Array 4/24/1"},
+	},
+	"minimal": {
+		programs:  map[string]string{"handle_tp": "tp/syscalls/sys_enter_write"},
+		maps:      map[string]string{".bss": "Array 4/4/1", ".rodata.str1.1": "Array 4/28/1"},
+		variables: []string{"myPid"},
+	},
+	"profile": {
+		programs: map[string]string{"profile": "perf_event"},
+		maps:     map[string]string{"events": "RingBuf 0/0/262144"},
+	},
+	"sched_ext": {
+		maps: map[string]string{"minimalSched": "StructOpsMap 4/128/1"},
+	},
+	"sched_ext_counter": {
+		programs: map[string]string{"countRunning": "struct_ops/countRunning"},
+		maps:     map[string]string{"countingSched": "StructOpsMap 4/136/1", "stats": "Array 4/16/1"},
+	},
+	"sockfilter": {
+		programs: map[string]string{"socket_handler": "socket"},
+		maps:     map[string]string{"rb": "RingBuf 0/0/262144"},
+	},
+	"tc": {
+		programs: map[string]string{"tc_ingress": "tc"},
+		maps:     map[string]string{".rodata.str1.1": "Array 4/36/1"},
+	},
+	"uprobe": {
+		programs: map[string]string{"uprobe_add": "uprobe", "uprobe_sub": "uprobe", "uretprobe_add": "uprobe", "uretprobe_sub": "uprobe"},
+		maps:     map[string]string{".rodata.str1.1": "Array 4/128/1"},
+	},
+	"xdp": {
+		programs: map[string]string{"xdp_prog_func": "xdp"},
+		maps:     map[string]string{"xdpStatsMap": "LRUHash 4/4/16"},
+	},
+}
+
+// TestBuildExamples builds every example with its tinybpf.json, as `tinybpf build` does in its directory, and checks
+// the object's programs, maps, and variables. It needs TinyGo and LLVM, so it runs only with TINYBPF_EXAMPLES=1.
+func TestBuildExamples(t *testing.T) {
+	if os.Getenv("TINYBPF_EXAMPLES") == "" {
+		t.Skip("set TINYBPF_EXAMPLES=1 to build every example; it needs TinyGo and LLVM")
+	}
+	root, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	dirs, err := filepath.Glob(filepath.Join(root, "examples", "*", "tinybpf.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := make(map[string]bool)
+	for _, path := range dirs {
+		dir := filepath.Dir(path)
+		name := filepath.Base(dir)
+		found[name] = true
+		t.Run(name, func(t *testing.T) {
+			want, ok := exampleObjects[name]
+			if !ok {
+				t.Fatalf("examples/%s has no entry in exampleObjects", name)
+			}
+			got := buildExample(t, dir)
+			for _, c := range []struct {
+				what      string
+				got, want []string
+			}{
+				{"programs", got.programsList(), want.programsList()},
+				{"maps", got.mapsList(), want.mapsList()},
+				{"variables", got.variables, want.variables},
+			} {
+				if strings.Join(c.got, "\n") != strings.Join(c.want, "\n") {
+					t.Errorf("%s:\n%s\nwant:\n%s", c.what, strings.Join(c.got, "\n"), strings.Join(c.want, "\n"))
+				}
+			}
+		})
+	}
+	for name := range exampleObjects {
+		if !found[name] {
+			t.Errorf("exampleObjects has %s, which is not an example", name)
+		}
+	}
+}
+
+// buildExample builds the example in dir from its tinybpf.json, and returns what its object holds.
+func buildExample(t *testing.T, dir string) exampleObject {
+	t.Helper()
+	t.Chdir(dir)
+	cfg, err := config.Load(config.Filename)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := config.ToRequest(cfg)
+	req.Package = "./bpf"
+	req.Output = filepath.Join(t.TempDir(), "out.o")
+	if _, err := tinybpf.Build(context.Background(), req); err != nil {
+		t.Fatal(err)
+	}
+	spec, err := ebpf.LoadCollectionSpec(req.Output)
+	if err != nil {
+		t.Fatal(err)
+	}
+	obj := exampleObject{programs: map[string]string{}, maps: map[string]string{}}
+	for name, p := range spec.Programs {
+		obj.programs[name] = p.SectionName
+	}
+	for name, m := range spec.Maps {
+		obj.maps[name] = fmt.Sprintf("%v %d/%d/%d", m.Type, m.KeySize, m.ValueSize, m.MaxEntries)
+	}
+	obj.variables = slices.Sorted(maps.Keys(spec.Variables))
+	return obj
+}
+
+// programsList returns o's programs as sorted "name=section" lines.
+func (o exampleObject) programsList() []string {
+	return sortedPairs(o.programs)
+}
+
+// mapsList returns o's maps as sorted "name=type sizes" lines.
+func (o exampleObject) mapsList() []string {
+	return sortedPairs(o.maps)
+}
+
+// sortedPairs returns m as "key=value" lines sorted by key.
+func sortedPairs(m map[string]string) []string {
+	lines := make([]string, 0, len(m))
+	for _, k := range slices.Sorted(maps.Keys(m)) {
+		lines = append(lines, k+"="+m[k])
+	}
+	return lines
 }

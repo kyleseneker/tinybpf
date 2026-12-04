@@ -40,13 +40,16 @@ macOS installs via Homebrew. Linux installs via apt (requires `sudo`).
 ## Running tests
 
 ```bash
-make test      # unit tests
-make check     # lint + tests
-make cover     # tests with coverage
-make bench     # transform benchmarks
+make test           # unit tests
+make test-examples  # build every example and check its programs, maps, and variables
+make check          # lint + tests
+make cover          # tests with coverage
+make bench          # transform benchmarks
+make fixtures       # regenerate the TinyGo IR fixtures in internal/ir/testdata
 ```
 
-Tests that require LLVM tools skip when the tools are not on `PATH`.
+Tests that require LLVM tools skip when the tools are not on `PATH`. `make test-examples` needs TinyGo and LLVM; when
+an example's programs, maps, or variables change on purpose, update its entry in `exampleObjects` in `build_test.go`.
 
 ## VM workflow
 

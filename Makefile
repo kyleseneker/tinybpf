@@ -1,4 +1,4 @@
-.PHONY: help build test bench cover vet fmt lint check clean doctor setup vm sync e2e example
+.PHONY: help build test test-examples fixtures bench cover vet fmt lint check clean doctor setup vm sync e2e example
 
 .DEFAULT_GOAL := build
 
@@ -10,6 +10,8 @@ help:
 	@echo "tinybpf Makefile targets:"
 	@echo "  build              Build the tinybpf binary"
 	@echo "  test               Run unit tests"
+	@echo "  test-examples      Build every example and check its programs, maps, and variables (needs TinyGo, LLVM)"
+	@echo "  fixtures           Regenerate the TinyGo IR fixtures the transform tests read (needs TinyGo)"
 	@echo "  bench              Run transform-pass benchmarks"
 	@echo "  cover              Run tests with coverage report"
 	@echo "  vet                Run go vet"
@@ -29,6 +31,15 @@ build:
 
 test:
 	go test ./...
+
+test-examples:
+	TINYBPF_EXAMPLES=1 GOWORK=off go test -run TestBuildExamples -v .
+
+TINYGO_FLAGS := -gc=none -scheduler=none -panic=trap -opt=0
+
+fixtures:
+	tinygo build $(TINYGO_FLAGS) -o internal/ir/testdata/tinygo_probe.ll ./internal/ir/testdata/probe
+	cd examples/bootstrap && tinygo build $(TINYGO_FLAGS) -o ../../internal/ir/testdata/tinygo_core.ll ./bpf
 
 bench:
 	go test -bench=. -benchmem ./internal/transform/
