@@ -209,7 +209,8 @@ See the [`Request`](https://pkg.go.dev/github.com/kyleseneker/tinybpf#Request) d
 | [Writing Go for eBPF](docs/writing-go-for-ebpf.md) | Language constraints, helpers, CO-RE, kfuncs |
 | [CLI Reference](docs/cli-reference.md) | Every command, flag, and default |
 | [Config Reference](docs/config-reference.md) | `tinybpf.json` schema and merge rules |
-| [Troubleshooting](docs/troubleshooting.md) | Setup issues, pipeline errors, verifier debugging |
+| [Troubleshooting](docs/troubleshooting.md) | Setup issues and build errors |
+| [Debugging verifier rejections](docs/verifier-debugging.md) | The verifier's log, from a rejection to the Go line |
 | [Architecture](docs/architecture.md) | Pipeline design and the 12-pass IR transformation |
 | [Project Layout](docs/project-layout.md) | Package map |
 | [Support Matrix](docs/support-matrix.md) | Tested toolchain versions and platforms |

@@ -5,6 +5,8 @@ All notable changes to tinybpf are documented in this file. Format follows [Keep
 ## [Unreleased]
 
 ### Added
+- [Debugging verifier rejections](docs/verifier-debugging.md), a guide to the verifier's log: getting it with cilium/ebpf, a generated loader, or bpftool; tracing a rejection to its Go line, which every object carries in its line info; and fixing the common rejections
+- The editor setup for gopls, which skips a BPF program's files unless the `tinygo` build tag is set
 - `bpf.CoreTypeExists[T]()`, which returns 1 if the kernel the program is loaded on has the type a `bpfCore` struct is named after, as libbpf's `bpf_core_type_exists` does
 
 ### Changed
@@ -13,6 +15,7 @@ All notable changes to tinybpf are documented in this file. Format follows [Keep
 - A Go construct that BPF programs can't have, such as a Go map, `append`, `defer`, a string comparison or conversion, `println`, a channel, or an interface, fails the build with the construct and its Go line, as in "Go maps are not supported in BPF programs (probe.go:20)". The build failed in opt with "use of undefined value '@runtime.hash32'", or in ELF validation with a BTF name error that called itself a tinybpf bug. A use inside a library function is reported at the program's call to it: "strings.HasPrefix is not supported in BPF programs: it needs internal/stringslite.HasPrefix at strings.go:521 (probe.go:22)". A `make` or `new` of a size known only at run time, which produced IR opt rejected, is reported the same way
 - Errors start with `error:` and end with a `hint:` line, and say what is wrong rather than which internal step found it: `stage "transform" failed: 1 problem(s) in sections:` is gone, as are hints that described what failed or the IR's internals. A failed tool's error names it, as in `llc failed: exit status 1`, with the command and its output. An error that only a tinybpf bug can cause says so. A build that succeeds prints only where it wrote the object: progress messages, such as the count of panic paths and the programs it detected, print only with `--verbose`; the estimate of each function's stack before opt, which often overstated it, is gone, as llc reports a stack over 512 bytes at its Go line; and a program that calls kfuncs, built where there is no kernel BTF, gets a `warning:` that the object has no BTF for them
 - When llc rejects a program at a Go line, the hint says what BPF lacks and what to do instead, for signed division at CPU v3, floating point, a copy that becomes `memmove`, and a stack over 512 bytes, rather than "ensure llc supports BPF target and input IR is valid". A TinyGo error at a Go line, such as a goroutine, no longer comes with the hint to check that TinyGo is installed
+- The supported and unsupported Go in [Writing Go for eBPF](docs/writing-go-for-ebpf.md#language-constraints) now matches what builds: `new`, a `make` of a constant size, string constants, closures, generics, and `range` over arrays work, which it listed as unsupported, and each unsupported construct names what to use instead
 - Input that tinybpf ignored or misread now fails the build with a message saying what is wrong:
   - an unknown key in `tinybpf.json`, such as a misspelled one;
   - an unknown optimization profile, which built with the default;

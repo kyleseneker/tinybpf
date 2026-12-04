@@ -230,52 +230,7 @@ hint: ensure the kernel registers it (kernel >= 6.1 for task kfuncs)
 
 ## Verifier issues
 
-After `tinybpf` produces a `.o` file, the Linux kernel's BPF verifier must accept it at load time. Verifier rejections are independent of `tinybpf` and depend on kernel version, program type, and the specific instructions in the program.
-
-### Debugging verifier failures
-
-1. **Load with verbose output:**
-   ```bash
-   bpftool prog load program.o /sys/fs/bpf/test 2>&1
-   ```
-
-2. **Inspect with detailed verifier log:**
-   ```bash
-   bpftool -d prog load program.o /sys/fs/bpf/test
-   ```
-
-3. **Inspect intermediates:** Use `--keep-temp --tmpdir ./debug` to preserve all pipeline artifacts and examine the IR at each stage.
-
-### Common verifier rejections
-
-Wording in the table below is approximate; exact strings vary across kernel
-versions. Match on the keywords, not the punctuation.
-
-| Rejection | Likely cause | Fix |
-|-----------|-------------|-----|
-| `unreachable insn` | Dead code after a return | Simplify control flow; avoid unreachable paths |
-| `invalid mem access` | Dereferencing a pointer without null check | Add bounds/null checks before pointer use |
-| `back-edge from insn` | Unbounded loop | Use bounded `for` loops with a fixed iteration count |
-| `R0 !read_ok` | Missing return value | Ensure all paths return `int32` |
-| `helper call is not allowed in probe` (or similar) | Helper requires a GPL-licensed program | tinybpf injects `license = "GPL"` by default; do not override unless you know your helpers permit it |
-
-### BPF CPU version
-
-If the verifier rejects instructions, try a different BPF CPU version. Each
-level adds new instructions; the kernel must support them:
-
-| `--cpu` | Adds | Minimum kernel |
-|---------|------|----------------|
-| `v1` | base BPF instruction set | 3.18 |
-| `v2` | jump-with-immediate, signed compare | 4.14 |
-| `v3` (default) | ALU32, JMP32, zero-extension | 5.1 |
-| `v4` | bswap, sign-extension load/move, gotol | 6.6 |
-
-```bash
-tinybpf build --cpu v2 ./bpf   # more conservative instruction set
-tinybpf build --cpu v3 ./bpf   # default
-tinybpf build --cpu v4 ./bpf   # requires kernel 6.6+
-```
+After `tinybpf` produces an object, the kernel's BPF verifier must accept it at load time. Its checks depend on the kernel version, the program type, and the values it can prove. [Debugging verifier rejections](verifier-debugging.md) shows how to get its log, trace a rejection to the Go line, and fix the common ones, and which BPF CPU version each kernel supports.
 
 ## Platform-specific
 

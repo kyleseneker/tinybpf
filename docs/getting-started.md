@@ -51,3 +51,17 @@ go tool tinybpf doctor   # or tinybpf doctor, if it is on your PATH
 
 `doctor` resolves each LLVM tool, prints its path and version, and warns if
 anything is missing or too old.
+
+## Editor setup
+
+A BPF program's files start with `//go:build tinygo`, so gopls skips them unless the `tinygo` tag is set: it shows no errors and completes nothing in them. Set the tag for gopls; in VS Code's `settings.json`:
+
+```json
+{
+  "gopls": {
+    "build.buildFlags": ["-tags=tinygo"]
+  }
+}
+```
+
+Other editors take the same gopls setting, or run gopls with `GOFLAGS=-tags=tinygo` in its environment. Set it for gopls only, not for `go build`, which would then compile the BPF package with the standard Go compiler and fail on the `bpf` package's helper declarations.

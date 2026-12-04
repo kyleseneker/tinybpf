@@ -12,26 +12,38 @@ Only a subset of Go is compatible with the BPF sandbox.
 
 ### Supported
 
-- Integer types (`uint8`--`uint64`, `int8`--`int64`)
-- Structs with fixed-size layouts
-- Pointers and `unsafe.Pointer`
-- Control flow: `if`/`else`, `for` with bounded iterations
-- `unsafe.Sizeof`, `unsafe.Offsetof`
-- Constants and `const` blocks
+- Integer types (`uint8`--`uint64`, `int8`--`int64`) and `bool`
+- Fixed-size arrays and structs, composite literals, and `new(T)`, `&T{...}`, and `make([]T, n)` with a constant `n`, which `tinybpf` places on the stack
+- Pointers, `unsafe.Pointer`, `unsafe.Add`, `unsafe.Sizeof`, and `unsafe.Offsetof`
+- `if`, `switch`, `for` loops with a bound the verifier can prove, and `range` over arrays and integers
+- Functions and methods with any number of results, closures and method values that are called directly, and generics
+- `copy` of a constant length, and assignment of structs and arrays small enough for llc to copy with loads and stores
+- String constants, read by index and `len` (`const want = "bash"; comm[i] != want[i]`) or copied into a byte array (`copy(buf[:], "tinybpf")`)
+- Unsigned division and remainder; signed with `--cpu v4`
 - `sync/atomic` adds, loads, and stores, and the methods of its typed values such as `atomic.Uint64`
+- Panics and the checks Go adds for an index out of range and a division by zero, which end the program (see [below](#panics-and-runtime-checks))
+- Standard library functions that use none of the constructs below, such as `encoding/binary`'s `BigEndian.Uint32` and `math/bits`
 
 ### Unsupported
 
-| Feature | Why |
-|---------|-----|
-| Heap allocation (`new`, `make`, `append`) | No heap in BPF; `tinybpf` rewrites `runtime.alloc` to stack via the [`replace-alloc` pass](architecture.md#ir-transformation-pipeline), but explicit heap use fails |
-| Strings | Use `[N]byte` arrays |
-| Interfaces | Require runtime type dispatch |
-| Goroutines and channels | No concurrency in BPF |
-| Maps and dynamic slices | Require heap |
-| Standard library (`fmt`, `os`, etc.) | Depends on runtime and syscalls |
-| Floating point | Not supported by BPF instruction set |
-| Unbounded loops | Rejected by verifier |
+A BPF program has no Go runtime, so Go that needs one fails the build. `tinybpf` reports the construct and its line, as in `Go maps are not supported in BPF programs (probe.go:20)`; a use inside a library function is reported at your call to it.
+
+| Construct | Use instead |
+|-----------|-------------|
+| Go maps | A `bpf.MapDef` map, with `bpf.MapLookupElem` and `bpf.MapUpdateElem` |
+| `append`, and `make` or `new` of a size known only at run time | A fixed-size array, or a per-CPU array map for a large buffer |
+| Comparing, concatenating, or converting strings, or `range` over a string | A `[N]byte`, compared byte by byte or with `bpf.Strncmp` |
+| `defer` | The cleanup on each return path |
+| Interfaces, type assertions, and type switches | Concrete types, or generics for code shared across types |
+| `print`, `println`, and `fmt` | `bpf.Printk` (see [Printing to the trace pipe](#printing-to-the-trace-pipe)) |
+| Goroutines, channels, and `select` | Nothing: a program runs to completion on one CPU |
+| Floating point | Integer arithmetic, such as values scaled by a power of ten |
+| Signed division and remainder at `--cpu v3` | Unsigned values, or `--cpu v4` (Linux 6.6 or later) |
+| `copy` of a length known only at run time, or of a large array | A constant length, or a bounded loop |
+| More than 512 bytes of stack | A per-CPU array map |
+| A loop whose bound the verifier can't prove | A constant bound, or a variable bound capped by one (`i < n && i < 64`) |
+
+The first seven fail when the program is compiled, goroutines in TinyGo and the rest in `tinybpf`; the next four fail in llc, which reports the line; and the last fails at load, in the verifier (see [Debugging verifier rejections](verifier-debugging.md)).
 
 ### Panics and runtime checks
 
@@ -501,5 +513,4 @@ The transform pipeline preserves kfunc extern declarations (instead of rewriting
 ### Design limits
 
 - **Iterator programs (`iter/`) are not supported.** BPF iterators rely on iterator-specific context struct handling and `bpf_iter_*` kfunc sequencing that tinybpf does not implement. Passing `--program-type iter` or an `iter/` or `iter.s/` section is rejected with an explicit error. Not implemented; use C + libbpf for iterators.
-- **Stack usage is estimated, not exact.** tinybpf warns when `alloca` instructions approach the 512-byte BPF stack limit, but the estimate does not account for register spills or call frame overhead. The BPF verifier is the authoritative check.
 
