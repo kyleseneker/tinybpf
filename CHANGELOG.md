@@ -21,6 +21,7 @@ All notable changes to tinybpf are documented in this file. Format follows [Keep
 - Examples declare maps with keys and values as `bpf.Map`, as their C originals use `__type`
 - A `bpfCore` field read through an inline conversion fails the build; read it through a typed variable
 - The default optimization profile unrolls bounded loops as clang -O2 does; `aggressive` is `default<O3>`
+- BTF names a type as package main's source does, as C names a struct: `stat` for `main.stat`
 
 ### Fixed
 - CO-RE reads through `___` flavors of one layout are relocated against their own flavor

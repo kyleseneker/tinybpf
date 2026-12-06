@@ -91,6 +91,37 @@ func TestSanitizeBTFNamesModule(t *testing.T) {
 			want: `!5 = !DIDerivedType(tag: DW_TAG_pointer_type, baseType: !6)`,
 		},
 		{
+			name: "type of package main, named as its source does",
+			in:   `!5 = !DIDerivedType(tag: DW_TAG_typedef, name: "main.stat", baseType: !6)`,
+			want: `!5 = !DIDerivedType(tag: DW_TAG_typedef, name: "stat", baseType: !6)`,
+		},
+		{
+			name: "type of another package, qualified by its package's name",
+			in:   `!5 = !DIDerivedType(tag: DW_TAG_typedef, name: "github.com/x/shared.Event", baseType: !6)`,
+			want: `!5 = !DIDerivedType(tag: DW_TAG_typedef, name: "shared_Event", baseType: !6)`,
+		},
+		{
+			name: "instance of a generic type",
+			in: `!5 = !DIDerivedType(tag: DW_TAG_typedef, name: "github.com/kyleseneker/tinybpf/bpf.Map[uint32, ` +
+				`main.stat]", baseType: !6)`,
+			want: `!5 = !DIDerivedType(tag: DW_TAG_typedef, name: "bpf_Map_uint32__stat_", baseType: !6)`,
+		},
+		{
+			name: "composite type",
+			in:   `!5 = !DICompositeType(tag: DW_TAG_structure_type, name: "[]main.event", size: 192)`,
+			want: `!5 = !DICompositeType(tag: DW_TAG_structure_type, name: "__event", size: 192)`,
+		},
+		{
+			name: "basic type",
+			in:   `!5 = !DIBasicType(name: "uint32", size: 32, encoding: DW_ATE_unsigned)`,
+			want: `!5 = !DIBasicType(name: "uint32", size: 32, encoding: DW_ATE_unsigned)`,
+		},
+		{
+			name: "variable keeps its package",
+			in:   `!5 = distinct !DIGlobalVariable(name: "main.count", isLocal: false, isDefinition: true)`,
+			want: `!5 = distinct !DIGlobalVariable(name: "main_count", isLocal: false, isDefinition: true)`,
+		},
+		{
 			name: "non-type metadata ignored",
 			in:   `!5 = !DIFile(filename: "a.b.go", directory: "x.y")`,
 			want: `!5 = !DIFile(filename: "a.b.go", directory: "x.y")`,
@@ -105,6 +136,32 @@ func TestSanitizeBTFNamesModule(t *testing.T) {
 			sanitizeBTFNamesModule(m)
 			if got := strings.TrimSpace(ir.Serialize(m)); got != tt.want {
 				t.Errorf("got  %s\nwant %s", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestSourceTypeName(t *testing.T) {
+	tests := []struct {
+		name string
+		want string
+	}{
+		{"main.stat", "stat"},
+		{"github.com/x/shared.Event", "shared.Event"},
+		{"github.com/kyleseneker/tinybpf/bpf.Map[uint32, main.stat]", "bpf.Map[uint32, stat]"},
+		{"func(unsafe.Pointer) int32", "func(unsafe.Pointer) int32"},
+		{"map[string]*main.event", "map[string]*event"},
+		{"[5]uint32", "[5]uint32"},
+		{"internal/task.Task", "task.Task"},
+		{"gopkg.in/yaml.v3.Node", "yaml.v3.Node"},
+		{"func(...int)", "func(...int)"},
+		{"uint32", "uint32"},
+		{"", ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := sourceTypeName(tt.name); got != tt.want {
+				t.Errorf("sourceTypeName(%q) = %q, want %q", tt.name, got, tt.want)
 			}
 		})
 	}
