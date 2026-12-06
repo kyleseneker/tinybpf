@@ -326,7 +326,7 @@ func parse_dns_response(ctx unsafe.Pointer) int32 { //nolint:revive // the C pro
 	// Parse question sections
 	var dnsPacketSize uint32
 	ptr := data + dnsHeaderSize
-	for i := uint16(0); i < 4 && i < qdcount; i++ {
+	for i := uint8(0); i < 4 && uint16(i) < qdcount; i++ {
 		qsectionSize := validateQSection(xdp, ptr)
 		if qsectionSize == 0 {
 			if bpfDebug != 0 {
