@@ -148,6 +148,7 @@ See [Toolchain Install](docs/getting-started.md) for details.
 | [sockfilter](examples/sockfilter/) | Socket filter | Port of libbpf-bootstrap's sockfilter: raw packet socket, `bpf_skb_load_bytes`, ring buffer |
 | [tc](examples/tc/) | TC | Port of libbpf-bootstrap's tc: clsact qdisc and direct-action filter, direct packet access |
 | [flows](examples/flows/) | TC pair | Port of OpenTelemetry eBPF Instrumentation's flow monitor: a spin lock in a typed map value, values read under the lock, CO-RE on `__sk_buff`, ring buffer |
+| [rdns](examples/rdns/) | XDP pair | Port of OpenTelemetry eBPF Instrumentation's reverse DNS tracker: a tail call through a program array set at load, per-CPU scratch memory, a `.rodata` debug flag, ring buffer |
 
 ### Security
 

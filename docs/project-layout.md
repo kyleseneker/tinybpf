@@ -149,6 +149,7 @@ examples/
   sockfilter/              Port of libbpf-bootstrap's sockfilter: socket filter on a raw packet socket + ring buffer
   tc/                      Port of libbpf-bootstrap's tc: clsact + cls_bpf attach + direct packet access
   flows/                   Port of OBI's network flow monitor: TC ingress/egress + spin lock in a map value + ring buffer
+  rdns/                    Port of OBI's reverse DNS tracker: XDP + tail call through a program array + ring buffer
   kfunc-task/              Fentry + BTF-resolved kfunc calls (bpf_task_from_pid)
 ```
 

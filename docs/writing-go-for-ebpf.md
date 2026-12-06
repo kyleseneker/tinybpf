@@ -205,7 +205,7 @@ func parse_dns(ctx unsafe.Pointer) int32 {
 - Each function in `Programs` becomes a program, named after it, with its section in `build.programs` like any other, of the same type as the programs that jump to it.
 - It isn't marked `//export`: Go can't use an exported function as a value.
 - The loader puts each program in the array when it loads the object, as libbpf and cilium/ebpf do for C. Userspace can replace them through the map.
-- `TailCall` returns only when it can't jump, such as to an index without a program.
+- `TailCall` returns only when it can't jump, such as to an index without a program. See [`examples/rdns`](../examples/rdns/).
 
 ### Maps of maps
 

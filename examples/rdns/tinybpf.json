@@ -1,0 +1,9 @@
+{
+  "build": {
+    "output": "build/rdns.bpf.o",
+    "programs": {
+      "dns_response_tracker": "xdp",
+      "parse_dns_response": "xdp"
+    }
+  }
+}

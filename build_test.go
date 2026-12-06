@@ -187,6 +187,14 @@ var exampleObjects = map[string]exampleObject{
 		programs: map[string]string{"profile": "perf_event"},
 		maps:     map[string]string{"events": "RingBuf 0/0/262144"},
 	},
+	"rdns": {
+		programs: map[string]string{"dns_response_tracker": "xdp", "parse_dns_response": "xdp"},
+		maps: map[string]string{
+			".rodata": "Array 4/1/1", ".rodata.str1.1": "Array 4/263/1", "dataOffStorage": "PerCPUArray 4/4/1",
+			"rdnsXdpProgs": "ProgramArray 4/4/1", "ringBuffer": "RingBuf 0/0/262144",
+		},
+		variables: []string{"bpfDebug"},
+	},
 	"sched_ext": {
 		maps: map[string]string{"minimalSched": "StructOpsMap 4/128/1"},
 	},

@@ -46,6 +46,10 @@
 #                                     the send command sends from several CPUs
 #                                     at once, with no packet counted twice
 #                                     and almost none lost
+#   rdns:<binary>:<object>:<respond>  the rdns example must print the host and
+#                                     addresses of DNS responses the respond
+#                                     command sends over IPv4 and IPv6, and
+#                                     not those of a DNS query
 set -euo pipefail
 
 if [[ "${1:-}" == "--args-file" ]]; then
@@ -398,6 +402,38 @@ check_flows() {
   check "${result}" "^bytes$" "flows: counted the bytes sent, none twice and at most 0.5% lost"
 }
 
+# check_rdns runs the rdns example (binary:object:respond) on lo while respond sends a DNS query and DNS responses over
+# IPv4 and IPv6 from port 53, and checks that rdns printed the host and addresses of each response, which only the
+# program its XDP program tail calls sends, and not those of the query.
+check_rdns() {
+  local bin obj respond log result
+  IFS=: read -r bin obj respond <<< "$1"
+  log="$(mktemp)"
+  result="$(mktemp)"
+  ip link set dev lo up 2>/dev/null || true
+  "${bin}" --object "${obj}" -iface lo > "${log}" 2>&1 &
+  local bin_pid=$!
+  for _ in $(seq 1 100); do
+    grep -q "^TIME" "${log}" && break
+    kill -0 "${bin_pid}" 2>/dev/null || break
+    sleep 0.1
+  done
+  {
+    "${respond}" -query -name query.tinybpf.test -a 192.0.2.9 -to 127.0.0.1:5353
+    "${respond}" -name v4.tinybpf.test -a 192.0.2.1,192.0.2.2 -to 127.0.0.1:5353
+    "${respond}" -name v6.tinybpf.test -a 192.0.2.3 -to '[::1]:5353'
+  } > "${result}" 2>&1 || true
+  sleep 0.5
+  kill "${bin_pid}" 2>/dev/null || true
+  wait "${bin_pid}" 2>/dev/null || true
+
+  grep -q "query.tinybpf.test" "${log}" || echo "no query" >> "${result}"
+  cat "${log}" >> "${result}"
+  check "${result}" " v4\\.tinybpf\\.test +192\\.0\\.2\\.1,192\\.0\\.2\\.2$" "rdns: printed a DNS response over IPv4"
+  check "${result}" " v6\\.tinybpf\\.test +192\\.0\\.2\\.3$" "rdns: printed a DNS response over IPv6"
+  check "${result}" "^no query$" "rdns: did not print a DNS query"
+}
+
 # check_lsm runs the lsm example (binary:object) and checks that bpf() fails with EPERM while it runs and works after.
 check_lsm() {
   local bin="${1%%:*}" obj="${1#*:}" log errnos
@@ -502,6 +538,7 @@ for spec in "${CHECKS[@]}"; do
     sched_ext_counter) check_sched_ext "${spec#*:}" counting '^tasks started running: [1-9][0-9]* \(last pid [1-9][0-9]*\)$' ;;
     off_cpu) check_off_cpu "${spec#*:}" ;;
     flows) check_flows "${spec#*:}" ;;
+    rdns) check_rdns "${spec#*:}" ;;
     *) echo "  guest: FAIL — unknown check ${spec}"; exit 1 ;;
   esac
 done

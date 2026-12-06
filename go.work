@@ -14,6 +14,7 @@ use (
 	./examples/minimal
 	./examples/off_cpu
 	./examples/profile
+	./examples/rdns
 	./examples/sched_ext
 	./examples/sched_ext_counter
 	./examples/sockfilter

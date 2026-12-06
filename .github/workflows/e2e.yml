@@ -115,5 +115,8 @@ jobs:
       - name: flows smoke (a UDP flow sent from several CPUs at once, counted under its spin lock)
         run: sudo -E env "PATH=$PATH" TINYBPF_BIN="$PWD/tinybpf" ./examples/flows/scripts/smoke.sh
 
+      - name: rdns smoke (DNS responses over IPv4 and IPv6, sent by a tail-called program, and not a query)
+        run: sudo -E env "PATH=$PATH" TINYBPF_BIN="$PWD/tinybpf" ./examples/rdns/scripts/smoke.sh
+
       - name: lsm smoke (bpf() fails with EPERM while it runs and works after)
         run: sudo -E env "PATH=$PATH" TINYBPF_BIN="$PWD/tinybpf" ./examples/lsm/scripts/smoke.sh
