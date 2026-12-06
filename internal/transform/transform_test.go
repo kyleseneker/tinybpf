@@ -285,15 +285,21 @@ entry:
 
 %main.bpfCoreTaskStruct = type { i32, i32 }
 
-define i32 @my_func(ptr %ctx) {
+define i32 @my_func(ptr %ctx) !dbg !10 {
 entry:
-  %0 = getelementptr %main.bpfCoreTaskStruct, ptr %ctx, i32 0, i32 1
+    #dbg_value(ptr %ctx, !11, !DIExpression(), !14)
+  %0 = getelementptr %main.bpfCoreTaskStruct, ptr %ctx, i32 0, i32 1, !dbg !15
   %1 = load i32, ptr %0
   ret i32 %1
 }
 
 !0 = !DICompositeType(tag: DW_TAG_structure_type, name: "main.bpfCoreTaskStruct", size: 64, elements: !1)
-!1 = !{}`,
+!1 = !{}
+!10 = distinct !DISubprogram(name: "my_func", spFlags: DISPFlagDefinition)
+!11 = !DILocalVariable(name: "task", scope: !10, type: !12)
+!12 = !DIDerivedType(tag: DW_TAG_pointer_type, baseType: !0, size: 64)
+!14 = !DILocation(line: 1, column: 5, scope: !10)
+!15 = !DILocation(line: 1, column: 10, scope: !10)`,
 			opts:     Options{Sections: myFuncSections},
 			contains: []string{"llvm.preserve.struct.access.index"},
 		},
@@ -305,7 +311,7 @@ entry:
 
 define i32 @my_func(ptr %ctx) !dbg !10 {
 entry:
-    #dbg_value(ptr %ctx, !11, !DIExpression(), !15)
+    #dbg_value(ptr %ctx, !11, !DIExpression(), !14)
   %0 = getelementptr inbounds %main.bpfCoreTaskStruct, ptr %ctx, i32 0, i32 1, !dbg !15
   %1 = call i32 @main.bpfCoreFieldExists(ptr %0, ptr undef)
   ret i32 %1
@@ -321,7 +327,8 @@ declare i32 @main.bpfCoreFieldExists(ptr, ptr)
 !11 = !DILocalVariable(name: "task", scope: !10, type: !12)
 !12 = !DIDerivedType(tag: DW_TAG_pointer_type, baseType: !13, size: 64)
 !13 = !DIDerivedType(tag: DW_TAG_typedef, name: "main.bpfCoreTaskStruct", baseType: !0)
-!15 = !DILocation(line: 1, scope: !10)`,
+!14 = !DILocation(line: 1, column: 5, scope: !10)
+!15 = !DILocation(line: 1, column: 10, scope: !10)`,
 			opts: Options{Sections: myFuncSections},
 			contains: []string{
 				"call ptr @llvm.preserve.struct.access.index.p0.p0(ptr elementtype(%main.bpfCoreTaskStruct) %ctx, i32 1, i32 1)",

@@ -293,6 +293,30 @@ if bpfCoreFieldExists(unsafe.Pointer(&task.Tgid)) != 0 {
 
 These are compile-time relocation markers, not kernel helpers. `tinybpf` rewrites them to `llvm.bpf.preserve.type.info` and `llvm.bpf.preserve.field.info` intrinsics. The BPF loader resolves them to 0 or 1 at load time.
 
+### Fields that differ between kernels
+
+When a kernel renames a field, declare a `bpfCore` struct for each version with a `___` suffix, as C does with flavors such as `task_struct___old`. The loader ignores the suffix when it matches kernel types. Check which field the running kernel has, and read each version through a variable of its own type:
+
+```go
+type bpfCoreTaskStruct___new struct {
+    __state uint32
+}
+
+type bpfCoreTaskStruct___old struct {
+    State int64
+}
+
+n := (*bpfCoreTaskStruct___new)(task)
+if bpfCoreFieldExists(unsafe.Pointer(&n.__state)) != 0 {
+    bpf.ProbeReadKernel(unsafe.Pointer(&state32), 4, unsafe.Pointer(&n.__state))
+} else {
+    o := (*bpfCoreTaskStruct___old)(task)
+    bpf.ProbeReadKernel(unsafe.Pointer(&state64), 8, unsafe.Pointer(&o.State))
+}
+```
+
+TinyGo gives structs of the same layout one LLVM type, so the variable's type is what tells the versions apart. The build fails on a `bpfCore` field read through an inline conversion such as `(*bpfCoreTaskStruct___old)(task).State`.
+
 ### CO-RE conventions
 
 | Convention | Details |

@@ -9,6 +9,10 @@ All notable changes to tinybpf are documented in this file. Format follows [Keep
 
 ### Changed
 - Examples declare maps with keys and values as `bpf.Map`, as their C originals use `__type`
+- A `bpfCore` field read through an inline conversion fails the build; read it through a typed variable
+
+### Fixed
+- CO-RE reads through `___` flavors of one layout are relocated against their own flavor
 
 ## [0.10.0] - 2026-12-03
 

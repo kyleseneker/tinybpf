@@ -89,8 +89,8 @@ const nestedCoreIR = `%main.bpfCoreSock = type { %main.bpfCoreSockCommon, i32 }
 define i32 @prog(ptr %ctx) !dbg !10 {
 entry:
   %1 = load ptr, ptr %ctx, align 8
-    #dbg_value(ptr %1, !11, !DIExpression(), !15)
-  %2 = getelementptr inbounds %main.bpfCoreSock, ptr %1, i32 0, i32 0, !dbg !15
+    #dbg_value(ptr %1, !11, !DIExpression(), !40)
+  %2 = getelementptr inbounds %main.bpfCoreSock, ptr %1, i32 0, i32 0, !dbg !41
   %4 = getelementptr inbounds INNER, ptr %2, i32 0, i32 1, !dbg !15
   %6 = getelementptr inbounds INNER, ptr %2, i32 0, i32 2, !dbg !15
   %5 = getelementptr inbounds [16 x i8], ptr %6, i32 0, i64 3, !dbg !15
@@ -116,14 +116,57 @@ entry:
 !26 = !DICompositeType(tag: DW_TAG_array_type, baseType: !27, size: 128, elements: !{})
 !27 = !DIBasicType(name: "uint8", size: 8, encoding: DW_ATE_unsigned)
 !28 = !DIDerivedType(tag: DW_TAG_typedef, name: "main.bpfCoreSockCommon", baseType: !21)
+!40 = !DILocation(line: 1, column: 5, scope: !10)
+!41 = !DILocation(line: 1, column: 8, scope: !10)
+`
+
+// flavorCoreIR reads a task's state through task_struct___new and task_struct___old, which TinyGo gives one IR type.
+const flavorCoreIR = `%runtime.stringIterator = type { i64 }
+
+define i64 @taskState(ptr %t) !dbg !10 {
+entry:
+    #dbg_value(ptr %t, !11, !DIExpression(), !30)
+    #dbg_value(ptr %t, !12, !DIExpression(), !31)
+  %0 = getelementptr inbounds %runtime.stringIterator, ptr %t, i32 0, i32 0, !dbg !32
+  %1 = load i64, ptr %0, align 8
+    #dbg_value(ptr %t, !11, !DIExpression(), !35)
+    #dbg_value(ptr %t, !13, !DIExpression(), !33)
+  %2 = getelementptr inbounds %runtime.stringIterator, ptr %t, i32 0, i32 0, !dbg !34
+  %3 = load i64, ptr %2, align 8
+  ret i64 %3
+}
+
+!10 = distinct !DISubprogram(name: "taskState", spFlags: DISPFlagDefinition)
+!11 = !DILocalVariable(name: "t", arg: 1, scope: !10, type: !14)
+!12 = !DILocalVariable(name: "n", scope: !10, type: !15)
+!13 = !DILocalVariable(name: "o", scope: !10, type: !18)
+!14 = !DIDerivedType(tag: DW_TAG_pointer_type, name: "unsafe.Pointer", baseType: null, size: 64)
+!15 = !DIDerivedType(tag: DW_TAG_pointer_type, baseType: !16, size: 64)
+!16 = !DIDerivedType(tag: DW_TAG_typedef, name: "main.bpfCoreTaskStruct___new", baseType: !17)
+!17 = !DICompositeType(tag: DW_TAG_structure_type, size: 64, elements: !21)
+!18 = !DIDerivedType(tag: DW_TAG_pointer_type, baseType: !19, size: 64)
+!19 = !DIDerivedType(tag: DW_TAG_typedef, name: "main.bpfCoreTaskStruct___old", baseType: !20)
+!20 = !DICompositeType(tag: DW_TAG_structure_type, size: 64, elements: !23)
+!21 = !{!22}
+!22 = !DIDerivedType(tag: DW_TAG_member, name: "X__state", baseType: !25, size: 64)
+!23 = !{!24}
+!24 = !DIDerivedType(tag: DW_TAG_member, name: "State", baseType: !25, size: 64)
+!25 = !DIBasicType(name: "int64", size: 64, encoding: DW_ATE_signed)
+!30 = !DILocation(line: 23, column: 34, scope: !10)
+!31 = !DILocation(line: 24, column: 9, scope: !10)
+!32 = !DILocation(line: 24, column: 11, scope: !10)
+!33 = !DILocation(line: 25, column: 9, scope: !10)
+!34 = !DILocation(line: 25, column: 11, scope: !10)
+!35 = !DILocation(line: 25, column: 34, scope: !10)
 `
 
 func TestRewriteCoreAccessModule(t *testing.T) {
 	tests := []struct {
-		name   string
-		src    string
-		want   []string
-		absent []string
+		name    string
+		src     string
+		want    []string
+		absent  []string
+		wantErr string
 	}{
 		{
 			name: "access through a type TinyGo merged with another of the same layout",
@@ -132,11 +175,11 @@ func TestRewriteCoreAccessModule(t *testing.T) {
 
 define i32 @prog(ptr %ctx, ptr %o) !dbg !10 {
 entry:
-    #dbg_value(ptr %ctx, !11, !DIExpression(), !15)
-    #dbg_value(ptr %o, !16, !DIExpression(), !15)
-  %0 = getelementptr inbounds %"internal/task.pseudoAtomic[uint32]", ptr %ctx, i32 0, i32 0, !dbg !15
+    #dbg_value(ptr %ctx, !11, !DIExpression(), !20)
+  %0 = getelementptr inbounds %"internal/task.pseudoAtomic[uint32]", ptr %ctx, i32 0, i32 0, !dbg !21
   %1 = load i32, ptr %0, align 4
-  %2 = getelementptr inbounds %main.other, ptr %o, i32 0, i32 0, !dbg !15
+    #dbg_value(ptr %o, !16, !DIExpression(), !22)
+  %2 = getelementptr inbounds %main.other, ptr %o, i32 0, i32 0, !dbg !23
   ret i32 %1
 }
 
@@ -150,8 +193,12 @@ entry:
 !17 = !{!18}
 !18 = !DIDerivedType(tag: DW_TAG_member, name: "__data_loc_filename", baseType: !19, size: 32)
 !19 = !DIBasicType(name: "uint32", size: 32, encoding: DW_ATE_unsigned)
+!20 = !DILocation(line: 1, column: 5, scope: !10)
+!21 = !DILocation(line: 1, column: 8, scope: !10)
+!22 = !DILocation(line: 2, column: 5, scope: !10)
+!23 = !DILocation(line: 2, column: 7, scope: !10)
 `,
-			want: []string{`%0 = call ptr @llvm.preserve.struct.access.index.p0.p0(ptr elementtype(%"internal/task.pseudoAtomic[uint32]") %ctx, i32 0, i32 0), !dbg !15, !llvm.preserve.access.index !14`},
+			want: []string{`%0 = call ptr @llvm.preserve.struct.access.index.p0.p0(ptr elementtype(%"internal/task.pseudoAtomic[uint32]") %ctx, i32 0, i32 0), !dbg !21, !llvm.preserve.access.index !14`},
 			// %o's debug type names the bpfCore struct, but its IR type has a different layout.
 			absent: []string{`ptr elementtype(%main.other)`},
 		},
@@ -162,8 +209,8 @@ entry:
 
 define i32 @prog(ptr %ctx) !dbg !10 {
 entry:
-    #dbg_value(ptr %ctx, !11, !DIExpression(), !15)
-  %0 = getelementptr inbounds %runtime._defer, ptr %ctx, i32 0, i32 1, !dbg !15
+    #dbg_value(ptr %ctx, !11, !DIExpression(), !27)
+  %0 = getelementptr inbounds %runtime._defer, ptr %ctx, i32 0, i32 1, !dbg !28
   %1 = load ptr, ptr %0, align 8, !dbg !15
   %2 = getelementptr inbounds %"internal/task.Stack", ptr %1, i32 0, i32 0, !dbg !15
   %3 = load ptr, ptr %2, align 8, !dbg !15
@@ -187,6 +234,8 @@ entry:
 !24 = !DIDerivedType(tag: DW_TAG_member, name: "Name", baseType: !25, size: 64)
 !25 = !DIDerivedType(tag: DW_TAG_pointer_type, baseType: !26, size: 64)
 !26 = !DIBasicType(name: "uint8", size: 8, encoding: DW_ATE_unsigned)
+!27 = !DILocation(line: 1, column: 5, scope: !10)
+!28 = !DILocation(line: 1, column: 10, scope: !10)
 `,
 			want: []string{
 				`%2 = call ptr @llvm.preserve.struct.access.index.p0.p0(ptr elementtype(%"internal/task.Stack") %1, i32 0, i32 0), !dbg !15, !llvm.preserve.access.index !22`,
@@ -198,7 +247,7 @@ entry:
 			name: "field of a named bpfCore struct nested in another",
 			src:  strings.NewReplacer("INNER", "%main.bpfCoreSockCommon", "MEMBER", "!28").Replace(nestedCoreIR),
 			want: []string{
-				`%2 = call ptr @llvm.preserve.struct.access.index.p0.p0(ptr elementtype(%main.bpfCoreSock) %1, i32 0, i32 0), !dbg !15, !llvm.preserve.access.index !14`,
+				`%2 = call ptr @llvm.preserve.struct.access.index.p0.p0(ptr elementtype(%main.bpfCoreSock) %1, i32 0, i32 0), !dbg !41, !llvm.preserve.access.index !14`,
 				`%4 = call ptr @llvm.preserve.struct.access.index.p0.p0(ptr elementtype(%main.bpfCoreSockCommon) %2, i32 1, i32 1), !dbg !15, !llvm.preserve.access.index !21`,
 			},
 			// An array element's offset within a relocated field stays a GEP.
@@ -208,42 +257,65 @@ entry:
 			name: "field of an anonymous struct nested in a bpfCore struct",
 			src:  strings.NewReplacer("INNER", "{ i32, i16, [16 x i8] }", "MEMBER", "!21").Replace(nestedCoreIR),
 			want: []string{
-				`%2 = call ptr @llvm.preserve.struct.access.index.p0.p0(ptr elementtype(%main.bpfCoreSock) %1, i32 0, i32 0), !dbg !15, !llvm.preserve.access.index !14`,
+				`%2 = call ptr @llvm.preserve.struct.access.index.p0.p0(ptr elementtype(%main.bpfCoreSock) %1, i32 0, i32 0), !dbg !41, !llvm.preserve.access.index !14`,
 				`%4 = call ptr @llvm.preserve.struct.access.index.p0.p0(ptr elementtype({ i32, i16, [16 x i8] }) %2, i32 1, i32 1), !dbg !15, !llvm.preserve.access.index !21`,
 				`%5 = getelementptr inbounds [16 x i8], ptr %6, i32 0, i64 3`,
 			},
 		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			m, err := ir.Parse(tt.src)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := rewriteCoreAccessModule(m); err != nil {
-				t.Fatal(err)
-			}
-			out := ir.Serialize(m)
-			for _, want := range tt.want {
-				if !strings.Contains(out, want) {
-					t.Errorf("missing %q in:\n%s", want, out)
-				}
-			}
-			for _, absent := range tt.absent {
-				if strings.Contains(out, absent) {
-					t.Errorf("unexpected %q in:\n%s", absent, out)
-				}
-			}
-		})
-	}
+		{
+			name: "field of a bpfCore struct in an array field of another",
+			src: `%main.bpfCoreSignal = type { i64, [16 x %main.bpfCoreRlimit] }
+%main.bpfCoreRlimit = type { i64, i64 }
+
+define i64 @prog(ptr %s) !dbg !10 {
+entry:
+    #dbg_value(ptr %s, !11, !DIExpression(), !20)
+  %0 = getelementptr inbounds %main.bpfCoreSignal, ptr %s, i32 0, i32 1, !dbg !21
+  %1 = getelementptr inbounds [16 x %main.bpfCoreRlimit], ptr %0, i32 0, i64 7, !dbg !22
+  %2 = getelementptr inbounds %main.bpfCoreRlimit, ptr %1, i32 0, i32 0, !dbg !23
+  %3 = load i64, ptr %2, align 8
+  ret i64 %3
 }
 
-func TestRewriteCoreAccessModuleErrors(t *testing.T) {
-	tests := []struct {
-		name    string
-		src     string
-		wantErr string
-	}{
+!10 = distinct !DISubprogram(name: "prog", spFlags: DISPFlagDefinition)
+!11 = !DILocalVariable(name: "s", scope: !10, type: !12)
+!12 = !DIDerivedType(tag: DW_TAG_pointer_type, baseType: !13, size: 64)
+!13 = !DIDerivedType(tag: DW_TAG_typedef, name: "main.bpfCoreSignal", baseType: !14)
+!14 = !DICompositeType(tag: DW_TAG_structure_type, size: 2112, elements: !15)
+!15 = !{!16, !17}
+!16 = !DIDerivedType(tag: DW_TAG_member, name: "Flags", baseType: !19, size: 64)
+!17 = !DIDerivedType(tag: DW_TAG_member, name: "Rlim", baseType: !18, size: 2048, offset: 64)
+!18 = !DICompositeType(tag: DW_TAG_array_type, baseType: !24, size: 2048, elements: !{})
+!19 = !DIBasicType(name: "uint64", size: 64, encoding: DW_ATE_unsigned)
+!20 = !DILocation(line: 1, column: 5, scope: !10)
+!21 = !DILocation(line: 1, column: 7, scope: !10)
+!22 = !DILocation(line: 1, column: 11, scope: !10)
+!23 = !DILocation(line: 1, column: 15, scope: !10)
+!24 = !DIDerivedType(tag: DW_TAG_typedef, name: "main.bpfCoreRlimit", baseType: !25)
+!25 = !DICompositeType(tag: DW_TAG_structure_type, size: 128, elements: !26)
+!26 = !{!27, !28}
+!27 = !DIDerivedType(tag: DW_TAG_member, name: "RlimCur", baseType: !19, size: 64)
+!28 = !DIDerivedType(tag: DW_TAG_member, name: "RlimMax", baseType: !19, size: 64, offset: 64)
+`,
+			want: []string{
+				`%0 = call ptr @llvm.preserve.struct.access.index.p0.p0(ptr elementtype(%main.bpfCoreSignal) %s, i32 1, i32 1), !dbg !21, !llvm.preserve.access.index !14`,
+				`%1 = getelementptr inbounds [16 x %main.bpfCoreRlimit], ptr %0, i32 0, i64 7`,
+				`%2 = call ptr @llvm.preserve.struct.access.index.p0.p0(ptr elementtype(%main.bpfCoreRlimit) %1, i32 0, i32 0), !dbg !23, !llvm.preserve.access.index !25`,
+			},
+		},
+		{
+			name: "accesses through variables of two flavors of one layout",
+			src:  flavorCoreIR,
+			want: []string{
+				`%0 = call ptr @llvm.preserve.struct.access.index.p0.p0(ptr elementtype(%runtime.stringIterator) %t, i32 0, i32 0), !dbg !32, !llvm.preserve.access.index !17`,
+				`%2 = call ptr @llvm.preserve.struct.access.index.p0.p0(ptr elementtype(%runtime.stringIterator) %t, i32 0, i32 0), !dbg !34, !llvm.preserve.access.index !20`,
+			},
+		},
+		{
+			name:    "access through a conversion to one of two flavors of one layout",
+			src:     strings.Replace(flavorCoreIR, "    #dbg_value(ptr %t, !13, !DIExpression(), !33)\n", "", 1),
+			wantErr: "field access reads a kernel struct through neither a variable nor a struct field of its type",
+		},
 		{
 			name: "pointer arithmetic on a bpfCore struct",
 			src: strings.NewReplacer("INNER", "%main.bpfCoreSockCommon", "MEMBER", "!28",
@@ -265,8 +337,25 @@ func TestRewriteCoreAccessModuleErrors(t *testing.T) {
 				t.Fatal(err)
 			}
 			err = rewriteCoreAccessModule(m)
-			if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
-				t.Fatalf("err = %v, want it to contain %q", err, tt.wantErr)
+			if tt.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+					t.Fatalf("err = %v, want it to contain %q", err, tt.wantErr)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			out := ir.Serialize(m)
+			for _, want := range tt.want {
+				if !strings.Contains(out, want) {
+					t.Errorf("missing %q in:\n%s", want, out)
+				}
+			}
+			for _, absent := range tt.absent {
+				if strings.Contains(out, absent) {
+					t.Errorf("unexpected %q in:\n%s", absent, out)
+				}
 			}
 		})
 	}
