@@ -140,26 +140,25 @@ func renameInFunction(fn *ir.Function, old, new string) {
 	}
 }
 
-// renameInInstruction replaces all occurrences of old with new in an instruction,
-// updating both the Raw text and AST fields if the instruction was modified.
+// renameInInstruction replaces all occurrences of old with new in an instruction, in its Raw text and its parsed
+// fields alike, so a pass that reads the fields after a rename sees the new name whether or not the instruction was
+// modified.
 func renameInInstruction(inst *ir.Instruction, old, new string) {
 	if !strings.Contains(inst.Raw, old) && !inst.Modified {
 		return
 	}
 	inst.Raw = replaceSymbol(inst.Raw, old, new)
-	if inst.Modified {
-		switch inst.Kind {
-		case ir.InstCall:
-			if inst.Call != nil {
-				inst.Call.Callee = replaceSymbol(inst.Call.Callee, old, new)
-				inst.Call.Args = replaceSymbol(inst.Call.Args, old, new)
-			}
-		case ir.InstGEP:
-			if inst.GEP != nil {
-				inst.GEP.Base = replaceSymbol(inst.GEP.Base, old, new)
-				for j, idx := range inst.GEP.Indices {
-					inst.GEP.Indices[j] = replaceSymbol(idx, old, new)
-				}
+	switch inst.Kind {
+	case ir.InstCall:
+		if inst.Call != nil {
+			inst.Call.Callee = replaceSymbol(inst.Call.Callee, old, new)
+			inst.Call.Args = replaceSymbol(inst.Call.Args, old, new)
+		}
+	case ir.InstGEP:
+		if inst.GEP != nil {
+			inst.GEP.Base = replaceSymbol(inst.GEP.Base, old, new)
+			for j, idx := range inst.GEP.Indices {
+				inst.GEP.Indices[j] = replaceSymbol(idx, old, new)
 			}
 		}
 	}

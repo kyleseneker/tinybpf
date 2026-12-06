@@ -35,6 +35,7 @@ All notable changes to tinybpf are documented in this file. Format follows [Keep
 - Arrays and structs of maps built, then failed to load
 - Types whose names contained `bpfMapDef` were taken for maps
 - Helpers given a copy of a map or another variable in place of a map built, then failed to load
+- Kfunc calls passed an extra argument, so kfuncs of five parameters failed to build
 
 ## [0.10.0] - 2026-12-03
 

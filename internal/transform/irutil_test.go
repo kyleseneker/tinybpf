@@ -401,6 +401,23 @@ func TestRenameInInstruction(t *testing.T) {
 			},
 		},
 		{
+			name: "unmodified InstCall updates Callee and Args",
+			inst: &ir.Instruction{
+				Kind: ir.InstCall,
+				Raw:  "  call void @old_fn(ptr @old_fn, ptr undef)",
+				Call: &ir.CallInst{RetType: "void", Callee: "@old_fn", Args: "ptr @old_fn, ptr undef"},
+			},
+			old:     "@old_fn",
+			new:     "@new_fn",
+			wantRaw: "  call void @new_fn(ptr @new_fn, ptr undef)",
+			checkAST: func(t *testing.T, inst *ir.Instruction) {
+				t.Helper()
+				if inst.Call.Callee != "@new_fn" || inst.Call.Args != "ptr @new_fn, ptr undef" {
+					t.Errorf("Call = %q(%q), want @new_fn(ptr @new_fn, ptr undef)", inst.Call.Callee, inst.Call.Args)
+				}
+			},
+		},
+		{
 			name:    "instruction without match no change",
 			inst:    &ir.Instruction{Kind: ir.InstOther, Raw: "  ret void"},
 			old:     "@nonexistent",

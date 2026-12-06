@@ -196,9 +196,11 @@ func kernelKfuncName(goName string) string {
 
 // stripKfuncPrefixModule renames kfunc declarations and call sites from
 // @main.bpfKfuncXxx to the kernel kfunc name (CamelCase -> snake_case), and
-// strips the trailing TinyGo context pointer (ptr undef) from kfunc call
-// arguments. The naming convention: a Go function `bpfKfuncBpfTaskFromPid`
-// maps to the kernel kfunc `bpf_task_from_pid`.
+// strips the context pointer TinyGo appends to a Go function's parameters from
+// each declaration and its calls' arguments (ptr undef), which the kfunc does
+// not take and a kfunc of five parameters has no register for. The naming
+// convention: a Go function `bpfKfuncBpfTaskFromPid` maps to the kernel kfunc
+// `bpf_task_from_pid`.
 func stripKfuncPrefixModule(m *ir.Module) {
 	var renames []mapRename
 	for i := range m.Entries {
@@ -216,6 +218,8 @@ func stripKfuncPrefixModule(m *ir.Module) {
 			newRef: "@" + newName,
 		})
 		e.Declare.Name = newName
+		e.Declare.Params = stripContextParam(e.Declare.Params)
+		e.Declare.Modified = true
 	}
 	if len(renames) == 0 {
 		return
@@ -244,6 +248,16 @@ func applyKfuncRenames(m *ir.Module, renames []mapRename) {
 			}
 		}
 	}
+}
+
+// stripContextParam removes the context pointer TinyGo appends to a Go function's parameters, the last, a ptr, from
+// params, a declaration's parameter list.
+func stripContextParam(params string) string {
+	ps := splitAggregate(params)
+	if len(ps) == 0 || ps[len(ps)-1] != "ptr" && !strings.HasPrefix(ps[len(ps)-1], "ptr ") {
+		return params
+	}
+	return strings.Join(ps[:len(ps)-1], ", ")
 }
 
 // addLicenseModule inserts a GPL license global if one is not already present.
