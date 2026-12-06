@@ -430,7 +430,7 @@ func metadataByID(m *ir.Module) map[int]*ir.MetadataNode {
 // detectMapFieldCount returns the field count from a bpfMapDef type, defaulting to 5.
 func detectMapFieldCount(m *ir.Module) (int, error) {
 	for _, td := range m.TypeDefs {
-		if isMapDefRef(td.Name) && !isTypedMapRef(td.Name) && !isValuesMapRef(td.Name) {
+		if isMapDefType(td.Name) {
 			fc := len(td.Fields)
 			if fc < 5 || fc > 7 {
 				return 0, fmt.Errorf("bpfMapDef type has %d fields (expected 5-7): %s", fc, td.Raw)

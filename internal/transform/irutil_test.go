@@ -596,9 +596,9 @@ func TestAppendMetaEntryToModule(t *testing.T) {
 	}
 }
 
-func TestIsMapDefRef(t *testing.T) {
+func TestIsMapType(t *testing.T) {
 	tests := []struct {
-		s    string
+		t    string
 		want bool
 	}{
 		{`%main.bpfMapDef`, true},
@@ -608,49 +608,57 @@ func TestIsMapDefRef(t *testing.T) {
 		{`%"github.com/kyleseneker/tinybpf/bpf.MapOfMaps[uint32, github.com/kyleseneker/tinybpf/bpf.MapDef]"`, true},
 		{`%"github.com/kyleseneker/tinybpf/bpf.PtRegs"`, false},
 		{`%main.Map`, false},
+		{`%main.bpfMapDefaults`, false},
+		{`[2 x %"github.com/kyleseneker/tinybpf/bpf.Map[uint32, uint64]"]`, false},
+		{`{ %"github.com/kyleseneker/tinybpf/bpf.MapDef", i32 }`, false},
 	}
 	for _, tt := range tests {
-		t.Run(tt.s, func(t *testing.T) {
-			if got := isMapDefRef(tt.s); got != tt.want {
-				t.Errorf("isMapDefRef(%q) = %v, want %v", tt.s, got, tt.want)
+		t.Run(tt.t, func(t *testing.T) {
+			if got := isMapType(tt.t); got != tt.want {
+				t.Errorf("isMapType(%q) = %v, want %v", tt.t, got, tt.want)
 			}
 		})
 	}
 }
 
-func TestIsTypedMapRef(t *testing.T) {
+func TestIsMapDefType(t *testing.T) {
 	tests := []struct {
-		s    string
+		t    string
 		want bool
 	}{
-		{`%"github.com/kyleseneker/tinybpf/bpf.Map[uint32, main.stats]"`, true},
-		{`%"github.com/kyleseneker/tinybpf/bpf.MapDef"`, false},
-		{`%main.bpfMapDef`, false},
-	}
-	for _, tt := range tests {
-		t.Run(tt.s, func(t *testing.T) {
-			if got := isTypedMapRef(tt.s); got != tt.want {
-				t.Errorf("isTypedMapRef(%q) = %v, want %v", tt.s, got, tt.want)
-			}
-		})
-	}
-}
-
-func TestIsValuesMapRef(t *testing.T) {
-	tests := []struct {
-		s    string
-		want bool
-	}{
-		{`%"github.com/kyleseneker/tinybpf/bpf.ProgArray"`, true},
-		{`%"github.com/kyleseneker/tinybpf/bpf.MapOfMaps[uint32, main.bpfMapDef]"`, true},
+		{`%main.bpfMapDef`, true},
+		{`%bpfMapDef`, true},
+		{`%"github.com/kyleseneker/tinybpf/bpf.MapDef"`, true},
+		{`%main.bpfMapDefaults`, false},
+		{`%main.notbpfMapDef`, false},
 		{`%"github.com/kyleseneker/tinybpf/bpf.Map[uint32, main.stats]"`, false},
-		{`%"github.com/kyleseneker/tinybpf/bpf.MapDef"`, false},
-		{`%main.bpfMapDef`, false},
+		{`%"github.com/kyleseneker/tinybpf/bpf.ProgArray"`, false},
 	}
 	for _, tt := range tests {
-		t.Run(tt.s, func(t *testing.T) {
-			if got := isValuesMapRef(tt.s); got != tt.want {
-				t.Errorf("isValuesMapRef(%q) = %v, want %v", tt.s, got, tt.want)
+		t.Run(tt.t, func(t *testing.T) {
+			if got := isMapDefType(tt.t); got != tt.want {
+				t.Errorf("isMapDefType(%q) = %v, want %v", tt.t, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestIsGenericInstance(t *testing.T) {
+	tests := []struct {
+		t      string
+		prefix string
+		want   bool
+	}{
+		{`%"github.com/kyleseneker/tinybpf/bpf.Map[uint32, main.stats]"`, bpfPackageMapPrefix, true},
+		{`%"github.com/kyleseneker/tinybpf/bpf.MapOfMaps[uint32, main.bpfMapDef]"`, bpfPackageMapOfMapsPrefix, true},
+		{`%"github.com/kyleseneker/tinybpf/bpf.MapOfMaps[uint32, main.bpfMapDef]"`, bpfPackageMapPrefix, false},
+		{`%"github.com/kyleseneker/tinybpf/bpf.MapDef"`, bpfPackageMapPrefix, false},
+		{`[2 x %"github.com/kyleseneker/tinybpf/bpf.Map[uint32, uint64]"]`, bpfPackageMapPrefix, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.t, func(t *testing.T) {
+			if got := isGenericInstance(tt.t, tt.prefix); got != tt.want {
+				t.Errorf("isGenericInstance(%q, %q) = %v, want %v", tt.t, tt.prefix, got, tt.want)
 			}
 		})
 	}

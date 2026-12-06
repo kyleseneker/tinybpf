@@ -32,6 +32,8 @@ All notable changes to tinybpf are documented in this file. Format follows [Keep
 - String, slice, and pointer variables built, then failed to load
 - Calls to functions without bodies that aren't helpers, CO-RE checks, or kfuncs built, then failed to load
 - Maps declared outside package main failed to build
+- Arrays and structs of maps built, then failed to load
+- Types whose names contained `bpfMapDef` were taken for maps
 
 ## [0.10.0] - 2026-12-03
 

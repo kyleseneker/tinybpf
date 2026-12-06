@@ -211,6 +211,13 @@ func TestAssignDataSectionsModule(t *testing.T) {
 		{"extern variable no program uses", "@KVER = external global i64, align 8", "", ""},
 		{"string TinyGo generates", `@"main$string" = internal unnamed_addr constant [2 x i8] c"hi", align 1`, "", ""},
 		{"slice elements TinyGo generates", `@"main$alloc.1" = internal global [1 x ptr] [ptr null], align 8`, "", ""},
+		{"map", `@main.m = internal global %"github.com/kyleseneker/tinybpf/bpf.MapDef" zeroinitializer, align 4`, "", ""},
+		{"type named like a map definition", "@main.d = internal global %main.bpfMapDefaults { i32 64, i32 1 }, align 4", ".data", ""},
+		{
+			"array of maps",
+			`@main.shards = internal global [2 x %"github.com/kyleseneker/tinybpf/bpf.MapDef"] zeroinitializer, align 4`,
+			".bss", "",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

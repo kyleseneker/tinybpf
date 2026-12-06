@@ -74,7 +74,7 @@ func assignDataSectionsModule(m *ir.Module) []error {
 	for i := range m.Entries {
 		e := &m.Entries[i]
 		g := e.Global
-		if e.Removed || e.Kind != ir.TopGlobal || g == nil || isRuntimeGlobal(g.Name) || isMapDefRef(g.Raw) ||
+		if e.Removed || e.Kind != ir.TopGlobal || g == nil || isRuntimeGlobal(g.Name) || isMapType(g.Type) ||
 			isTinyGoData(g.Name) {
 			continue
 		}
@@ -159,7 +159,7 @@ func assignProgramSectionsModule(m *ir.Module, sections map[string]string) error
 				errs = append(errs, err)
 			}
 		}
-		if e.Kind == ir.TopGlobal && e.Global != nil && isMapDefRef(e.Raw) {
+		if e.Kind == ir.TopGlobal && e.Global != nil && isMapType(e.Global.Type) {
 			g := e.Global
 			g.Linkage = strings.Replace(g.Linkage, "internal ", "", 1)
 			if g.Section == "" {

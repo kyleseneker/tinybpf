@@ -2,6 +2,7 @@ package transform
 
 import (
 	"fmt"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -65,21 +66,26 @@ const bpfPackageProgArray = `%"` + bpfPackage + `.ProgArray"`
 // as %"github.com/kyleseneker/tinybpf/bpf.MapOfMaps[uint32, github.com/kyleseneker/tinybpf/bpf.Map[uint32, uint64]]".
 const bpfPackageMapOfMapsPrefix = `%"` + bpfPackage + `.MapOfMaps[`
 
-// isMapDefRef reports whether s refers to a map definition type: a program's bpfMapDef, or the bpf package's MapDef,
-// Map, ProgArray, or MapOfMaps.
-func isMapDefRef(s string) bool {
-	return strings.Contains(s, "bpfMapDef") || strings.Contains(s, bpfPackageMapDef) || isTypedMapRef(s) ||
-		isValuesMapRef(s)
+// isMapType reports whether t, an LLVM type, is a map's: the bpf package's MapDef or ProgArray, an instance of its Map
+// or MapOfMaps, or a program's bpfMapDef. A type that only holds maps, such as an array of them, is not.
+func isMapType(t string) bool {
+	return isMapDefType(t) || t == bpfPackageProgArray || isGenericInstance(t, bpfPackageMapPrefix) ||
+		isGenericInstance(t, bpfPackageMapOfMapsPrefix)
 }
 
-// isTypedMapRef reports whether s refers to an instance of the bpf package's Map type.
-func isTypedMapRef(s string) bool {
-	return strings.Contains(s, bpfPackageMapPrefix)
+// isMapDefType reports whether t, an LLVM type, is that of a map definition of fields alone: the bpf package's MapDef,
+// or a program's bpfMapDef, such as %main.bpfMapDef.
+func isMapDefType(t string) bool {
+	return t == bpfPackageMapDef || reProgramMapDefType.MatchString(t)
 }
 
-// isValuesMapRef reports whether s refers to the bpf package's ProgArray or an instance of its MapOfMaps type.
-func isValuesMapRef(s string) bool {
-	return strings.Contains(s, bpfPackageProgArray) || strings.Contains(s, bpfPackageMapOfMapsPrefix)
+// reProgramMapDefType matches the LLVM type of a program's own bpfMapDef.
+var reProgramMapDefType = regexp.MustCompile(`^%(?:[\w.]*\.)?bpfMapDef$`)
+
+// isGenericInstance reports whether t, an LLVM type, is an instance of the generic type whose name starts with
+// prefix, such as %"github.com/kyleseneker/tinybpf/bpf.Map[uint32, uint64]" for bpfPackageMapPrefix.
+func isGenericInstance(t, prefix string) bool {
+	return strings.HasPrefix(t, prefix) && strings.HasSuffix(t, `]"`)
 }
 
 const (
