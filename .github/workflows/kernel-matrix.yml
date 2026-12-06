@@ -23,9 +23,9 @@ permissions:
 jobs:
   # Per the support policy, test every kernel.org longterm and stable series
   # that is not end-of-life, so the list follows kernel.org without manual edits. Each
-  # series resolves to its newest point release with an Ubuntu mainline build
-  # (what virtme-ng downloads): a bare "v5.10" would boot 5.10.0, the original
-  # release without years of stable fixes.
+  # series resolves to its newest point release whose Ubuntu mainline amd64
+  # packages are published (virtme-ng boots those): a bare "v5.10" would boot
+  # 5.10.0, the original release without years of stable fixes.
   kernels:
     runs-on: ubuntu-24.04
     outputs:
@@ -36,11 +36,29 @@ jobs:
         env:
           OVERRIDE: ${{ inputs.kernels }}
         run: |
-          list=$(python3 - <<'PY'
-          import json, os, re, urllib.request
+          python3 - <<'PY'
+          import json, os, re, urllib.error, urllib.request
+
+          MAINLINE = "https://kernel.ubuntu.com/mainline"
+          # Ubuntu creates a release's directory as soon as kernel.org publishes it
+          # and adds the amd64 packages hours later, once that build succeeds; a
+          # series whose newest few releases all lack them fails rather than
+          # quietly testing an ever older kernel.
+          CANDIDATES = 3
 
           def fetch(url):
               return urllib.request.urlopen(url, timeout=30).read().decode()
+
+          # The image and modules packages are what virtme-ng downloads and boots.
+          def built(version):
+              try:
+                  listing = fetch(f"{MAINLINE}/v{version}/amd64/")
+              except urllib.error.HTTPError as e:
+                  if e.code == 404:
+                      return False
+                  raise
+              return all(re.search(r'href="linux-' + pkg + r'-[^"]*_amd64\.deb"', listing)
+                         for pkg in ("image", "modules"))
 
           override = os.environ.get("OVERRIDE", "").strip()
           if override:
@@ -50,21 +68,31 @@ jobs:
               series = [".".join(r["version"].split(".")[:2])
                         for r in rel if r["moniker"] in ("longterm", "stable") and not r["iseol"]]
 
-          listing = fetch("https://kernel.ubuntu.com/mainline/")
+          index = fetch(f"{MAINLINE}/")
           kernels = []
           for s in series:
               if s.count(".") >= 2:
+                  if not built(s):
+                      raise SystemExit(f"{s} has no amd64 kernel packages at {MAINLINE}/v{s}/amd64/")
                   kernels.append(s)
                   continue
-              points = [int(p) for p in re.findall(r'href="v' + re.escape(s) + r'\.(\d+)/"', listing)]
+              points = sorted({int(p) for p in re.findall(r'href="v' + re.escape(s) + r'\.(\d+)/"', index)},
+                              reverse=True)
               if not points:
                   raise SystemExit(f"no Ubuntu mainline build for any {s}.x point release")
-              kernels.append(f"{s}.{max(points)}")
-          print(json.dumps(kernels))
+              candidates = [f"{s}.{p}" for p in points[:CANDIDATES]]
+              ready = next((k for k in candidates if built(k)), None)
+              if ready is None:
+                  raise SystemExit(f"none of {', '.join(candidates)} has amd64 kernel packages at {MAINLINE}")
+              if ready != candidates[0]:
+                  skipped = ", ".join(candidates[:candidates.index(ready)])
+                  print(f"::warning::{skipped} has no amd64 kernel packages at {MAINLINE} yet; testing {ready}")
+              kernels.append(ready)
+
+          print("kernels:", json.dumps(kernels))
+          with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+              out.write(f"list={json.dumps(kernels)}\n")
           PY
-          )
-          echo "kernels: ${list}"
-          echo "list=${list}" >> "$GITHUB_OUTPUT"
 
   kernel-matrix:
     needs: kernels
