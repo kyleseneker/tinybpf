@@ -7,11 +7,13 @@ import (
 	"strings"
 )
 
-// DefaultPassPipeline is the default profile's pipeline; with optSizeFlag it replaces default<Os>, which LLVM 23 removed.
+// DefaultPassPipeline is the default profile's pipeline, the one clang -O2 runs, with unrollFlag.
 const DefaultPassPipeline = "default<O2>"
 
-// optSizeFlag makes opt add the optsize attribute to every function before the pipeline runs.
-const optSizeFlag = "-force-attribute=optsize"
+// unrollFlag raises the size up to which opt fully unrolls a loop from O2's 150 to O3's 300. C BPF programs rely on
+// clang -O2 unrolling their bounded loops to fit the verifier's limits, and LLVM costs TinyGo's IR for a loop about half
+// again what it costs clang's for the same C loop, as Go's uintptr packet arithmetic is adds where C's is free GEPs.
+const unrollFlag = "-unroll-threshold=300"
 
 // VerifierSafePipeline includes only passes known to benefit BPF verifier compliance.
 const VerifierSafePipeline = "function(" +
@@ -32,7 +34,7 @@ const VerifierSafePipeline = "function(" +
 var profiles = map[string]string{
 	"conservative":  "default<O1>",
 	"default":       DefaultPassPipeline,
-	"aggressive":    "default<O2>",
+	"aggressive":    "default<O3>",
 	"verifier-safe": VerifierSafePipeline,
 }
 
@@ -105,8 +107,8 @@ func AppendCustomPasses(args []string, passes []string) ([]string, error) {
 	return append([]string{"-passes=" + fragment}, result...), nil
 }
 
-// resolvePassPipeline returns the pipeline for an explicit pipeline or profile and whether it needs optSizeFlag.
-func resolvePassPipeline(passPipeline, profile string) (pipeline string, optSize bool) {
+// resolvePassPipeline returns the pipeline for an explicit pipeline or profile and whether it needs unrollFlag.
+func resolvePassPipeline(passPipeline, profile string) (pipeline string, unroll bool) {
 	if p := strings.TrimSpace(passPipeline); p != "" {
 		return p, false
 	}
@@ -119,10 +121,10 @@ func resolvePassPipeline(passPipeline, profile string) (pipeline string, optSize
 
 // BuildOptArgs constructs the argument list for the LLVM opt tool.
 func BuildOptArgs(inputPath, outputPath, passPipeline, profile string) []string {
-	pipeline, optSize := resolvePassPipeline(passPipeline, profile)
+	pipeline, unroll := resolvePassPipeline(passPipeline, profile)
 	args := []string{"-passes=" + pipeline}
-	if optSize {
-		args = append(args, optSizeFlag)
+	if unroll {
+		args = append(args, unrollFlag)
 	}
 	return append(args, "-S", inputPath, "-o", outputPath)
 }

@@ -95,8 +95,8 @@ not a config field by design.
 | Profile | LLVM pipeline | Description |
 |---------|--------------|-------------|
 | `conservative` | `default<O1>` | Minimal optimization; preserves IR structure |
-| `default` | `default<O2>` with `optsize` on every function | Size-optimized; fits BPF instruction count budgets. Same code as `default<Os>`, which LLVM 23 removed |
-| `aggressive` | `default<O2>` | Maximum optimization |
+| `default` | `default<O2>` with `-unroll-threshold=300` | What clang -O2 does for C BPF programs, including fully unrolling the bounded loops that C programs rely on it to unroll to pass the verifier. TinyGo's loops cost LLVM more than C's, so the threshold is O3's |
+| `aggressive` | `default<O3>` | Maximum optimization |
 | `verifier-safe` | (see below) | Excludes loop unrolling and vectorization |
 
 The `verifier-safe` pipeline is defined in `internal/llvm/passes.go` as:

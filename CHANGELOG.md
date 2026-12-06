@@ -17,10 +17,12 @@ All notable changes to tinybpf are documented in this file. Format follows [Keep
 ### Changed
 - Examples declare maps with keys and values as `bpf.Map`, as their C originals use `__type`
 - A `bpfCore` field read through an inline conversion fails the build; read it through a typed variable
+- The default optimization profile unrolls bounded loops as clang -O2 does; `aggressive` is `default<O3>`
 
 ### Fixed
 - CO-RE reads through `___` flavors of one layout are relocated against their own flavor
 - Map helpers return negative errors as negative on kernels before 6.4
+- The build cache no longer reuses opt output built with other flags
 
 ## [0.10.0] - 2026-12-03
 

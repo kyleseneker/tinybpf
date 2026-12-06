@@ -259,11 +259,7 @@ func (rc *runContext) runOpt() error {
 	if rc.store != nil {
 		inputHash, hashErr := cache.HashFile(rc.artifacts.TransformedLL)
 		if hashErr == nil {
-			key := cache.Key("opt", inputHash,
-				rc.tools.Opt, rc.tools.VersionHash,
-				rc.cfg.PassPipeline,
-				rc.cfg.OptProfile,
-				strings.Join(rc.cfg.CustomPasses, ","))
+			key := rc.optCacheKey(inputHash, optArgs)
 			if cached, hit := rc.store.Lookup(key); hit {
 				rc.logCache("opt", key, true)
 				return copyFile(cached, rc.artifacts.OptimizedLL)
@@ -275,6 +271,15 @@ func (rc *runContext) runOpt() error {
 
 	return runStage(rc.ctx, rc.cfg, diag.StageOpt, rc.tools.Opt, optArgs,
 		"try a less aggressive --pass-pipeline or inspect linked IR")
+}
+
+// optCacheKey returns the cache key of opt's output for an input whose hash is inputHash and opt's arguments args,
+// leaving out the input and output paths, which differ from build to build, so a change to any flag misses.
+func (rc *runContext) optCacheKey(inputHash string, args []string) string {
+	flags := slices.DeleteFunc(slices.Clone(args), func(arg string) bool {
+		return arg == rc.artifacts.TransformedLL || arg == rc.artifacts.OptimizedLL
+	})
+	return cache.Key("opt", inputHash, rc.tools.Opt, rc.tools.VersionHash, strings.Join(flags, " "))
 }
 
 // runCodegenAndFinalize runs llc code generation, copies the output, and

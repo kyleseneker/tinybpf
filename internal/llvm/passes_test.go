@@ -11,11 +11,11 @@ func TestOptProfiles(t *testing.T) {
 		check func(t *testing.T)
 	}{
 		{
-			name: "default pipeline avoids Os, which LLVM 23 removed",
+			name: "default pipeline is the one clang -O2 runs",
 			check: func(t *testing.T) {
 				t.Helper()
 				if DefaultPassPipeline != "default<O2>" {
-					t.Fatalf("DefaultPassPipeline should be O2 (sized by optsize), got %q", DefaultPassPipeline)
+					t.Fatalf("DefaultPassPipeline should be O2, got %q", DefaultPassPipeline)
 				}
 			},
 		},
@@ -195,29 +195,29 @@ func TestAppendCustomPasses(t *testing.T) {
 
 func TestResolvePassPipeline(t *testing.T) {
 	tests := []struct {
-		name        string
-		pipeline    string
-		profile     string
-		want        string
-		wantOptSize bool
+		name       string
+		pipeline   string
+		profile    string
+		want       string
+		wantUnroll bool
 	}{
 		{"empty uses default profile", "", "", DefaultPassPipeline, true},
 		{"explicit pipeline wins", "function(dce)", "aggressive", "function(dce)", false},
-		{"explicit default<O2> is not sized", "default<O2>", "", "default<O2>", false},
+		{"explicit default<O2> keeps its unroll threshold", "default<O2>", "", "default<O2>", false},
 		{"conservative profile", "", "conservative", "default<O1>", false},
 		{"default profile", "", "default", DefaultPassPipeline, true},
-		{"aggressive profile is not sized", "", "aggressive", "default<O2>", false},
+		{"aggressive profile", "", "aggressive", "default<O3>", false},
 		{"verifier-safe profile", "", "verifier-safe", VerifierSafePipeline, false},
 		{"unknown profile defaults", "", "nonexistent", DefaultPassPipeline, true},
-		{"case insensitive profile", "", "AGGRESSIVE", "default<O2>", false},
+		{"case insensitive profile", "", "AGGRESSIVE", "default<O3>", false},
 		{"whitespace trimmed from pipeline", "  function(dce)  ", "", "function(dce)", false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, optSize := resolvePassPipeline(tt.pipeline, tt.profile)
-			if got != tt.want || optSize != tt.wantOptSize {
+			got, unroll := resolvePassPipeline(tt.pipeline, tt.profile)
+			if got != tt.want || unroll != tt.wantUnroll {
 				t.Errorf("resolvePassPipeline(%q, %q) = %q, %v; want %q, %v",
-					tt.pipeline, tt.profile, got, optSize, tt.want, tt.wantOptSize)
+					tt.pipeline, tt.profile, got, unroll, tt.want, tt.wantUnroll)
 			}
 		})
 	}
@@ -225,19 +225,19 @@ func TestResolvePassPipeline(t *testing.T) {
 
 func TestBuildOptArgs(t *testing.T) {
 	tests := []struct {
-		name      string
-		pipeline  string
-		profile   string
-		wantFirst string
-		wantSub   string
-		wantOpt   bool
-		wantLen   int
+		name       string
+		pipeline   string
+		profile    string
+		wantFirst  string
+		wantSub    string
+		wantUnroll bool
+		wantLen    int
 	}{
 		{
-			name:      "defaults pipeline",
-			wantFirst: "-passes=" + DefaultPassPipeline,
-			wantOpt:   true,
-			wantLen:   6,
+			name:       "defaults pipeline",
+			wantFirst:  "-passes=" + DefaultPassPipeline,
+			wantUnroll: true,
+			wantLen:    6,
 		},
 		{
 			name:    "conservative profile",
@@ -245,15 +245,15 @@ func TestBuildOptArgs(t *testing.T) {
 			wantSub: "default<O1>",
 		},
 		{
-			name:    "default profile",
-			profile: "default",
-			wantSub: "default<O2>",
-			wantOpt: true,
+			name:       "default profile",
+			profile:    "default",
+			wantSub:    "default<O2>",
+			wantUnroll: true,
 		},
 		{
 			name:    "aggressive profile",
 			profile: "aggressive",
-			wantSub: "default<O2>",
+			wantSub: "default<O3>",
 			wantLen: 5,
 		},
 		{
@@ -280,8 +280,8 @@ func TestBuildOptArgs(t *testing.T) {
 			if tt.wantLen > 0 && len(args) != tt.wantLen {
 				t.Fatalf("arg count: got=%d want=%d", len(args), tt.wantLen)
 			}
-			if hasOpt := len(args) > 1 && args[1] == optSizeFlag; hasOpt != tt.wantOpt {
-				t.Fatalf("optsize flag present = %v, want %v (args %v)", hasOpt, tt.wantOpt, args)
+			if hasUnroll := len(args) > 1 && args[1] == unrollFlag; hasUnroll != tt.wantUnroll {
+				t.Fatalf("unroll flag present = %v, want %v (args %v)", hasUnroll, tt.wantUnroll, args)
 			}
 		})
 	}

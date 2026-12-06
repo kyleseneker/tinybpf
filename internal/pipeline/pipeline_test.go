@@ -1083,3 +1083,31 @@ func TestRunCache(t *testing.T) {
 		t.Errorf("changed input: expected link miss:\n%s", third)
 	}
 }
+
+func TestOptCacheKey(t *testing.T) {
+	keyOf := func(in, out string, flags ...string) string {
+		rc := &runContext{
+			tools:     llvm.Tools{Opt: "opt", VersionHash: "v"},
+			artifacts: &Artifacts{TransformedLL: in, OptimizedLL: out},
+		}
+		return rc.optCacheKey("hash", append(flags, "-S", in, "-o", out))
+	}
+	base := keyOf("/a/02-transformed.ll", "/a/03-optimized.ll", "-passes=default<O2>", "-unroll-threshold=300")
+	tests := []struct {
+		name     string
+		key      string
+		wantSame bool
+	}{
+		{"same flags in another directory", keyOf("/b/02-transformed.ll", "/b/03-optimized.ll", "-passes=default<O2>", "-unroll-threshold=300"), true},
+		{"another flag", keyOf("/a/02-transformed.ll", "/a/03-optimized.ll", "-passes=default<O2>", "-unroll-threshold=150"), false},
+		{"no flag", keyOf("/a/02-transformed.ll", "/a/03-optimized.ll", "-passes=default<O2>"), false},
+		{"another pipeline", keyOf("/a/02-transformed.ll", "/a/03-optimized.ll", "-passes=default<O3>", "-unroll-threshold=300"), false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if same := tt.key == base; same != tt.wantSame {
+				t.Errorf("key equal to the base's = %v, want %v", same, tt.wantSame)
+			}
+		})
+	}
+}
