@@ -3,6 +3,8 @@ package pipeline
 import (
 	"bytes"
 	"context"
+	"errors"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -11,6 +13,7 @@ import (
 	"time"
 
 	"github.com/kyleseneker/tinybpf/diag"
+	"github.com/kyleseneker/tinybpf/internal/cache"
 	"github.com/kyleseneker/tinybpf/internal/llvm"
 	"github.com/kyleseneker/tinybpf/internal/testutil"
 )
@@ -997,11 +1000,10 @@ func TestInjectBTF(t *testing.T) {
 
 			var stderr bytes.Buffer
 			err := injectBTF(context.Background(), Config{
-				Output:  out,
 				Timeout: 10 * time.Second,
 				Verbose: tt.verbose,
 				Stderr:  &stderr,
-			}, tools)
+			}, tools, out)
 			if tt.wantErr {
 				if err == nil {
 					t.Fatal("expected error")
@@ -1107,6 +1109,191 @@ func TestOptCacheKey(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			if same := tt.key == base; same != tt.wantSame {
 				t.Errorf("key equal to the base's = %v, want %v", same, tt.wantSame)
+			}
+		})
+	}
+}
+
+func TestCachedStage(t *testing.T) {
+	const key = "0123456789abcdef"
+	tests := []struct {
+		name      string
+		noStore   bool
+		key       string
+		entry     string // the cache's entry for key before the stage
+		leftover  string // what the work directory holds at the output path before the stage
+		produce   string // what produce writes
+		fail      bool   // produce fails after writing
+		wantErr   bool
+		wantRan   bool
+		wantPath  string // the output path's contents after the stage; "" for none
+		wantEntry string // the cache's entry for key after the stage; "" for none
+	}{
+		{name: "miss: runs and stores", key: key, produce: "new", wantRan: true, wantPath: "new", wantEntry: "new"},
+		{name: "hit: copies the entry", key: key, entry: "cached", leftover: "stale", wantPath: "cached", wantEntry: "cached"},
+		{name: "failure stores nothing", key: key, produce: "partial", fail: true, wantErr: true, wantRan: true, wantPath: "partial"},
+		{name: "leftover removed before running", key: key, leftover: "stale", produce: "new", wantRan: true, wantPath: "new", wantEntry: "new"},
+		{name: "leftover not cached when the stage writes nothing", key: key, leftover: "stale", fail: true, wantErr: true, wantRan: true},
+		{name: "empty key: runs, stores nothing", produce: "new", wantRan: true, wantPath: "new"},
+		{name: "no cache: runs", noStore: true, key: key, leftover: "stale", produce: "new", wantRan: true, wantPath: "new"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			store, err := cache.NewStore(filepath.Join(dir, "cache"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tt.entry != "" {
+				src := filepath.Join(dir, "entry")
+				os.WriteFile(src, []byte(tt.entry), 0o600)
+				if err := store.Put(tt.key, src); err != nil {
+					t.Fatal(err)
+				}
+			}
+			path := filepath.Join(dir, "out")
+			if tt.leftover != "" {
+				os.WriteFile(path, []byte(tt.leftover), 0o600)
+			}
+			rc := &runContext{cfg: Config{Stdout: io.Discard}, store: store}
+			if tt.noStore {
+				rc.store = nil
+			}
+
+			ran := false
+			err = rc.cachedStage("test", diag.StageOpt, tt.key, path, func() error {
+				ran = true
+				if _, err := os.Stat(path); err == nil {
+					t.Error("produce found the output path already there")
+				}
+				if tt.produce != "" {
+					os.WriteFile(path, []byte(tt.produce), 0o600)
+				}
+				if tt.fail {
+					return errors.New("stage failed")
+				}
+				return nil
+			})
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("err = %v, want error %v", err, tt.wantErr)
+			}
+			if ran != tt.wantRan {
+				t.Errorf("ran = %v, want %v", ran, tt.wantRan)
+			}
+			if got, _ := os.ReadFile(path); string(got) != tt.wantPath {
+				t.Errorf("output = %q, want %q", got, tt.wantPath)
+			}
+			var gotEntry string
+			if entry, hit := store.Lookup(key); hit {
+				data, _ := os.ReadFile(entry)
+				gotEntry = string(data)
+			}
+			if gotEntry != tt.wantEntry {
+				t.Errorf("cache entry = %q, want %q", gotEntry, tt.wantEntry)
+			}
+		})
+	}
+}
+
+func TestFinalizeOutput(t *testing.T) {
+	tests := []struct {
+		name     string
+		codegen  []byte
+		old      []byte // the output path's contents before the build; nil for none
+		output   string // the output path, relative to the test's directory
+		wantErr  bool
+		wantOut  []byte
+		wantMode fs.FileMode
+	}{
+		{name: "installed", codegen: testutil.MinimalBPFELF(), output: "prog.o", wantOut: testutil.MinimalBPFELF(), wantMode: 0o600},
+		{name: "replaces the old output, keeping its mode", codegen: testutil.MinimalBPFELF(), old: []byte("old"), output: "prog.o", wantOut: testutil.MinimalBPFELF(), wantMode: 0o644},
+		{name: "into a new directory", codegen: testutil.MinimalBPFELF(), output: "build/bpf/prog.o", wantOut: testutil.MinimalBPFELF(), wantMode: 0o600},
+		{name: "invalid object leaves the old output", codegen: []byte("not an ELF object"), old: []byte("old"), output: "prog.o", wantErr: true, wantOut: []byte("old"), wantMode: 0o644},
+		{name: "invalid object writes no output", codegen: []byte("not an ELF object"), output: "prog.o", wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			work := filepath.Join(dir, "work")
+			os.MkdirAll(work, 0o700)
+			output := filepath.Join(dir, tt.output)
+			if tt.old != nil {
+				os.WriteFile(output, tt.old, 0o644)
+			}
+			rc := &runContext{
+				ctx: context.Background(),
+				cfg: Config{Output: output, Timeout: 10 * time.Second, Stdout: io.Discard, Stderr: io.Discard},
+				artifacts: &Artifacts{
+					CodegenObj: filepath.Join(work, "04-codegen.o"),
+					FinalObj:   filepath.Join(work, "05-final.o"),
+				},
+			}
+			os.WriteFile(rc.artifacts.CodegenObj, tt.codegen, 0o600)
+
+			err := rc.finalizeOutput()
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("err = %v, want error %v", err, tt.wantErr)
+			}
+			got, readErr := os.ReadFile(output)
+			if tt.wantOut == nil {
+				if readErr == nil {
+					t.Fatalf("output = %q, want none", got)
+				}
+				return
+			}
+			if !bytes.Equal(got, tt.wantOut) {
+				t.Errorf("output = %q, want %q", got, tt.wantOut)
+			}
+			if info, err := os.Stat(output); err != nil || info.Mode().Perm() != tt.wantMode {
+				t.Errorf("output mode = %v (%v), want %v", info.Mode().Perm(), err, tt.wantMode)
+			}
+		})
+	}
+}
+
+func TestInstallOutput(t *testing.T) {
+	tests := []struct {
+		name     string
+		src      string // the source's contents; "" for no source
+		old      string // the destination's contents before; "" for none
+		oldMode  fs.FileMode
+		dst      string // the destination, relative to the test's directory
+		wantErr  bool
+		wantDst  string
+		wantMode fs.FileMode
+	}{
+		{name: "new file", src: "new", dst: "prog.o", wantDst: "new", wantMode: 0o600},
+		{name: "replaces, keeping the mode", src: "new", old: "old", oldMode: 0o644, dst: "prog.o", wantDst: "new", wantMode: 0o644},
+		{name: "into a new directory", src: "new", dst: "a/b/prog.o", wantDst: "new", wantMode: 0o600},
+		{name: "missing source leaves the destination", old: "old", oldMode: 0o644, dst: "prog.o", wantErr: true, wantDst: "old", wantMode: 0o644},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			src := filepath.Join(dir, "src.o")
+			if tt.src != "" {
+				os.WriteFile(src, []byte(tt.src), 0o600)
+			}
+			dst := filepath.Join(dir, tt.dst)
+			if tt.old != "" {
+				os.WriteFile(dst, []byte(tt.old), tt.oldMode)
+			}
+
+			err := installOutput(src, dst)
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("err = %v, want error %v", err, tt.wantErr)
+			}
+			if got, _ := os.ReadFile(dst); string(got) != tt.wantDst {
+				t.Errorf("destination = %q, want %q", got, tt.wantDst)
+			}
+			if info, err := os.Stat(dst); err != nil || info.Mode().Perm() != tt.wantMode {
+				t.Errorf("destination mode = %v (%v), want %v", info.Mode().Perm(), err, tt.wantMode)
+			}
+			entries, _ := os.ReadDir(filepath.Dir(dst))
+			for _, e := range entries {
+				if strings.HasPrefix(e.Name(), ".") {
+					t.Errorf("temporary file %s left beside the destination", e.Name())
+				}
 			}
 		})
 	}

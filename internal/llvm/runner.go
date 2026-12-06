@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/kyleseneker/tinybpf/diag"
@@ -272,10 +273,17 @@ func runWith(ctx context.Context, timeout time.Duration, bin string, args []stri
 	return result, runErr
 }
 
-// execCommand executes a command and returns the stdout and stderr.
+// stopGrace is how long a command has to exit after SIGTERM, which lets an LLVM tool remove the output it was
+// writing, before it is killed.
+var stopGrace = 5 * time.Second
+
+// execCommand executes a command and returns the stdout and stderr. When ctx is done, the command gets SIGTERM, and
+// is killed if it is still running stopGrace later.
 func execCommand(ctx context.Context, bin string, args, env []string) ([]byte, []byte, error) {
 	cmd := exec.CommandContext(ctx, bin, args...)
 	cmd.Env = env
+	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
+	cmd.WaitDelay = stopGrace
 	var stdoutBuf, stderrBuf bytes.Buffer
 	cmd.Stdout = &stdoutBuf
 	cmd.Stderr = &stderrBuf

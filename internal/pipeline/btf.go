@@ -17,9 +17,9 @@ import (
 	"github.com/kyleseneker/tinybpf/internal/llvm"
 )
 
-// injectBTF runs pahole -J on the output object to embed BTF type information unless llc already emitted it.
-func injectBTF(ctx context.Context, cfg Config, tools llvm.Tools) error {
-	if raw, err := readELFBTF(cfg.Output); err == nil && raw != nil && validBTF(raw) {
+// injectBTF runs pahole -J on the object obj to embed BTF type information unless llc already emitted it.
+func injectBTF(ctx context.Context, cfg Config, tools llvm.Tools, obj string) error {
+	if raw, err := readELFBTF(obj); err == nil && raw != nil && validBTF(raw) {
 		if cfg.Verbose && cfg.Stdout != nil {
 			fmt.Fprintln(cfg.Stdout, "[btf] .BTF already present (emitted by llc from debug info); skipping pahole -J")
 		}
@@ -30,7 +30,7 @@ func injectBTF(ctx context.Context, cfg Config, tools llvm.Tools) error {
 			"install pahole or pass --pahole when using --btf")
 	}
 
-	res, err := llvm.Run(ctx, cfg.Timeout, tools.Pahole, "-J", cfg.Output)
+	res, err := llvm.Run(ctx, cfg.Timeout, tools.Pahole, "-J", obj)
 	if cfg.Verbose && strings.TrimSpace(res.Stderr) != "" {
 		fmt.Fprintf(cfg.Stderr, "%s\n", res.Stderr)
 	}
@@ -40,13 +40,13 @@ func injectBTF(ctx context.Context, cfg Config, tools llvm.Tools) error {
 	return nil
 }
 
-// injectKfuncBTF augments the ELF's .BTF section with FUNC entries for kfunc
+// injectKfuncBTF augments the .BTF section of the object obj with FUNC entries for kfunc
 // externs, copying signatures from the kernel's vmlinux BTF. Without these
 // entries libbpf cannot resolve the kfunc at load time (BTF FUNC lookup fails
 // with -ENOENT). pahole generates BTF from DWARF, which TinyGo does not emit
 // for extern-only declarations, so we have to add them ourselves.
-func (rc *runContext) injectKfuncBTF() error {
-	kfuncs, err := findUndefinedFuncSymbols(rc.cfg.Output)
+func (rc *runContext) injectKfuncBTF(obj string) error {
+	kfuncs, err := findUndefinedFuncSymbols(obj)
 	if err != nil {
 		return diag.Wrap(diag.StageBTF, fmt.Errorf("reading the object's kfunc calls: %w", err), "")
 	}
@@ -57,7 +57,7 @@ func (rc *runContext) injectKfuncBTF() error {
 	if kernelSpec == nil {
 		return nil
 	}
-	raw, err := readELFBTF(rc.cfg.Output)
+	raw, err := readELFBTF(obj)
 	if err != nil {
 		return diag.Wrap(diag.StageBTF, fmt.Errorf("reading the object's .BTF section: %w", err), "")
 	}
@@ -69,7 +69,7 @@ func (rc *runContext) injectKfuncBTF() error {
 	if err != nil || newBTF == nil {
 		return err
 	}
-	if err := replaceELFSection(rc.ctx, rc.cfg, rc.tools.Objcopy, rc.cfg.Output, ".BTF", newBTF); err != nil {
+	if err := replaceELFSection(rc.ctx, rc.cfg, rc.tools.Objcopy, obj, ".BTF", newBTF); err != nil {
 		return diag.Wrap(diag.StageBTF, fmt.Errorf("writing the object's .BTF section: %w", err), "")
 	}
 	fmt.Fprintf(rc.verboseLog(), "[btf] injected %d kfunc FUNC entries from kernel BTF (%s)\n",

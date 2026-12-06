@@ -25,6 +25,7 @@ All notable changes to tinybpf are documented in this file. Format follows [Keep
 - Map helpers return negative errors as negative on kernels before 6.4
 - The build cache no longer reuses opt output built with other flags
 - Packet bounds checks on `uintptr`s compile to pointer comparisons the verifier follows, as C's do
+- Failed or interrupted builds cached partial output and left unvalidated objects
 
 ## [0.10.0] - 2026-12-03
 

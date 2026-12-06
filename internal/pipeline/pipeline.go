@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -52,6 +53,7 @@ type Artifacts struct {
 	TransformedLL string
 	OptimizedLL   string
 	CodegenObj    string
+	FinalObj      string
 	OutputObj     string
 	DumpIRDir     string
 }
@@ -134,6 +136,7 @@ func prepareRunContext(ctx context.Context, cfg Config) (*runContext, func(), er
 			TransformedLL: filepath.Join(workDir, "02-transformed.ll"),
 			OptimizedLL:   filepath.Join(workDir, "03-optimized.ll"),
 			CodegenObj:    filepath.Join(workDir, "04-codegen.o"),
+			FinalObj:      filepath.Join(workDir, "05-final.o"),
 			OutputObj:     cfg.Output,
 		},
 	}
@@ -147,22 +150,17 @@ func (rc *runContext) linkInputs() error {
 		return err
 	}
 
+	var key string
 	if rc.store != nil {
-		inputHash, hashErr := cache.HashFiles(inputs)
-		if hashErr == nil {
-			key := cache.Key("link", inputHash, rc.tools.LLVMLink, rc.tools.VersionHash)
-			if cached, hit := rc.store.Lookup(key); hit {
-				rc.logCache("link", key, true)
-				return copyFile(cached, rc.artifacts.LinkedBC)
-			}
-			rc.logCache("link", key, false)
-			defer rc.storeArtifact(key, rc.artifacts.LinkedBC)
+		if inputHash, hashErr := cache.HashFiles(inputs); hashErr == nil {
+			key = cache.Key("link", inputHash, rc.tools.LLVMLink, rc.tools.VersionHash)
 		}
 	}
-
 	linkArgs := append(append([]string{}, inputs...), "-S", "-o", rc.artifacts.LinkedBC)
-	return runStage(rc.ctx, rc.cfg, diag.StageLink, rc.tools.LLVMLink, linkArgs,
-		"validate your IR files and ensure they are LLVM .ll/.bc modules")
+	return rc.cachedStage("link", diag.StageLink, key, rc.artifacts.LinkedBC, func() error {
+		return runStage(rc.ctx, rc.cfg, diag.StageLink, rc.tools.LLVMLink, linkArgs,
+			"validate your IR files and ensure they are LLVM .ll/.bc modules")
+	})
 }
 
 // transformAndOptimize runs the IR transform pass, strips host paths, and
@@ -183,21 +181,22 @@ func (rc *runContext) runTransformStage() error {
 	rc.artifacts.DumpIRDir = dumpDir
 
 	// A cached transform runs no passes, so it would write no snapshots.
+	var key string
 	if rc.store != nil && dumpDir == "" {
-		inputHash, hashErr := cache.HashFile(rc.artifacts.LinkedBC)
-		if hashErr == nil {
-			key := cache.Key("transform", inputHash, cache.SelfFingerprint(),
+		if inputHash, hashErr := cache.HashFile(rc.artifacts.LinkedBC); hashErr == nil {
+			key = cache.Key("transform", inputHash, cache.SelfFingerprint(),
 				strings.Join(slices.Sorted(slices.Values(rc.cfg.Programs)), ","),
 				cache.SortedSections(rc.cfg.Sections))
-			if cached, hit := rc.store.Lookup(key); hit {
-				rc.logCache("transform", key, true)
-				return copyFile(cached, rc.artifacts.TransformedLL)
-			}
-			rc.logCache("transform", key, false)
-			defer rc.storeArtifact(key, rc.artifacts.TransformedLL)
 		}
 	}
+	return rc.cachedStage("transform", diag.StageTransform, key, rc.artifacts.TransformedLL, func() error {
+		return rc.transform(dumpDir)
+	})
+}
 
+// transform applies the IR transform passes to the linked module, writing their snapshots to dumpDir when it is set,
+// and removes the work directory's path from the result.
+func (rc *runContext) transform(dumpDir string) error {
 	transformOpts := transform.Options{
 		Programs: rc.cfg.Programs,
 		Sections: rc.cfg.Sections,
@@ -219,13 +218,12 @@ func (rc *runContext) runTransformStage() error {
 	return nil
 }
 
-// finalizeAndValidate runs code generation, copies the output, optionally
-// injects BTF, and validates the final ELF.
+// finalizeAndValidate runs code generation, then assembles, validates, and installs the output.
 func (rc *runContext) finalizeAndValidate() error {
-	if err := rc.runCodegenAndFinalize(); err != nil {
+	if err := rc.runCodegen(); err != nil {
 		return err
 	}
-	return elfcheck.Validate(rc.cfg.Output)
+	return rc.finalizeOutput()
 }
 
 // runOptStage runs the opt pass with optional custom passes, then tinybpf's post-opt passes. The cache holds opt's
@@ -256,21 +254,16 @@ func (rc *runContext) runOpt() error {
 		optArgs = validated
 	}
 
+	var key string
 	if rc.store != nil {
-		inputHash, hashErr := cache.HashFile(rc.artifacts.TransformedLL)
-		if hashErr == nil {
-			key := rc.optCacheKey(inputHash, optArgs)
-			if cached, hit := rc.store.Lookup(key); hit {
-				rc.logCache("opt", key, true)
-				return copyFile(cached, rc.artifacts.OptimizedLL)
-			}
-			rc.logCache("opt", key, false)
-			defer rc.storeArtifact(key, rc.artifacts.OptimizedLL)
+		if inputHash, hashErr := cache.HashFile(rc.artifacts.TransformedLL); hashErr == nil {
+			key = rc.optCacheKey(inputHash, optArgs)
 		}
 	}
-
-	return runStage(rc.ctx, rc.cfg, diag.StageOpt, rc.tools.Opt, optArgs,
-		"try a less aggressive --pass-pipeline or inspect linked IR")
+	return rc.cachedStage("opt", diag.StageOpt, key, rc.artifacts.OptimizedLL, func() error {
+		return runStage(rc.ctx, rc.cfg, diag.StageOpt, rc.tools.Opt, optArgs,
+			"try a less aggressive --pass-pipeline or inspect linked IR")
+	})
 }
 
 // optCacheKey returns the cache key of opt's output for an input whose hash is inputHash and opt's arguments args,
@@ -282,34 +275,23 @@ func (rc *runContext) optCacheKey(inputHash string, args []string) string {
 	return cache.Key("opt", inputHash, rc.tools.Opt, rc.tools.VersionHash, strings.Join(flags, " "))
 }
 
-// runCodegenAndFinalize runs llc code generation, copies the output, and
-// optionally injects BTF.
-func (rc *runContext) runCodegenAndFinalize() error {
+// runCodegen runs llc code generation, or copies its cached output.
+func (rc *runContext) runCodegen() error {
+	var key string
 	if rc.store != nil {
-		inputHash, hashErr := cache.HashFile(rc.artifacts.OptimizedLL)
-		if hashErr == nil {
-			key := cache.Key("codegen", inputHash, rc.tools.LLC, rc.tools.VersionHash, rc.cfg.CPU)
-			if cached, hit := rc.store.Lookup(key); hit {
-				rc.logCache("codegen", key, true)
-				if err := copyFile(cached, rc.artifacts.CodegenObj); err != nil {
-					return err
-				}
-				return rc.finalizeOutput()
-			}
-			rc.logCache("codegen", key, false)
-			defer rc.storeArtifact(key, rc.artifacts.CodegenObj)
+		if inputHash, hashErr := cache.HashFile(rc.artifacts.OptimizedLL); hashErr == nil {
+			key = cache.Key("codegen", inputHash, rc.tools.LLC, rc.tools.VersionHash, rc.cfg.CPU)
 		}
 	}
-
 	llcArgs := buildLLCArgs(rc.cfg.CPU, rc.artifacts.OptimizedLL, rc.artifacts.CodegenObj)
-	if err := runStage(rc.ctx, rc.cfg, diag.StageCodegen, rc.tools.LLC, llcArgs, ""); err != nil {
+	return rc.cachedStage("codegen", diag.StageCodegen, key, rc.artifacts.CodegenObj, func() error {
+		err := runStage(rc.ctx, rc.cfg, diag.StageCodegen, rc.tools.LLC, llcArgs, "")
 		var derr *diag.Error
 		if errors.As(err, &derr) {
 			derr.Hint = llcHint(derr.Stderr)
 		}
 		return err
-	}
-	return rc.finalizeOutput()
+	})
 }
 
 // llcHint returns the hint for an llc failure with stderr: what the program used that BPF lacks, which llc reports at
@@ -339,21 +321,67 @@ var reSoftFloat = regexp.MustCompile(`built-in function '__(?:float\w*|fix\w*|\w
 // not a small constant becomes.
 var reMemCall = regexp.MustCompile(`built-in function 'mem(?:move|cpy|set)'`)
 
-// finalizeOutput copies the codegen object to the output path and optionally injects BTF.
+// finalizeOutput assembles the object in the work directory, from the codegen object with BTF from pahole when --btf
+// asks for it and kfunc BTF, validates it, and only then installs it at the output path, so a failed build leaves the
+// output path as it was.
 func (rc *runContext) finalizeOutput() error {
-	if err := os.MkdirAll(filepath.Dir(rc.cfg.Output), 0o755); err != nil {
-		return diag.Wrap(diag.StageFinalize, fmt.Errorf("creating the output directory: %w", err), "")
-	}
-	if err := copyFile(rc.artifacts.CodegenObj, rc.cfg.Output); err != nil {
-		return diag.Wrap(diag.StageFinalize, fmt.Errorf("writing %s: %w", rc.cfg.Output, err), "")
+	final := rc.artifacts.FinalObj
+	if err := copyFile(rc.artifacts.CodegenObj, final); err != nil {
+		return diag.Wrap(diag.StageFinalize, fmt.Errorf("writing %s: %w", final, err), "")
 	}
 	if rc.cfg.EnableBTF {
-		if err := injectBTF(rc.ctx, rc.cfg, rc.tools); err != nil {
+		if err := injectBTF(rc.ctx, rc.cfg, rc.tools, final); err != nil {
 			return err
 		}
 	}
 	// kfunc BTF is needed with or without --btf; this is a no-op for objects without kfuncs.
-	return rc.injectKfuncBTF()
+	if err := rc.injectKfuncBTF(final); err != nil {
+		return err
+	}
+	if err := elfcheck.Validate(final); err != nil {
+		return err
+	}
+	if err := installOutput(final, rc.cfg.Output); err != nil {
+		return diag.Wrap(diag.StageFinalize, fmt.Errorf("writing %s: %w", rc.cfg.Output, err), "")
+	}
+	return nil
+}
+
+// installOutput puts a copy of src at dst by renaming a file written beside dst over it, so dst is never partly
+// written, and gives the copy the mode of the file it replaces.
+func installOutput(src, dst string) (retErr error) {
+	dir := filepath.Dir(dst)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(dir, "."+filepath.Base(dst)+".*")
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if retErr != nil {
+			_ = os.Remove(tmp.Name())
+		}
+	}()
+	in, err := os.Open(src)
+	if err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	defer func() { _ = in.Close() }()
+	if _, err := io.Copy(tmp, in); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	if info, err := os.Stat(dst); err == nil {
+		if err := os.Chmod(tmp.Name(), info.Mode().Perm()); err != nil {
+			return err
+		}
+	}
+	return os.Rename(tmp.Name(), dst)
 }
 
 // setupDumpIR creates the dump-ir directory when --dump-ir is enabled
@@ -515,15 +543,31 @@ func (rc *runContext) logCache(stage, key string, hit bool) {
 	fmt.Fprintf(rc.cfg.Stdout, "[cache] %s stage=%s key=%s\n", status, stage, key[:12])
 }
 
-// storeArtifact stores an artifact in the cache, silently ignoring errors.
-func (rc *runContext) storeArtifact(key, path string) {
-	if rc.store == nil {
-		return
+// cachedStage makes path, the output of the stage the cache calls name, from the cache's entry for key when it has
+// one. Otherwise it removes path, which a reused work directory may hold from another build, runs produce, and caches
+// path only when produce succeeds. An empty key leaves the stage uncached.
+func (rc *runContext) cachedStage(name string, stage diag.Stage, key, path string, produce func() error) error {
+	cached := rc.store != nil && key != ""
+	if cached {
+		if entry, hit := rc.store.Lookup(key); hit {
+			rc.logCache(name, key, true)
+			if err := copyFile(entry, path); err != nil {
+				return diag.Wrap(stage, fmt.Errorf("copying the cached %s output: %w", name, err), "")
+			}
+			return nil
+		}
+		rc.logCache(name, key, false)
 	}
-	if _, err := os.Stat(path); err != nil {
-		return
+	if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return diag.Wrap(stage, fmt.Errorf("removing %s: %w", path, err), "")
 	}
-	_ = rc.store.Put(key, path)
+	if err := produce(); err != nil {
+		return err
+	}
+	if cached {
+		_ = rc.store.Put(key, path)
+	}
+	return nil
 }
 
 // copyFile streams src to dst, creating or overwriting dst.

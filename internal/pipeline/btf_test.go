@@ -169,10 +169,10 @@ func TestInjectKfuncBTF(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	rc := &runContext{
 		ctx:   context.Background(),
-		cfg:   Config{Output: obj, Stdout: &stdout, Stderr: &stderr, Timeout: 10 * time.Second},
+		cfg:   Config{Stdout: &stdout, Stderr: &stderr, Timeout: 10 * time.Second},
 		tools: llvm.Tools{Objcopy: objcopy},
 	}
-	err := rc.injectKfuncBTF()
+	err := rc.injectKfuncBTF(obj)
 	if err != nil && strings.Contains(err.Error(), "not found in kernel BTF") {
 		t.Skipf("host kernel lacks %s: %v", kfunc, err)
 	}
@@ -206,8 +206,8 @@ func TestInjectBTFKeepsLLCBTF(t *testing.T) {
 
 	pahole := testutil.MakeFakeTool(t, dir, "pahole", "echo 'pahole must not run' >&2\nexit 1\n")
 	var stdout bytes.Buffer
-	cfg := Config{Output: obj, Timeout: 10 * time.Second, Verbose: true, Stdout: &stdout}
-	if err := injectBTF(context.Background(), cfg, llvm.Tools{Pahole: pahole}); err != nil {
+	cfg := Config{Timeout: 10 * time.Second, Verbose: true, Stdout: &stdout}
+	if err := injectBTF(context.Background(), cfg, llvm.Tools{Pahole: pahole}, obj); err != nil {
 		t.Fatalf("injectBTF ran pahole on an object that already has .BTF: %v", err)
 	}
 	after, err := os.ReadFile(obj)

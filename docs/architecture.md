@@ -28,8 +28,8 @@ graph TD
 | Transform | `01-linked.ll` | `02-transformed.ll` | Yes | `transform` |
 | Opt | `02-transformed.ll` | `03-optimized.ll` | Yes | `opt` |
 | Codegen | `03-optimized.ll` | `04-codegen.o` | Yes | `llc` |
-| Finalize + BTF | `04-codegen.o` | output ELF (with optional `.BTF` and kfunc augmentation) | No | `finalize` / `btf` |
-| ELF validate | output ELF | *(validation only)* | No | `elf-validate` |
+| Finalize + BTF | `04-codegen.o` | `05-final.o` (with optional `.BTF` and kfunc augmentation) | No | `finalize` / `btf` |
+| ELF validate | `05-final.o` | output ELF, renamed into place | No | `elf-validate` |
 
 After opt, tinybpf's post-opt passes rewrite `03-optimized.ll` in place: they
 give monotonic ordering to atomic adds whose results are unused, so llc emits
@@ -40,9 +40,11 @@ replace any other `unreachable` terminator and `@llvm.trap` call, which llc
 rejects, with a default return. The opt cache holds opt's output from before
 these passes, so they run on every build.
 
-Finalize copies the codegen object to the output path, then edits BTF in
-place on that object (`internal/pipeline/pipeline.go`'s `finalizeOutput`).
-There is no separate Finalize stage between codegen and BTF.
+Finalize copies the codegen object to `05-final.o` in the work directory,
+edits its BTF in place, and validates it. Only an object that passes is
+written beside the output path and renamed over it, so a failed or interrupted
+build leaves the output path as it was (`internal/pipeline/pipeline.go`'s
+`finalizeOutput`). There is no separate Finalize stage between codegen and BTF.
 
 `llc` already emits `.BTF` and `.BTF.ext` from the IR's debug info, including
 the `.maps` `DATASEC` that libbpf reads map definitions from. `--btf` runs
@@ -62,7 +64,7 @@ BTF is read from `/sys/kernel/btf/vmlinux`; on hosts where it is unavailable
 
 ### Cache keys
 
-Each cached stage computes a SHA-256 key from its inputs and tool configuration:
+Each cached stage computes a SHA-256 key from its inputs and tool configuration. A stage first removes its output, which a reused `--tmpdir` may hold from another build, and stores it only when the stage succeeds. A cancelled or timed-out tool gets SIGTERM, which lets it remove the output it was writing, and is killed five seconds later.
 
 | Stage | Key components |
 |-------|---------------|
@@ -149,9 +151,9 @@ TinyGo-output drift the user needs to know about.
 - **Content-addressed cache.** Per-stage artifacts in
   `$XDG_CACHE_HOME/tinybpf/v1/`, sharded by two-char hex prefix. BTF
   injection and ELF validation are not cached: BTF augmentation reads the
-  host kernel's `vmlinux` BTF and mutates the output ELF in place, so its
-  result is host-kernel-specific and not pure with respect to the cache key
-  inputs; ELF validation runs against that final mutated output.
+  host kernel's `vmlinux` BTF, so its result is host-kernel-specific and not
+  pure with respect to the cache key inputs; ELF validation runs against the
+  object it produces.
 - **Inspectable intermediates.** `--keep-temp`, `--tmpdir`, and `--dump-ir`
   preserve every stage output plus a numbered dump after each transform pass.
 - **Diagnostics.** Errors say what is wrong in terms of the Go program, at

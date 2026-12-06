@@ -509,6 +509,73 @@ func TestRunWith(t *testing.T) {
 	}
 }
 
+func TestExecCommand(t *testing.T) {
+	tests := []struct {
+		name       string
+		script     string
+		cancel     bool
+		wantStdout string
+		wantStderr string
+		wantErr    bool
+	}{
+		{
+			name:       "exits",
+			script:     "echo out; echo err >&2",
+			wantStdout: "out\n",
+			wantStderr: "err\n",
+		},
+		{
+			name:    "fails",
+			script:  "exit 3",
+			wantErr: true,
+		},
+		{
+			name:       "cancelled: SIGTERM first",
+			script:     `trap 'echo term; exit 0' TERM; : > "$READY"; while :; do sleep 0.05; done`,
+			cancel:     true,
+			wantStdout: "term\n",
+			wantErr:    true,
+		},
+		{
+			name:    "cancelled, ignoring SIGTERM: killed",
+			script:  `trap '' TERM; : > "$READY"; while :; do sleep 0.05; done`,
+			cancel:  true,
+			wantErr: true,
+		},
+	}
+	defer func(grace time.Duration) { stopGrace = grace }(stopGrace)
+	stopGrace = 200 * time.Millisecond
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ready := filepath.Join(t.TempDir(), "ready")
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			if tt.cancel {
+				go func() {
+					for ctx.Err() == nil {
+						if _, err := os.Stat(ready); err == nil {
+							cancel()
+							return
+						}
+						time.Sleep(10 * time.Millisecond)
+					}
+				}()
+			}
+			env := []string{"READY=" + ready, "PATH=" + os.Getenv("PATH")}
+			stdout, stderr, err := execCommand(ctx, "/bin/sh", []string{"-c", tt.script}, env)
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("err = %v, want error %v", err, tt.wantErr)
+			}
+			if string(stdout) != tt.wantStdout {
+				t.Errorf("stdout = %q, want %q", stdout, tt.wantStdout)
+			}
+			if string(stderr) != tt.wantStderr {
+				t.Errorf("stderr = %q, want %q", stderr, tt.wantStderr)
+			}
+		})
+	}
+}
+
 func TestFindRequired(t *testing.T) {
 	tests := []struct {
 		name    string
