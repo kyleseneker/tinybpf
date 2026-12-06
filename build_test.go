@@ -151,8 +151,8 @@ var exampleObjects = map[string]exampleObject{
 	"flows": {
 		programs: map[string]string{"obi_egress_flow_parse": "tc", "obi_ingress_flow_parse": "tc"},
 		maps: map[string]string{
-			".bss": "Array 4/6/1", ".rodata.str1.1": "Array 4/99/1", "aggregatedFlows": "Hash 44/40/0",
-			"connInitiators": "LRUHash 36/1/0", "directFlows": "RingBuf 0/0/1048576", "flowDirections": "LRUHash 44/1/0",
+			".bss": "Array 4/6/1", ".rodata.str1.1": "Array 4/99/1", "aggregatedFlows": "Hash 44/40/5000",
+			"connInitiators": "LRUHash 36/1/5000", "directFlows": "RingBuf 0/0/1048576", "flowDirections": "LRUHash 44/1/5000",
 			"flowPacketStats": "PerCPUArray 4/24/1",
 		},
 		variables: []string{"portGuessing", "sampling", "traceMessages"},

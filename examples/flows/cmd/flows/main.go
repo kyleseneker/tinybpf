@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/signal"
 	"sort"
+	"strings"
 	"syscall"
 	"time"
 
@@ -91,14 +92,14 @@ func run(objectPath, iface string, interval time.Duration, cfg loader.Config) er
 	fmt.Printf("%-8s %-6s %-22s %-22s %-7s %-4s %10s %12s %s\n",
 		"TIME", "PROTO", "SRC", "DST", "DIR", "INIT", "PACKETS", "BYTES", "FLAGS")
 	flows := map[flow.ID]*flow.Metrics{}
-	direct := 0
+	direct := map[uint8]int{} // flows sent through the ring buffer, by the errno of their failed insertion
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 	for {
 		select {
 		case r := <-records:
 			flow.Merge(flows, r.ID, &r.Metrics)
-			direct++
+			direct[r.Metrics.Errno]++
 		case <-ticker.C:
 			if err := evict(objs, flows); err != nil {
 				return err
@@ -112,10 +113,35 @@ func run(objectPath, iface string, interval time.Duration, cfg loader.Config) er
 				return fmt.Errorf("read packet counts: %w", err)
 			}
 			fmt.Printf("packets: %d total, %d ignored, %d collisions\n", stats.Total, stats.Ignored, stats.Collisions)
-			fmt.Printf("flows sent through the ring buffer: %d\n", direct)
+			fmt.Printf("flows sent through the ring buffer: %s\n", errnoCounts(direct))
 			return nil
 		}
 	}
+}
+
+// errnoCounts returns the number of flows sent through the ring buffer, followed by the count for each errno of their
+// failed insertions, most frequent first, as in "3 (errno 16: 2, errno 7: 1)".
+func errnoCounts(direct map[uint8]int) string {
+	total := 0
+	errnos := make([]uint8, 0, len(direct))
+	for e, n := range direct {
+		total += n
+		errnos = append(errnos, e)
+	}
+	if total == 0 {
+		return "0"
+	}
+	sort.Slice(errnos, func(i, j int) bool {
+		if direct[errnos[i]] != direct[errnos[j]] {
+			return direct[errnos[i]] > direct[errnos[j]]
+		}
+		return errnos[i] < errnos[j]
+	})
+	parts := make([]string, len(errnos))
+	for i, e := range errnos {
+		parts[i] = fmt.Sprintf("errno %d: %d", e, direct[e])
+	}
+	return fmt.Sprintf("%d (%s)", total, strings.Join(parts, ", "))
 }
 
 // readRecords sends the flows in the ring buffer to records until rd is closed.

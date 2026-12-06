@@ -63,6 +63,8 @@ const (
 	ipprotoUDP = 17
 
 	errnoEEXIST = 17
+
+	cacheMaxFlows = 5000 // OBI's default size of the maps userspace sizes
 )
 
 // flowMetrics matches flow_metrics: the packets and bytes of a flow, when it was first and last seen, and the lock
@@ -125,10 +127,11 @@ var directFlows = bpf.MapDef{
 	MaxEntries: 1 << 20,
 }
 
-// aggregatedFlows holds the metrics of each flow; userspace sets its size.
+// aggregatedFlows holds the metrics of each flow; userspace can resize it.
 var aggregatedFlows = bpf.Map[flowID, flowMetrics]{
-	Type:     bpf.MapTypeHash,
-	MapFlags: bpf.FNoPrealloc,
+	Type:       bpf.MapTypeHash,
+	MaxEntries: cacheMaxFlows,
+	MapFlags:   bpf.FNoPrealloc,
 }
 
 // flowPacketStats counts the packets that reach neither map.
@@ -137,15 +140,17 @@ var flowPacketStats = bpf.Map[uint32, packetCount]{
 	MaxEntries: 1,
 }
 
-// flowDirections holds the direction of each flow whose first packet's TCP flags gave it; userspace sets its size.
+// flowDirections holds the direction of each flow whose first packet's TCP flags gave it; userspace can resize it.
 var flowDirections = bpf.Map[flowID, uint8]{
-	Type: bpf.MapTypeLRUHash,
+	Type:       bpf.MapTypeLRUHash,
+	MaxEntries: cacheMaxFlows,
 }
 
-// connInitiators holds which endpoint, initiatorLow or initiatorHigh, initiated each connection; userspace sets its
-// size.
+// connInitiators holds which endpoint, initiatorLow or initiatorHigh, initiated each connection; userspace can resize
+// it.
 var connInitiators = bpf.Map[connInitiatorKey, uint8]{
-	Type: bpf.MapTypeLRUHash,
+	Type:       bpf.MapTypeLRUHash,
+	MaxEntries: cacheMaxFlows,
 }
 
 // Set by userspace before load.
