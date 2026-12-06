@@ -9,10 +9,11 @@ import (
 	"github.com/cilium/ebpf/rlimit"
 )
 
-// Objects contains all programs and maps from the BPF object.
+// Objects contains all programs, maps, and global variables from the BPF object.
 type Objects struct {
 	Programs
 	Maps
+	Variables
 }
 
 // Programs contains all BPF programs.
@@ -25,6 +26,11 @@ type Programs struct {
 type Maps struct {
 	ExecStart *ebpf.Map `ebpf:"execStart"`
 	Rb        *ebpf.Map `ebpf:"rb"`
+}
+
+// Variables contains all global variables, which can be read and written while the programs run.
+type Variables struct {
+	MinDurationNs *ebpf.Variable `ebpf:"minDurationNs"`
 }
 
 // Specs contains the specs of the BPF object's programs, maps, and variables, which LoadWith's
@@ -107,6 +113,9 @@ func LoadWithOptions(objectPath string, configure func(*Specs) error, opts *ebpf
 		Maps: Maps{
 			ExecStart: coll.DetachMap("execStart"),
 			Rb:        coll.DetachMap("rb"),
+		},
+		Variables: Variables{
+			MinDurationNs: coll.Variables["minDurationNs"],
 		},
 	}, nil
 }

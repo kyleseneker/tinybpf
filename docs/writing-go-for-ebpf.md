@@ -476,7 +476,15 @@ objs, err := loader.LoadWith(objectPath, func(specs *loader.Specs) error {
 })
 ```
 
-Without the generated loader, set them through `CollectionSpec.Variables["targUID"]` in `cilium/ebpf`. Variables in other packages are not exported.
+After loading, read or write them through the loaded objects, as C programs do through a skeleton's `bss`, for example to turn recording on once the programs are attached:
+
+```go
+if err := objs.Enabled.Set(int32(1)); err != nil {
+    return err
+}
+```
+
+Without the generated loader, set them through `CollectionSpec.Variables["targUID"]` before loading, or `Collection.Variables["targUID"]` after, in `cilium/ebpf`. Variables in other packages are not exported.
 
 A `//go:section` line puts a variable in another section. In `.rodata` or `.rodata.<name>` it is read-only once loaded, like C's `const volatile` options, so the verifier treats its value as a constant. In `.data.<name>` it gets a map of its own. Any other section fails the build, and so does an extern variable (`//go:extern`).
 

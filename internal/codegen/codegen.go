@@ -107,6 +107,7 @@ func Generate(pkg string, info *ELFInfo, embedPath string) ([]byte, error) {
 	writeObjectsStruct(&b)
 	writeProgramsStruct(&b, info.Programs)
 	writeMapsStruct(&b, info.Maps)
+	writeVariablesStruct(&b, info.Variables)
 	writeSpecsStructs(&b, info)
 	writeLoadFuncs(&b, info, embedPath != "")
 	writeObjectsClose(&b)
@@ -170,10 +171,11 @@ func writeEmbed(b *strings.Builder, embedPath string) {
 }
 
 func writeObjectsStruct(b *strings.Builder) {
-	fmt.Fprintf(b, "// Objects contains all programs and maps from the BPF object.\n")
+	fmt.Fprintf(b, "// Objects contains all programs, maps, and global variables from the BPF object.\n")
 	fmt.Fprintf(b, "type Objects struct {\n")
 	fmt.Fprintf(b, "\tPrograms\n")
 	fmt.Fprintf(b, "\tMaps\n")
+	fmt.Fprintf(b, "\tVariables\n")
 	fmt.Fprintf(b, "}\n\n")
 }
 
@@ -191,6 +193,17 @@ func writeMapsStruct(b *strings.Builder, maps []string) {
 	fmt.Fprintf(b, "type Maps struct {\n")
 	for _, name := range maps {
 		fmt.Fprintf(b, "\t%s *ebpf.Map `ebpf:\"%s\"`\n", ExportedName(name), name)
+	}
+	fmt.Fprintf(b, "}\n\n")
+}
+
+// writeVariablesStruct emits the struct of the loaded global variables, which userspace reads and writes through the
+// maps' memory while the programs run, as through a libbpf skeleton's bss and data.
+func writeVariablesStruct(b *strings.Builder, variables []string) {
+	fmt.Fprintf(b, "// Variables contains all global variables, which can be read and written while the programs run.\n")
+	fmt.Fprintf(b, "type Variables struct {\n")
+	for _, name := range variables {
+		fmt.Fprintf(b, "\t%s *ebpf.Variable `ebpf:\"%s\"`\n", ExportedName(name), name)
 	}
 	fmt.Fprintf(b, "}\n\n")
 }
@@ -280,6 +293,11 @@ func writeLoadFuncs(b *strings.Builder, info *ELFInfo, embedded bool) {
 	fmt.Fprintf(b, "\t\tMaps: Maps{\n")
 	for _, name := range info.Maps {
 		fmt.Fprintf(b, "\t\t\t%s: coll.DetachMap(%q),\n", ExportedName(name), name)
+	}
+	fmt.Fprintf(b, "\t\t},\n")
+	fmt.Fprintf(b, "\t\tVariables: Variables{\n")
+	for _, name := range info.Variables {
+		fmt.Fprintf(b, "\t\t\t%s: coll.Variables[%q],\n", ExportedName(name), name)
 	}
 	fmt.Fprintf(b, "\t\t},\n")
 	fmt.Fprintf(b, "\t}, nil\n")

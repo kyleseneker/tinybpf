@@ -56,11 +56,14 @@ func TestGenerate(t *testing.T) {
 				Variables: []string{"maxArgs", "targUID"},
 			},
 			contains: []string{
+				"type Objects struct {\n\tPrograms\n\tMaps\n\tVariables\n}",
 				"type Specs struct {\n\tProgramSpecs\n\tMapSpecs\n\tVariableSpecs\n}",
 				`ExecveEnter *ebpf.ProgramSpec ` + "`" + `ebpf:"execve_enter"` + "`",
 				`Events *ebpf.MapSpec ` + "`" + `ebpf:"events"` + "`",
 				`MaxArgs *ebpf.VariableSpec ` + "`" + `ebpf:"maxArgs"` + "`",
 				`TargUID *ebpf.VariableSpec ` + "`" + `ebpf:"targUID"` + "`",
+				`MaxArgs *ebpf.Variable ` + "`" + `ebpf:"maxArgs"` + "`",
+				`TargUID: coll.Variables["targUID"],`,
 				"func Load(objectPath string) (*Objects, error)",
 				"return LoadWith(objectPath, nil)",
 				"func LoadWith(objectPath string, configure func(*Specs) error) (*Objects, error)",
@@ -99,6 +102,7 @@ func TestGenerate(t *testing.T) {
 			contains: []string{
 				`DoUnlinkat *ebpf.ProgramSpec ` + "`" + `ebpf:"do_unlinkat"` + "`",
 				"type VariableSpecs struct {\n}",
+				"type Variables struct {\n}",
 				"func LoadWith(objectPath string, configure func(*Specs) error) (*Objects, error)",
 			},
 		},

@@ -117,9 +117,10 @@ tinybpf generate [flags] <object.bpf.o>
 
 Generates a Go source file containing:
 
-- `Objects` struct with embedded `Programs` and `Maps` sub-structs
+- `Objects` struct with embedded `Programs`, `Maps`, and `Variables` sub-structs
 - Each BPF program as `*ebpf.Program` with `ebpf:"symbol_name"` tag
 - Each BPF map as `*ebpf.Map` with `ebpf:"symbol_name"` tag
+- Each global variable as `*ebpf.Variable`, to read or write while the programs run, as a libbpf skeleton's `bss` and `data` allow
 - `Specs` struct with embedded `ProgramSpecs`, `MapSpecs`, and `VariableSpecs`: each program as `*ebpf.ProgramSpec`, each map as `*ebpf.MapSpec`, and each global variable as `*ebpf.VariableSpec`
 - `Load()` function, which loads every program and map into `Objects`. When the object is in or below the output file's directory, the loader embeds it with `//go:embed` and `Load`, `LoadWith`, and `LoadWithOptions` take no object path; otherwise each takes the object's path as its first argument, as below
 - `LoadWith(objectPath, configure)`, which calls `configure` with the `Specs` before loading, to set a variable (see [Variables set by the loader](writing-go-for-ebpf.md#variables-set-by-the-loader)), retarget a program (`AttachTo`), resize a map (`MaxEntries`), or skip loading a program by setting its spec to `nil`, as libbpf's skeleton allows between open and load with `bpf_program__set_autoload`; a skipped program's `Objects` field is `nil`

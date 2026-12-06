@@ -6,6 +6,7 @@ All notable changes to tinybpf are documented in this file. Format follows [Keep
 
 ### Added
 - `bpf.Map[K, V]`: maps whose BTF carries their key and value types, with typed `Lookup`, `Update`, and `Delete`
+- Generated loaders expose global variables to read and write after load
 
 ### Changed
 - Examples declare maps with keys and values as `bpf.Map`, as their C originals use `__type`
