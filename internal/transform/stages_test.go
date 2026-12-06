@@ -20,9 +20,10 @@ func TestBuildModuleStagesOrder(t *testing.T) {
 		{7, "replace-alloc"},
 		{8, "rewrite-helpers"},
 		{9, "core"},
-		{10, "sections"},
-		{11, "map-btf"},
-		{12, "finalize"},
+		{10, "address-arithmetic"},
+		{11, "sections"},
+		{12, "map-btf"},
+		{13, "finalize"},
 	}
 
 	stages := buildModuleStages(Options{Stdout: io.Discard})

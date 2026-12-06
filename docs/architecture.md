@@ -75,19 +75,21 @@ Cache is stored under `$XDG_CACHE_HOME/tinybpf/v1/` in two-character hex shard d
 
 ## IR transformation pipeline
 
-TinyGo emits valid LLVM IR, but it targets the host architecture and carries Go runtime artifacts that the BPF verifier would reject. The 12-pass transformation bridges this gap, including automatic CO-RE (Compile Once -- Run Everywhere) support for `bpfCore`-prefixed struct types.
+TinyGo emits valid LLVM IR, but it targets the host architecture and carries Go runtime artifacts that the BPF verifier would reject. The 14-pass transformation bridges this gap, including automatic CO-RE (Compile Once -- Run Everywhere) support for `bpfCore`-prefixed struct types.
 
 ```mermaid
 graph LR
     A["module-rewrite"] --> S["struct-ops"]
-    S --> B["extract-programs"]
+    S --> R["prog-arrays"]
+    R --> B["extract-programs"]
     B --> U["unsupported"]
     U --> P["panics"]
     P --> I["force-inline"]
     I --> C["replace-alloc"]
     C --> D["rewrite-helpers"]
     D --> E["core"]
-    E --> F["sections"]
+    E --> X["address-arithmetic"]
+    X --> F["sections"]
     F --> G["map-btf"]
     G --> H["finalize"]
 ```
@@ -96,19 +98,21 @@ graph LR
 |------|------|------------|---------|----------------|
 | 1 | **module-rewrite** | retarget, strip-attributes, system-scope-atomics, lower-atomic-loads-stores | Replace `target datalayout` and `target triple` with BPF values; remove host-specific function attributes (`target-cpu`, `target-features`, `allockind`, etc.); remove the single-thread sync scope TinyGo gives atomics, since a BPF program runs on every CPU at once; turn atomic loads and stores into volatile ones, which llc compiles at every CPU version | Fail-fast |
 | 2 | **struct-ops** | | Place each variable passed to `bpf.StructOps` in `.struct_ops.link`, point its debug type at its struct, and remove the calls; turn each function member into a pointer to the function, and the function into a `struct_ops/<name>` program | Collect-all |
-| 3 | **extract-programs** | | Keep only user program functions and their dependencies; discard TinyGo runtime (debug metadata preserved for BTF); an object of struct_ops maps alone needs no program | Fail-fast |
-| 4 | **unsupported** | | Fail the build at each use of a Go construct BPF programs cannot have, such as a Go map, `append`, `defer`, a string comparison or conversion, a channel, or an interface, naming the construct and its Go line; a use inside a library function, such as `fmt.Sprintf`, is reported at the program's call to it. TinyGo compiles these to calls to runtime functions that extract-programs removes, or to type descriptors | Collect-all |
-| 5 | **panics** | | Rewrite each panic path, such as an explicit `panic`, a failed bounds or nil check, or a division by zero, to call an opaque noreturn function, so opt keeps the check that leads to it; mark `alwaysinline` each subprogram that can panic. After opt, each panic path returns 0 from its program | Collect-all |
-| 6 | **force-inline** | | Mark `alwaysinline` each function a BPF call cannot express: one that returns an aggregate (a Go struct or several values), takes one by value, or has more than five parameters | Collect-all |
-| 7 | **replace-alloc** | | Convert `@runtime.alloc` calls to entry-block `alloca` + `llvm.memset`, with the alignment of the allocation | Collect-all |
-| 8 | **rewrite-helpers** | | Convert mangled `@main.bpfXxx(args, ptr undef)` calls to `inttoptr (i64 ID to ptr)(args)` | Collect-all |
-| 9 | **core** | rewrite-core-access, rewrite-core-exists, sanitize-core-fields | Replace getelementptr on `bpfCore` structs with preserve intrinsics; rewrite field/type existence calls; convert CamelCase metadata field names to snake_case. Activates only on types prefixed `bpfCore`; no-op otherwise. | Collect-all |
-| 10 | **sections** | assign-data-sections, assign-program-sections | Place user-defined globals into `.data`/`.rodata`/`.bss`; apply BPF section attributes to functions and `.maps` to map globals; promote `internal` linkage to global. A program without a section, a section for a function the module lacks, a variable in a section loaders do not read variables from, and an extern variable are errors | Collect-all |
-| 11 | **map-btf** | strip-map-prefix, rewrite-map-btf, func-btf, sanitize-btf-names | Rename package-qualified map globals (`@main.events` -> `@events`); transform `bpfMapDef` globals to libbpf-compatible BTF encoding; add each function's return type to its debug signature, which TinyGo leaves out, and name each program's after its symbol; replace `.` with `_` in type names | Collect-all |
-| 12 | **finalize** | strip-kfunc-prefix, add-license, cleanup | Rename `@main.bpfKfuncXxx` declarations and call sites to the kernel kfunc name (`stripKfuncPrefixModule`); inject `license` section with `"GPL"` if not present; remove orphaned declares, unreferenced globals, and stale attribute groups | Fail-fast |
+| 3 | **prog-arrays** | | Make each function a `bpf.ProgArray` holds a program, and point the array that backs its `Programs` at each program, which map-btf emits as the map's values | Collect-all |
+| 4 | **extract-programs** | | Keep only user program functions and their dependencies; discard TinyGo runtime (debug metadata preserved for BTF); an object of struct_ops maps alone needs no program | Fail-fast |
+| 5 | **unsupported** | | Fail the build at each use of a Go construct BPF programs cannot have, such as a Go map, `append`, `defer`, a string comparison or conversion, a channel, or an interface, naming the construct and its Go line; a use inside a library function, such as `fmt.Sprintf`, is reported at the program's call to it. TinyGo compiles these to calls to runtime functions that extract-programs removes, or to type descriptors | Collect-all |
+| 6 | **panics** | | Rewrite each panic path, such as an explicit `panic`, a failed bounds or nil check, or a division by zero, to call an opaque noreturn function, so opt keeps the check that leads to it; mark `alwaysinline` each subprogram that can panic. After opt, each panic path returns 0 from its program | Collect-all |
+| 7 | **force-inline** | | Mark `alwaysinline` each function a BPF call cannot express: one that returns an aggregate (a Go struct or several values), takes one by value, or has more than five parameters | Collect-all |
+| 8 | **replace-alloc** | | Convert `@runtime.alloc` calls to entry-block `alloca` + `llvm.memset`, with the alignment of the allocation | Collect-all |
+| 9 | **rewrite-helpers** | | Convert mangled `@main.bpfXxx(args, ptr undef)` calls to `inttoptr (i64 ID to ptr)(args)` | Collect-all |
+| 10 | **core** | rewrite-core-access, rewrite-core-exists, sanitize-core-fields | Replace getelementptr on `bpfCore` structs with preserve intrinsics; rewrite field/type existence calls; convert CamelCase metadata field names to snake_case. Activates only on types prefixed `bpfCore`; no-op otherwise. | Collect-all |
+| 11 | **address-arithmetic** | | Rewrite the `uintptr` arithmetic that computes an address, such as a packet's data plus an offset, into getelementptrs from a pointer, and comparisons of addresses into those of pointers, as clang compiles C's pointer arithmetic, so opt keeps each bounds check in the form the verifier learns a packet's size from | Never fails |
+| 12 | **sections** | assign-data-sections, assign-program-sections | Place user-defined globals into `.data`/`.rodata`/`.bss`; apply BPF section attributes to functions and `.maps` to map globals; promote `internal` linkage to global. A program without a section, a section for a function the module lacks, a variable in a section loaders do not read variables from, and an extern variable are errors | Collect-all |
+| 13 | **map-btf** | strip-map-prefix, rewrite-map-btf, func-btf, sanitize-btf-names | Rename package-qualified map globals (`@main.events` -> `@events`); transform `bpfMapDef` globals to libbpf-compatible BTF encoding; add each function's return type to its debug signature, which TinyGo leaves out, and name each program's after its symbol; replace `.` with `_` in type names | Collect-all |
+| 14 | **finalize** | strip-kfunc-prefix, add-license, cleanup | Rename `@main.bpfKfuncXxx` declarations and call sites to the kernel kfunc name (`stripKfuncPrefixModule`); inject `license` section with `"GPL"` if not present; remove orphaned declares, unreferenced globals, and stale attribute groups | Fail-fast |
 
 **Error behavior** falls into two camps that match the structural-vs-item-level
-split. Item-level passes (`struct-ops`, `unsupported`, `panics`, `force-inline`, `replace-alloc`,
+split. Item-level passes (`struct-ops`, `prog-arrays`, `unsupported`, `panics`, `force-inline`, `replace-alloc`,
 `rewrite-helpers`, `core`, `sections`, `map-btf`) are **collect-all**: they accumulate every problem in one
 traversal and return them together, so the user sees every error at once.
 Structural passes (`module-rewrite`, `extract-programs`,

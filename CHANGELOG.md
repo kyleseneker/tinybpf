@@ -24,6 +24,7 @@ All notable changes to tinybpf are documented in this file. Format follows [Keep
 - CO-RE reads through `___` flavors of one layout are relocated against their own flavor
 - Map helpers return negative errors as negative on kernels before 6.4
 - The build cache no longer reuses opt output built with other flags
+- Packet bounds checks on `uintptr`s compile to pointer comparisons the verifier follows, as C's do
 
 ## [0.10.0] - 2026-12-03
 

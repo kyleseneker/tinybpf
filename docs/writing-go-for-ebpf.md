@@ -364,6 +364,8 @@ if l3+unsafe.Sizeof(ipHdr{}) > uintptr(md.DataEnd) {
 ip := (*ipHdr)(unsafe.Pointer(l3))
 ```
 
+Go compares addresses as `uintptr`s, where C compares pointers. tinybpf compiles arithmetic and comparisons of addresses as clang compiles C's pointers, so each check reaches the verifier as written.
+
 See [`examples/xdp`](../examples/xdp/) and [`examples/tc`](../examples/tc/).
 
 ### User memory

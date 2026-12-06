@@ -25,6 +25,7 @@ func buildModuleStages(opts Options) []moduleStage {
 		{"replace-alloc", replaceAllocModule},
 		{"rewrite-helpers", rewriteHelpersModule},
 		{"core", corePassModule},
+		{"address-arithmetic", addressArithmeticModule},
 		{"sections", func(m *ir.Module) error {
 			return sectionsPassModule(m, opts.Sections)
 		}},
