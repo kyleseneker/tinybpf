@@ -24,7 +24,8 @@ func TestBuildModuleStagesOrder(t *testing.T) {
 		{11, "address-arithmetic"},
 		{12, "sections"},
 		{13, "map-btf"},
-		{14, "finalize"},
+		{14, "closed-world"},
+		{15, "finalize"},
 	}
 
 	stages := buildModuleStages(Options{Stdout: io.Discard})

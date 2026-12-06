@@ -79,7 +79,7 @@ Cache is stored under `$XDG_CACHE_HOME/tinybpf/v1/` in two-character hex shard d
 
 ## IR transformation pipeline
 
-TinyGo emits valid LLVM IR, but it targets the host architecture and carries Go runtime artifacts that the BPF verifier would reject. The 15-pass transformation bridges this gap, including automatic CO-RE (Compile Once -- Run Everywhere) support for `bpfCore`-prefixed struct types.
+TinyGo emits valid LLVM IR, but it targets the host architecture and carries Go runtime artifacts that the BPF verifier would reject. The 16-pass transformation bridges this gap, including automatic CO-RE (Compile Once -- Run Everywhere) support for `bpfCore`-prefixed struct types.
 
 ```mermaid
 graph LR
@@ -96,7 +96,8 @@ graph LR
     E --> X["address-arithmetic"]
     X --> F["sections"]
     F --> G["map-btf"]
-    G --> H["finalize"]
+    G --> W["closed-world"]
+    W --> H["finalize"]
 ```
 
 | Pass | Name | Sub-stages | Purpose | Error behavior |
@@ -115,11 +116,12 @@ graph LR
 | 12 | **address-arithmetic** | | Rewrite the `uintptr` arithmetic that computes an address, such as a packet's data plus an offset, into getelementptrs from a pointer, and comparisons of addresses into those of pointers, as clang compiles C's pointer arithmetic, so opt keeps each bounds check in the form the verifier learns a packet's size from | Never fails |
 | 13 | **sections** | assign-data-sections, assign-program-sections | Place user-defined globals into `.data`/`.rodata`/`.bss`; apply BPF section attributes to functions and `.maps` to map globals; promote `internal` linkage to global. A program without a section, a section for a function the module lacks, a variable in a section loaders do not read variables from, and an extern variable are errors | Collect-all |
 | 14 | **map-btf** | strip-map-prefix, rewrite-map-btf, func-btf, sanitize-btf-names | Rename package-qualified map globals (`@main.events` -> `@events`); transform `bpfMapDef` globals to libbpf-compatible BTF encoding; add each function's return type to its debug signature, which TinyGo leaves out, and name each program's after its symbol; replace `.` with `_` in type names | Collect-all |
-| 15 | **finalize** | strip-kfunc-prefix, add-license, cleanup | Rename `@main.bpfKfuncXxx` declarations and call sites to the kernel kfunc name (`stripKfuncPrefixModule`); inject `license` section with `"GPL"` if not present; remove orphaned declares, unreferenced globals, and stale attribute groups | Fail-fast |
+| 15 | **closed-world** | | Fail the build at each call to a function without a body that is not a helper, a kfunc, or an LLVM intrinsic, such as a misspelled CO-RE intrinsic or a helper of another `bpf` package, naming it and its Go line; llc would leave it a call loaders look up as a kfunc | Collect-all |
+| 16 | **finalize** | strip-kfunc-prefix, add-license, cleanup | Rename `@main.bpfKfuncXxx` declarations and call sites to the kernel kfunc name (`stripKfuncPrefixModule`); inject `license` section with `"GPL"` if not present; remove orphaned declares, unreferenced globals, and stale attribute groups | Fail-fast |
 
 **Error behavior** falls into two camps that match the structural-vs-item-level
 split. Item-level passes (`struct-ops`, `prog-arrays`, `initializers`, `unsupported`, `panics`, `force-inline`, `replace-alloc`,
-`rewrite-helpers`, `core`, `sections`, `map-btf`) are **collect-all**: they accumulate every problem in one
+`rewrite-helpers`, `core`, `sections`, `map-btf`, `closed-world`) are **collect-all**: they accumulate every problem in one
 traversal and return them together, so the user sees every error at once.
 Structural passes (`module-rewrite`, `extract-programs`,
 `finalize`) are **fail-fast**: they stop on the first failure because their

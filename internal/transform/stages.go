@@ -36,6 +36,7 @@ func buildModuleStages(opts Options) []moduleStage {
 			return sectionsPassModule(m, opts.Sections)
 		}},
 		{"map-btf", mapBTFPassModule},
+		{"closed-world", closedWorldModule},
 		{"finalize", func(m *ir.Module) error {
 			finalizeModule(m, opts.Stdout)
 			return nil

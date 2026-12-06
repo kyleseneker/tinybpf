@@ -287,7 +287,7 @@ The `bpf` package declares every helper of kernel v6.18, 211 of them, as a Go fu
 
 Convert an address a helper returns as an integer, as C casts it: `(*bpfCoreTaskStruct)(unsafe.Pointer(uintptr(bpf.GetCurrentTask())))`. The package also has `bpf.Htons`, `bpf.Ntohs`, `bpf.Htonl`, and `bpf.Ntohl`, the flags helpers take (`bpf.Any`, `bpf.NoExist`, `bpf.FUserStack`, ...), and XDP and TC results (`bpf.XDPPass`, `bpf.TCActShot`, ...). Under the standard Go toolchain the helpers panic, so `go vet` and gopls can load the package.
 
-A function without a body named `bpf` plus a helper's name, such as `func bpfGetCurrentPidTgid() uint64`, also calls the helper. An unknown helper name fails the build with a suggestion.
+A function without a body named `bpf` plus a helper's name, such as `func bpfGetCurrentPidTgid() uint64`, also calls the helper. An unknown helper name fails the build with a suggestion. Any other function without a body, other than a [CO-RE check](#co-re) or a [kfunc](#kfuncs), fails the build at its call.
 
 ### Printing to the trace pipe
 

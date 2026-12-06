@@ -81,14 +81,7 @@ func callees(fn *ir.Function) []string {
 	seen := make(map[string]bool)
 	for _, block := range fn.Blocks {
 		for _, inst := range block.Instructions {
-			if inst.Kind != ir.InstCall {
-				continue
-			}
-			mat := reGlobalRef.FindStringSubmatch(inst.Call.Callee)
-			if mat == nil || !strings.HasPrefix(inst.Call.Callee, "@") {
-				continue
-			}
-			if name := mat[1] + mat[2]; !seen[name] {
+			if name, ok := calleeName(inst); ok && !seen[name] {
 				seen[name] = true
 				names = append(names, name)
 			}
