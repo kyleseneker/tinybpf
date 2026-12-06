@@ -20,11 +20,19 @@ func rewriteHelpersModule(m *ir.Module) error {
 			continue
 		}
 		ir.EnsureBlocks(fn)
+		extended := 0
 		for _, block := range fn.Blocks {
+			insts := make([]*ir.Instruction, 0, len(block.Instructions))
 			for _, inst := range block.Instructions {
+				insts = append(insts, inst)
 				if inst.Kind == ir.InstCall && inst.Call != nil {
-					if err := rewriteHelperInst(inst, fn, defined); err != nil {
+					helperID, err := rewriteHelperInst(inst, fn, defined)
+					if err != nil {
 						errs = append(errs, err)
+					}
+					if intResultHelpers[helperID] && inst.SSAName != "" && inst.Call.RetType == "i64" {
+						insts = append(insts, signExtendResult(inst, extended)...)
+						extended++
 					}
 				} else if inst.Kind == ir.InstOther && strings.Contains(inst.Raw, "call") &&
 					(strings.Contains(inst.Raw, "@main.bpf") || strings.Contains(inst.Raw, `@"`+bpfPackage+".")) {
@@ -33,6 +41,7 @@ func rewriteHelpersModule(m *ir.Module) error {
 						strings.TrimSpace(inst.Raw)))
 				}
 			}
+			block.Instructions = insts
 		}
 	}
 	return diag.WrapErrors(diag.StageTransform, "rewrite-helpers", errs,
@@ -61,22 +70,51 @@ func helperName(callee string, defined map[string]bool) (string, bool) {
 	return "", false
 }
 
-// rewriteHelperInst rewrites a call of a BPF helper declaration into an inttoptr-based kernel helper call.
-func rewriteHelperInst(inst *ir.Instruction, fn *ir.Function, defined map[string]bool) error {
+// rewriteHelperInst rewrites a call of a BPF helper declaration into an inttoptr-based kernel helper call, and returns
+// the helper's ID, or 0 when inst does not call a helper.
+func rewriteHelperInst(inst *ir.Instruction, fn *ir.Function, defined map[string]bool) (int64, error) {
 	funcName, ok := helperName(inst.Call.Callee, defined)
 	if !ok {
-		return nil
+		return 0, nil
 	}
 	helperID, ok := helperIDsByKey[helperKey(funcName)]
 	if !ok {
-		return unknownHelperErr(funcName)
+		return 0, unknownHelperErr(funcName)
 	}
 	args := stripTrailingUndef(inst.Call.Args)
 	inst.Call.Callee = fmt.Sprintf("inttoptr (i64 %d to ptr)", helperID)
 	inst.Call.Args = args
 	inst.Modified = true
 	fn.Modified = true
-	return nil
+	return helperID, nil
+}
+
+// intResultHelpers are the helpers whose calls kernels before 6.4 replace with direct calls of a map operation that
+// returns an int, which leaves the upper 32 bits of the result zero: an error such as -EEXIST is then a large positive
+// number, and a check for it fails. Linux 6.4 made the operations return long (commit d7ba4cc900bf).
+var intResultHelpers = map[int64]bool{
+	2:   true, // map_update_elem
+	3:   true, // map_delete_elem
+	51:  true, // redirect_map
+	87:  true, // map_push_elem
+	88:  true, // map_pop_elem
+	89:  true, // map_peek_elem
+	164: true, // for_each_map_elem
+}
+
+// signExtendResult renames the result of inst, the n-th call of fn to sign-extend, and returns the instructions that
+// define its old name as its lower 32 bits sign-extended, which are the whole result on every kernel. The call gets a
+// new name since LLVM requires unnamed values, such as %5, to be numbered in the order they are defined.
+func signExtendResult(inst *ir.Instruction, n int) []*ir.Instruction {
+	result := inst.SSAName
+	raw := fmt.Sprintf("%%helper.%d", n)
+	low := raw + ".lo"
+	inst.SSAName = raw
+	inst.Modified = true
+	return []*ir.Instruction{
+		{SSAName: low, Kind: ir.InstOther, Raw: fmt.Sprintf("  %s = trunc i64 %s to i32", low, raw)},
+		{SSAName: result, Kind: ir.InstOther, Raw: fmt.Sprintf("  %s = sext i32 %s to i64", result, low)},
+	}
 }
 
 // unknownHelperErr returns an error for an unrecognized BPF helper, with a suggestion if possible.

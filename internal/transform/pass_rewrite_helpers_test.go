@@ -58,6 +58,33 @@ func TestRewriteHelpersModule(t *testing.T) {
 			absent: []string{"inttoptr"},
 		},
 		{
+			name: "map update result is its lower 32 bits sign-extended, as kernels before 6.4 leave the upper ones zero",
+			src: "define i64 @prog() {\nentry:\n  %0 = call i64 @main.bpfMapUpdateElem(ptr null, ptr null, ptr null, i64 1, ptr undef)\n" +
+				"  %1 = icmp eq i64 %0, -17\n  ret i64 %0\n}\n",
+			want: []string{
+				"%helper.0 = call i64 inttoptr (i64 2 to ptr)(ptr null, ptr null, ptr null, i64 1)",
+				"%helper.0.lo = trunc i64 %helper.0 to i32", "%0 = sext i32 %helper.0.lo to i64", "%1 = icmp eq i64 %0, -17",
+			},
+		},
+		{
+			name: "each sign-extended result gets its own name",
+			src: "define i64 @prog() {\nentry:\n  %0 = call i64 @main.bpfMapDeleteElem(ptr null, ptr null, ptr undef)\n" +
+				"  %1 = call i64 @main.bpfMapPushElem(ptr null, ptr null, i64 0, ptr undef)\n  ret i64 %1\n}\n",
+			want: []string{"%0 = sext i32 %helper.0.lo to i64", "%1 = sext i32 %helper.1.lo to i64"},
+		},
+		{
+			name:   "unused map update result",
+			src:    "define void @prog() {\nentry:\n  call i64 @main.bpfMapUpdateElem(ptr null, ptr null, ptr null, i64 0, ptr undef)\n  ret void\n}\n",
+			want:   []string{"call i64 inttoptr (i64 2 to ptr)(ptr null, ptr null, ptr null, i64 0)"},
+			absent: []string{"sext"},
+		},
+		{
+			name:   "helper whose result is 64 bits on every kernel",
+			src:    "define i64 @prog() {\nentry:\n  %0 = call i64 @main.bpfKtimeGetNs(ptr undef)\n  ret i64 %0\n}\n",
+			want:   []string{"%0 = call i64 inttoptr (i64 5 to ptr)()"},
+			absent: []string{"sext"},
+		},
+		{
 			name:   "CO-RE intrinsic and kfunc are not helpers",
 			src:    "define i64 @prog() {\nentry:\n  %0 = call i32 @main.bpfCoreFieldExists(ptr null, ptr undef)\n  %1 = call ptr @main.bpfKfuncBpfTaskFromPid(i32 1, ptr undef)\n  ret i64 0\n}\n",
 			want:   []string{"@main.bpfCoreFieldExists(", "@main.bpfKfuncBpfTaskFromPid("},
@@ -149,6 +176,74 @@ func TestRewriteHelpersMultiError(t *testing.T) {
 			}
 			if !diag.IsStage(err, diag.StageTransform) {
 				t.Error("expected StageTransform")
+			}
+		})
+	}
+}
+
+// callInst returns the first instruction of the function a module of src defines, and the function.
+func callInst(t *testing.T, src string) (*ir.Instruction, *ir.Function) {
+	t.Helper()
+	m, err := ir.Parse(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fn := m.Functions[len(m.Functions)-1]
+	ir.EnsureBlocks(fn)
+	return fn.Blocks[0].Instructions[0], fn
+}
+
+func TestRewriteHelperInst(t *testing.T) {
+	tests := []struct {
+		name       string
+		call       string
+		defined    map[string]bool
+		wantID     int64
+		wantCallee string
+		wantErr    string
+	}{
+		{"helper", "%0 = call i64 @main.bpfMapUpdateElem(ptr null, ptr null, ptr null, i64 0, ptr undef)", nil, 2, "inttoptr (i64 2 to ptr)", ""},
+		{"function with a body", "%0 = call i64 @main.bpfWrapper(ptr undef)", map[string]bool{"main.bpfWrapper": true}, 0, "@main.bpfWrapper", ""},
+		{"unknown helper", "%0 = call i64 @main.bpfMapUpdateElm(ptr undef)", nil, 0, "@main.bpfMapUpdateElm", "did you mean"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			inst, fn := callInst(t, "define i64 @prog() {\nentry:\n  "+tt.call+"\n  ret i64 0\n}\n")
+			id, err := rewriteHelperInst(inst, fn, tt.defined)
+			if (err != nil) != (tt.wantErr != "") || (err != nil && !strings.Contains(err.Error(), tt.wantErr)) {
+				t.Fatalf("rewriteHelperInst() error = %v, want one containing %q", err, tt.wantErr)
+			}
+			if id != tt.wantID || inst.Call.Callee != tt.wantCallee {
+				t.Errorf("rewriteHelperInst() = %d, callee %q; want %d, callee %q", id, inst.Call.Callee, tt.wantID, tt.wantCallee)
+			}
+		})
+	}
+}
+
+func TestSignExtendResult(t *testing.T) {
+	tests := []struct {
+		name     string
+		result   string
+		n        int
+		wantName string
+		want     []string
+	}{
+		{"numbered result", "%5", 0, "%helper.0", []string{"  %helper.0.lo = trunc i64 %helper.0 to i32", "  %5 = sext i32 %helper.0.lo to i64"}},
+		{"named result of a later call", "%ret", 3, "%helper.3", []string{"  %helper.3.lo = trunc i64 %helper.3 to i32", "  %ret = sext i32 %helper.3.lo to i64"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			inst, _ := callInst(t, "define i64 @prog() {\nentry:\n  "+tt.result+" = call i64 inttoptr (i64 2 to ptr)(ptr null, ptr null, ptr null, i64 0)\n  ret i64 0\n}\n")
+			got := signExtendResult(inst, tt.n)
+			if inst.SSAName != tt.wantName || !inst.Modified {
+				t.Errorf("call renamed %q (modified %v), want %q", inst.SSAName, inst.Modified, tt.wantName)
+			}
+			raws := make([]string, len(got))
+			for i, g := range got {
+				raws[i] = g.Raw
+			}
+			if strings.Join(raws, "\n") != strings.Join(tt.want, "\n") {
+				t.Errorf("signExtendResult() = %q, want %q", raws, tt.want)
 			}
 		})
 	}
