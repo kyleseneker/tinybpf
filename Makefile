@@ -50,6 +50,8 @@ fixtures:
 	mv internal/ir/testdata/tinygo_probe.ll.tmp internal/ir/testdata/tinygo_probe.ll
 	$(call FIXTURE_TINYGO,examples/bootstrap,./bpf) > internal/ir/testdata/tinygo_core.ll.tmp
 	mv internal/ir/testdata/tinygo_core.ll.tmp internal/ir/testdata/tinygo_core.ll
+	$(call FIXTURE_TINYGO,.,./internal/ir/testdata/kitchensink) > internal/ir/testdata/tinygo_kitchensink.ll.tmp
+	mv internal/ir/testdata/tinygo_kitchensink.ll.tmp internal/ir/testdata/tinygo_kitchensink.ll
 
 bench:
 	go test -bench=. -benchmem ./internal/transform/

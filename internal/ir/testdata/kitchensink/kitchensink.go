@@ -1,0 +1,173 @@
+// The source of tinygo_kitchensink.ll, real TinyGo output that uses every feature of the bpf package and the shapes
+// that have broken builds: a panic path the transform keeps, a kfunc of five parameters, a program array, a map of
+// maps, a map in another package, CO-RE existence checks, a spin lock, struct_ops, and packet bounds checks. make
+// fixtures regenerates it, for linux/amd64 with a pinned TinyGo image, and the pipeline tests build it into an object
+// and check what the object holds.
+
+//go:build tinygo
+
+package main
+
+import (
+	"sync/atomic"
+	"unsafe"
+
+	"github.com/kyleseneker/tinybpf/bpf"
+	"github.com/kyleseneker/tinybpf/internal/ir/testdata/kitchensink/shared"
+)
+
+// bpfCoreTaskStruct names the struct task_struct fields the programs read.
+type bpfCoreTaskStruct struct {
+	Pid        int32
+	Tgid       int32
+	RealParent *bpfCoreTaskStruct
+}
+
+// bpfCoreSchedExtOps is struct sched_ext_ops, with the members the scheduler sets.
+type bpfCoreSchedExtOps struct {
+	Running func(ctx unsafe.Pointer) int32
+	Name    [128]byte
+}
+
+// bpfCoreXdpMd is struct xdp_md, the context of an XDP program.
+type bpfCoreXdpMd struct {
+	Data, DataEnd uint32
+}
+
+// ethHdr is struct ethhdr.
+type ethHdr struct {
+	Dst, Src [6]byte
+	Proto    uint16
+}
+
+// stat is the value in stats, guarded by its lock.
+type stat struct {
+	Lock  bpf.BpfSpinLock
+	Count uint64
+}
+
+// event is what the ring buffer carries.
+type event struct {
+	Pid, ParentTgid uint32
+	Weight          uint32
+	HasTgid         int32
+}
+
+var stats = bpf.Map[uint32, stat]{Type: bpf.MapTypeHash, MaxEntries: 64}
+
+var events = bpf.MapDef{Type: bpf.MapTypeRingbuf, MaxEntries: 1 << 16}
+
+var perCPU = bpf.Map[uint32, uint64]{Type: bpf.MapTypePerCPUArray, MaxEntries: 1}
+
+var counters = bpf.MapOfMaps[uint32, bpf.Map[uint32, uint64]]{
+	Type: bpf.MapTypeArrayOfMaps, MaxEntries: 2, Values: []*bpf.Map[uint32, uint64]{0: &perCPU},
+}
+
+var jumps = bpf.ProgArray{MaxEntries: 1, Programs: []bpf.Program{0: tail_target}}
+
+// threshold is a variable a loader sets, in .data.
+var threshold uint32 = 10
+
+// lastPid is a variable the programs set, in .bss.
+var lastPid uint32
+
+// weights are what an event's weight is looked up in, by a bounds-checked index whose panic path the transform keeps.
+var weights = [5]uint32{1, 2, 3, 5, 8}
+
+func bpfCoreFieldExists(field unsafe.Pointer) int32
+
+func bpfGetCurrentPidTgid() uint64
+
+func bpfKfuncBpfTaskFromPid(pid int32) *bpfCoreTaskStruct
+
+func bpfKfuncBpfTaskRelease(task *bpfCoreTaskStruct)
+
+func bpfKfuncBpfRbtreeAddImpl(root, node, less, meta unsafe.Pointer, off uint64) int32
+
+//export handle_exec
+func handle_exec(ctx unsafe.Pointer) int32 {
+	key := uint32(0)
+	if v := shared.Hits.Lookup(&key); v != nil {
+		atomic.AddUint64(v, 1)
+	}
+	pid := uint32(bpfGetCurrentPidTgid() >> 32)
+	atomic.StoreUint32(&lastPid, pid)
+	if s := stats.Lookup(&key); s != nil {
+		s.Lock.Lock()
+		s.Count++
+		s.Lock.Unlock()
+	} else {
+		stats.Update(&key, &stat{Count: 1}, bpf.NoExist)
+	}
+	if inner := counters.Lookup(&key); inner != nil {
+		if v := inner.Lookup(&key); v != nil {
+			*v += uint64(threshold)
+		}
+	}
+	task := bpfKfuncBpfTaskFromPid(int32(pid))
+	if task == nil {
+		return 0
+	}
+	e := (*event)(bpf.RingbufReserve(unsafe.Pointer(&events), uint64(unsafe.Sizeof(event{})), 0))
+	if e != nil {
+		e.Pid = uint32(task.Pid)
+		e.Weight = weights[pid%8]
+		if bpf.CoreTypeExists[bpfCoreTaskStruct]() != 0 && bpfCoreFieldExists(unsafe.Pointer(&task.Tgid)) != 0 {
+			e.ParentTgid = uint32(task.RealParent.Tgid)
+			e.HasTgid = 1
+		}
+		bpf.RingbufSubmit(unsafe.Pointer(e), 0)
+	}
+	bpfKfuncBpfTaskRelease(task)
+	bpfKfuncBpfRbtreeAddImpl(nil, nil, nil, nil, 0)
+	jumps.TailCall(ctx, 0)
+	return 0
+}
+
+// tail_target is the program jumps holds.
+func tail_target(ctx unsafe.Pointer) int32 {
+	bpf.Printk("tail %d\x00", uint64(atomic.LoadUint32(&lastPid)), 0, 0)
+	return 0
+}
+
+//export kprobe_open
+func kprobe_open(ctx unsafe.Pointer) int32 {
+	regs := (*bpf.PtRegs)(ctx)
+	if regs.Parm2() > uint64(threshold) {
+		lastPid = uint32(regs.Parm1())
+	}
+	return 0
+}
+
+//export xdp_count
+func xdp_count(ctx unsafe.Pointer) int32 {
+	md := (*bpfCoreXdpMd)(ctx)
+	data, dataEnd := uintptr(md.Data), uintptr(md.DataEnd)
+	if data+unsafe.Sizeof(ethHdr{}) > dataEnd {
+		return bpf.XDPPass
+	}
+	eth := (*ethHdr)(unsafe.Pointer(data))
+	key := uint32(bpf.Ntohs(eth.Proto) & 1)
+	if v := perCPU.Lookup(&key); v != nil {
+		*v++
+	}
+	return bpf.XDPPass
+}
+
+// countRunning is the scheduler's running operation.
+func countRunning(ctx unsafe.Pointer) int32 {
+	key := uint32(0)
+	if v := shared.Hits.Lookup(&key); v != nil {
+		atomic.AddUint64(v, 1)
+	}
+	return 0
+}
+
+var sched = bpfCoreSchedExtOps{
+	Running: countRunning,
+	Name:    [128]byte{'k', 's'},
+}
+
+func main() {
+	bpf.StructOps(unsafe.Pointer(&sched))
+}
