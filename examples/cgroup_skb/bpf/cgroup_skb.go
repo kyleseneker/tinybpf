@@ -20,10 +20,8 @@ import (
 )
 
 // pktCount is an array map with a single entry, the packet count.
-var pktCount = bpf.MapDef{
+var pktCount = bpf.Map[uint32, uint64]{
 	Type:       bpf.MapTypeArray,
-	KeySize:    4,
-	ValueSize:  8,
 	MaxEntries: 1,
 }
 
@@ -34,9 +32,9 @@ func count_egress_packets(skb unsafe.Pointer) int32 { //nolint:revive
 	key := uint32(0)
 	initVal := uint64(1)
 
-	count := (*uint64)(bpf.MapLookupElem(unsafe.Pointer(&pktCount), unsafe.Pointer(&key)))
+	count := pktCount.Lookup(&key)
 	if count == nil {
-		bpf.MapUpdateElem(unsafe.Pointer(&pktCount), unsafe.Pointer(&key), unsafe.Pointer(&initVal), bpf.Any)
+		pktCount.Update(&key, &initVal, bpf.Any)
 		return 1
 	}
 	atomic.AddUint64(count, 1)

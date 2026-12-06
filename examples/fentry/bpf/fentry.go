@@ -29,10 +29,8 @@ const (
 
 // names holds each thread's filename from fentry until fexit. Before Linux 7.0 the unlink function releases the
 // struct filename before it returns, so fexit cannot read it there.
-var names = bpf.MapDef{
+var names = bpf.Map[uint32, [filenameLen]byte]{
 	Type:       bpf.MapTypeHash,
-	KeySize:    4,
-	ValueSize:  filenameLen,
 	MaxEntries: 10240,
 }
 
@@ -65,7 +63,7 @@ func do_unlinkat(ctx unsafe.Pointer) int32 { //nolint:revive
 
 	var name [filenameLen]byte
 	bpf.ProbeReadKernelStr(unsafe.Pointer(&name), filenameLen, unsafe.Pointer(args.Name.Name))
-	bpf.MapUpdateElem(unsafe.Pointer(&names), unsafe.Pointer(&tid), unsafe.Pointer(&name), bpf.Any)
+	names.Update(&tid, &name, bpf.Any)
 	return 0
 }
 
@@ -76,14 +74,14 @@ func do_unlinkat_exit(ctx unsafe.Pointer) int32 { //nolint:revive
 	args := (*unlinkatExitArgs)(ctx)
 	id := bpf.GetCurrentPidTgid()
 	tid := uint32(id)
-	name := bpf.MapLookupElem(unsafe.Pointer(&names), unsafe.Pointer(&tid))
+	name := names.Lookup(&tid)
 	if name == nil {
 		return 0
 	}
 	// The unlink function returns an int; the upper half of the 8-byte slot is not part of it.
 	ret := int64(int32(args.Ret))
-	bpf.Printk(exitFormat, id>>32, uint64(uintptr(name)), uint64(ret))
-	bpf.MapDeleteElem(unsafe.Pointer(&names), unsafe.Pointer(&tid))
+	bpf.Printk(exitFormat, id>>32, uint64(uintptr(unsafe.Pointer(name))), uint64(ret))
+	names.Delete(&tid)
 	return 0
 }
 

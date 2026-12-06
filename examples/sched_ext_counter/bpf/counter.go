@@ -40,10 +40,8 @@ type counts struct {
 }
 
 // stats holds how many times a task started running and the pid of the last one.
-var stats = bpf.MapDef{
+var stats = bpf.Map[uint32, counts]{
 	Type:       bpf.MapTypeArray,
-	KeySize:    4,
-	ValueSize:  16,
 	MaxEntries: 1,
 }
 
@@ -51,7 +49,7 @@ var stats = bpf.MapDef{
 func countRunning(ctx unsafe.Pointer) int32 {
 	args := (*runningArgs)(ctx)
 	key := uint32(0)
-	c := (*counts)(bpf.MapLookupElem(unsafe.Pointer(&stats), unsafe.Pointer(&key)))
+	c := stats.Lookup(&key)
 	if c == nil {
 		return 0
 	}

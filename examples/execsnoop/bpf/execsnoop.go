@@ -41,10 +41,8 @@ type event struct {
 }
 
 // execs holds the in-progress event for each pid between execve entry and exit.
-var execs = bpf.MapDef{
+var execs = bpf.Map[uint32, event]{
 	Type:       bpf.MapTypeHash,
-	KeySize:    4,
-	ValueSize:  uint32(unsafe.Sizeof(event{})),
 	MaxEntries: 10240,
 }
 
@@ -95,14 +93,13 @@ func execve_enter(ctx unsafe.Pointer) int32 { //nolint:revive
 	}
 	id := bpf.GetCurrentPidTgid()
 	pid := uint32(id)
-	if bpf.MapUpdateElem(unsafe.Pointer(&execs), unsafe.Pointer(&pid), unsafe.Pointer(&emptyEvent), bpf.NoExist) != 0 {
+	if execs.Update(&pid, &emptyEvent, bpf.NoExist) != 0 {
 		return 0
 	}
-	p := bpf.MapLookupElem(unsafe.Pointer(&execs), unsafe.Pointer(&pid))
-	if p == nil {
+	e := execs.Lookup(&pid)
+	if e == nil {
 		return 0
 	}
-	e := (*event)(p)
 	e.Pid = int32(id >> 32)
 	e.UID = uid
 
@@ -159,21 +156,20 @@ func execve_exit(ctx unsafe.Pointer) int32 { //nolint:revive
 		return 0
 	}
 	pid := uint32(bpf.GetCurrentPidTgid())
-	p := bpf.MapLookupElem(unsafe.Pointer(&execs), unsafe.Pointer(&pid))
-	if p == nil {
+	e := execs.Lookup(&pid)
+	if e == nil {
 		return 0
 	}
-	e := (*event)(p)
 	ret := int32(args.Ret)
 	if ignoreFailed == 0 || ret >= 0 {
 		e.Retval = ret
 		bpf.GetCurrentComm(unsafe.Pointer(&e.Comm), taskCommLen)
 		size := uint64(unsafe.Offsetof(e.Args)) + uint64(e.ArgsSize)
 		if size <= uint64(unsafe.Sizeof(*e)) {
-			bpf.PerfEventOutput(ctx, unsafe.Pointer(&events), bpf.FCurrentCPU, p, size)
+			bpf.PerfEventOutput(ctx, unsafe.Pointer(&events), bpf.FCurrentCPU, unsafe.Pointer(e), size)
 		}
 	}
-	bpf.MapDeleteElem(unsafe.Pointer(&execs), unsafe.Pointer(&pid))
+	execs.Delete(&pid)
 	return 0
 }
 

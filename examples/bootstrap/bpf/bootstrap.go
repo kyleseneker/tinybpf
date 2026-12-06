@@ -34,10 +34,8 @@ type event struct {
 }
 
 // execStart maps a pid to the time it called exec.
-var execStart = bpf.MapDef{
+var execStart = bpf.Map[uint32, uint64]{
 	Type:       bpf.MapTypeHash,
-	KeySize:    4,
-	ValueSize:  8,
 	MaxEntries: 8192,
 }
 
@@ -77,7 +75,7 @@ func parentTgid(task *bpfCoreTaskStruct) int32 {
 func handle_exec(ctx unsafe.Pointer) int32 { //nolint:revive
 	pid := uint32(bpf.GetCurrentPidTgid() >> 32)
 	ts := bpf.KtimeGetNs()
-	bpf.MapUpdateElem(unsafe.Pointer(&execStart), unsafe.Pointer(&pid), unsafe.Pointer(&ts), bpf.Any)
+	execStart.Update(&pid, &ts, bpf.Any)
 
 	if minDurationNs != 0 {
 		return 0
@@ -115,12 +113,12 @@ func handle_exit(ctx unsafe.Pointer) int32 { //nolint:revive
 	}
 
 	var durationNs uint64
-	if start := bpf.MapLookupElem(unsafe.Pointer(&execStart), unsafe.Pointer(&pid)); start != nil {
-		durationNs = bpf.KtimeGetNs() - *(*uint64)(start)
+	if start := execStart.Lookup(&pid); start != nil {
+		durationNs = bpf.KtimeGetNs() - *start
 	} else if minDurationNs != 0 {
 		return 0
 	}
-	bpf.MapDeleteElem(unsafe.Pointer(&execStart), unsafe.Pointer(&pid))
+	execStart.Delete(&pid)
 
 	if minDurationNs != 0 && durationNs < minDurationNs {
 		return 0

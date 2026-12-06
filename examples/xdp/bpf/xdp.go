@@ -25,10 +25,8 @@ const (
 )
 
 // xdpStatsMap is an LRU hash map from IPv4 source address to packet count.
-var xdpStatsMap = bpf.MapDef{
+var xdpStatsMap = bpf.Map[uint32, uint32]{ // source IPv4 address to packet count
 	Type:       bpf.MapTypeLRUHash,
-	KeySize:    4, // source IPv4 address
-	ValueSize:  4, // packet count
 	MaxEntries: maxMapEntries,
 }
 
@@ -86,11 +84,11 @@ func xdp_prog_func(ctx unsafe.Pointer) int32 { //nolint:revive
 		return bpf.XDPPass
 	}
 
-	pktCount := (*uint32)(bpf.MapLookupElem(unsafe.Pointer(&xdpStatsMap), unsafe.Pointer(&ip)))
+	pktCount := xdpStatsMap.Lookup(&ip)
 	if pktCount == nil {
 		// No entry in the map for this IP address yet, so set the initial value to 1.
 		initPktCount := uint32(1)
-		bpf.MapUpdateElem(unsafe.Pointer(&xdpStatsMap), unsafe.Pointer(&ip), unsafe.Pointer(&initPktCount), bpf.Any)
+		xdpStatsMap.Update(&ip, &initPktCount, bpf.Any)
 	} else {
 		// Entry already exists for this IP address, so increment it atomically.
 		atomic.AddUint32(pktCount, 1)
