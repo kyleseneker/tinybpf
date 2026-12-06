@@ -32,10 +32,13 @@ tinybpf build [flags] <package>
 | Flag | Default | Description |
 |------|---------|-------------|
 | `--tinygo` | *(PATH lookup)* | Path to `tinygo` binary |
+| `--arch` | `$GOARCH`, or the host's | Architecture of the kernels the object is for: `amd64` or `arm64` |
 
 Also accepts all [shared pipeline flags](#shared-pipeline-flags) and [tool path overrides](#tool-path-overrides). For project-wide settings via `--config`, see the [shared pipeline flags](#shared-pipeline-flags) table.
 
 TinyGo is resolved in order: `--tinygo` flag > `toolchain.tinygo` in config > `tinygo` on `PATH`.
+
+TinyGo compiles the package for Linux on the architecture of the kernels the object is for, which sets the layout of `bpf.PtRegs` and the values of the `syscall` package's constants, so an object built on macOS or for another architecture reads what the kernel holds. The architecture is resolved in order: `--arch` flag > `build.arch` in config > `GOARCH`, which `go generate` sets to its build's target > the host's.
 
 ---
 

@@ -29,6 +29,7 @@ type Config struct {
 type Build struct {
 	Output       string            `json:"output"`
 	CPU          string            `json:"cpu"`
+	Arch         string            `json:"arch"`
 	OptProfile   string            `json:"opt_profile"`
 	BTF          *bool             `json:"btf"`
 	Cache        *bool             `json:"cache"`

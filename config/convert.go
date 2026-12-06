@@ -15,6 +15,7 @@ func ToRequest(cfg *Config) tinybpf.Request {
 	req := tinybpf.Request{
 		Output:       cfg.Build.Output,
 		CPU:          cfg.Build.CPU,
+		Arch:         cfg.Build.Arch,
 		OptProfile:   cfg.Build.OptProfile,
 		CustomPasses: cfg.Build.CustomPasses,
 		Toolchain:    ResolveToolchain(cfg.Toolchain),

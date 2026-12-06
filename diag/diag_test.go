@@ -48,6 +48,26 @@ func TestErrorFormat(t *testing.T) {
 	}
 }
 
+func TestToolName(t *testing.T) {
+	tests := []struct {
+		command string
+		want    string
+	}{
+		{"/usr/lib/llvm-22/bin/llc -march=bpf in.ll", "llc"},
+		{"llvm-link a.ll", "llvm-link"},
+		{"GOOS=linux GOARCH=arm64 /usr/local/bin/tinygo build ./bpf", "tinygo"},
+		{"/opt/a=b/tool -x", "tool"},
+		{"", ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.command, func(t *testing.T) {
+			if got := toolName(tt.command); got != tt.want {
+				t.Errorf("toolName(%q) = %q, want %q", tt.command, got, tt.want)
+			}
+		})
+	}
+}
+
 func TestErrorUnwrap(t *testing.T) {
 	tests := []struct {
 		name  string

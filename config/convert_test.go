@@ -15,6 +15,9 @@ func checkFullRequest(t *testing.T, req tinybpf.Request) {
 	if req.CPU != "v2" {
 		t.Errorf("CPU = %q", req.CPU)
 	}
+	if req.Arch != "arm64" {
+		t.Errorf("Arch = %q", req.Arch)
+	}
 	if req.OptProfile != "aggressive" {
 		t.Errorf("OptProfile = %q", req.OptProfile)
 	}
@@ -58,6 +61,7 @@ func TestToRequest(t *testing.T) {
 				Build: Build{
 					Output:       "out.o",
 					CPU:          "v2",
+					Arch:         "arm64",
 					OptProfile:   "aggressive",
 					BTF:          &trueVal,
 					Timeout:      "45s",

@@ -1,8 +1,10 @@
 package transform
 
 import (
+	"fmt"
 	"strings"
 
+	"github.com/kyleseneker/tinybpf/diag"
 	"github.com/kyleseneker/tinybpf/internal/ir"
 )
 
@@ -18,22 +20,50 @@ var strippedAttrPrefixes = []string{
 	`allockind(`,
 	`allocsize(`,
 	`"alloc-family"`,
+	// uwtable gives a function an unwind table, which llc emits as an .eh_frame section, as TinyGo marks linux/amd64
+	// functions; BPF has no unwinding.
+	`uwtable`,
 }
 
 // moduleRewriteModule sets BPF target properties, strips invalid attributes, scopes atomics to the system, and
 // lowers atomic loads and stores in a single pass.
 func moduleRewriteModule(m *ir.Module) error {
-	retargetModule(m)
+	if err := retargetModule(m); err != nil {
+		return err
+	}
 	stripAttributesModule(m)
 	systemScopeAtomicsModule(m)
 	lowerAtomicLoadsStoresModule(m)
 	return nil
 }
 
-// retargetModule sets the module's data layout and triple to BPF targets.
-func retargetModule(m *ir.Module) {
+// retargetModule sets the module's data layout and triple to BPF's. It fails when the module was built for a target
+// that is not 64-bit little-endian, as BPF is, since its ints, pointers, and struct layouts then differ from the
+// kernel's.
+func retargetModule(m *ir.Module) error {
+	if err := checkDataLayout(m.DataLayout); err != nil {
+		return diag.WrapErrors(diag.StageTransform, "module-rewrite", []error{err},
+			"tinybpf build compiles for amd64 or arm64 (--arch); compile IR from elsewhere for one of them")
+	}
 	m.DataLayout = bpfDatalayoutValue
 	m.Triple = bpfTripleValue
+	return nil
+}
+
+// checkDataLayout returns an error unless layout, a module's data layout, is little-endian with 64-bit pointers in
+// address space 0, or is empty, as in IR written by hand.
+func checkDataLayout(layout string) error {
+	for _, spec := range strings.Split(layout, "-") {
+		if spec == "E" {
+			return fmt.Errorf("the module was built for a big-endian target (data layout %q), and BPF is little-endian", layout)
+		}
+		fields := strings.Split(spec, ":")
+		if (fields[0] == "p" || fields[0] == "p0") && len(fields) > 1 && fields[1] != "64" {
+			return fmt.Errorf("the module was built for a target with %s-bit pointers (data layout %q), and BPF's "+
+				"are 64-bit", fields[1], layout)
+		}
+	}
+	return nil
 }
 
 // stripAttributesModule removes target-specific attributes from attribute groups

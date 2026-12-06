@@ -19,6 +19,7 @@ tinybpf build --config path/to/tinybpf.json ./bpf
   "build": {
     "output": "build/probe.bpf.o",
     "cpu": "v3",
+    "arch": "amd64",
     "opt_profile": "verifier-safe",
     "btf": true,
     "cache": true,
@@ -43,6 +44,7 @@ All fields are optional.
 |-------|----------|------|---------|-------------|
 | Output | `output` | string | `"bpf.o"` | Output ELF path |
 | CPU | `cpu` | string | `"v3"` | BPF CPU version for `llc -mcpu` |
+| Architecture | `arch` | string | `$GOARCH`, or the host's | Architecture of the kernels the object is for: `"amd64"` or `"arm64"`. Used by `tinybpf build` |
 | Optimization profile | `opt_profile` | string | `"default"` | Named optimization profile |
 | BTF | `btf` | bool (optional) | `false` | Generate `.BTF` with `pahole` when `llc` did not emit one. Omit to inherit CLI default. |
 | Cache | `cache` | bool (optional) | `true` | Enable content-addressed build cache. Omit to inherit CLI default. |
@@ -138,6 +140,7 @@ CLI flags always override config file values. For each field, the config value i
 |-------------|----------|----------|
 | `build.output` | `--output` / `-o` | Flag wins if set |
 | `build.cpu` | `--cpu` | Flag wins if set |
+| `build.arch` | `--arch` | Flag wins if set |
 | `build.opt_profile` | `--opt-profile` | Flag wins if set |
 | `build.btf` | `--btf` | Flag wins if set |
 | `build.cache` | `--cache` | Flag wins if set |

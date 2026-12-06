@@ -28,6 +28,11 @@ type Request struct {
 	// Defaults to "v3" if empty.
 	CPU string
 
+	// Arch is the architecture of the kernels the object is for, "amd64" or "arm64", which sets the layout of
+	// bpf.PtRegs. TinyGo compiles Package for Linux on it. Defaults to $GOARCH, which go generate sets to the target
+	// of its build, and otherwise to the host's.
+	Arch string
+
 	// EnableBTF injects BTF type information via pahole.
 	EnableBTF bool
 

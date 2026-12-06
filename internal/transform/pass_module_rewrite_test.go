@@ -55,6 +55,7 @@ func TestRetargetModule(t *testing.T) {
 		triple     string
 		dataLayout string
 		wantTriple string
+		wantErr    string
 	}{
 		{
 			name:       "x86 to bpf",
@@ -68,13 +69,54 @@ func TestRetargetModule(t *testing.T) {
 			dataLayout: "",
 			wantTriple: "bpf",
 		},
+		{
+			name:       "32-bit arm",
+			triple:     "armv7-unknown-linux-gnueabihf",
+			dataLayout: "e-m:e-p:32:32-Fi8-i64:64-v128:64:128-a:0:32-n32-S64",
+			wantTriple: "armv7-unknown-linux-gnueabihf",
+			wantErr:    "32-bit pointers",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			m := &ir.Module{Triple: tt.triple, DataLayout: tt.dataLayout}
-			retargetModule(m)
+			err := retargetModule(m)
+			if tt.wantErr == "" && err != nil {
+				t.Fatalf("retargetModule() = %v", err)
+			}
+			if tt.wantErr != "" && (err == nil || !strings.Contains(err.Error(), tt.wantErr)) {
+				t.Fatalf("retargetModule() = %v, want an error containing %q", err, tt.wantErr)
+			}
 			if m.Triple != tt.wantTriple {
 				t.Errorf("triple = %q, want %q", m.Triple, tt.wantTriple)
+			}
+		})
+	}
+}
+
+func TestCheckDataLayout(t *testing.T) {
+	tests := []struct {
+		name    string
+		layout  string
+		wantErr string
+	}{
+		{name: "none", layout: ""},
+		{name: "linux/amd64", layout: "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"},
+		{name: "linux/arm64", layout: "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"},
+		{name: "darwin/arm64", layout: "e-m:o-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-n32:64-S128-Fn32"},
+		{name: "bpf", layout: "e-m:e-p:64:64-i64:64-i128:128-n32:64-S128"},
+		{name: "32-bit arm", layout: "e-m:e-p:32:32-Fi8-i64:64-v128:64:128-a:0:32-n32-S64", wantErr: "32-bit pointers"},
+		{name: "32-bit pointers in address space 0", layout: "e-p0:32:32-n32", wantErr: "32-bit pointers"},
+		{name: "big-endian", layout: "E-m:e-i64:64-n32:64-S128", wantErr: "big-endian"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := checkDataLayout(tt.layout)
+			if tt.wantErr == "" && err != nil {
+				t.Fatalf("checkDataLayout() = %v", err)
+			}
+			if tt.wantErr != "" && (err == nil || !strings.Contains(err.Error(), tt.wantErr)) {
+				t.Fatalf("checkDataLayout() = %v, want an error containing %q", err, tt.wantErr)
 			}
 		})
 	}
@@ -100,6 +142,13 @@ func TestStripAttributesModule(t *testing.T) {
 			attrBody:     ` nounwind `,
 			wantAbsent:   []string{"target-cpu", "target-features"},
 			wantModified: false,
+		},
+		{
+			name:         "strips uwtable",
+			attrBody:     ` nounwind uwtable(sync) "target-cpu"="x86-64" `,
+			wantAbsent:   []string{"uwtable", "target-cpu"},
+			wantPresent:  []string{"nounwind"},
+			wantModified: true,
 		},
 		{
 			name:         "strips alloc attributes",

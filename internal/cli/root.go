@@ -255,6 +255,9 @@ func applyBuildScalars(set map[string]bool, req *tinybpf.Request, fileReq *tinyb
 	if !set["cpu"] && fileReq.CPU != "" {
 		req.CPU = fileReq.CPU
 	}
+	if !set["arch"] && fileReq.Arch != "" {
+		req.Arch = fileReq.Arch
+	}
 	if !set["opt-profile"] && fileReq.OptProfile != "" {
 		req.OptProfile = fileReq.OptProfile
 	}

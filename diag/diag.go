@@ -59,9 +59,13 @@ func (e *Error) Error() string {
 	return b.String()
 }
 
-// toolName returns the name of the program a command runs, without its directory.
+// toolName returns the name of the program a command runs, without its directory or the environment assignments,
+// such as GOOS=linux, before it.
 func toolName(command string) string {
 	fields := strings.Fields(command)
+	for len(fields) > 1 && strings.Contains(fields[0], "=") && !strings.Contains(fields[0], "/") {
+		fields = fields[1:]
+	}
 	if len(fields) == 0 {
 		return command
 	}

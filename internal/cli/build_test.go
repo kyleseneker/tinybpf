@@ -28,6 +28,12 @@ func TestRunBuild(t *testing.T) {
 			wantCode: 0,
 		},
 		{
+			name:     "unsupported architecture",
+			args:     []string{"build", "--arch", "386", "./bpf"},
+			wantCode: 1,
+			wantErr:  "tinybpf builds objects for amd64 and arm64 kernels, not 386",
+		},
+		{
 			name:     "tinygo not found",
 			args:     []string{"build", "--tinygo", testutil.BadPath("tinygo"), "./bpf"},
 			wantCode: 1,

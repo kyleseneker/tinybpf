@@ -14,6 +14,7 @@ All notable changes to tinybpf are documented in this file. Format follows [Keep
 - `bpf.ProgArray`, for tail calls, with its programs set at load
 - `bpf.MapOfMaps[K, I]`, for maps of maps, with its maps set at load
 - rdns example, a port of OpenTelemetry eBPF Instrumentation's reverse DNS tracker
+- `--arch` and `build.arch`, the architecture of the kernels an object is for
 
 ### Changed
 - Examples declare maps with keys and values as `bpf.Map`, as their C originals use `__type`
@@ -27,6 +28,7 @@ All notable changes to tinybpf are documented in this file. Format follows [Keep
 - Packet bounds checks on `uintptr`s compile to pointer comparisons the verifier follows, as C's do
 - Failed or interrupted builds cached partial output and left unvalidated objects
 - Package variables TinyGo couldn't compute at build time read zero
+- Objects built on macOS used macOS's `syscall` constants, and linux/amd64 objects had an `.eh_frame` section
 
 ## [0.10.0] - 2026-12-03
 

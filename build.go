@@ -9,6 +9,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
+	"slices"
 	"strings"
 	"time"
 
@@ -75,14 +77,41 @@ func Build(ctx context.Context, req Request) (*Result, error) {
 	return result, nil
 }
 
-// validateRequest validates the request and returns an error if the request is invalid.
+// validateRequest validates the request and returns an error if the request is invalid. For a package, it resolves
+// the architecture to build for.
 func validateRequest(req *Request) error {
 	hasPackage := req.Package != ""
 	hasInputs := len(req.Inputs) > 0
 	if hasPackage == hasInputs {
 		return fmt.Errorf("exactly one of Package or Inputs must be set")
 	}
+	if hasPackage {
+		arch, err := targetArch(req.Arch)
+		if err != nil {
+			return err
+		}
+		req.Arch = arch
+	}
 	return llvm.ValidateProfile(req.OptProfile)
+}
+
+// supportedArches are the architectures tinybpf builds objects for, the ones bpf.PtRegs has a layout for.
+var supportedArches = []string{"amd64", "arm64"}
+
+// targetArch returns the architecture to build for: arch, or $GOARCH, which go generate sets to the target of its
+// build, or the host's.
+func targetArch(arch string) (string, error) {
+	if arch == "" {
+		arch = os.Getenv("GOARCH")
+	}
+	if arch == "" {
+		arch = runtime.GOARCH
+	}
+	if !slices.Contains(supportedArches, arch) {
+		return "", diag.Wrap(diag.StageCompile, fmt.Errorf("tinybpf builds objects for amd64 and arm64 kernels, not %s", arch),
+			"name the architecture of the kernels the object is for with --arch, build.arch in tinybpf.json, or GOARCH")
+	}
+	return arch, nil
 }
 
 // applyRequestDefaults applies the default values to the request.
@@ -130,34 +159,42 @@ func requestToPipelineConfig(req Request, inputs []string) pipeline.Config {
 // tinygoFlags are the TinyGo build flags; -opt=0 keeps the typed field accesses the CO-RE pass relocates.
 var tinygoFlags = []string{"-gc=none", "-scheduler=none", "-panic=trap", "-opt=0"}
 
-// compileTinyGo compiles the TinyGo package and returns the IR file.
+// compileTinyGo compiles the TinyGo package for Linux on req.Arch, as the object's kernels run, and returns the IR
+// file. The target sets the layout of bpf.PtRegs and the values of the syscall package's constants.
 func compileTinyGo(ctx context.Context, req Request, tinygo, pkg, workDir string) (string, error) {
 	irFile := filepath.Join(workDir, "program.ll")
 	args := append([]string{"build"}, tinygoFlags...)
 	args = append(args, "-o", irFile, pkg)
+	target := targetEnv(req.Arch)
+	cmdStr := strings.Join(target, " ") + " " + tinygo + " " + strings.Join(args, " ")
 
 	if req.Verbose {
-		fmt.Fprintf(req.Stdout, "[tinygo-compile] %s %s\n", tinygo, strings.Join(args, " "))
+		fmt.Fprintf(req.Stdout, "[tinygo-compile] %s\n", cmdStr)
 	}
 
 	cmdCtx, cancel := context.WithTimeout(ctx, req.Timeout)
 	defer cancel()
 
 	cmd := exec.CommandContext(cmdCtx, tinygo, args...)
+	cmd.Env = append(os.Environ(), target...)
 	var stderrBuf bytes.Buffer
 	cmd.Stderr = &stderrBuf
 
 	if err := cmd.Run(); err != nil {
-		cmdStr := tinygo + " " + strings.Join(args, " ")
 		return "", diag.WrapCmd(diag.StageCompile, err, cmdStr, stderrBuf.String(),
-			tinygoCompileHint(stderrBuf.String(), pkg))
+			tinygoCompileHint(stderrBuf.String(), pkg, req.Arch))
 	}
 	return irFile, nil
 }
 
-// tinygoCompileHint picks a user-facing hint for a failed TinyGo compile.
-func tinygoCompileHint(stderr, pkg string) string {
-	build := "tinygo build " + strings.Join(tinygoFlags, " ") + " " + pkg
+// targetEnv returns the environment that has TinyGo compile for Linux on arch.
+func targetEnv(arch string) []string {
+	return []string{"GOOS=linux", "GOARCH=" + arch}
+}
+
+// tinygoCompileHint picks a user-facing hint for a failed TinyGo compile of pkg for arch.
+func tinygoCompileHint(stderr, pkg, arch string) string {
+	build := strings.Join(targetEnv(arch), " ") + " tinygo build " + strings.Join(tinygoFlags, " ") + " " + pkg
 	switch {
 	case strings.Contains(stderr, "requires go version"):
 		return "this TinyGo release does not support the Go toolchain on PATH; " +

@@ -6,6 +6,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -20,9 +21,10 @@ import (
 func TestBuildValidation(t *testing.T) {
 	ctx := context.Background()
 	tests := []struct {
-		name string
-		req  tinybpf.Request
-		want string
+		name   string
+		req    tinybpf.Request
+		goarch string
+		want   string
 	}{
 		{
 			name: "neither Package nor Inputs",
@@ -45,10 +47,22 @@ func TestBuildValidation(t *testing.T) {
 			},
 			want: `unknown optimization profile "fast"`,
 		},
+		{
+			name: "unsupported architecture",
+			req:  tinybpf.Request{Package: "./bpf", Arch: "386"},
+			want: "tinybpf builds objects for amd64 and arm64 kernels, not 386",
+		},
+		{
+			name:   "unsupported GOARCH",
+			req:    tinybpf.Request{Package: "./bpf"},
+			goarch: "arm",
+			want:   "tinybpf builds objects for amd64 and arm64 kernels, not arm",
+		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv("GOARCH", tt.goarch)
 			_, err := tinybpf.Build(ctx, tt.req)
 			if err == nil {
 				t.Fatal("expected error, got nil")
@@ -61,38 +75,74 @@ func TestBuildValidation(t *testing.T) {
 }
 
 func TestBuildTinyGoFailureHint(t *testing.T) {
+	const flags = "tinygo build -gc=none -scheduler=none -panic=trap -opt=0 ./bpf"
 	tests := []struct {
 		name   string
+		arch   string
+		goarch string
+		goos   string
 		stderr string
 		want   string
 	}{
 		{
 			name:   "unsupported Go toolchain",
+			arch:   "amd64",
 			stderr: "requires go version 1.19 through 1.25, got go1.26",
 			want:   "does not support the Go toolchain on PATH",
 		},
 		{
 			name:   "compile error",
+			arch:   "amd64",
 			stderr: "bpf/main.go:3:2: undefined: x",
-			want:   "fix the Go errors above; tinybpf compiles the package with: tinygo build -gc=none -scheduler=none -panic=trap -opt=0 ./bpf",
+			want:   "fix the Go errors above; tinybpf compiles the package with: GOOS=linux GOARCH=amd64 " + flags,
 		},
 		{
 			name:   "goroutine",
+			arch:   "amd64",
 			stderr: "bpf/probe.go:19:2: attempted to start a goroutine without a scheduler",
 			want:   "a BPF program has no scheduler, so it cannot start a goroutine",
 		},
 		{
 			name:   "TinyGo failed without a Go error",
+			arch:   "amd64",
 			stderr: "error: could not find wasm-opt",
-			want:   "ensure TinyGo is installed and the package compiles with: tinygo build -gc=none -scheduler=none -panic=trap -opt=0 ./bpf",
+			want:   "ensure TinyGo is installed and the package compiles with: GOOS=linux GOARCH=amd64 " + flags,
+		},
+		{
+			name:   "TinyGo compiles for Linux on the architecture",
+			arch:   "arm64",
+			goos:   "darwin",
+			stderr: "target $GOOS/$GOARCH",
+			want:   "target linux/arm64",
+		},
+		{
+			name:   "architecture from GOARCH",
+			goarch: "arm64",
+			stderr: "error",
+			want:   "with: GOOS=linux GOARCH=arm64 " + flags,
+		},
+		{
+			name:   "Arch over GOARCH",
+			arch:   "arm64",
+			goarch: "amd64",
+			stderr: "error",
+			want:   "with: GOOS=linux GOARCH=arm64 " + flags,
+		},
+		{
+			name:   "host architecture",
+			stderr: "error",
+			want:   "with: GOOS=linux GOARCH=" + runtime.GOARCH + " " + flags,
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			tinygo := testutil.MakeFakeTool(t, t.TempDir(), "tinygo", "echo '"+tt.stderr+"' >&2\nexit 1\n")
+			t.Setenv("GOARCH", tt.goarch)
+			t.Setenv("GOOS", tt.goos)
+			tinygo := testutil.MakeFakeTool(t, t.TempDir(), "tinygo", "echo \""+tt.stderr+"\" >&2\nexit 1\n")
 			// Timeout and Stdout stay unset to exercise the request defaults.
 			_, err := tinybpf.Build(context.Background(), tinybpf.Request{
 				Package:   "./bpf",
+				Arch:      tt.arch,
 				Output:    filepath.Join(t.TempDir(), "out.o"),
 				Verbose:   true,
 				Toolchain: tinybpf.Toolchain{TinyGo: tinygo},

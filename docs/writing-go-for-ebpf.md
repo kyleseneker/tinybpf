@@ -315,7 +315,7 @@ args := (*execveArgs)(ctx)
 
 ### Kprobes and system calls
 
-A kprobe's context is the probed function's registers, `struct pt_regs`. `bpf.PtRegs` has the layout for the architecture being built for, amd64 or arm64 (`GOARCH`, or the host's), with accessors in place of libbpf's macros:
+A kprobe's context is the probed function's registers, `struct pt_regs`. `bpf.PtRegs` has the layout for the architecture being built for, amd64 or arm64 (`--arch`, or `GOARCH`, or the host's), with accessors in place of libbpf's macros:
 
 ```go
 //export do_unlinkat
