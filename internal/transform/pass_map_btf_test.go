@@ -3,6 +3,7 @@ package transform
 import (
 	"errors"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -143,99 +144,6 @@ func TestStripStringDebugInfoModule(t *testing.T) {
 	}
 }
 
-func TestRewriteMapForBTFModule_PerMapStructs(t *testing.T) {
-	src := strings.Join([]string{
-		`%main.bpfMapDef = type { i32, i32, i32, i32, i32 }`,
-		`@main.counts = global %main.bpfMapDef { i32 1, i32 4, i32 8, i32 1024, i32 0 }, section ".maps", align 4, !dbg !0`,
-		`@main.events = global %main.bpfMapDef { i32 27, i32 0, i32 0, i32 65536, i32 0 }, section ".maps", align 4, !dbg !3`,
-		`!0 = !DIGlobalVariableExpression(var: !1, expr: !DIExpression())`,
-		`!1 = distinct !DIGlobalVariable(name: "main.counts", scope: !9, file: !9, type: !2, isLocal: false, isDefinition: true)`,
-		`!2 = !DIDerivedType(tag: DW_TAG_typedef, name: "main.bpfMapDef", baseType: !5)`,
-		`!3 = !DIGlobalVariableExpression(var: !4, expr: !DIExpression())`,
-		`!4 = distinct !DIGlobalVariable(name: "main.events", scope: !9, file: !9, type: !2, isLocal: false, isDefinition: true)`,
-		`!5 = !DICompositeType(tag: DW_TAG_structure_type, name: "main.bpfMapDef", size: 160, elements: !{})`,
-		`!9 = !DIFile(filename: "x.go", directory: "/")`,
-	}, "\n") + "\n"
-	m, err := ir.Parse(src)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := rewriteMapForBTFModule(m); err != nil {
-		t.Fatal(err)
-	}
-	out := ir.Serialize(m)
-
-	structType := func(varName string) string {
-		re := regexp.MustCompile(`DIGlobalVariable\(name: "` + varName + `".*?type: (!\d+)`)
-		mat := re.FindStringSubmatch(out)
-		if mat == nil {
-			t.Fatalf("no DIGlobalVariable for %s in:\n%s", varName, out)
-		}
-		return mat[1]
-	}
-	countsT, eventsT := structType("main.counts"), structType("main.events")
-	if countsT == "!2" || eventsT == "!2" {
-		t.Fatalf("map still points at shared typedef: counts=%s events=%s", countsT, eventsT)
-	}
-	if countsT == eventsT {
-		t.Fatalf("maps share struct %s", countsT)
-	}
-	for _, want := range []string{"count: 1024", "count: 65536", "count: 27", "count: 8"} {
-		if !strings.Contains(out, want) {
-			t.Errorf("output missing %q", want)
-		}
-	}
-	for _, want := range []string{
-		`@main.counts = global { ptr, ptr, ptr, ptr, ptr } zeroinitializer`,
-		// TinyGo gives every struct of six (or five) uint32 fields this type, such as an XDP program's xdp_md, so
-		// its fields must keep their offsets.
-		`%main.bpfMapDef = type { i32, i32, i32, i32, i32 }`,
-	} {
-		if !strings.Contains(out, want) {
-			t.Errorf("output missing %q:\n%s", want, out)
-		}
-	}
-}
-
-func TestRewriteMapForBTFModule_BrokenDebugChain(t *testing.T) {
-	src := strings.Join([]string{
-		`%main.bpfMapDef = type { i32, i32, i32, i32, i32 }`,
-		`@main.m = global %main.bpfMapDef { i32 1, i32 4, i32 4, i32 1, i32 0 }, section ".maps", align 4, !dbg !0`,
-		`!0 = !DIFile(filename: "x.go", directory: "/")`,
-	}, "\n") + "\n"
-	m, err := ir.Parse(src)
-	if err != nil {
-		t.Fatal(err)
-	}
-	err = rewriteMapForBTFModule(m)
-	var de *diag.Errors
-	if !errors.As(err, &de) || !strings.Contains(err.Error(), "DIGlobalVariableExpression") {
-		t.Fatalf("want diag error about DIGlobalVariableExpression, got %v", err)
-	}
-}
-
-func TestMapBTFPassModule(t *testing.T) {
-	tests := []struct {
-		name    string
-		module  *ir.Module
-		wantErr bool
-	}{
-		{
-			name:    "empty module succeeds",
-			module:  &ir.Module{},
-			wantErr: false,
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			err := mapBTFPassModule(tt.module)
-			if (err != nil) != tt.wantErr {
-				t.Fatalf("mapBTFPassModule() error = %v, wantErr %v", err, tt.wantErr)
-			}
-		})
-	}
-}
-
 func TestCollectMapRenames(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -260,6 +168,13 @@ func TestCollectMapRenames(t *testing.T) {
 			name: "not a maps section",
 			entries: []ir.TopLevelEntry{
 				{Kind: ir.TopGlobal, Global: &ir.Global{Name: "main.counter"}, Raw: `@main.counter = global i32 0`},
+			},
+			want: 0,
+		},
+		{
+			name: "name ending in a dot",
+			entries: []ir.TopLevelEntry{
+				{Kind: ir.TopGlobal, Global: &ir.Global{Name: "main.", Section: ".maps"}, Raw: `@main. = global %bpfMapDef section ".maps"`},
 			},
 			want: 0,
 		},
@@ -372,13 +287,42 @@ func TestDetectMapFieldCount(t *testing.T) {
 	}
 }
 
-func TestCollectMapDefs(t *testing.T) {
+func TestMapBTFPassModule(t *testing.T) {
 	tests := []struct {
 		name    string
-		entries []ir.TopLevelEntry
-		fc      int
-		want    int
-		wantErr bool
+		module  *ir.Module
+		wantErr string
+	}{
+		{
+			name:   "empty module",
+			module: &ir.Module{},
+		},
+		{
+			name: "bpfMapDef type with too few fields",
+			module: &ir.Module{
+				TypeDefs: []*ir.TypeDef{{Name: "%main.bpfMapDef", Fields: []string{"i32"}, Raw: "%main.bpfMapDef = type { i32 }"}},
+			},
+			wantErr: "bpfMapDef type has 1 fields",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := mapBTFPassModule(tt.module)
+			if tt.wantErr == "" && err != nil || tt.wantErr != "" && (err == nil || !strings.Contains(err.Error(), tt.wantErr)) {
+				t.Fatalf("mapBTFPassModule() error = %v, want %q", err, tt.wantErr)
+			}
+		})
+	}
+}
+
+func TestCollectMapDefs(t *testing.T) {
+	tests := []struct {
+		name       string
+		entries    []ir.TopLevelEntry
+		fc         int
+		want       int
+		wantValues []int
+		wantErrs   int
 	}{
 		{
 			name: "zeroinitializer map",
@@ -386,116 +330,30 @@ func TestCollectMapDefs(t *testing.T) {
 				{Kind: ir.TopGlobal, Global: &ir.Global{Name: "events"},
 					Raw: `@events = global %main.bpfMapDef zeroinitializer, section ".maps"`},
 			},
-			fc:   5,
-			want: 1,
+			fc:         5,
+			want:       1,
+			wantValues: []int{0, 0, 0, 0, 0},
 		},
 		{
-			name:    "empty",
+			name: "map with an initializer",
+			entries: []ir.TopLevelEntry{
+				{Kind: ir.TopGlobal, Global: &ir.Global{Name: "events"},
+					Raw: `@events = global %main.bpfMapDef { i32 27, i32 4, i32 8, i32 1024, i32 0 }, section ".maps", align 4`},
+			},
+			fc:         5,
+			want:       1,
+			wantValues: []int{27, 4, 8, 1024, 0},
+		},
+		{
+			name:    "no maps",
 			entries: []ir.TopLevelEntry{},
 			fc:      5,
-			want:    0,
 		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			m := &ir.Module{Entries: tt.entries}
-			got, err := collectMapDefs(m, tt.fc)
-			if tt.wantErr {
-				if err == nil {
-					t.Fatal("expected error")
-				}
-				return
-			}
-			if err != nil {
-				t.Fatalf("unexpected error: %v", err)
-			}
-			if len(got) != tt.want {
-				t.Errorf("collectMapDefs() = %d, want %d", len(got), tt.want)
-			}
-		})
-	}
-}
-
-func TestCollectMapDefs_initializer(t *testing.T) {
-	// Tests the inline initializer (non-zeroinitializer) path
-	entries := []ir.TopLevelEntry{
-		{Kind: ir.TopGlobal, Global: &ir.Global{Name: "events"},
-			Raw: `@events = global %main.bpfMapDef { i32 27, i32 4, i32 8, i32 1024, i32 0 }, section ".maps", align 4`},
-	}
-	m := &ir.Module{Entries: entries}
-	got, err := collectMapDefs(m, 5)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(got) != 1 {
-		t.Fatalf("expected 1 map, got %d", len(got))
-	}
-	if got[0].values[0] != 27 {
-		t.Errorf("first field = %d, want 27", got[0].values[0])
-	}
-}
-
-func TestRewriteMapGlobalInModule_zeroinitializer(t *testing.T) {
-	// Tests the fallback path where reMapGlobal doesn't match but reMapGlobalZero does
-	raw := `@events = global %main.bpfMapDef zeroinitializer, section ".maps", align 4`
-	m := &ir.Module{
-		Entries: []ir.TopLevelEntry{
-			{Kind: ir.TopGlobal, Global: &ir.Global{Name: "events"}, Raw: raw},
-		},
-	}
-	rewriteMapGlobalInModule(m, 0, "events", "ptr, ptr, ptr, ptr, ptr")
-	if !strings.Contains(m.Entries[0].Raw, "zeroinitializer") {
-		t.Logf("raw: %s", m.Entries[0].Raw)
-		// Should have been rewritten
-	}
-	if !strings.Contains(m.Entries[0].Raw, "{ ptr, ptr, ptr, ptr, ptr }") {
-		t.Errorf("expected ptr fields in rewritten global, got: %s", m.Entries[0].Raw)
-	}
-}
-
-func TestMapBTFPassModule_error_propagation(t *testing.T) {
-	// mapBTFPassModule with a bad bpfMapDef type (too few fields) should propagate error
-	m := &ir.Module{
-		TypeDefs: []*ir.TypeDef{{Name: "%main.bpfMapDef", Fields: []string{"i32"}, Raw: "%main.bpfMapDef = type { i32 }"}},
-	}
-	err := mapBTFPassModule(m)
-	if err == nil {
-		t.Fatal("expected error from bad bpfMapDef field count")
-	}
-}
-
-func TestCollectMapRenames_emptyAfterDot(t *testing.T) {
-	// A map named "main." (dot at end) should not produce a rename with empty stripped name
-	entries := []ir.TopLevelEntry{
-		{Kind: ir.TopGlobal, Global: &ir.Global{Name: "main."}, Raw: `@main. = global %bpfMapDef section ".maps"`},
-	}
-	m := &ir.Module{Entries: entries}
-	got := collectMapRenames(m)
-	if len(got) != 0 {
-		t.Errorf("expected 0 renames for name ending in dot, got %d", len(got))
-	}
-}
-
-func TestCollectMapDefsMultiError(t *testing.T) {
-	tests := []struct {
-		name     string
-		entries  []ir.TopLevelEntry
-		fc       int
-		wantErrs int
-	}{
 		{
-			name: "two malformed maps produce two errors",
+			name: "each malformed map is an error",
 			entries: []ir.TopLevelEntry{
-				{
-					Kind:   ir.TopGlobal,
-					Global: &ir.Global{Name: "map_a"},
-					Raw:    `@map_a = global %main.bpfMapDef { i32 1, i32 2 }, section ".maps"`,
-				},
-				{
-					Kind:   ir.TopGlobal,
-					Global: &ir.Global{Name: "map_b"},
-					Raw:    `@map_b = global %main.bpfMapDef { i32 1, i32 2, i32 3 }, section ".maps"`,
-				},
+				{Kind: ir.TopGlobal, Global: &ir.Global{Name: "map_a"}, Raw: `@map_a = global %main.bpfMapDef { i32 1, i32 2 }, section ".maps"`},
+				{Kind: ir.TopGlobal, Global: &ir.Global{Name: "map_b"}, Raw: `@map_b = global %main.bpfMapDef { i32 1, i32 2, i32 3 }, section ".maps"`},
 			},
 			fc:       5,
 			wantErrs: 2,
@@ -503,31 +361,169 @@ func TestCollectMapDefsMultiError(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			m := &ir.Module{Entries: tt.entries}
-			_, err := collectMapDefs(m, tt.fc)
-			if err == nil {
-				t.Fatal("expected error")
+			got, err := collectMapDefs(&ir.Module{Entries: tt.entries}, tt.fc)
+			if tt.wantErrs > 0 {
+				var merr *diag.Errors
+				if !errors.As(err, &merr) || len(merr.Errs) != tt.wantErrs {
+					t.Fatalf("collectMapDefs error = %v, want %d errors", err, tt.wantErrs)
+				}
+				return
 			}
-			var merr *diag.Errors
-			if !errors.As(err, &merr) {
-				t.Fatalf("expected *diag.Errors, got %T", err)
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
 			}
-			if len(merr.Errs) != tt.wantErrs {
-				t.Fatalf("expected %d errors, got %d: %v", tt.wantErrs, len(merr.Errs), merr.Errs)
+			if len(got) != tt.want {
+				t.Fatalf("collectMapDefs() = %d maps, want %d", len(got), tt.want)
+			}
+			if tt.wantValues != nil && !slices.Equal(got[0].values, tt.wantValues) {
+				t.Errorf("values = %v, want %v", got[0].values, tt.wantValues)
+			}
+		})
+	}
+}
+
+func TestRewriteMapGlobalInModule(t *testing.T) {
+	tests := []struct {
+		name string
+		raw  string
+		want string
+	}{
+		{
+			name: "map with an initializer",
+			raw:  `@events = global %main.bpfMapDef { i32 27, i32 4, i32 8, i32 1024, i32 0 }, section ".maps", align 4`,
+			want: `@events = global { ptr, ptr, ptr, ptr, ptr } zeroinitializer, section ".maps", align 8`,
+		},
+		{
+			name: "zeroinitializer map",
+			raw:  `@events = global %main.bpfMapDef zeroinitializer, section ".maps", align 4`,
+			want: `@events = global { ptr, ptr, ptr, ptr, ptr } zeroinitializer, section ".maps", align 8`,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m := &ir.Module{Entries: []ir.TopLevelEntry{{Kind: ir.TopGlobal, Global: &ir.Global{Name: "events"}, Raw: tt.raw}}}
+			rewriteMapGlobalInModule(m, 0, "events", "ptr, ptr, ptr, ptr, ptr")
+			if got := m.Entries[0].Raw; got != tt.want {
+				t.Errorf("rewritten global = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+// typedMapIR is a bpf.Map[uint32, main.stats] global, with INIT as its initializer and DBG as its debug attachment.
+const typedMapIR = `%"github.com/kyleseneker/tinybpf/bpf.Map[uint32, main.stats]" = type { i32, i32, i32, i32, ptr, ptr }
+@counts = global %"github.com/kyleseneker/tinybpf/bpf.Map[uint32, main.stats]" INIT, section ".maps", align 8DBG
+!0 = !DIGlobalVariableExpression(var: !1, expr: !DIExpression())
+!1 = distinct !DIGlobalVariable(name: "main.counts", scope: !9, file: !9, type: !2, isLocal: false, isDefinition: true)
+!2 = !DIDerivedType(tag: DW_TAG_typedef, name: "github.com/kyleseneker/tinybpf/bpf.Map[uint32, main.stats]", baseType: !3)
+!3 = !DICompositeType(tag: DW_TAG_structure_type, size: 192, elements: !16)
+!4 = !DIDerivedType(tag: DW_TAG_member, name: "Type", baseType: !8, size: 32)
+!5 = !DIDerivedType(tag: DW_TAG_member, name: "MaxEntries", baseType: !8, size: 32, offset: 32)
+!6 = !DIDerivedType(tag: DW_TAG_member, name: "MapFlags", baseType: !8, size: 32, offset: 64)
+!7 = !DIDerivedType(tag: DW_TAG_member, name: "Pinning", baseType: !8, size: 32, offset: 96)
+!8 = !DIBasicType(name: "uint32", size: 32, encoding: DW_ATE_unsigned)
+!9 = !DIFile(filename: "x.go", directory: "/")
+!10 = !DIDerivedType(tag: DW_TAG_member, name: "KEYNAME", baseType: !11, size: 64, offset: 128)
+!11 = !DIDerivedType(tag: DW_TAG_pointer_type, baseType: !8, size: 64)
+!12 = !DIDerivedType(tag: DW_TAG_member, name: "value", baseType: !13, size: 64, offset: 192)
+!13 = !DIDerivedType(tag: DW_TAG_pointer_type, baseType: !14, size: 64)
+!14 = !DIDerivedType(tag: DW_TAG_typedef, name: "main.stats", baseType: !15)
+!15 = !DICompositeType(tag: DW_TAG_structure_type, name: "main.stats", size: 128, elements: !{})
+!16 = !{!4, !5, !6, !7, !10, !12}
+`
+
+func TestCollectTypedMaps(t *testing.T) {
+	tests := []struct {
+		name       string
+		init       string
+		dbg        string
+		keyName    string
+		wantValues []int
+		wantErr    string
+	}{
+		{
+			name:       "fields and types",
+			init:       "{ i32 1, i32 1024, i32 1, i32 1, ptr null, ptr null }",
+			dbg:        ", !dbg !0",
+			wantValues: []int{1, 1024, 1, 1},
+		},
+		{
+			name:       "zero value",
+			init:       "zeroinitializer",
+			dbg:        ", !dbg !0",
+			wantValues: []int{0, 0, 0, 0},
+		},
+		{
+			name:    "field that is not a constant",
+			init:    "{ i32 1, i32 ptrtoint (ptr @x to i32), i32 0, i32 0, ptr null, ptr null }",
+			dbg:     ", !dbg !0",
+			wantErr: "give each field a constant value",
+		},
+		{
+			name:    "no debug information",
+			init:    "zeroinitializer",
+			wantErr: `map "counts": it has no debug information`,
+		},
+		{
+			name:    "debug type without a key member",
+			init:    "zeroinitializer",
+			dbg:     ", !dbg !0",
+			keyName: "notkey",
+			wantErr: "its debug type has no key and value members",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			keyName := tt.keyName
+			if keyName == "" {
+				keyName = "key"
+			}
+			m, err := ir.Parse(strings.NewReplacer("INIT", tt.init, "DBG", tt.dbg, "KEYNAME", keyName).Replace(typedMapIR))
+			if err != nil {
+				t.Fatal(err)
+			}
+			maps, errs := collectTypedMaps(m, metadataByID(m))
+			if tt.wantErr != "" {
+				if len(errs) != 1 || !strings.Contains(errs[0].Error(), tt.wantErr) {
+					t.Fatalf("collectTypedMaps errors = %v, want one containing %q", errs, tt.wantErr)
+				}
+				return
+			}
+			if len(errs) != 0 || len(maps) != 1 {
+				t.Fatalf("collectTypedMaps = %v, %v, want one map", maps, errs)
+			}
+			got := maps[0]
+			if got.name != "counts" || got.key != "!11" || got.value != "!13" || !slices.Equal(got.values, tt.wantValues) {
+				t.Errorf("collectTypedMaps = %+v, want counts with values %v, key !11, and value !13", got, tt.wantValues)
 			}
 		})
 	}
 }
 
 func TestRewriteMapForBTFModule(t *testing.T) {
+	perMapIR := strings.Join([]string{
+		`%main.bpfMapDef = type { i32, i32, i32, i32, i32 }`,
+		`@main.counts = global %main.bpfMapDef { i32 1, i32 4, i32 8, i32 1024, i32 0 }, section ".maps", align 4, !dbg !0`,
+		`@main.events = global %main.bpfMapDef { i32 27, i32 0, i32 0, i32 65536, i32 0 }, section ".maps", align 4, !dbg !3`,
+		`!0 = !DIGlobalVariableExpression(var: !1, expr: !DIExpression())`,
+		`!1 = distinct !DIGlobalVariable(name: "main.counts", scope: !9, file: !9, type: !2, isLocal: false, isDefinition: true)`,
+		`!2 = !DIDerivedType(tag: DW_TAG_typedef, name: "main.bpfMapDef", baseType: !5)`,
+		`!3 = !DIGlobalVariableExpression(var: !4, expr: !DIExpression())`,
+		`!4 = distinct !DIGlobalVariable(name: "main.events", scope: !9, file: !9, type: !2, isLocal: false, isDefinition: true)`,
+		`!5 = !DICompositeType(tag: DW_TAG_structure_type, name: "main.bpfMapDef", size: 160, elements: !{})`,
+		`!9 = !DIFile(filename: "x.go", directory: "/")`,
+	}, "\n")
 	tests := []struct {
-		name string
-		src  []string
-		want []string
+		name    string
+		src     string
+		want    []string
+		absent  []string
+		wantErr string
+		check   func(t *testing.T, out string)
 	}{
 		{
 			name: "bpfMapDef declared in package main",
-			src: []string{
+			src: strings.Join([]string{
 				`%main.bpfMapDef = type { i32, i32, i32, i32, i32 }`,
 				`@main.events = global %main.bpfMapDef { i32 27, i32 0, i32 0, i32 4096, i32 0 }, align 4, !dbg !0`,
 				`!0 = !DIGlobalVariableExpression(var: !1, expr: !DIExpression())`,
@@ -535,7 +531,7 @@ func TestRewriteMapForBTFModule(t *testing.T) {
 				`!2 = !DIDerivedType(tag: DW_TAG_typedef, name: "main.bpfMapDef", baseType: !5)`,
 				`!5 = !DICompositeType(tag: DW_TAG_structure_type, size: 160, elements: !{})`,
 				`!9 = !DIFile(filename: "x.go", directory: "/")`,
-			},
+			}, "\n"),
 			want: []string{
 				`@main.events = global { ptr, ptr, ptr, ptr, ptr } zeroinitializer`,
 				`%main.bpfMapDef = type { i32, i32, i32, i32, i32 }`,
@@ -545,7 +541,7 @@ func TestRewriteMapForBTFModule(t *testing.T) {
 		},
 		{
 			name: "MapDef from the bpf package",
-			src: []string{
+			src: strings.Join([]string{
 				`%"github.com/kyleseneker/tinybpf/bpf.MapDef" = type { i32, i32, i32, i32, i32, i32 }`,
 				`@main.events = global %"github.com/kyleseneker/tinybpf/bpf.MapDef" { i32 27, i32 0, i32 0, i32 4096, i32 0, i32 0 }, align 4, !dbg !0`,
 				`!0 = !DIGlobalVariableExpression(var: !1, expr: !DIExpression())`,
@@ -553,7 +549,7 @@ func TestRewriteMapForBTFModule(t *testing.T) {
 				`!2 = !DIDerivedType(tag: DW_TAG_typedef, name: "github.com/kyleseneker/tinybpf/bpf.MapDef", baseType: !5)`,
 				`!5 = !DICompositeType(tag: DW_TAG_structure_type, size: 192, elements: !{})`,
 				`!9 = !DIFile(filename: "x.go", directory: "/")`,
-			},
+			}, "\n"),
 			want: []string{
 				`@main.events = global { ptr, ptr, ptr, ptr, ptr, ptr } zeroinitializer`,
 				`%"github.com/kyleseneker/tinybpf/bpf.MapDef" = type { i32, i32, i32, i32, i32, i32 }`,
@@ -564,7 +560,7 @@ func TestRewriteMapForBTFModule(t *testing.T) {
 		{
 			// TinyGo gives a struct of six uint32 fields, such as XDP's xdp_md, the MapDef type.
 			name: "struct sharing the MapDef type keeps its field offsets",
-			src: []string{
+			src: strings.Join([]string{
 				`%"github.com/kyleseneker/tinybpf/bpf.MapDef" = type { i32, i32, i32, i32, i32, i32 }`,
 				`@main.events = global %"github.com/kyleseneker/tinybpf/bpf.MapDef" { i32 27, i32 0, i32 0, i32 4096, i32 0, i32 0 }, align 4, !dbg !0`,
 				`define i32 @xdp_prog(ptr %ctx) {`,
@@ -578,29 +574,98 @@ func TestRewriteMapForBTFModule(t *testing.T) {
 				`!2 = !DIDerivedType(tag: DW_TAG_typedef, name: "github.com/kyleseneker/tinybpf/bpf.MapDef", baseType: !5)`,
 				`!5 = !DICompositeType(tag: DW_TAG_structure_type, size: 192, elements: !{})`,
 				`!9 = !DIFile(filename: "x.go", directory: "/")`,
-			},
+			}, "\n"),
 			want: []string{
 				`@main.events = global { ptr, ptr, ptr, ptr, ptr, ptr } zeroinitializer`,
 				`%"github.com/kyleseneker/tinybpf/bpf.MapDef" = type { i32, i32, i32, i32, i32, i32 }`,
 				`  %0 = getelementptr inbounds %"github.com/kyleseneker/tinybpf/bpf.MapDef", ptr %ctx, i32 0, i32 1`,
 			},
 		},
+		{
+			name: "each map gets a struct of its own",
+			src:  perMapIR,
+			want: []string{
+				"count: 1024", "count: 65536", "count: 27", "count: 8",
+				`@main.counts = global { ptr, ptr, ptr, ptr, ptr } zeroinitializer`,
+				// TinyGo gives every struct of five uint32 fields this type, so its fields must keep their offsets.
+				`%main.bpfMapDef = type { i32, i32, i32, i32, i32 }`,
+			},
+			check: func(t *testing.T, out string) {
+				t.Helper()
+				structType := func(varName string) string {
+					mat := regexp.MustCompile(`DIGlobalVariable\(name: "` + varName + `".*?type: (!\d+)`).FindStringSubmatch(out)
+					if mat == nil {
+						t.Fatalf("no DIGlobalVariable for %s in:\n%s", varName, out)
+					}
+					return mat[1]
+				}
+				counts, events := structType("main.counts"), structType("main.events")
+				if counts == "!2" || events == "!2" || counts == events {
+					t.Errorf("maps share a struct: counts=%s events=%s", counts, events)
+				}
+			},
+		},
+		{
+			name: "map without debug information",
+			src: strings.Join([]string{
+				`%main.bpfMapDef = type { i32, i32, i32, i32, i32 }`,
+				`@main.m = global %main.bpfMapDef { i32 1, i32 4, i32 4, i32 1, i32 0 }, section ".maps", align 4, !dbg !0`,
+				`!0 = !DIFile(filename: "x.go", directory: "/")`,
+			}, "\n"),
+			wantErr: "is not a DIGlobalVariableExpression",
+		},
+		{
+			name: "Map with key and value types",
+			src: strings.NewReplacer("INIT", "{ i32 1, i32 1024, i32 0, i32 0, ptr null, ptr null }", "DBG", ", !dbg !0",
+				"KEYNAME", "key").Replace(typedMapIR),
+			want: []string{
+				`@counts = global { ptr, ptr, ptr, ptr, ptr, ptr } zeroinitializer, section ".maps", align 8, !dbg !0`,
+				`name: "type"`, `name: "max_entries"`, `name: "map_flags"`, `name: "pinning"`,
+				`!DISubrange(count: 1024)`,
+				`name: "key", baseType: !11, size: 64, offset: 256)`,
+				`name: "value", baseType: !13, size: 64, offset: 320)`,
+				`DICompositeType(tag: DW_TAG_structure_type, size: 384,`,
+			},
+			absent: []string{`type: !2, isLocal`},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			m, err := ir.Parse(strings.Join(tt.src, "\n") + "\n")
+			m, err := ir.Parse(tt.src + "\n")
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := rewriteMapForBTFModule(m); err != nil {
+			err = rewriteMapForBTFModule(m)
+			if tt.wantErr != "" {
+				var de *diag.Errors
+				if !errors.As(err, &de) || !strings.Contains(err.Error(), tt.wantErr) {
+					t.Fatalf("rewriteMapForBTFModule error = %v, want a diag error containing %q", err, tt.wantErr)
+				}
+				return
+			}
+			if err != nil {
 				t.Fatal(err)
 			}
 			out := ir.Serialize(m)
-			for _, want := range tt.want {
-				if !strings.Contains(out, want) {
-					t.Errorf("missing %q in:\n%s", want, out)
-				}
+			requireText(t, out, tt.want, tt.absent)
+			if tt.check != nil {
+				tt.check(t, out)
 			}
 		})
+	}
+}
+
+// requireText fails unless out contains each of want and none of absent.
+func requireText(t *testing.T, out string, want, absent []string) {
+	t.Helper()
+	for _, w := range want {
+		if !strings.Contains(out, w) {
+			t.Errorf("missing %q in:\n%s", w, out)
+		}
+	}
+	for _, a := range absent {
+		if strings.Contains(out, a) {
+			t.Errorf("unexpected %q in:\n%s", a, out)
+		}
 	}
 }

@@ -4,6 +4,9 @@ All notable changes to tinybpf are documented in this file. Format follows [Keep
 
 ## [Unreleased]
 
+### Added
+- `bpf.Map[K, V]`, a map with keys of type K and values of type V, as C declares one with `__type(key, K)` and `__type(value, V)`: the object's BTF carries the key and value types, which the kernel needs for local storage maps and a `bpf_spin_lock` in a value and which `bpftool map dump` prints by, and the key and value sizes come from the types. Its `Lookup`, `Update`, and `Delete` take and return typed pointers. Before, a map had only sizes
+
 ## [0.10.0] - 2026-12-03
 
 ### Added

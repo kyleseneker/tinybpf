@@ -587,3 +587,41 @@ func TestAppendMetaEntryToModule(t *testing.T) {
 		})
 	}
 }
+
+func TestIsMapDefRef(t *testing.T) {
+	tests := []struct {
+		s    string
+		want bool
+	}{
+		{`%main.bpfMapDef`, true},
+		{`%"github.com/kyleseneker/tinybpf/bpf.MapDef"`, true},
+		{`%"github.com/kyleseneker/tinybpf/bpf.Map[uint32, main.stats]"`, true},
+		{`%"github.com/kyleseneker/tinybpf/bpf.PtRegs"`, false},
+		{`%main.Map`, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.s, func(t *testing.T) {
+			if got := isMapDefRef(tt.s); got != tt.want {
+				t.Errorf("isMapDefRef(%q) = %v, want %v", tt.s, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestIsTypedMapRef(t *testing.T) {
+	tests := []struct {
+		s    string
+		want bool
+	}{
+		{`%"github.com/kyleseneker/tinybpf/bpf.Map[uint32, main.stats]"`, true},
+		{`%"github.com/kyleseneker/tinybpf/bpf.MapDef"`, false},
+		{`%main.bpfMapDef`, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.s, func(t *testing.T) {
+			if got := isTypedMapRef(tt.s); got != tt.want {
+				t.Errorf("isTypedMapRef(%q) = %v, want %v", tt.s, got, tt.want)
+			}
+		})
+	}
+}

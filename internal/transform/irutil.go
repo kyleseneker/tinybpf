@@ -52,10 +52,19 @@ const bpfPackage = "github.com/kyleseneker/tinybpf/bpf"
 // bpfPackageMapDef is the bpf package's MapDef type as LLVM IR names it.
 const bpfPackageMapDef = `%"` + bpfPackage + `.MapDef"`
 
-// isMapDefRef reports whether IR text refers to a map definition type: a program's bpfMapDef or the bpf package's
-// MapDef.
+// bpfPackageMapPrefix starts the name LLVM IR gives an instance of the bpf package's generic Map type, such as
+// %"github.com/kyleseneker/tinybpf/bpf.Map[uint32, main.stats]".
+const bpfPackageMapPrefix = `%"` + bpfPackage + `.Map[`
+
+// isMapDefRef reports whether s refers to a map definition type: a program's bpfMapDef, or the bpf package's MapDef
+// or Map.
 func isMapDefRef(s string) bool {
-	return strings.Contains(s, "bpfMapDef") || strings.Contains(s, bpfPackageMapDef)
+	return strings.Contains(s, "bpfMapDef") || strings.Contains(s, bpfPackageMapDef) || isTypedMapRef(s)
+}
+
+// isTypedMapRef reports whether s refers to an instance of the bpf package's Map type.
+func isTypedMapRef(s string) bool {
+	return strings.Contains(s, bpfPackageMapPrefix)
 }
 
 const (

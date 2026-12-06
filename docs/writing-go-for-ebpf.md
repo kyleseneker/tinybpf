@@ -128,11 +128,37 @@ func main() {}
 
 ## Map definitions
 
-Declare each map as a package-level `bpf.MapDef` variable in package `main`. `tinybpf` emits it in the `.maps` section with the BTF map definition libbpf and cilium/ebpf expect, named after the variable, as a C program declares a struct with `__uint` fields in `SEC(".maps")`:
+Declare each map as a package-level variable in package `main`. `tinybpf` emits it in the `.maps` section with the BTF map definition libbpf and cilium/ebpf expect, named after the variable.
+
+A map with keys and values is a `bpf.Map[K, V]`, as a C program declares one with `__type(key, K)` and `__type(value, V)`. The key and value sizes come from the types, the object's BTF carries the types, so `bpftool map dump` prints them as structs, and its `Lookup`, `Update`, and `Delete` take and return typed pointers:
 
 ```go
-var counts = bpf.MapDef{Type: bpf.MapTypeHash, KeySize: 4, ValueSize: 8, MaxEntries: 1024}
+type stats struct {
+    Count uint64
+    Bytes uint64
+}
+
+var counts = bpf.Map[uint32, stats]{Type: bpf.MapTypeHash, MaxEntries: 1024}
+
+//export count
+func count(ctx unsafe.Pointer) int32 {
+    pid := uint32(bpf.GetCurrentPidTgid() >> 32)
+    if v := counts.Lookup(&pid); v != nil {
+        v.Count++
+        return 0
+    }
+    counts.Update(&pid, &stats{Count: 1}, bpf.NoExist)
+    return 0
+}
 ```
+
+The kernel needs a map's key and value types for some features, such as a `bpf_spin_lock` in a value, so use a `bpf.Map` for those. A map without keys and values, such as a ring buffer, is a `bpf.MapDef`, as a C program declares one with only `__uint` fields:
+
+```go
+var events = bpf.MapDef{Type: bpf.MapTypeRingbuf, MaxEntries: 1 << 24}
+```
+
+A `bpf.MapDef` can also give sizes in place of types: `bpf.MapDef{Type: bpf.MapTypeHash, KeySize: 4, ValueSize: 8, MaxEntries: 1024}`.
 
 `Type` takes a `bpf.MapType` constant, generated from `enum bpf_map_type`. Common ones:
 
@@ -364,18 +390,19 @@ bpf.ProbeReadUser(unsafe.Pointer(&sa), uint32(unsafe.Sizeof(sa)), unsafe.Pointer
 
 ### Map operations
 
-Always nil-check the result of `bpf.MapLookupElem` before dereferencing it:
+Always nil-check the result of a lookup before dereferencing it:
 
 ```go
-var counters = bpf.MapDef{Type: bpf.MapTypeArray, KeySize: 4, ValueSize: 8, MaxEntries: 256}
+var counters = bpf.Map[uint32, uint64]{Type: bpf.MapTypeArray, MaxEntries: 256}
 
 func incrementCounter(idx uint32) {
-    valPtr := bpf.MapLookupElem(unsafe.Pointer(&counters), unsafe.Pointer(&idx))
-    if valPtr != nil {
-        atomic.AddUint64((*uint64)(valPtr), 1)
+    if v := counters.Lookup(&idx); v != nil {
+        atomic.AddUint64(v, 1)
     }
 }
 ```
+
+With a `bpf.MapDef`, call the helpers with the map's address: `bpf.MapLookupElem(unsafe.Pointer(&counters), unsafe.Pointer(&idx))`.
 
 A program runs on every CPU at once, so update shared values with `sync/atomic`, as C programs use `__sync_fetch_and_add`, `READ_ONCE`, and `WRITE_ONCE`:
 

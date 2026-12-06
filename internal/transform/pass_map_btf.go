@@ -1,6 +1,7 @@
 package transform
 
 import (
+	"errors"
 	"fmt"
 	"regexp"
 	"strconv"
@@ -140,48 +141,156 @@ func applyRenamesToFunction(fn *ir.Function, renames []mapRename) {
 	}
 }
 
-// rewriteMapForBTFModule converts bpfMapDef globals to pointer-based BTF map definitions, one struct per map.
+// rewriteMapForBTFModule converts map definitions, bpfMapDef and MapDef globals and Map globals, to pointer-based BTF
+// map definitions, one struct per map, as libbpf reads them.
 func rewriteMapForBTFModule(m *ir.Module) error {
 	fieldCount, err := detectMapFieldCount(m)
 	if err != nil {
 		return err
 	}
-
 	maps, err := collectMapDefs(m, fieldCount)
 	if err != nil {
 		return err
 	}
-	if len(maps) == 0 {
+	metaByID := metadataByID(m)
+	typed, errs := collectTypedMaps(m, metaByID)
+	if len(maps) == 0 && len(typed) == 0 && len(errs) == 0 {
 		return nil
 	}
 
-	fields := mapFields[:fieldCount]
-	ptrFields := strings.TrimSuffix(strings.Repeat("ptr, ", fieldCount), ", ")
-	metaByID := metadataByID(m)
 	nextID := findMaxMetaIDFromModule(m) + 1
-
 	intTypeID := nextID
 	nextID++
 	appendMetaEntryToModule(m,
 		fmt.Sprintf("!%d = !DIBasicType(name: \"int\", size: 32, encoding: DW_ATE_signed)", intTypeID))
 
-	var errs []error
+	fields := mapFields[:fieldCount]
+	ptrFields := strings.TrimSuffix(strings.Repeat("ptr, ", fieldCount), ", ")
 	for _, md := range maps {
 		var structID int
-		structID, nextID = emitMapDefStruct(m, nextID, intTypeID, fields, md.values)
+		structID, nextID = emitMapDefStruct(m, nextID, intTypeID, fields, md.values, nil)
 		if err := repointMapVarType(m.Entries[md.entryIdx].Global, metaByID, structID); err != nil {
 			errs = append(errs, fmt.Errorf("map %q: %w", md.name, err))
 		}
 		rewriteMapGlobalInModule(m, md.entryIdx, md.name, ptrFields)
+	}
+	for _, tm := range typed {
+		var structID int
+		structID, nextID = emitMapDefStruct(m, nextID, intTypeID, typedMapFields, tm.values, []mapTypeMember{
+			{cName: "key", ref: tm.key}, {cName: "value", ref: tm.value},
+		})
+		if err := repointMapVarType(m.Entries[tm.entryIdx].Global, metaByID, structID); err != nil {
+			errs = append(errs, fmt.Errorf("map %q: %w", tm.name, err))
+		}
+		rewriteTypedMapGlobal(&m.Entries[tm.entryIdx], len(typedMapFields)+2)
 	}
 
 	return diag.WrapErrors(diag.StageTransform, "map-btf", errs,
 		"a map needs the debug information TinyGo emits; build the IR with TinyGo, without -no-debug")
 }
 
-// emitMapDefStruct appends a libbpf-style map definition struct and returns its ID and the next free ID.
-func emitMapDefStruct(m *ir.Module, next, intTypeID int, fields []mapFieldInfo, values []int) (structID, nextOut int) {
-	memberRefs := make([]string, len(fields))
+// typedMapFields are the libbpf names of a bpf.Map's integer fields, in their order in the struct.
+var typedMapFields = []mapFieldInfo{
+	{"Type", "type"},
+	{"MaxEntries", "max_entries"},
+	{"MapFlags", "map_flags"},
+	{"Pinning", "pinning"},
+}
+
+// typedMap is a bpf.Map global: its integer fields' values, and its key and value types, as references to the debug
+// types of pointers to them.
+type typedMap struct {
+	entryIdx   int
+	name       string
+	values     []int
+	key, value string
+}
+
+// mapTypeMember is a member of a BTF map definition that gives a type, as C's __type does: its name, and a reference
+// to the debug type of a pointer to the type.
+type mapTypeMember struct {
+	cName, ref string
+}
+
+// reTypedMapGlobal matches a bpf.Map global, with its name and its initializer's fields, which are empty for a
+// zeroinitializer.
+var reTypedMapGlobal = regexp.MustCompile(`^@([\w.]+)\s*=\s*(?:global|internal global)\s+` +
+	regexp.QuoteMeta(bpfPackageMapPrefix) + `[^"]*"\s*(?:\{\s*(.*?)\}|zeroinitializer)`)
+
+// collectTypedMaps returns the module's bpf.Map globals, and an error for each it cannot read.
+func collectTypedMaps(m *ir.Module, metaByID map[int]*ir.MetadataNode) ([]typedMap, []error) {
+	var maps []typedMap
+	var errs []error
+	for i, e := range m.Entries {
+		if e.Removed || e.Kind != ir.TopGlobal || e.Global == nil {
+			continue
+		}
+		mat := reTypedMapGlobal.FindStringSubmatch(strings.TrimSpace(e.Raw))
+		if mat == nil {
+			continue
+		}
+		tm, err := readTypedMap(e.Global, mat[2], metaByID)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("map %q: %w", mat[1], err))
+			continue
+		}
+		tm.entryIdx, tm.name = i, mat[1]
+		maps = append(maps, tm)
+	}
+	return maps, errs
+}
+
+// readTypedMap reads a bpf.Map global's integer fields from init, its initializer's fields, and its key and value
+// types from its debug type, whose key and value members are pointers to them.
+func readTypedMap(g *ir.Global, init string, metaByID map[int]*ir.MetadataNode) (typedMap, error) {
+	var tm typedMap
+	tm.values = make([]int, len(typedMapFields))
+	if init != "" {
+		parts := strings.Split(init, ",")
+		if len(parts) != len(typedMapFields)+2 {
+			return tm, fmt.Errorf("initializer has %d fields, want %d: %s", len(parts), len(typedMapFields)+2, init)
+		}
+		tm.values = parseI32Initializer(strings.Join(parts[:len(typedMapFields)], ","))
+		if tm.values == nil {
+			return tm, fmt.Errorf("give each field a constant value: %s", init)
+		}
+	}
+	gv, err := globalVarDI(g, metaByID)
+	if err != nil {
+		return tm, err
+	}
+	if gv == nil {
+		return tm, errors.New("it has no debug information")
+	}
+	members := map[string]string{}
+	if comp := resolveTypedefs(metaByID[parseMetaID(gv.Fields["type"])], metaByID); comp != nil {
+		for _, id := range resolveMetaRefsFromAST(comp.Fields["elements"], metaByID) {
+			if mn := metaByID[id]; mn != nil {
+				members[mn.Fields["name"]] = mn.Fields["baseType"]
+			}
+		}
+	}
+	tm.key, tm.value = members["key"], members["value"]
+	if tm.key == "" || tm.value == "" {
+		return tm, errors.New("its debug type has no key and value members")
+	}
+	return tm, nil
+}
+
+// rewriteTypedMapGlobal replaces a bpf.Map global's type and initializer with a zeroinitializer of n pointers, the
+// members of its BTF map definition.
+func rewriteTypedMapGlobal(e *ir.TopLevelEntry, n int) {
+	ptrs := "{ " + strings.TrimSuffix(strings.Repeat("ptr, ", n), ", ") + " }"
+	g := e.Global
+	g.Type, g.Initializer, g.Align, g.Modified = ptrs, "zeroinitializer", 8, true
+	e.Raw = reTypedMapGlobal.ReplaceAllString(strings.TrimSpace(e.Raw), "@"+g.Name+" = global "+ptrs+" zeroinitializer")
+}
+
+// emitMapDefStruct appends a libbpf-style map definition struct, with a member for each field, its value as the size of
+// the array a pointer points to, then a member for each of types, and returns its ID and the next free ID.
+func emitMapDefStruct(m *ir.Module, next, intTypeID int, fields []mapFieldInfo, values []int,
+	types []mapTypeMember) (structID, nextOut int) {
+	memberRefs := make([]string, len(fields), len(fields)+len(types))
 	for fi, f := range fields {
 		subrangeID, arrayID, ptrID, memberID := next, next+1, next+2, next+3
 		next += 4
@@ -198,12 +307,19 @@ func emitMapDefStruct(m *ir.Module, next, intTypeID int, fields []mapFieldInfo, 
 				memberID, f.cName, ptrID, fi*64))
 		memberRefs[fi] = fmt.Sprintf("!%d", memberID)
 	}
+	for _, t := range types {
+		appendMetaEntryToModule(m,
+			fmt.Sprintf("!%d = !DIDerivedType(tag: DW_TAG_member, name: \"%s\", baseType: %s, size: 64, offset: %d)",
+				next, t.cName, t.ref, len(memberRefs)*64))
+		memberRefs = append(memberRefs, fmt.Sprintf("!%d", next))
+		next++
+	}
 	elemsID, structID := next, next+1
 	next += 2
 	appendMetaEntryToModule(m, fmt.Sprintf("!%d = !{%s}", elemsID, strings.Join(memberRefs, ", ")))
 	appendMetaEntryToModule(m,
 		fmt.Sprintf("!%d = !DICompositeType(tag: DW_TAG_structure_type, size: %d, elements: !%d)",
-			structID, len(fields)*64, elemsID))
+			structID, len(memberRefs)*64, elemsID))
 	return structID, next
 }
 
@@ -255,7 +371,7 @@ func metadataByID(m *ir.Module) map[int]*ir.MetadataNode {
 // detectMapFieldCount returns the field count from a bpfMapDef type, defaulting to 5.
 func detectMapFieldCount(m *ir.Module) (int, error) {
 	for _, td := range m.TypeDefs {
-		if isMapDefRef(td.Name) {
+		if isMapDefRef(td.Name) && !isTypedMapRef(td.Name) {
 			fc := len(td.Fields)
 			if fc < 5 || fc > 7 {
 				return 0, fmt.Errorf("bpfMapDef type has %d fields (expected 5-7): %s", fc, td.Raw)
