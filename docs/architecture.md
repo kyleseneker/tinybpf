@@ -15,7 +15,7 @@ graph TD
     G -- yes --> H["pahole -J<br>BTF injection"]
     G -- no --> K["kfunc BTF augmentation<br>extern FUNCs + .ksyms"]
     H --> K
-    K --> I["ELF validation<br>verify ELF64, EM_BPF, sections, symbols, BTF names"]
+    K --> I["ELF validation<br>verify ELF64, EM_BPF, sections, symbols, data relocations, BTF names"]
     I --> J["bpf.o"]
 ```
 

@@ -29,6 +29,7 @@ All notable changes to tinybpf are documented in this file. Format follows [Keep
 - Failed or interrupted builds cached partial output and left unvalidated objects
 - Package variables TinyGo couldn't compute at build time read zero
 - Objects built on macOS used macOS's `syscall` constants, and linux/amd64 objects had an `.eh_frame` section
+- String, slice, and pointer variables built, then failed to load
 
 ## [0.10.0] - 2026-12-03
 

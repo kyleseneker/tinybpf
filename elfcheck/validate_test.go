@@ -3,7 +3,9 @@ package elfcheck
 import (
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -268,6 +270,41 @@ func validBPFObjectWithMaps(t *testing.T) string {
 	return writeELF(t, "goodmaps.o", buildELFWithMaps(elfClass64, machBPF, true, symOne, false))
 }
 
+// llcObject compiles ir, with a program in section xdp that reads the variable target, to a BPF object with llc, or
+// skips the test without llc.
+func llcObject(t *testing.T, ir string) string {
+	t.Helper()
+	llc, err := exec.LookPath("llc")
+	if err != nil {
+		t.Skip("llc not on PATH")
+	}
+	dir := t.TempDir()
+	ll := filepath.Join(dir, "prog.ll")
+	prog := "define i32 @prog(ptr %ctx) section \"xdp\" {\n  %v = load i32, ptr @target, align 4\n  ret i32 %v\n}\n"
+	if err := os.WriteFile(ll, []byte(ir+"\n"+prog), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	obj := filepath.Join(dir, "prog.o")
+	if out, err := exec.Command(llc, "-march=bpf", "-filetype=obj", "-o", obj, ll).CombinedOutput(); err != nil {
+		t.Fatalf("llc: %v\n%s", err, out)
+	}
+	return obj
+}
+
+// targetDebugInfo is debug information declaring @target at line 12 of prog.go, in DWARF version %d.
+const targetDebugInfo = `
+!llvm.dbg.cu = !{!0}
+!llvm.module.flags = !{!3, !4}
+!0 = distinct !DICompileUnit(language: DW_LANG_C99, file: !1, producer: "t", isOptimized: false, runtimeVersion: 0, emissionKind: FullDebug, globals: !2)
+!1 = !DIFile(filename: "prog.go", directory: "/src/bpf")
+!2 = !{!5}
+!3 = !{i32 7, !"Dwarf Version", i32 %d}
+!4 = !{i32 2, !"Debug Info Version", i32 3}
+!5 = !DIGlobalVariableExpression(var: !6, expr: !DIExpression())
+!6 = distinct !DIGlobalVariable(name: "target", scope: !0, file: !1, line: 12, type: !7, isLocal: false, isDefinition: true)
+!7 = !DIBasicType(name: "uint64", size: 64, encoding: DW_ATE_unsigned)
+`
+
 func nonELFFile(t *testing.T) string {
 	t.Helper()
 	p := filepath.Join(t.TempDir(), "not-elf.o")
@@ -394,6 +431,62 @@ func TestValidate(t *testing.T) {
 			},
 			wantErr: "input.o as an ELF object",
 		},
+		{
+			name: "variable holding an address",
+			path: func(t *testing.T) string {
+				t.Helper()
+				return llcObject(t, "@s = internal constant [4 x i8] c\"bash\", align 1\n"+
+					"@target = global { ptr, i64 } { ptr @s, i64 4 }, section \".data\", align 8\n")
+			},
+			wantErr: "variable target holds an address, as a Go string, slice, or pointer does, which loaders do not relocate",
+		},
+		{
+			name: "variable holding an address, with its line from DWARF 4",
+			path: func(t *testing.T) string {
+				t.Helper()
+				return llcObject(t, "@s = internal constant [4 x i8] c\"bash\", align 1\n"+
+					"@target = global { ptr, i64 } { ptr @s, i64 4 }, section \".data\", align 8, !dbg !5\n"+
+					fmt.Sprintf(targetDebugInfo, 4))
+			},
+			wantErr: "which loaders do not relocate (prog.go:12)",
+		},
+		{
+			name: "variable holding an address, with its line from DWARF 5",
+			path: func(t *testing.T) string {
+				t.Helper()
+				return llcObject(t, "@s = internal constant [4 x i8] c\"bash\", align 1\n"+
+					"@target = global { ptr, i64 } { ptr @s, i64 4 }, section \".data\", align 8, !dbg !5\n"+
+					fmt.Sprintf(targetDebugInfo, 5))
+			},
+			wantErr: "which loaders do not relocate (prog.go:12)",
+		},
+		{
+			name: "read-only variable holding an address",
+			path: func(t *testing.T) string {
+				t.Helper()
+				return llcObject(t, "@s = internal constant [4 x i8] c\"bash\", align 1\n"+
+					"@target = constant { ptr, i64 } { ptr @s, i64 4 }, section \".rodata\", align 8\n")
+			},
+			wantErr: "variable target holds an address",
+		},
+		{
+			// opt turns a constant table of strings a program indexes into offsets from the table, which llc resolves.
+			name: "relative lookup table",
+			path: func(t *testing.T) string {
+				t.Helper()
+				return llcObject(t, "@s = internal unnamed_addr constant [2 x i8] c\"ab\", align 1\n"+
+					"@target = internal unnamed_addr constant [1 x i32] [i32 trunc (i64 sub (i64 ptrtoint (ptr @s to i64), "+
+					"i64 ptrtoint (ptr @target to i64)) to i32)], align 4\n")
+			},
+		},
+		{
+			name: "program array",
+			path: func(t *testing.T) string {
+				t.Helper()
+				return llcObject(t, "@target = global i32 0, section \".data\", align 4\n"+
+					"@jmp = global [2 x ptr] [ptr null, ptr @prog], section \".maps\", align 8\n")
+			},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -418,6 +511,32 @@ func TestValidate(t *testing.T) {
 				if !strings.Contains(derr.Hint, tt.wantHint) {
 					t.Fatalf("hint %q does not contain %q", derr.Hint, tt.wantHint)
 				}
+			}
+		})
+	}
+}
+
+func TestIsDataSection(t *testing.T) {
+	tests := []struct {
+		sec  string
+		want bool
+	}{
+		{".data", true},
+		{".bss", true},
+		{".rodata", true},
+		{".data.counters", true},
+		{".rodata.str1.1", true},
+		{".rodata.cst4", true},
+		{".maps", false},
+		{".struct_ops.link", false},
+		{".BTF", false},
+		{"xdp", false},
+		{".bss.extra", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.sec, func(t *testing.T) {
+			if got := isDataSection(tt.sec); got != tt.want {
+				t.Errorf("isDataSection(%q) = %v, want %v", tt.sec, got, tt.want)
 			}
 		})
 	}

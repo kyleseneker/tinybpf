@@ -21,6 +21,9 @@ linters:
         - fmt.Fprintln
     gocyclo:
       min-complexity: 15
+    misspell:
+      ignore-rules:
+        - rela # ELF's relocation-with-addend section type, SHT_RELA
     gosec:
       excludes:
         - G204 # subprocess launched with variable — intentional for LLVM tool invocation
