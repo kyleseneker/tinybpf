@@ -1,6 +1,7 @@
 package codegen
 
 import (
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -51,11 +52,99 @@ func TestGenerate(t *testing.T) {
 		obj       *Object
 		object    func(t *testing.T) string // a BPF object whose Object, read by ReadObject, is obj
 		embedPath string
+		ident     string
+		alongside string // the prefix of another loader of obj, in the package test runs in
 		contains  []string
 		absent    []string
 		test      string // a test file of package pkg, run with the generated source and OBJECT set to object's path
 		wantErr   string
 	}{
+		{
+			name:      "loaders of different prefixes in one package",
+			pkg:       "loader",
+			object:    pipelinetest.KitchenSink,
+			ident:     "Sink",
+			alongside: "sink",
+			contains: []string{
+				"type SinkObjects struct {\n\tSinkPrograms\n\tSinkMaps\n\tSinkVariables\n}",
+				"func LoadSink(objectPath string) (*SinkObjects, error)",
+				"func LoadSinkWith(objectPath string, configure func(*SinkSpecs) error) (*SinkObjects, error)",
+				"func LoadSinkWithOptions(objectPath string, configure func(*SinkSpecs) error, opts *ebpf.CollectionOptions)",
+				"func _SinkConfigureSpec(spec *ebpf.CollectionSpec, configure func(*SinkSpecs) error) error",
+				"func (o *SinkObjects) Close()",
+			},
+			absent: []string{"type Objects struct", "func Load("},
+			test: `package loader
+
+import (
+	"os"
+	"testing"
+
+	"github.com/cilium/ebpf"
+)
+
+func TestConfigureSpecs(t *testing.T) {
+	var _ func(string) (*SinkObjects, error) = LoadSink
+	var _ func(string) (*sinkObjects, error) = loadSink
+	for _, configure := range []func(*ebpf.CollectionSpec) error{
+		func(spec *ebpf.CollectionSpec) error {
+			return _SinkConfigureSpec(spec, func(s *SinkSpecs) error { s.XdpCount = nil; return nil })
+		},
+		func(spec *ebpf.CollectionSpec) error {
+			return _sinkConfigureSpec(spec, func(s *sinkSpecs) error { s.XdpCount = nil; return nil })
+		},
+	} {
+		spec, err := ebpf.LoadCollectionSpec(os.Getenv("OBJECT"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := configure(spec); err != nil {
+			t.Fatal(err)
+		}
+		if spec.Programs["xdp_count"] != nil {
+			t.Error("xdp_count is still a program")
+		}
+	}
+}
+`,
+		},
+		{
+			name:      "an unexported prefix, embedded",
+			pkg:       "loader",
+			obj:       &Object{Programs: []string{"handler"}, Maps: []string{"events"}},
+			embedPath: "probe.bpf.o",
+			ident:     "probe",
+			contains: []string{
+				"var _probeBytes []byte",
+				"type probeObjects struct",
+				"type probeSpecs struct",
+				"func loadProbe() (*probeObjects, error)",
+				"return loadProbeWith(nil)",
+				"bytes.NewReader(_probeBytes)",
+				"func _probeConfigureSpec(",
+			},
+			absent: []string{"_bpfBytes"},
+		},
+		{
+			name:    "a prefix that is no Go identifier",
+			pkg:     "loader",
+			obj:     &Object{Programs: []string{"handler"}},
+			ident:   "my-probe",
+			wantErr: `identifier prefix "my-probe" is not a Go identifier`,
+		},
+		{
+			name:    "a package name that is no Go identifier",
+			pkg:     "my-loader",
+			obj:     &Object{Programs: []string{"handler"}},
+			wantErr: `package name "my-loader" is not a Go identifier`,
+		},
+		{
+			name:      "an embed path with a line break",
+			pkg:       "loader",
+			obj:       &Object{Programs: []string{"handler"}},
+			embedPath: "probe.o\nvar x int",
+			wantErr:   "has a line break",
+		},
 		{
 			name:   "a skipped program leaves the program array slots that held it empty",
 			pkg:    "loader",
@@ -263,7 +352,7 @@ func TestConfigureSpec(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			src, err := Generate(tt.pkg, obj, tt.embedPath)
+			src, err := Generate(obj, Options{Package: tt.pkg, EmbedPath: tt.embedPath, Ident: tt.ident})
 			if tt.wantErr != "" {
 				if err == nil {
 					t.Fatal("expected error")
@@ -288,7 +377,15 @@ func TestConfigureSpec(t *testing.T) {
 				}
 			}
 			if tt.test != "" {
-				runLoaderTest(t, src, tt.test, object)
+				files := map[string][]byte{"loader_bpf.go": src}
+				if tt.alongside != "" {
+					other, err := Generate(obj, Options{Package: tt.pkg, Ident: tt.alongside})
+					if err != nil {
+						t.Fatal(err)
+					}
+					files["alongside_bpf.go"] = other
+				}
+				runLoaderTest(t, files, tt.test, object)
 			}
 		})
 	}
@@ -297,9 +394,10 @@ func TestConfigureSpec(t *testing.T) {
 // reModule matches the module directive of a go.mod.
 var reModule = regexp.MustCompile(`(?m)^module .*$`)
 
-// runLoaderTest runs go test on loader, a generated loader, and test, a test file of its package, in a module of their
-// own that requires what tinybpf does, with OBJECT set to object. It runs offline, from the module cache.
-func runLoaderTest(t *testing.T, loader []byte, test, object string) {
+// runLoaderTest runs go test on loaders, generated loaders by file name, and test, a test file of their package, in a
+// module of their own that requires what tinybpf does, with OBJECT set to object. It runs offline, from the module
+// cache.
+func runLoaderTest(t *testing.T, loaders map[string][]byte, test, object string) {
 	t.Helper()
 	gobin, err := exec.LookPath("go")
 	if err != nil {
@@ -316,12 +414,13 @@ func runLoaderTest(t *testing.T, loader []byte, test, object string) {
 		t.Fatal(err)
 	}
 	dir := t.TempDir()
-	for name, data := range map[string][]byte{
+	files := map[string][]byte{
 		"go.mod":         reModule.ReplaceAll(gomod, []byte("module loadertest")),
 		"go.sum":         gosum,
-		"loader_bpf.go":  loader,
 		"loader_test.go": []byte(test),
-	} {
+	}
+	maps.Copy(files, loaders)
+	for name, data := range files {
 		if err := os.WriteFile(filepath.Join(dir, name), data, 0o600); err != nil {
 			t.Fatal(err)
 		}
@@ -440,6 +539,97 @@ func TestObjectOf(t *testing.T) {
 			}
 			if !reflect.DeepEqual(got, tt.want) {
 				t.Errorf("objectOf() = %+v, want %+v", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestFields(t *testing.T) {
+	tests := []struct {
+		names []string
+		want  []field
+	}{
+		{[]string{"handle_exec", "Hits"}, []field{{"handle_exec", "HandleExec"}, {"Hits", "Hits"}}},
+		{nil, []field{}},
+	}
+	for _, tt := range tests {
+		t.Run(strings.Join(tt.names, ","), func(t *testing.T) {
+			if got := fields(tt.names); !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("fields(%q) = %v, want %v", tt.names, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestNamesLoad(t *testing.T) {
+	tests := []struct {
+		stem string
+		want string
+	}{
+		{"", "Load"},
+		{"Probe", "LoadProbe"},
+		{"probe", "loadProbe"},
+		{"_probe", "load_probe"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.stem, func(t *testing.T) {
+			if got := (names{tt.stem}).Load(); got != tt.want {
+				t.Errorf("names{%q}.Load() = %q, want %q", tt.stem, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestNamesConfigureSpec(t *testing.T) {
+	tests := []struct {
+		stem string
+		want string
+	}{
+		{"", "configureSpec"},
+		{"Probe", "_ProbeConfigureSpec"},
+		{"probe", "_probeConfigureSpec"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.stem, func(t *testing.T) {
+			if got := (names{tt.stem}).ConfigureSpec(); got != tt.want {
+				t.Errorf("names{%q}.ConfigureSpec() = %q, want %q", tt.stem, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestNamesBytes(t *testing.T) {
+	tests := []struct {
+		stem string
+		want string
+	}{
+		{"", "_bpfBytes"},
+		{"Probe", "_ProbeBytes"},
+		{"probe", "_probeBytes"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.stem, func(t *testing.T) {
+			if got := (names{tt.stem}).Bytes(); got != tt.want {
+				t.Errorf("names{%q}.Bytes() = %q, want %q", tt.stem, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestUpperFirst(t *testing.T) {
+	tests := []struct {
+		s    string
+		want string
+	}{
+		{"probe", "Probe"},
+		{"Probe", "Probe"},
+		{"_probe", "_probe"},
+		{"", ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.s, func(t *testing.T) {
+			if got := upperFirst(tt.s); got != tt.want {
+				t.Errorf("upperFirst(%q) = %q, want %q", tt.s, got, tt.want)
 			}
 		})
 	}

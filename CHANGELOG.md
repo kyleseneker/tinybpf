@@ -15,6 +15,7 @@ All notable changes to tinybpf are documented in this file. Format follows [Keep
 - `bpf.MapOfMaps[K, I]`, for maps of maps, with its maps set at load
 - rdns example, a port of OpenTelemetry eBPF Instrumentation's reverse DNS tracker
 - `--arch` and `build.arch`, the architecture of the kernels an object is for
+- `generate --ident`, a prefix for a loader's names, so a package can hold several loaders
 
 ### Changed
 - Examples declare maps with keys and values as `bpf.Map`, as their C originals use `__type`

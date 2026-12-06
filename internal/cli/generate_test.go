@@ -104,6 +104,7 @@ func TestRunGenerateOutputContent(t *testing.T) {
 	tests := []struct {
 		name     string
 		pkg      string
+		ident    string
 		contains []string
 	}{
 		{
@@ -119,6 +120,15 @@ func TestRunGenerateOutputContent(t *testing.T) {
 				"func (o *Objects) Close()",
 			},
 		},
+		{
+			name:  "--ident prefixes the loader's types and functions",
+			pkg:   "loader",
+			ident: "Sink",
+			contains: []string{
+				"type SinkObjects struct",
+				"func LoadSink(objectPath string) (*SinkObjects, error)",
+			},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -126,7 +136,7 @@ func TestRunGenerateOutputContent(t *testing.T) {
 			outDir := t.TempDir()
 			outPath := filepath.Join(outDir, "objects_bpf.go")
 
-			_, _, code := runCLI(t, "generate", "--output", outPath, "--package", tt.pkg, elfPath)
+			_, _, code := runCLI(t, "generate", "--output", outPath, "--package", tt.pkg, "--ident", tt.ident, elfPath)
 			if code != 0 {
 				t.Fatalf("expected exit code 0, got %d", code)
 			}

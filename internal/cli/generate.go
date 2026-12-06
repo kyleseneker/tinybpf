@@ -13,13 +13,15 @@ import (
 
 // runGenerate generates Go loader code from a compiled BPF ELF object.
 func runGenerate(_ context.Context, args []string, stdout, stderr io.Writer) int {
-	var pkg, output string
+	var pkg, output, ident string
 
 	fs := newFlagSet(stderr,
 		"tinybpf generate [flags] <object.bpf.o>",
 		"Generate type-safe Go loader code from a compiled BPF ELF object.")
 	fs.StringVar(&pkg, "package", "", "Go package name for generated code (default: directory name of output).")
 	fs.StringVar(&output, "output", "", "Output file path (default: <basename>_bpf.go in current directory).")
+	fs.StringVar(&ident, "ident", "", "Prefix of the generated types and functions, so a package can hold the loaders of "+
+		"several objects: Probe gives ProbeObjects and LoadProbe, and probe keeps them unexported (default: none).")
 
 	if code, ok := parseFlags(fs, args); !ok {
 		return code
@@ -50,8 +52,9 @@ func runGenerate(_ context.Context, args []string, stdout, stderr io.Writer) int
 		return cliErrorf(stderr, "%v", err)
 	}
 
-	embedPath := computeEmbedPath(objectPath, output)
-	src, err := codegen.Generate(pkg, obj, embedPath)
+	src, err := codegen.Generate(obj, codegen.Options{
+		Package: pkg, EmbedPath: computeEmbedPath(objectPath, output), Ident: ident,
+	})
 	if err != nil {
 		return cliErrorf(stderr, "%v", err)
 	}

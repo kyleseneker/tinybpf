@@ -2,12 +2,17 @@
 package codegen
 
 import (
+	"bytes"
+	_ "embed"
 	"errors"
 	"fmt"
 	"go/format"
+	"go/token"
 	"maps"
 	"slices"
 	"strings"
+	"text/template"
+	"unicode"
 
 	"github.com/cilium/ebpf"
 )
@@ -56,33 +61,136 @@ func objectOf(spec *ebpf.CollectionSpec) (*Object, error) {
 	return obj, nil
 }
 
-// Generate produces formatted Go source code for loading the BPF objects.
-func Generate(pkg string, obj *Object, embedPath string) ([]byte, error) {
+// Options are what Generate generates a loader with.
+type Options struct {
+	// Package is the loader's Go package.
+	Package string
+	// EmbedPath is the object's path from the loader's directory, which the loader embeds; if empty, the loader's
+	// functions take the object's path.
+	EmbedPath string
+	// Ident prefixes the loader's top-level identifiers, as bpf2go's identifier stem does, so a package can hold the
+	// loaders of several objects: Probe gives ProbeObjects and LoadProbe, and probe keeps them unexported, as
+	// probeObjects and loadProbe. If empty, they are Objects and Load.
+	Ident string
+}
+
+//go:embed loader.go.tmpl
+var loaderSource string
+
+// loaderTemplate is the generated loader's source.
+var loaderTemplate = template.Must(template.New("loader").Parse(loaderSource))
+
+// loader is what loaderTemplate executes with.
+type loader struct {
+	Package   string
+	Embed     string
+	What      string // the object the loader loads, as its comments name it
+	N         names
+	Programs  []field
+	Maps      []field
+	Variables []field
+}
+
+// field is a struct field of the loader, for the program, map, or variable Name of the object.
+type field struct {
+	Name, Field string
+}
+
+// fields returns the loader's fields for names.
+func fields(names []string) []field {
+	fs := make([]field, len(names))
+	for i, name := range names {
+		fs[i] = field{Name: name, Field: ExportedName(name)}
+	}
+	return fs
+}
+
+// Generate returns the formatted Go source of a loader for obj.
+func Generate(obj *Object, opts Options) ([]byte, error) {
+	if !token.IsIdentifier(opts.Package) {
+		return nil, fmt.Errorf("package name %q is not a Go identifier", opts.Package)
+	}
+	if opts.Ident != "" && !token.IsIdentifier(opts.Ident) {
+		return nil, fmt.Errorf("identifier prefix %q is not a Go identifier", opts.Ident)
+	}
+	if strings.ContainsAny(opts.EmbedPath, "\n\r") {
+		return nil, fmt.Errorf("embed path %q has a line break", opts.EmbedPath)
+	}
 	if err := checkNameCollisions(obj); err != nil {
 		return nil, err
 	}
-
-	var b strings.Builder
-	writeHeader(&b, pkg, embedPath)
-	if embedPath != "" {
-		writeEmbed(&b, embedPath)
+	data := loader{
+		Package:   opts.Package,
+		Embed:     opts.EmbedPath,
+		What:      "the BPF object from objectPath",
+		N:         names{opts.Ident},
+		Programs:  fields(obj.Programs),
+		Maps:      fields(obj.Maps),
+		Variables: fields(obj.Variables),
 	}
-	writeObjectsStruct(&b)
-	writeProgramsStruct(&b, obj.Programs)
-	writeMapsStruct(&b, obj.Maps)
-	writeVariablesStruct(&b, obj.Variables)
-	writeSpecsStructs(&b, obj)
-	writeLoadFuncs(&b, obj, embedPath != "")
-	writeConfigureSpec(&b, obj.Programs)
-	writeObjectsClose(&b)
-	writeProgramsClose(&b, obj.Programs)
-	writeMapsClose(&b, obj.Maps)
-
-	src, err := format.Source([]byte(b.String()))
+	if opts.EmbedPath != "" {
+		data.What = "the embedded BPF object"
+	}
+	var b bytes.Buffer
+	if err := loaderTemplate.Execute(&b, data); err != nil {
+		return nil, fmt.Errorf("generate loader: %w", err)
+	}
+	src, err := format.Source(b.Bytes())
 	if err != nil {
 		return nil, fmt.Errorf("format generated source: %w", err)
 	}
 	return src, nil
+}
+
+// names are the loader's top-level identifiers, which stem prefixes as Options.Ident describes.
+type names struct {
+	stem string
+}
+
+func (n names) Objects() string       { return n.stem + "Objects" }
+func (n names) Programs() string      { return n.stem + "Programs" }
+func (n names) Maps() string          { return n.stem + "Maps" }
+func (n names) Variables() string     { return n.stem + "Variables" }
+func (n names) Specs() string         { return n.stem + "Specs" }
+func (n names) ProgramSpecs() string  { return n.stem + "ProgramSpecs" }
+func (n names) MapSpecs() string      { return n.stem + "MapSpecs" }
+func (n names) VariableSpecs() string { return n.stem + "VariableSpecs" }
+
+// Load returns the name of the function that loads the object: Load, LoadProbe for the stem Probe, and loadProbe for
+// probe.
+func (n names) Load() string {
+	if n.stem == "" || unicode.IsUpper(rune(n.stem[0])) {
+		return "Load" + n.stem
+	}
+	return "load" + upperFirst(n.stem)
+}
+
+func (n names) LoadWith() string        { return n.Load() + "With" }
+func (n names) LoadWithOptions() string { return n.Load() + "WithOptions" }
+
+// ConfigureSpec returns the name of the unexported function that configures the object's spec. A stem keeps its case
+// in it, as in Bytes, so stems that differ in case alone, such as Probe and probe, give two functions.
+func (n names) ConfigureSpec() string {
+	if n.stem == "" {
+		return "configureSpec"
+	}
+	return "_" + n.stem + "ConfigureSpec"
+}
+
+// Bytes returns the name of the unexported variable that holds the embedded object.
+func (n names) Bytes() string {
+	if n.stem == "" {
+		return "_bpfBytes"
+	}
+	return "_" + n.stem + "Bytes"
+}
+
+// upperFirst returns s with its first letter in upper case.
+func upperFirst(s string) string {
+	if s == "" {
+		return s
+	}
+	return strings.ToUpper(s[:1]) + s[1:]
 }
 
 // ExportedName converts a snake_case symbol name to the PascalCase field name tinybpf generate gives it.
@@ -113,211 +221,4 @@ func checkNameCollisions(obj *Object) error {
 		seen[exported] = name
 	}
 	return nil
-}
-
-func writeHeader(b *strings.Builder, pkg, embedPath string) {
-	fmt.Fprintf(b, "// Code generated by tinybpf; DO NOT EDIT.\n\n")
-	fmt.Fprintf(b, "package %s\n\n", pkg)
-	fmt.Fprintf(b, "import (\n")
-	if embedPath != "" {
-		fmt.Fprintf(b, "\t\"bytes\"\n")
-		fmt.Fprintf(b, "\t_ \"embed\"\n")
-	}
-	fmt.Fprintf(b, "\t\"fmt\"\n")
-	fmt.Fprintf(b, "\t\"slices\"\n\n")
-	fmt.Fprintf(b, "\t\"github.com/cilium/ebpf\"\n")
-	fmt.Fprintf(b, "\t\"github.com/cilium/ebpf/rlimit\"\n")
-	fmt.Fprintf(b, ")\n\n")
-}
-
-func writeEmbed(b *strings.Builder, embedPath string) {
-	fmt.Fprintf(b, "//go:embed %s\n", embedPath)
-	fmt.Fprintf(b, "var _bpfBytes []byte\n\n")
-}
-
-func writeObjectsStruct(b *strings.Builder) {
-	fmt.Fprintf(b, "// Objects contains all programs, maps, and global variables from the BPF object.\n")
-	fmt.Fprintf(b, "type Objects struct {\n")
-	fmt.Fprintf(b, "\tPrograms\n")
-	fmt.Fprintf(b, "\tMaps\n")
-	fmt.Fprintf(b, "\tVariables\n")
-	fmt.Fprintf(b, "}\n\n")
-}
-
-func writeProgramsStruct(b *strings.Builder, programs []string) {
-	fmt.Fprintf(b, "// Programs contains all BPF programs.\n")
-	fmt.Fprintf(b, "type Programs struct {\n")
-	for _, name := range programs {
-		fmt.Fprintf(b, "\t%s *ebpf.Program `ebpf:\"%s\"`\n", ExportedName(name), name)
-	}
-	fmt.Fprintf(b, "}\n\n")
-}
-
-func writeMapsStruct(b *strings.Builder, maps []string) {
-	fmt.Fprintf(b, "// Maps contains all BPF maps.\n")
-	fmt.Fprintf(b, "type Maps struct {\n")
-	for _, name := range maps {
-		fmt.Fprintf(b, "\t%s *ebpf.Map `ebpf:\"%s\"`\n", ExportedName(name), name)
-	}
-	fmt.Fprintf(b, "}\n\n")
-}
-
-// writeVariablesStruct emits the struct of the loaded global variables, which userspace reads and writes through the
-// maps' memory while the programs run, as through a libbpf skeleton's bss and data.
-func writeVariablesStruct(b *strings.Builder, variables []string) {
-	fmt.Fprintf(b, "// Variables contains all global variables, which can be read and written while the programs run.\n")
-	fmt.Fprintf(b, "type Variables struct {\n")
-	for _, name := range variables {
-		fmt.Fprintf(b, "\t%s *ebpf.Variable `ebpf:\"%s\"`\n", ExportedName(name), name)
-	}
-	fmt.Fprintf(b, "}\n\n")
-}
-
-// writeSpecsStructs emits the Specs struct and the typed program, map, and variable specs it embeds.
-func writeSpecsStructs(b *strings.Builder, obj *Object) {
-	fmt.Fprintf(b, "// Specs contains the specs of the BPF object's programs, maps, and variables, which LoadWith's\n")
-	fmt.Fprintf(b, "// configure can change before loading.\n")
-	fmt.Fprintf(b, "type Specs struct {\n")
-	fmt.Fprintf(b, "\tProgramSpecs\n")
-	fmt.Fprintf(b, "\tMapSpecs\n")
-	fmt.Fprintf(b, "\tVariableSpecs\n")
-	fmt.Fprintf(b, "}\n\n")
-	writeSpecFields(b, "ProgramSpecs", "the specs of all BPF programs, such as their attach targets", "ProgramSpec", obj.Programs)
-	writeSpecFields(b, "MapSpecs", "the specs of all BPF maps, such as their sizes", "MapSpec", obj.Maps)
-	writeSpecFields(b, "VariableSpecs", "the global variables that can be set before loading", "VariableSpec", obj.Variables)
-}
-
-// writeSpecFields emits a struct with one *ebpf.<kind> field per name.
-func writeSpecFields(b *strings.Builder, typeName, doc, kind string, names []string) {
-	fmt.Fprintf(b, "// %s contains %s.\n", typeName, doc)
-	fmt.Fprintf(b, "type %s struct {\n", typeName)
-	for _, name := range names {
-		fmt.Fprintf(b, "\t%s *ebpf.%s `ebpf:\"%s\"`\n", ExportedName(name), kind, name)
-	}
-	fmt.Fprintf(b, "}\n\n")
-}
-
-// writeLoadFuncs emits Load and LoadWith, which read the object from a path or, when embedded, from _bpfBytes.
-func writeLoadFuncs(b *strings.Builder, obj *Object, embedded bool) {
-	param, arg, specExpr, what := "objectPath string, ", "objectPath, ", "ebpf.LoadCollectionSpec(objectPath)", "the BPF object from objectPath"
-	if embedded {
-		param, arg, specExpr, what = "", "", "ebpf.LoadCollectionSpecFromReader(bytes.NewReader(_bpfBytes))", "the embedded BPF object"
-	}
-	fmt.Fprintf(b, "// Load loads %s and returns populated Objects.\n", what)
-	fmt.Fprintf(b, "func Load(%s) (*Objects, error) {\n", strings.TrimSuffix(param, ", "))
-	fmt.Fprintf(b, "\treturn LoadWith(%snil)\n", arg)
-	fmt.Fprintf(b, "}\n\n")
-	fmt.Fprintf(b, "// LoadWith loads %s, calling configure (if non-nil) first to change its specs, such as a\n", what)
-	fmt.Fprintf(b, "// variable's value or a program's attach target. A program whose spec configure sets to nil is not\n")
-	fmt.Fprintf(b, "// loaded, as libbpf's bpf_program__set_autoload(prog, false) allows, and its Objects field stays nil;\n")
-	fmt.Fprintf(b, "// the program array slots and struct_ops operations that held it are empty.\n")
-	fmt.Fprintf(b, "func LoadWith(%sconfigure func(*Specs) error) (*Objects, error) {\n", param)
-	fmt.Fprintf(b, "\treturn LoadWithOptions(%sconfigure, nil)\n", arg)
-	fmt.Fprintf(b, "}\n\n")
-	fmt.Fprintf(b, "// LoadWithOptions is LoadWith with options for loading the collection (if non-nil), such as the verifier\n")
-	fmt.Fprintf(b, "// log level or the kernel's BTF for CO-RE, as libbpf's bpf_object_open_opts provides.\n")
-	fmt.Fprintf(b, "func LoadWithOptions(%sconfigure func(*Specs) error, opts *ebpf.CollectionOptions) (*Objects, error) {\n", param)
-	fmt.Fprintf(b, "\tif err := rlimit.RemoveMemlock(); err != nil {\n")
-	fmt.Fprintf(b, "\t\treturn nil, fmt.Errorf(\"remove memlock limit: %%w\", err)\n")
-	fmt.Fprintf(b, "\t}\n")
-	fmt.Fprintf(b, "\tspec, err := %s\n", specExpr)
-	fmt.Fprintf(b, "\tif err != nil {\n")
-	fmt.Fprintf(b, "\t\treturn nil, fmt.Errorf(\"load BPF spec: %%w\", err)\n")
-	fmt.Fprintf(b, "\t}\n")
-	fmt.Fprintf(b, "\tif configure != nil {\n")
-	fmt.Fprintf(b, "\t\tif err := configureSpec(spec, configure); err != nil {\n")
-	fmt.Fprintf(b, "\t\t\treturn nil, err\n")
-	fmt.Fprintf(b, "\t\t}\n")
-	fmt.Fprintf(b, "\t}\n")
-	fmt.Fprintf(b, "\tif opts == nil {\n")
-	fmt.Fprintf(b, "\t\topts = &ebpf.CollectionOptions{}\n")
-	fmt.Fprintf(b, "\t}\n")
-	fmt.Fprintf(b, "\tcoll, err := ebpf.NewCollectionWithOptions(spec, *opts)\n")
-	fmt.Fprintf(b, "\tif err != nil {\n")
-	fmt.Fprintf(b, "\t\treturn nil, fmt.Errorf(\"load collection: %%w\", err)\n")
-	fmt.Fprintf(b, "\t}\n")
-	fmt.Fprintf(b, "\tdefer coll.Close()\n")
-	fmt.Fprintf(b, "\treturn &Objects{\n")
-	fmt.Fprintf(b, "\t\tPrograms: Programs{\n")
-	for _, name := range obj.Programs {
-		fmt.Fprintf(b, "\t\t\t%s: coll.DetachProgram(%q),\n", ExportedName(name), name)
-	}
-	fmt.Fprintf(b, "\t\t},\n")
-	fmt.Fprintf(b, "\t\tMaps: Maps{\n")
-	for _, name := range obj.Maps {
-		fmt.Fprintf(b, "\t\t\t%s: coll.DetachMap(%q),\n", ExportedName(name), name)
-	}
-	fmt.Fprintf(b, "\t\t},\n")
-	fmt.Fprintf(b, "\t\tVariables: Variables{\n")
-	for _, name := range obj.Variables {
-		fmt.Fprintf(b, "\t\t\t%s: coll.Variables[%q],\n", ExportedName(name), name)
-	}
-	fmt.Fprintf(b, "\t\t},\n")
-	fmt.Fprintf(b, "\t}, nil\n")
-	fmt.Fprintf(b, "}\n\n")
-}
-
-// writeConfigureSpec emits configureSpec, which LoadWith calls with its configure.
-func writeConfigureSpec(b *strings.Builder, programs []string) {
-	fmt.Fprintf(b, "// configureSpec calls configure with the Specs of spec, then removes each program whose spec configure set to\n")
-	fmt.Fprintf(b, "// nil, and empties the program array slots that held it, which cilium/ebpf would fail to fill. It leaves a\n")
-	fmt.Fprintf(b, "// struct_ops operation that held it unset.\n")
-	fmt.Fprintf(b, "func configureSpec(spec *ebpf.CollectionSpec, configure func(*Specs) error) error {\n")
-	fmt.Fprintf(b, "\tvar specs Specs\n")
-	fmt.Fprintf(b, "\tif err := spec.Assign(&specs); err != nil {\n")
-	fmt.Fprintf(b, "\t\treturn fmt.Errorf(\"assign specs: %%w\", err)\n")
-	fmt.Fprintf(b, "\t}\n")
-	fmt.Fprintf(b, "\tif err := configure(&specs); err != nil {\n")
-	fmt.Fprintf(b, "\t\treturn fmt.Errorf(\"configure specs: %%w\", err)\n")
-	fmt.Fprintf(b, "\t}\n")
-	fmt.Fprintf(b, "\tfor name, prog := range map[string]*ebpf.ProgramSpec{\n")
-	for _, name := range programs {
-		fmt.Fprintf(b, "\t\t%q: specs.%s,\n", name, ExportedName(name))
-	}
-	fmt.Fprintf(b, "\t} {\n")
-	fmt.Fprintf(b, "\t\tif prog != nil {\n")
-	fmt.Fprintf(b, "\t\t\tcontinue\n")
-	fmt.Fprintf(b, "\t\t}\n")
-	fmt.Fprintf(b, "\t\tdelete(spec.Programs, name)\n")
-	fmt.Fprintf(b, "\t\tfor _, m := range spec.Maps {\n")
-	fmt.Fprintf(b, "\t\t\tif m.Type == ebpf.ProgramArray {\n")
-	fmt.Fprintf(b, "\t\t\t\tm.Contents = slices.DeleteFunc(m.Contents, func(kv ebpf.MapKV) bool { return kv.Value == name })\n")
-	fmt.Fprintf(b, "\t\t\t}\n")
-	fmt.Fprintf(b, "\t\t}\n")
-	fmt.Fprintf(b, "\t}\n")
-	fmt.Fprintf(b, "\treturn nil\n")
-	fmt.Fprintf(b, "}\n\n")
-}
-
-func writeObjectsClose(b *strings.Builder) {
-	fmt.Fprintf(b, "// Close releases all resources held by Objects.\n")
-	fmt.Fprintf(b, "func (o *Objects) Close() {\n")
-	fmt.Fprintf(b, "\tif o == nil {\n")
-	fmt.Fprintf(b, "\t\treturn\n")
-	fmt.Fprintf(b, "\t}\n")
-	fmt.Fprintf(b, "\to.Programs.Close()\n")
-	fmt.Fprintf(b, "\to.Maps.Close()\n")
-	fmt.Fprintf(b, "}\n\n")
-}
-
-func writeProgramsClose(b *strings.Builder, programs []string) {
-	fmt.Fprintf(b, "// Close releases all programs.\n")
-	fmt.Fprintf(b, "func (p *Programs) Close() {\n")
-	for _, name := range programs {
-		fmt.Fprintf(b, "\tif p.%s != nil {\n", ExportedName(name))
-		fmt.Fprintf(b, "\t\t_ = p.%s.Close()\n", ExportedName(name))
-		fmt.Fprintf(b, "\t}\n")
-	}
-	fmt.Fprintf(b, "}\n\n")
-}
-
-func writeMapsClose(b *strings.Builder, maps []string) {
-	fmt.Fprintf(b, "// Close releases all maps.\n")
-	fmt.Fprintf(b, "func (m *Maps) Close() {\n")
-	for _, name := range maps {
-		fmt.Fprintf(b, "\tif m.%s != nil {\n", ExportedName(name))
-		fmt.Fprintf(b, "\t\t_ = m.%s.Close()\n", ExportedName(name))
-		fmt.Fprintf(b, "\t}\n")
-	}
-	fmt.Fprintf(b, "}\n")
 }
