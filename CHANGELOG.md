@@ -38,6 +38,7 @@ All notable changes to tinybpf are documented in this file. Format follows [Keep
 - Kfunc calls passed an extra argument, so kfuncs of five parameters failed to build
 - Generated loaders took exported functions that programs call for programs, and failed to load
 - `verify` and builds passed objects that loaders reject, such as maps without BTF
+- Generated loaders failed to load when `LoadWith` skipped a program a `bpf.ProgArray` holds
 
 ## [0.10.0] - 2026-12-03
 

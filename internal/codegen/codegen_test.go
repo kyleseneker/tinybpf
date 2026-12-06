@@ -2,8 +2,11 @@ package codegen
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
+	"regexp"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -46,11 +49,46 @@ func TestGenerate(t *testing.T) {
 		name      string
 		pkg       string
 		obj       *Object
+		object    func(t *testing.T) string // a BPF object whose Object, read by ReadObject, is obj
 		embedPath string
 		contains  []string
 		absent    []string
+		test      string // a test file of package pkg, run with the generated source and OBJECT set to object's path
 		wantErr   string
 	}{
+		{
+			name:   "a skipped program leaves the program array slots that held it empty",
+			pkg:    "loader",
+			object: pipelinetest.KitchenSink,
+			test: `package loader
+
+import (
+	"os"
+	"testing"
+
+	"github.com/cilium/ebpf"
+)
+
+func TestConfigureSpec(t *testing.T) {
+	spec, err := ebpf.LoadCollectionSpec(os.Getenv("OBJECT"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(spec.Maps["jumps"].Contents) != 1 {
+		t.Fatalf("jumps holds %v, want tail_target", spec.Maps["jumps"].Contents)
+	}
+	if err := configureSpec(spec, func(s *Specs) error { s.TailTarget = nil; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if spec.Programs["tail_target"] != nil {
+		t.Error("tail_target is still a program")
+	}
+	if c := spec.Maps["jumps"].Contents; len(c) != 0 {
+		t.Errorf("jumps holds %v, want nothing", c)
+	}
+}
+`,
+		},
 		{
 			name: "specs and LoadWith (file path mode)",
 			pkg:  "loader",
@@ -217,7 +255,15 @@ func TestGenerate(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			src, err := Generate(tt.pkg, tt.obj, tt.embedPath)
+			obj, object := tt.obj, ""
+			if tt.object != nil {
+				object = tt.object(t)
+				var err error
+				if obj, err = ReadObject(object); err != nil {
+					t.Fatal(err)
+				}
+			}
+			src, err := Generate(tt.pkg, obj, tt.embedPath)
 			if tt.wantErr != "" {
 				if err == nil {
 					t.Fatal("expected error")
@@ -241,7 +287,50 @@ func TestGenerate(t *testing.T) {
 					t.Errorf("generated source should not contain %q", s)
 				}
 			}
+			if tt.test != "" {
+				runLoaderTest(t, src, tt.test, object)
+			}
 		})
+	}
+}
+
+// reModule matches the module directive of a go.mod.
+var reModule = regexp.MustCompile(`(?m)^module .*$`)
+
+// runLoaderTest runs go test on loader, a generated loader, and test, a test file of its package, in a module of their
+// own that requires what tinybpf does, with OBJECT set to object. It runs offline, from the module cache.
+func runLoaderTest(t *testing.T, loader []byte, test, object string) {
+	t.Helper()
+	gobin, err := exec.LookPath("go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, file, _, _ := runtime.Caller(0)
+	root := filepath.Join(filepath.Dir(file), "..", "..")
+	gomod, err := os.ReadFile(filepath.Join(root, "go.mod"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	gosum, err := os.ReadFile(filepath.Join(root, "go.sum"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	for name, data := range map[string][]byte{
+		"go.mod":         reModule.ReplaceAll(gomod, []byte("module loadertest")),
+		"go.sum":         gosum,
+		"loader_bpf.go":  loader,
+		"loader_test.go": []byte(test),
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cmd := exec.Command(gobin, "test", "-count=1", ".")
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "GOWORK=off", "GOFLAGS=-mod=mod", "GOPROXY=off", "OBJECT="+object)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("go test of the generated loader: %v\n%s", err, out)
 	}
 }
 

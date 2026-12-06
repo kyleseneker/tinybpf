@@ -4,6 +4,7 @@ package loader
 
 import (
 	"fmt"
+	"slices"
 
 	"github.com/cilium/ebpf"
 	"github.com/cilium/ebpf/rlimit"
@@ -59,7 +60,8 @@ func Load(objectPath string) (*Objects, error) {
 
 // LoadWith loads the BPF object from objectPath, calling configure (if non-nil) first to change its specs, such as a
 // variable's value or a program's attach target. A program whose spec configure sets to nil is not
-// loaded, as libbpf's bpf_program__set_autoload(prog, false) allows, and its Objects field stays nil.
+// loaded, as libbpf's bpf_program__set_autoload(prog, false) allows, and its Objects field stays nil;
+// the program array slots and struct_ops operations that held it are empty.
 func LoadWith(objectPath string, configure func(*Specs) error) (*Objects, error) {
 	return LoadWithOptions(objectPath, configure, nil)
 }
@@ -75,19 +77,8 @@ func LoadWithOptions(objectPath string, configure func(*Specs) error, opts *ebpf
 		return nil, fmt.Errorf("load BPF spec: %w", err)
 	}
 	if configure != nil {
-		var specs Specs
-		if err := spec.Assign(&specs); err != nil {
-			return nil, fmt.Errorf("assign specs: %w", err)
-		}
-		if err := configure(&specs); err != nil {
-			return nil, fmt.Errorf("configure specs: %w", err)
-		}
-		for name, prog := range map[string]*ebpf.ProgramSpec{
-			"xdp_prog_func": specs.XdpProgFunc,
-		} {
-			if prog == nil {
-				delete(spec.Programs, name)
-			}
+		if err := configureSpec(spec, configure); err != nil {
+			return nil, err
 		}
 	}
 	if opts == nil {
@@ -107,6 +98,33 @@ func LoadWithOptions(objectPath string, configure func(*Specs) error, opts *ebpf
 		},
 		Variables: Variables{},
 	}, nil
+}
+
+// configureSpec calls configure with the Specs of spec, then removes each program whose spec configure set to
+// nil, and empties the program array slots that held it, which cilium/ebpf would fail to fill. It leaves a
+// struct_ops operation that held it unset.
+func configureSpec(spec *ebpf.CollectionSpec, configure func(*Specs) error) error {
+	var specs Specs
+	if err := spec.Assign(&specs); err != nil {
+		return fmt.Errorf("assign specs: %w", err)
+	}
+	if err := configure(&specs); err != nil {
+		return fmt.Errorf("configure specs: %w", err)
+	}
+	for name, prog := range map[string]*ebpf.ProgramSpec{
+		"xdp_prog_func": specs.XdpProgFunc,
+	} {
+		if prog != nil {
+			continue
+		}
+		delete(spec.Programs, name)
+		for _, m := range spec.Maps {
+			if m.Type == ebpf.ProgramArray {
+				m.Contents = slices.DeleteFunc(m.Contents, func(kv ebpf.MapKV) bool { return kv.Value == name })
+			}
+		}
+	}
+	return nil
 }
 
 // Close releases all resources held by Objects.
