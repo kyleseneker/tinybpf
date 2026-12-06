@@ -83,7 +83,10 @@ jobs:
           llvm-version: ${{ matrix.toolchain.llvm || steps.latest.outputs.llvm }}
           bpftool: ${{ runner.os == 'Linux' }}
 
+      # As tinybpf compiles, for Linux on the runner's architecture, with this lane's TinyGo.
       - name: Generate fresh IR fixtures
+        env:
+          GOOS: linux
         run: |
           tinygo build -gc=none -scheduler=none -panic=trap -opt=0 -o internal/ir/testdata/tinygo_probe.ll ./internal/ir/testdata/probe
           (cd examples/bootstrap && tinygo build -gc=none -scheduler=none -panic=trap -opt=0 -o ../../internal/ir/testdata/tinygo_core.ll ./bpf)

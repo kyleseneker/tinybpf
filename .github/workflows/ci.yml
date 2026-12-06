@@ -101,8 +101,14 @@ jobs:
       - name: Setup toolchain
         uses: ./.github/actions/setup-toolchain
 
-      - name: Generate fresh IR fixtures
-        run: make fixtures
+      # make fixtures runs TinyGo in a pinned image, so a diff means the committed fixtures are stale.
+      - name: Check the IR fixtures are current
+        run: |
+          make fixtures
+          git diff --exit-code --stat -- internal/ir/testdata || {
+            echo "::error::internal/ir/testdata differs from make fixtures' output; run make fixtures and commit it"
+            exit 1
+          }
 
       - name: Print tool versions
         run: |

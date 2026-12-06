@@ -1,7 +1,5 @@
-// The source of tinygo_probe.ll, which the IR and transform tests run on as real TinyGo output: CI regenerates it with
-// the current TinyGo before testing.
-//
-//	tinygo build -gc=none -scheduler=none -panic=trap -opt=0 -o internal/ir/testdata/tinygo_probe.ll ./internal/ir/testdata/probe
+// The source of tinygo_probe.ll, which the IR and transform tests run on as real TinyGo output. make fixtures
+// regenerates it, for linux/amd64 with a pinned TinyGo image, and CI fails if the committed file differs.
 //
 // A tracepoint program that reads a user-space struct into a buffer TinyGo allocates and sends a record through a ring
 // buffer, so the fixture has helper calls, a runtime.alloc, and a map.

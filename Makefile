@@ -11,7 +11,7 @@ help:
 	@echo "  build              Build the tinybpf binary"
 	@echo "  test               Run unit tests"
 	@echo "  test-examples      Build every example and check its programs, maps, and variables (needs TinyGo, LLVM)"
-	@echo "  fixtures           Regenerate the TinyGo IR fixtures the transform tests read (needs TinyGo)"
+	@echo "  fixtures           Regenerate the TinyGo IR fixtures the transform tests read (needs docker or podman)"
 	@echo "  bench              Run transform-pass benchmarks"
 	@echo "  cover              Run tests with coverage report"
 	@echo "  vet                Run go vet"
@@ -37,9 +37,19 @@ test-examples:
 
 TINYGO_FLAGS := -gc=none -scheduler=none -panic=trap -opt=0
 
+# The IR fixtures are TinyGo's output for linux/amd64 from a pinned image, so they are the same wherever they are
+# made: the image fixes TinyGo, Go, and the paths in their debug information. CI regenerates them and fails on a diff.
+# Keep the image's TinyGo the setup-toolchain default.
+FIXTURE_IMAGE := docker.io/tinygo/tinygo:0.45.0
+CONTAINER ?= $(shell command -v docker || command -v podman)
+FIXTURE_TINYGO = $(CONTAINER) run --rm --platform linux/amd64 -v "$(CURDIR):/src:ro" -e GOWORK=off -e GOOS=linux -e GOARCH=amd64 \
+	$(FIXTURE_IMAGE) sh -c 'cd /src/$(1) && tinygo build $(TINYGO_FLAGS) -o /tmp/out.ll $(2) && cat /tmp/out.ll'
+
 fixtures:
-	tinygo build $(TINYGO_FLAGS) -o internal/ir/testdata/tinygo_probe.ll ./internal/ir/testdata/probe
-	cd examples/bootstrap && tinygo build $(TINYGO_FLAGS) -o ../../internal/ir/testdata/tinygo_core.ll ./bpf
+	$(call FIXTURE_TINYGO,.,./internal/ir/testdata/probe) > internal/ir/testdata/tinygo_probe.ll.tmp
+	mv internal/ir/testdata/tinygo_probe.ll.tmp internal/ir/testdata/tinygo_probe.ll
+	$(call FIXTURE_TINYGO,examples/bootstrap,./bpf) > internal/ir/testdata/tinygo_core.ll.tmp
+	mv internal/ir/testdata/tinygo_core.ll.tmp internal/ir/testdata/tinygo_core.ll
 
 bench:
 	go test -bench=. -benchmem ./internal/transform/

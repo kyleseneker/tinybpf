@@ -45,7 +45,7 @@ make test-examples  # build every example and check its programs, maps, and vari
 make check          # lint + tests
 make cover          # tests with coverage
 make bench          # transform benchmarks
-make fixtures       # regenerate the TinyGo IR fixtures in internal/ir/testdata
+make fixtures       # regenerate the TinyGo IR fixtures in internal/ir/testdata, in a pinned TinyGo image (docker or podman); CI fails on a diff
 ```
 
 Tests that require LLVM tools skip when the tools are not on `PATH`. `make test-examples` needs TinyGo and LLVM; when
