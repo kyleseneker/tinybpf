@@ -31,6 +31,7 @@ All notable changes to tinybpf are documented in this file. Format follows [Keep
 - Objects built on macOS used macOS's `syscall` constants, and linux/amd64 objects had an `.eh_frame` section
 - String, slice, and pointer variables built, then failed to load
 - Calls to functions without bodies that aren't helpers, CO-RE checks, or kfuncs built, then failed to load
+- Maps declared outside package main failed to build
 
 ## [0.10.0] - 2026-12-03
 

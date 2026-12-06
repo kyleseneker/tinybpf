@@ -62,7 +62,9 @@ func parseI32Initializer(s string) []int {
 
 // mapBTFPassModule strips map name prefixes, rewrites map definitions for BTF, and sanitizes DI names.
 func mapBTFPassModule(m *ir.Module) error {
-	stripMapPrefixModule(m)
+	if err := stripMapPrefixModule(m); err != nil {
+		return err
+	}
 	if err := rewriteMapForBTFModule(m); err != nil {
 		return err
 	}
@@ -73,13 +75,14 @@ func mapBTFPassModule(m *ir.Module) error {
 	return nil
 }
 
-// stripMapPrefixModule removes the "main." prefix from map global names and updates all references.
-func stripMapPrefixModule(m *ir.Module) {
-	renames := collectMapRenames(m)
-	if len(renames) == 0 {
-		return
-	}
+// stripMapPrefixModule names each map global for its Go name, as C names a map for its variable: events for
+// main.events, and Counts for example.com/pkg.Counts. It updates every reference, and fails for a map whose Go name
+// another symbol has.
+func stripMapPrefixModule(m *ir.Module) error {
+	renames, errs := collectMapRenames(m)
 	applyRenames(m, renames)
+	return diag.WrapErrors(diag.StageTransform, "map-btf", errs,
+		"a map is named for its Go name in the object, as C names a map for its variable: rename one of them")
 }
 
 type mapRename struct {
@@ -87,31 +90,53 @@ type mapRename struct {
 	newRef string
 }
 
-// collectMapRenames builds rename pairs for map globals that have a package prefix.
-func collectMapRenames(m *ir.Module) []mapRename {
+// collectMapRenames returns a rename to its Go name for each map global with a package prefix, and an error for each
+// whose Go name another map or a global, function, or declaration has.
+func collectMapRenames(m *ir.Module) ([]mapRename, []error) {
+	taken := symbolNames(m) // and each renamed map's new name, mapped to its old one
 	var renames []mapRename
+	var errs []error
 	for _, e := range m.Entries {
-		if e.Removed || e.Kind != ir.TopGlobal || e.Global == nil {
-			continue
-		}
-		if e.Global.Section != ".maps" {
+		if e.Removed || e.Kind != ir.TopGlobal || e.Global == nil || e.Global.Section != ".maps" {
 			continue
 		}
 		name := e.Global.Name
-		dot := strings.IndexByte(name, '.')
-		if dot < 0 {
+		short := goName(name)
+		if short == name || short == "" {
 			continue
 		}
-		stripped := name[dot+1:]
-		if stripped == "" {
+		if other, ok := taken[short]; ok {
+			errs = append(errs, fmt.Errorf("map %s and %s would both be named %s in the object", name, other, short))
 			continue
 		}
-		renames = append(renames, mapRename{
-			oldRef: "@" + name,
-			newRef: "@" + stripped,
-		})
+		taken[short] = name
+		renames = append(renames, mapRename{oldRef: "@" + ir.QuoteIdent(name), newRef: "@" + ir.QuoteIdent(short)})
 	}
-	return renames
+	return renames, errs
+}
+
+// symbolNames returns the names of m's globals, functions, and declarations, each mapped to itself.
+func symbolNames(m *ir.Module) map[string]string {
+	names := make(map[string]string)
+	for _, e := range m.Entries {
+		switch {
+		case e.Removed:
+		case e.Kind == ir.TopGlobal && e.Global != nil:
+			names[e.Global.Name] = e.Global.Name
+		case e.Kind == ir.TopFunction && e.Function != nil && !e.Function.Removed:
+			names[e.Function.Name] = e.Function.Name
+		case e.Kind == ir.TopDeclare && e.Declare != nil && !e.Declare.Removed:
+			names[e.Declare.Name] = e.Declare.Name
+		}
+	}
+	return names
+}
+
+// goName returns the Go name of sym, the symbol of a package-level variable or function: count for main.count and for
+// example.com/pkg.count.
+func goName(sym string) string {
+	sym = sym[strings.LastIndexByte(sym, '/')+1:]
+	return sym[strings.IndexByte(sym, '.')+1:]
 }
 
 // applyRenames replaces all occurrences of old references with new ones across all entries.
@@ -126,8 +151,8 @@ func applyRenames(m *ir.Module, renames []mapRename) {
 			if e.Kind == ir.TopGlobal && e.Global != nil {
 				// A modified global is written from its fields, so its initializer's references are renamed too.
 				e.Global.Initializer = replaceSymbol(e.Global.Initializer, r.oldRef, r.newRef)
-				if "@"+e.Global.Name == r.oldRef {
-					e.Global.Name = r.newRef[1:] // strip leading "@"
+				if e.Global.Name == symbolName(r.oldRef) {
+					e.Global.Name = symbolName(r.newRef)
 				}
 			}
 		}

@@ -3,7 +3,7 @@ package bpf
 import "unsafe"
 
 // MapOfMaps is an array or hash of maps whose keys are of type K and whose values are maps of type I, a Map or a
-// MapDef. Declare a package-level variable of it in package main, and tinybpf emits it as a
+// MapDef. Declare a package-level variable of it in any package, and tinybpf emits it as a
 // BPF_MAP_TYPE_ARRAY_OF_MAPS or BPF_MAP_TYPE_HASH_OF_MAPS map, named after the variable, that holds the maps in Values
 // once loaded, as a C program declares a struct with __array(values, struct inner) and initializes values:
 //

@@ -1,7 +1,7 @@
 package bpf
 
-// MapDef defines a BPF map. Declare a package-level variable of this type in package main, and tinybpf emits it as
-// a map in the object's .maps section, named after the variable, as a C program declares a struct with __uint
+// MapDef defines a BPF map. Declare a package-level variable of this type in any package, and tinybpf emits it as a
+// map in the object's .maps section, named after the variable, as a C program declares a struct with __uint
 // fields in SEC(".maps"):
 //
 //	var counts = bpf.MapDef{Type: bpf.MapTypeHash, KeySize: 4, ValueSize: 8, MaxEntries: 1024}

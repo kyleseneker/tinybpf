@@ -113,7 +113,7 @@ A function that can panic is inlined into the programs that call it, so marking 
 
 ## Maps
 
-Declare each map as a package-level variable. A map with keys and values is a `bpf.Map[K, V]`: its sizes come from the types, its BTF carries them, as `__type` does in C, and `Lookup`, `Update`, and `Delete` take typed pointers:
+Declare each map as a package-level variable, in package main or a package it imports. The object names a map after its variable, as C does, so two maps can't share a name. A map with keys and values is a `bpf.Map[K, V]`: its sizes come from the types, its BTF carries them, as `__type` does in C, and `Lookup`, `Update`, and `Delete` take typed pointers:
 
 ```go
 type stats struct {

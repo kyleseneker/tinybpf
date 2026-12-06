@@ -2,6 +2,7 @@ package transform
 
 import (
 	"errors"
+	"maps"
 	"reflect"
 	"regexp"
 	"slices"
@@ -146,46 +147,124 @@ func TestStripStringDebugInfoModule(t *testing.T) {
 }
 
 func TestCollectMapRenames(t *testing.T) {
+	mapEntry := func(name string) ir.TopLevelEntry {
+		return ir.TopLevelEntry{Kind: ir.TopGlobal, Global: &ir.Global{Name: name, Section: ".maps"},
+			Raw: "@" + ir.QuoteIdent(name) + ` = global %main.bpfMapDef section ".maps"`}
+	}
 	tests := []struct {
 		name    string
 		entries []ir.TopLevelEntry
-		want    int
+		want    []mapRename
+		wantErr []string
 	}{
 		{
-			name: "map global with prefix",
-			entries: []ir.TopLevelEntry{
-				{Kind: ir.TopGlobal, Global: &ir.Global{Name: "main.events", Section: ".maps"}, Raw: `@main.events = global %main.bpfMapDef section ".maps"`},
-			},
-			want: 1,
+			name:    "map global with prefix",
+			entries: []ir.TopLevelEntry{mapEntry("main.events")},
+			want:    []mapRename{{oldRef: "@main.events", newRef: "@events"}},
 		},
 		{
-			name: "no dot in name",
-			entries: []ir.TopLevelEntry{
-				{Kind: ir.TopGlobal, Global: &ir.Global{Name: "events", Section: ".maps"}, Raw: `@events = global %bpfMapDef section ".maps"`},
-			},
-			want: 0,
+			name:    "no dot in name",
+			entries: []ir.TopLevelEntry{mapEntry("events")},
 		},
 		{
 			name: "not a maps section",
 			entries: []ir.TopLevelEntry{
 				{Kind: ir.TopGlobal, Global: &ir.Global{Name: "main.counter"}, Raw: `@main.counter = global i32 0`},
 			},
-			want: 0,
 		},
 		{
-			name: "name ending in a dot",
+			name:    "name ending in a dot",
+			entries: []ir.TopLevelEntry{mapEntry("main.")},
+		},
+		{
+			name:    "map of another package",
+			entries: []ir.TopLevelEntry{mapEntry("example.com/sub/counts.Counts")},
+			want:    []mapRename{{oldRef: `@"example.com/sub/counts.Counts"`, newRef: "@Counts"}},
+		},
+		{
+			name:    "maps of two packages with one Go name",
+			entries: []ir.TopLevelEntry{mapEntry("example.com/a.Counts"), mapEntry("example.com/b.Counts")},
+			want:    []mapRename{{oldRef: `@"example.com/a.Counts"`, newRef: "@Counts"}},
+			wantErr: []string{"map example.com/b.Counts and example.com/a.Counts would both be named Counts in the object"},
+		},
+		{
+			name: "map with a function's name",
 			entries: []ir.TopLevelEntry{
-				{Kind: ir.TopGlobal, Global: &ir.Global{Name: "main.", Section: ".maps"}, Raw: `@main. = global %bpfMapDef section ".maps"`},
+				mapEntry("main.handle_tp"),
+				{Kind: ir.TopFunction, Function: &ir.Function{Name: "handle_tp"}},
 			},
-			want: 0,
+			wantErr: []string{"map main.handle_tp and handle_tp would both be named handle_tp in the object"},
+		},
+		{
+			name: "map with a removed function's name",
+			entries: []ir.TopLevelEntry{
+				mapEntry("main.handle_tp"),
+				{Kind: ir.TopFunction, Function: &ir.Function{Name: "handle_tp", Removed: true}},
+			},
+			want: []mapRename{{oldRef: "@main.handle_tp", newRef: "@handle_tp"}},
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			m := &ir.Module{Entries: tt.entries}
-			got := collectMapRenames(m)
-			if len(got) != tt.want {
-				t.Errorf("collectMapRenames() = %d renames, want %d", len(got), tt.want)
+			got, errs := collectMapRenames(&ir.Module{Entries: tt.entries})
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("collectMapRenames() = %v, want %v", got, tt.want)
+			}
+			var gotErrs []string
+			for _, err := range errs {
+				gotErrs = append(gotErrs, err.Error())
+			}
+			if !slices.Equal(gotErrs, tt.wantErr) {
+				t.Errorf("collectMapRenames() errors = %q, want %q", gotErrs, tt.wantErr)
+			}
+		})
+	}
+}
+
+func TestSymbolNames(t *testing.T) {
+	m, err := ir.Parse(`@main.x = global i32 0
+@"example.com/pkg.y" = internal global i32 0
+
+declare void @main.decl()
+
+define void @prog() {
+entry:
+  ret void
+}
+
+define internal void @main.gone() {
+entry:
+  ret void
+}
+`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, fn := range m.Functions {
+		fn.Removed = fn.Name == "main.gone"
+	}
+	want := map[string]string{"main.x": "main.x", "example.com/pkg.y": "example.com/pkg.y", "main.decl": "main.decl",
+		"prog": "prog"}
+	if got := symbolNames(m); !maps.Equal(got, want) {
+		t.Errorf("symbolNames() = %v, want %v", got, want)
+	}
+}
+
+func TestGoName(t *testing.T) {
+	tests := []struct {
+		sym  string
+		want string
+	}{
+		{"main.events", "events"},
+		{"example.com/sub/counts.Counts", "Counts"},
+		{"example.com/sub/v2.Counts", "Counts"},
+		{"events", "events"},
+		{"main.", ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.sym, func(t *testing.T) {
+			if got := goName(tt.sym); got != tt.want {
+				t.Errorf("goName(%q) = %q, want %q", tt.sym, got, tt.want)
 			}
 		})
 	}
@@ -201,6 +280,7 @@ func TestApplyRenames(t *testing.T) {
 		renames     []mapRename
 		wantInEntry string
 		wantInit    string
+		wantName    string
 		wantAbsent  string
 	}{
 		{
@@ -222,7 +302,20 @@ func TestApplyRenames(t *testing.T) {
 			renames:     []mapRename{{oldRef: "@main.inner", newRef: "@inner"}},
 			wantInEntry: "ptr @inner]",
 			wantInit:    "[ptr null, ptr @inner]",
+			wantName:    "main$alloc",
 			wantAbsent:  "@main.inner",
+		},
+		{
+			name:        "renames a quoted global and its references",
+			entryRaw:    `@"example.com/sub/counts.Counts" = global i32 0, section ".maps"`,
+			global:      &ir.Global{Name: "example.com/sub/counts.Counts", Linkage: "global", Type: "i32", Initializer: "0"},
+			funcRaw:     "define i32 @f() {",
+			bodyRaw:     []string{`  %0 = load i32, ptr @"example.com/sub/counts.Counts", align 4`},
+			renames:     []mapRename{{oldRef: `@"example.com/sub/counts.Counts"`, newRef: "@Counts"}},
+			wantInEntry: "@Counts = global",
+			wantInit:    "0",
+			wantName:    "Counts",
+			wantAbsent:  "example.com/sub/counts.Counts",
 		},
 	}
 	for _, tt := range tests {
@@ -244,6 +337,9 @@ func TestApplyRenames(t *testing.T) {
 			}
 			if tt.global != nil && tt.global.Initializer != tt.wantInit {
 				t.Errorf("initializer = %q, want %q", tt.global.Initializer, tt.wantInit)
+			}
+			if tt.global != nil && tt.global.Name != tt.wantName {
+				t.Errorf("name = %q, want %q", tt.global.Name, tt.wantName)
 			}
 			if strings.Contains(fn.Raw, tt.wantAbsent) {
 				t.Error("function raw not renamed")
@@ -345,6 +441,14 @@ func TestMapBTFPassModule(t *testing.T) {
 				TypeDefs: []*ir.TypeDef{{Name: "%main.bpfMapDef", Fields: []string{"i32"}, Raw: "%main.bpfMapDef = type { i32 }"}},
 			},
 			wantErr: "bpfMapDef type has 1 fields",
+		},
+		{
+			name: "maps of two packages with one Go name",
+			module: &ir.Module{Entries: []ir.TopLevelEntry{
+				{Kind: ir.TopGlobal, Global: &ir.Global{Name: "example.com/a.Counts", Section: ".maps"}},
+				{Kind: ir.TopGlobal, Global: &ir.Global{Name: "example.com/b.Counts", Section: ".maps"}},
+			}},
+			wantErr: "would both be named Counts in the object",
 		},
 	}
 	for _, tt := range tests {

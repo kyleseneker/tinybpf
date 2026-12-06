@@ -3,8 +3,8 @@ package bpf
 import "unsafe"
 
 // Map is a BPF map whose keys are of type K and whose values are of type V. Declare a package-level variable of it in
-// package main, and tinybpf emits it as a map in the object's .maps section, named after the variable, with the BTF
-// of its key and value types, as a C program declares a struct with __type(key, K) and __type(value, V):
+// any package, and tinybpf emits it as a map in the object's .maps section, named after the variable, with the BTF of
+// its key and value types, as a C program declares a struct with __type(key, K) and __type(value, V):
 //
 //	var counts = bpf.Map[uint32, stats]{Type: bpf.MapTypeHash, MaxEntries: 1024}
 //
