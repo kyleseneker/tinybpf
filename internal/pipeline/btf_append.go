@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"reflect"
 
 	"github.com/cilium/ebpf/btf"
 
@@ -124,17 +125,17 @@ func btfRecordLayout(kind, vlen int) (extra int, refersToType bool, err error) {
 	return 0, false, fmt.Errorf("unknown kind %d", kind)
 }
 
-// relocateBTFData shifts the type references and name offsets in the extra bytes of data that follow a type record's
-// common fields, for a record of kind; shift adds by to the field at an offset unless it is 0.
-func relocateBTFData(kind, data, extra int, shift func(at int, by uint32), typeShift, strShift uint32) {
+// relocateBTFData relocates the type references and name offsets in the extra bytes of data that follow a type
+// record's common fields, for a record of kind, with typeRef and nameRef, which each relocate the field at an offset.
+func relocateBTFData(kind, data, extra int, typeRef, nameRef func(at int)) {
 	switch kind {
 	case btfKindArray:
-		shift(data, typeShift)
-		shift(data+4, typeShift)
+		typeRef(data)
+		typeRef(data + 4)
 	case btfKindStruct, btfKindUnion:
 		for m := data; m < data+extra; m += 12 {
-			shift(m, strShift)
-			shift(m+4, typeShift)
+			nameRef(m)
+			typeRef(m + 4)
 		}
 	case btfKindEnum, btfKindEnum64:
 		step := 8
@@ -142,51 +143,58 @@ func relocateBTFData(kind, data, extra int, shift func(at int, by uint32), typeS
 			step = 12
 		}
 		for m := data; m < data+extra; m += step {
-			shift(m, strShift)
+			nameRef(m)
 		}
 	case btfKindFuncProto:
 		for p := data; p < data+extra; p += 8 {
-			shift(p, strShift)
-			shift(p+4, typeShift)
+			nameRef(p)
+			typeRef(p + 4)
 		}
 	case btfKindDatasec:
 		for v := data; v < data+extra; v += 12 {
-			shift(v, typeShift)
+			typeRef(v)
 		}
 	}
 }
 
-// relocateBTFTypes walks the type records in types, adds typeShift to each reference to a type other than void and
-// strShift to each name offset other than the empty name's, and returns how many records there are.
-func relocateBTFTypes(types []byte, order binary.ByteOrder, typeShift, strShift uint32) (int, error) {
-	shift := func(at int, by uint32) {
+// relocateBTFTypes walks the type records in types, replaces each reference to a type other than void with typeID's
+// result for it and adds strShift to each name offset other than the empty name's, and returns the offset of each
+// record.
+func relocateBTFTypes(types []byte, order binary.ByteOrder, typeID func(btf.TypeID) btf.TypeID, strShift uint32) ([]int, error) {
+	typeRef := func(at int) {
 		if v := order.Uint32(types[at:]); v != 0 {
-			order.PutUint32(types[at:], v+by)
+			order.PutUint32(types[at:], uint32(typeID(btf.TypeID(v))))
 		}
 	}
-	count := 0
-	for off := 0; off < len(types); count++ {
-		if off+12 > len(types) {
-			return 0, errors.New("BTF type record is truncated")
+	nameRef := func(at int) {
+		if v := order.Uint32(types[at:]); v != 0 {
+			order.PutUint32(types[at:], v+strShift)
 		}
+	}
+	var offsets []int
+	for off := 0; off < len(types); {
+		if off+12 > len(types) {
+			return nil, errors.New("BTF type record is truncated")
+		}
+		offsets = append(offsets, off)
 		info := order.Uint32(types[off+4:])
 		kind, vlen := int(info>>24&0x1f), int(info&0xffff)
 		extra, refersToType, err := btfRecordLayout(kind, vlen)
 		if err != nil {
-			return 0, fmt.Errorf("BTF type record %d has %w", count+1, err)
+			return nil, fmt.Errorf("BTF type record %d has %w", len(offsets), err)
 		}
 		data := off + 12
 		if data+extra > len(types) {
-			return 0, errors.New("BTF type record is truncated")
+			return nil, errors.New("BTF type record is truncated")
 		}
-		shift(off, strShift)
+		nameRef(off)
 		if refersToType {
-			shift(off+8, typeShift)
+			typeRef(off + 8)
 		}
-		relocateBTFData(kind, data, extra, shift, typeShift, strShift)
+		relocateBTFData(kind, data, extra, typeRef, nameRef)
 		off = data + extra
 	}
-	return count, nil
+	return offsets, nil
 }
 
 // appendKfuncBTF returns raw, a program's .BTF section, with an extern FUNC for each of kfuncs that it does not
@@ -203,7 +211,7 @@ func appendKfuncBTF(raw []byte, kernelSpec *btf.Spec, kfuncs []string) ([]byte, 
 	if err != nil {
 		return nil, 0, diag.Wrap(diag.StageBTF, fmt.Errorf("reading the object's .BTF section: %w", err), "")
 	}
-	count, err := relocateBTFTypes(bytes.Clone(orig.types), orig.order, 0, 0)
+	records, err := relocateBTFTypes(bytes.Clone(orig.types), orig.order, func(id btf.TypeID) btf.TypeID { return id }, 0)
 	if err != nil {
 		return nil, 0, diag.Wrap(diag.StageBTF, fmt.Errorf("reading the object's .BTF section: %w", err), "")
 	}
@@ -227,7 +235,7 @@ func appendKfuncBTF(raw []byte, kernelSpec *btf.Spec, kfuncs []string) ([]byte, 
 	out := &rawBTF{order: orig.order, header: orig.header, types: bytes.Clone(orig.types), strings: bytes.Clone(orig.strings)}
 	entries := declared
 	if len(added) > 0 {
-		ids, err := appendTypes(out, btfLen(count), added)
+		ids, err := appendTypes(out, btfLen(len(records)), added, progSpec)
 		if err != nil {
 			return nil, 0, err
 		}
@@ -283,20 +291,29 @@ func ksymsFuncNames(progSpec *btf.Spec) (map[string]bool, error) {
 	return names, nil
 }
 
-// appendTypes appends the BTF records of fns and the types they refer to after out's count types and its strings,
-// and returns the IDs fns get.
-func appendTypes(out *rawBTF, count uint32, fns []*btf.Func) ([]btf.TypeID, error) {
+// appendTypes appends the BTF records of fns, shaped by shapeKfuncs, and the types they refer to after out's count
+// types and its strings, and returns the IDs fns get. A struct or union whose name and kind one of prog's types has, out's
+// own, refers to that type.
+func appendTypes(out *rawBTF, count uint32, fns []*btf.Func, prog *btf.Spec) ([]btf.TypeID, error) {
+	shaped, reused := shapeKfuncs(fns, prog)
 	b, err := btf.NewBuilder(nil, nil)
 	if err != nil {
 		return nil, diag.Wrap(diag.StageBTF, fmt.Errorf("encoding the BTF of the object's kfuncs: %w", err), "")
 	}
-	ids := make([]btf.TypeID, len(fns))
-	for i, fn := range fns {
+	// The builder gives the types added first the first IDs and records, so those standing for the program's types are
+	// IDs 1 to len(reused), whose records are left out.
+	for _, r := range reused {
+		if _, err := b.Add(r.stub); err != nil {
+			return nil, diag.Wrap(diag.StageBTF, fmt.Errorf("adding %v to the object's BTF: %w", r.stub, err), "")
+		}
+	}
+	ids := make([]btf.TypeID, len(shaped))
+	for i, fn := range shaped {
 		id, err := b.Add(fn)
 		if err != nil {
 			return nil, diag.Wrap(diag.StageBTF, fmt.Errorf("adding kfunc %s to the object's BTF: %w", fn.Name, err), "")
 		}
-		ids[i] = id + btf.TypeID(count)
+		ids[i] = id
 	}
 	encoded, err := b.Marshal(nil, &btf.MarshalOptions{Order: out.order})
 	if err != nil {
@@ -306,13 +323,121 @@ func appendTypes(out *rawBTF, count uint32, fns []*btf.Func) ([]btf.TypeID, erro
 	if err != nil {
 		return nil, diag.Wrap(diag.StageBTF, fmt.Errorf("encoding the BTF of the object's kfuncs: %w", err), bugHint)
 	}
+	skip := btf.TypeID(btfLen(len(reused)))
+	typeID := func(id btf.TypeID) btf.TypeID {
+		if id <= skip {
+			return reused[id-1].id
+		}
+		return id - skip + btf.TypeID(count)
+	}
 	types := bytes.Clone(add.types)
-	if _, err := relocateBTFTypes(types, out.order, count, btfLen(len(out.strings))); err != nil {
+	records, err := relocateBTFTypes(types, out.order, typeID, btfLen(len(out.strings)))
+	if err != nil {
 		return nil, diag.Wrap(diag.StageBTF, fmt.Errorf("encoding the BTF of the object's kfuncs: %w", err), bugHint)
 	}
-	out.types = append(out.types, types...)
+	if len(records) <= len(reused) {
+		return nil, diag.Wrap(diag.StageBTF, errors.New("encoding the BTF of the object's kfuncs: no FUNC records"), bugHint)
+	}
+	out.types = append(out.types, types[records[len(reused)]:]...)
 	out.strings = append(out.strings, add.strings...)
+	for i, id := range ids {
+		ids[i] = typeID(id)
+	}
 	return ids, nil
+}
+
+// reusedType is a struct or union of shapeKfuncs' result that stands for the program's type with its name and kind,
+// whose ID is id.
+type reusedType struct {
+	stub btf.Type
+	id   btf.TypeID
+}
+
+// shapeKfuncs returns copies of fns, extern FUNCs from the kernel's BTF, in which each struct and union is memberless,
+// with its name, kind, and size, and those of them whose name and kind one of prog's types has, with its ID. libbpf and
+// cilium/ebpf match a kfunc's parameters to the kernel's by kind alone, and the kernel checks a call against its own
+// BTF, so the kernel's definitions would add nothing but every type they reach: much of vmlinux, with names such as
+// task_struct that the program's own types have.
+func shapeKfuncs(fns []*btf.Func, prog *btf.Spec) ([]*btf.Func, []reusedType) {
+	shapes := make(map[btf.Type]btf.Type)
+	var reused []reusedType
+	var shape func(btf.Type) btf.Type
+	shape = func(t btf.Type) btf.Type {
+		if s, ok := shapes[t]; ok {
+			return s
+		}
+		var s btf.Type
+		switch t := t.(type) {
+		case *btf.Struct:
+			s = &btf.Struct{Name: t.Name, Size: t.Size}
+		case *btf.Union:
+			s = &btf.Union{Name: t.Name, Size: t.Size}
+		case *btf.Pointer:
+			s = &btf.Pointer{Target: shape(t.Target)}
+		case *btf.Array:
+			s = &btf.Array{Index: shape(t.Index), Type: shape(t.Type), Nelems: t.Nelems}
+		case *btf.Typedef:
+			s = &btf.Typedef{Name: t.Name, Type: shape(t.Type), Tags: t.Tags}
+		case *btf.Const:
+			s = &btf.Const{Type: shape(t.Type)}
+		case *btf.Volatile:
+			s = &btf.Volatile{Type: shape(t.Type)}
+		case *btf.Restrict:
+			s = &btf.Restrict{Type: shape(t.Type)}
+		case *btf.TypeTag:
+			s = &btf.TypeTag{Value: t.Value, Type: shape(t.Type)}
+		case *btf.FuncProto:
+			params := make([]btf.FuncParam, len(t.Params))
+			for i, p := range t.Params {
+				params[i] = btf.FuncParam{Name: p.Name, Type: shape(p.Type)}
+			}
+			s = &btf.FuncProto{Return: shape(t.Return), Params: params}
+		default:
+			// Ints, floats, enums, forward declarations, and void refer to no other type.
+			s = t
+		}
+		shapes[t] = s
+		if id, ok := progTypeID(prog, s); ok {
+			reused = append(reused, reusedType{stub: s, id: id})
+		}
+		return s
+	}
+	out := make([]*btf.Func, len(fns))
+	for i, fn := range fns {
+		out[i] = &btf.Func{Name: fn.Name, Type: shape(fn.Type), Linkage: fn.Linkage, Tags: fn.Tags, ParamTags: fn.ParamTags}
+	}
+	return out, reused
+}
+
+// progTypeID returns the ID of the one type of prog with the name and kind of t, if t is a named struct or union.
+func progTypeID(prog *btf.Spec, t btf.Type) (btf.TypeID, bool) {
+	switch t.(type) {
+	case *btf.Struct, *btf.Union:
+	default:
+		return 0, false
+	}
+	if t.TypeName() == "" {
+		return 0, false
+	}
+	types, err := prog.AnyTypesByName(t.TypeName())
+	if err != nil {
+		return 0, false
+	}
+	var match btf.Type
+	for _, typ := range types {
+		if reflect.TypeOf(typ) != reflect.TypeOf(t) {
+			continue
+		}
+		if match != nil {
+			return 0, false
+		}
+		match = typ
+	}
+	if match == nil {
+		return 0, false
+	}
+	id, err := prog.TypeID(match)
+	return id, err == nil
 }
 
 // appendKsymsDatasec appends to out a .ksyms DATASEC listing the types with ids, as libbpf and cilium/ebpf find the
