@@ -12,8 +12,9 @@
 # send, the sockfilter example, which must report a known UDP datagram, the lsm
 # example, which must deny bpf(), and the sched_ext and sched_ext_counter
 # examples, which must enable their schedulers where the kernel has sched_ext,
-# and whose counter must count running tasks, and the off_cpu example, which
-# must report known waits of a process and the children it forks.
+# and whose counter must count running tasks, the off_cpu example, which
+# must report known waits of a process and the children it forks, and the
+# flows example, which must count a UDP flow sent from several CPUs at once.
 #
 # Usage: sudo ./scripts/kernel-matrix.sh <kernel-version>
 #
@@ -86,7 +87,7 @@ fi
 
 # --- 2. Build CO-RE example -------------------------------------------------
 echo ""
-echo "[2/4] Building the bootstrap, kprobe, fentry, profile, minimal, attach-types, tc, xdp, cgroup_skb, sockfilter, lsm, sched_ext, sched_ext_counter, and off_cpu examples..."
+echo "[2/4] Building the bootstrap, kprobe, fentry, profile, minimal, attach-types, tc, xdp, cgroup_skb, sockfilter, lsm, sched_ext, sched_ext_counter, off_cpu, and flows examples..."
 EXAMPLE_DIR="${REPO_ROOT}/examples/bootstrap"
 OBJ="${BUILD_DIR}/bootstrap.bpf.o"
 
@@ -113,6 +114,13 @@ cp "${PROFILE_DIR}/build/profile.bpf.o" "${BUILD_DIR}/profile.bpf.o"
 (cd "${PROFILE_DIR}" && CGO_ENABLED=0 go build -o "${BUILD_DIR}/profile" ./cmd/profile && CGO_ENABLED=0 go build -o "${BUILD_DIR}/burn" ./cmd/burn)
 CHECKS+=("profile:${BUILD_DIR}/profile:${BUILD_DIR}/profile.bpf.o:${BUILD_DIR}/burn")
 echo "  OK: built profile example"
+
+FLOWS_DIR="${REPO_ROOT}/examples/flows"
+(cd "${FLOWS_DIR}" && "${BIN}" build ./bpf) >> "${LOG_DIR}/pipeline.log" 2>&1
+cp "${FLOWS_DIR}/build/flows.bpf.o" "${BUILD_DIR}/flows.bpf.o"
+(cd "${FLOWS_DIR}" && CGO_ENABLED=0 go build -o "${BUILD_DIR}/flows" ./cmd/flows && CGO_ENABLED=0 go build -o "${BUILD_DIR}/send" ./cmd/send)
+CHECKS+=("flows:${BUILD_DIR}/flows:${BUILD_DIR}/flows.bpf.o:${BUILD_DIR}/send")
+echo "  OK: built flows example"
 
 for name in minimal attach-types tc xdp cgroup_skb sockfilter lsm sched_ext sched_ext_counter off_cpu; do
   (cd "${REPO_ROOT}/examples/${name}" && "${BIN}" build ./bpf) >> "${LOG_DIR}/pipeline.log" 2>&1

@@ -1,0 +1,9 @@
+{
+  "build": {
+    "output": "build/flows.bpf.o",
+    "programs": {
+      "obi_ingress_flow_parse": "tc",
+      "obi_egress_flow_parse": "tc"
+    }
+  }
+}

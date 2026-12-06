@@ -112,5 +112,8 @@ jobs:
       - name: off_cpu smoke (samples of known one-second waits, and totals of 50ms waits in forked children)
         run: sudo -E env "PATH=$PATH" TINYBPF_BIN="$PWD/tinybpf" ./examples/off_cpu/scripts/smoke.sh
 
+      - name: flows smoke (a UDP flow sent from several CPUs at once, counted under its spin lock)
+        run: sudo -E env "PATH=$PATH" TINYBPF_BIN="$PWD/tinybpf" ./examples/flows/scripts/smoke.sh
+
       - name: lsm smoke (bpf() fails with EPERM while it runs and works after)
         run: sudo -E env "PATH=$PATH" TINYBPF_BIN="$PWD/tinybpf" ./examples/lsm/scripts/smoke.sh

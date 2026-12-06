@@ -7,6 +7,7 @@ use (
 	./examples/cgroup_skb
 	./examples/execsnoop
 	./examples/fentry
+	./examples/flows
 	./examples/kfunc-task
 	./examples/kprobe
 	./examples/lsm

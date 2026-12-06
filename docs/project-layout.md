@@ -29,6 +29,7 @@ bpf/                       For BPF programs: helpers, map definitions, register 
   endian*.go               Htons, Ntohs, Htonl, and Ntohl (bpf_endian.h)
   structops.go             StructOps, which declares a struct_ops map (C's SEC(".struct_ops.link"))
   core.go                  CoreTypeExists[T], bpf_core_type_exists
+  spinlock.go              BpfSpinLock, struct bpf_spin_lock, with Lock and Unlock
   *_stub.go                Panicking bodies for standard Go builds (vet, gopls, and tests)
 
 config/                    Project config loading (tinybpf.json), validation, and merge
@@ -97,6 +98,7 @@ internal/
     pass_sections.go       ELF section assignment
     pass_map_btf.go        Map prefix strip, BTF encoding, name sanitization
     pass_func_btf.go       Function signatures in BTF: return types, and program names
+    pass_kernel_structs.go Kernel structs of the bpf package, such as bpf_spin_lock, named as the verifier finds them in BTF
     pass_finalize.go       License injection, dead code removal, cleanup
     helpers.go             BPF helper name-to-ID mapping
     bpfhelpers_gen.go      Generated helper table (from kernel bpf.h)
@@ -146,6 +148,7 @@ examples/
   xdp/                     Port of cilium/ebpf's xdp: XDP through a BPF link + LRU hash map + atomic counts
   sockfilter/              Port of libbpf-bootstrap's sockfilter: socket filter on a raw packet socket + ring buffer
   tc/                      Port of libbpf-bootstrap's tc: clsact + cls_bpf attach + direct packet access
+  flows/                   Port of OBI's network flow monitor: TC ingress/egress + spin lock in a map value + ring buffer
   kfunc-task/              Fentry + BTF-resolved kfunc calls (bpf_task_from_pid)
 ```
 

@@ -148,6 +148,15 @@ var exampleObjects = map[string]exampleObject{
 		programs: map[string]string{"do_unlinkat": "fentry/filename_unlinkat", "do_unlinkat_exit": "fexit/filename_unlinkat"},
 		maps:     map[string]string{".rodata.str1.1": "Array 4/76/1", "names": "Hash 4/256/10240"},
 	},
+	"flows": {
+		programs: map[string]string{"obi_egress_flow_parse": "tc", "obi_ingress_flow_parse": "tc"},
+		maps: map[string]string{
+			".bss": "Array 4/6/1", ".rodata.str1.1": "Array 4/99/1", "aggregatedFlows": "Hash 44/40/0",
+			"connInitiators": "LRUHash 36/1/0", "directFlows": "RingBuf 0/0/1048576", "flowDirections": "LRUHash 44/1/0",
+			"flowPacketStats": "PerCPUArray 4/24/1",
+		},
+		variables: []string{"portGuessing", "sampling", "traceMessages"},
+	},
 	"kfunc-task": {
 		programs: map[string]string{"trace_openat2": "fentry/do_sys_openat2"},
 		maps:     map[string]string{"events": "RingBuf 0/0/16777216"},

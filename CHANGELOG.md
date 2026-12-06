@@ -9,6 +9,8 @@ All notable changes to tinybpf are documented in this file. Format follows [Keep
 - Generated loaders expose global variables to read and write after load
 - `Map.TaskStorageGet`, for task local storage
 - off_cpu example, a port of perf's off-CPU profiler
+- `bpf.BpfSpinLock`, for spin locks in map values
+- flows example, a port of OpenTelemetry eBPF Instrumentation's network flow monitor
 
 ### Changed
 - Examples declare maps with keys and values as `bpf.Map`, as their C originals use `__type`

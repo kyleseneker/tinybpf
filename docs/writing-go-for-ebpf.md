@@ -439,6 +439,29 @@ A program runs on every CPU at once, so update shared values with `sync/atomic`,
 
 Go's atomics are sequentially consistent, but BPF before Linux 6.15 has no instructions that order other memory accesses, so loads and stores do not, as `READ_ONCE` and `WRITE_ONCE` do not in C. Each is still a single instruction, which no other CPU sees half done.
 
+### Spin locks
+
+To update several fields of a map value together, put a `bpf.BpfSpinLock` in the value, as C puts a `struct bpf_spin_lock` field, and hold it with `Lock` and `Unlock`, which call `bpf_spin_lock` and `bpf_spin_unlock`:
+
+```go
+type flowMetrics struct {
+    Bytes   uint64
+    Packets uint32
+    Lock    bpf.BpfSpinLock
+}
+
+var flows = bpf.Map[flowID, flowMetrics]{Type: bpf.MapTypeHash, MaxEntries: 5000}
+
+if f := flows.Lookup(&id); f != nil {
+    f.Lock.Lock()
+    f.Packets++
+    f.Bytes += uint64(size)
+    f.Lock.Unlock()
+}
+```
+
+The map must be a `bpf.Map`, whose BTF the kernel reads to find the lock, and a value holds at most one. The verifier rejects a call to anything but `Unlock` while the lock is held, and a function that returns holding it. Kprobe, tracepoint, raw tracepoint, perf event, and socket filter programs cannot use spin locks; XDP, TC, cgroup, LSM, struct_ops, and fentry/fexit programs can. Userspace reads a value under its lock with cilium/ebpf's `ebpf.LookupLock` flag. See [`examples/flows`](../examples/flows/).
+
 ### Pinned maps
 
 To pin a map at `/sys/fs/bpf/<name>`, set `Pinning` to `bpf.PinByName`:

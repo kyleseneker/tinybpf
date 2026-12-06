@@ -42,6 +42,10 @@
 #                                     waits of a process and the children it
 #                                     forks; before 5.11, which has no task
 #                                     storage, it must fail to create its map
+#   flows:<binary>:<object>:<send>    the flows example must count a UDP flow
+#                                     the send command sends from several CPUs
+#                                     at once, with no packet counted twice
+#                                     and almost none lost
 set -euo pipefail
 
 if [[ "${1:-}" == "--args-file" ]]; then
@@ -354,6 +358,46 @@ check_off_cpu() {
   check "${result}" "^child totals ([5-9]|[1-9][0-9]+)$" "off_cpu: totals of at least 45ms for the five forked children that slept 50ms"
 }
 
+# check_flows runs the flows example (binary:object:send) on lo's egress, reading its flow map every 50ms, while send
+# sends one UDP flow from several CPUs at once, and checks that the CPUs raced to insert the flow, and that flows
+# counted no packet twice and lost no more than OBI's test allows.
+check_flows() {
+  local bin obj send log sent result
+  IFS=: read -r bin obj send <<< "$1"
+  log="$(mktemp)"
+  sent="$(mktemp)"
+  result="$(mktemp)"
+  ip link set dev lo up 2>/dev/null || true
+  "${bin}" --object "${obj}" -direction egress -i 50ms > "${log}" 2>&1 &
+  local bin_pid=$!
+  for _ in $(seq 1 100); do
+    grep -q "^TIME" "${log}" && break
+    kill -0 "${bin_pid}" 2>/dev/null || break
+    sleep 0.1
+  done
+  "${send}" -for 3s > "${sent}" 2>&1 || true
+  sleep 0.2
+  kill -INT "${bin_pid}" 2>/dev/null || true
+  wait "${bin_pid}" 2>/dev/null || true
+
+  # send: sent N packets of S bytes from C CPUs: SRC -> DST. flows: TIME PROTO SRC DST DIR INIT PACKETS BYTES FLAGS.
+  awk 'FNR == NR { if ($1 == "sent") { n = $2; size = $5; cpus = $8; src = $10; dst = $12 }; next }
+    $2 == "UDP" && $3 == src && $4 == dst { p += $7; b += $8 }
+    $1 == "packets:" { collisions = $6 }
+    END {
+      if (cpus >= 2) print "cpus"
+      if (collisions > 0) print "collisions"
+      if (n > 0 && p <= n && p >= n * 0.995) print "packets"
+      if (n > 0 && b <= n * size && b >= n * size * 0.995) print "bytes"
+      printf "%d CPUs sent %d packets; counted %d packets, %d bytes; %d collisions\n", cpus, n, p, b, collisions
+    }' "${sent}" "${log}" > "${result}"
+  cat "${sent}" "${log}" >> "${result}"
+  check "${result}" "^cpus$" "flows: send ran on at least 2 CPUs"
+  check "${result}" "^collisions$" "flows: packets lost the race to insert their flow"
+  check "${result}" "^packets$" "flows: counted the packets sent, none twice and at most 0.5% lost"
+  check "${result}" "^bytes$" "flows: counted the bytes sent, none twice and at most 0.5% lost"
+}
+
 # check_lsm runs the lsm example (binary:object) and checks that bpf() fails with EPERM while it runs and works after.
 check_lsm() {
   local bin="${1%%:*}" obj="${1#*:}" log errnos
@@ -457,6 +501,7 @@ for spec in "${CHECKS[@]}"; do
     sched_ext) check_sched_ext "${spec#*:}" ;;
     sched_ext_counter) check_sched_ext "${spec#*:}" counting '^tasks started running: [1-9][0-9]* \(last pid [1-9][0-9]*\)$' ;;
     off_cpu) check_off_cpu "${spec#*:}" ;;
+    flows) check_flows "${spec#*:}" ;;
     *) echo "  guest: FAIL — unknown check ${spec}"; exit 1 ;;
   esac
 done
