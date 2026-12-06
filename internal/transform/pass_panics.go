@@ -199,15 +199,23 @@ func atSource(metaByID map[int]*ir.MetadataNode, inst string) string {
 }
 
 // sourceLoc returns "<file>:<line>" for the debug location attached to the instruction text inst, or "" if it has
-// none that resolves to a file.
+// none that resolves to a file. Code opt inlined from the bpf package, such as a map's Lookup, is located where it was
+// inlined, in the program's code.
 func sourceLoc(metaByID map[int]*ir.MetadataNode, inst string) string {
 	mat := reDbgRef.FindStringSubmatch(inst)
 	if mat == nil {
 		return ""
 	}
 	loc := metaByID[atoiOrZero(mat[1])]
-	if loc == nil || loc.Kind != "DILocation" {
-		return ""
+	for range 16 {
+		if loc == nil || loc.Kind != "DILocation" {
+			return ""
+		}
+		at := loc.Fields["inlinedAt"]
+		if at == "" || !isBPFPackageFunc(locSubprogram(metaByID, loc)) {
+			break
+		}
+		loc = metaByID[parseMetaID(at)]
 	}
 	scope := loc.Fields["scope"]
 	for range 16 {
@@ -225,6 +233,29 @@ func sourceLoc(metaByID map[int]*ir.MetadataNode, inst string) string {
 		scope = node.Fields["scope"]
 	}
 	return ""
+}
+
+// locSubprogram returns the DISubprogram that encloses loc, a DILocation, or nil.
+func locSubprogram(metaByID map[int]*ir.MetadataNode, loc *ir.MetadataNode) *ir.MetadataNode {
+	scope := loc.Fields["scope"]
+	for range 16 {
+		node := metaByID[parseMetaID(scope)]
+		if node == nil || node.Kind == "DISubprogram" {
+			return node
+		}
+		scope = node.Fields["scope"]
+	}
+	return nil
+}
+
+// isBPFPackageFunc reports whether sp, a DISubprogram, is a function or method of the bpf package, by its Go name or
+// the name map-btf makes a BTF identifier of.
+func isBPFPackageFunc(sp *ir.MetadataNode) bool {
+	if sp == nil {
+		return false
+	}
+	name := sp.Fields["name"] + " " + sp.Fields["linkageName"]
+	return strings.Contains(name, bpfPackage+".") || strings.Contains(name, btfIdentifier(bpfPackage)+"_")
 }
 
 // atoiOrZero returns s as an int, or 0 if it is not a decimal number.

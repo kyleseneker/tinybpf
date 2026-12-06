@@ -143,10 +143,24 @@ func TestPanicsModule(t *testing.T) {
 	}
 }
 
+// inlinedMeta adds to panicsIR's debug information locations in functions opt inlined into prog: !33 is line 26 of
+// the bpf package's map.go, inlined at !11, and !43 line 5 of a function of package main, inlined at !11.
+const inlinedMeta = `
+!30 = !DIFile(filename: "map.go", directory: "/mod/github.com/kyleseneker/tinybpf/bpf")
+!31 = distinct !DISubprogram(name: "__github_com_kyleseneker_tinybpf_bpf_Map_uint32__uint64___Lookup", scope: !30, file: !30, line: 25)
+!32 = distinct !DILexicalBlock(scope: !31, file: !30, line: 26)
+!33 = !DILocation(line: 26, column: 27, scope: !32, inlinedAt: !11)
+!34 = distinct !DISubprogram(name: "(*github.com/kyleseneker/tinybpf/bpf.Map[K, V]).Lookup", scope: !30, file: !30, line: 25)
+!35 = !DILocation(line: 26, column: 27, scope: !34, inlinedAt: !99)
+!36 = !DILocation(line: 26, column: 27, scope: !34, inlinedAt: !33)
+!40 = distinct !DISubprogram(name: "main.bump", scope: !1, file: !1, line: 4)
+!43 = !DILocation(line: 5, column: 3, scope: !40, inlinedAt: !11)
+`
+
 func TestAtSource(t *testing.T) {
 	// sourceLoc gives the same location without " at ".
 	m, err := ir.Parse(strings.NewReplacer("PROG_PANIC", "  ret i32 0", "HELPER_PANIC", "  ret i32 0",
-		"HELPER_ATTRS", "#0").Replace(panicsIR))
+		"HELPER_ATTRS", "#0").Replace(panicsIR) + inlinedMeta)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -159,6 +173,10 @@ func TestAtSource(t *testing.T) {
 		{"no location", "  call void @f()", ""},
 		{"not a location", "  call void @f(), !dbg !10", ""},
 		{"missing node", "  call void @f(), !dbg !99", ""},
+		{"inlined from the bpf package", "  call void @f(), !dbg !33", " at probe.go:7"},
+		{"inlined from the bpf package, through the bpf package", "  call void @f(), !dbg !36", " at probe.go:7"},
+		{"inlined from the bpf package at a missing node", "  call void @f(), !dbg !35", ""},
+		{"inlined from package main", "  call void @f(), !dbg !43", " at probe.go:5"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -167,6 +185,62 @@ func TestAtSource(t *testing.T) {
 			}
 			if got, want := sourceLoc(metaByID, tt.inst), strings.TrimPrefix(tt.want, " at "); got != want {
 				t.Errorf("sourceLoc(%q) = %q, want %q", tt.inst, got, want)
+			}
+		})
+	}
+}
+
+func TestLocSubprogram(t *testing.T) {
+	m, err := ir.Parse(strings.NewReplacer("PROG_PANIC", "  ret i32 0", "HELPER_PANIC", "  ret i32 0",
+		"HELPER_ATTRS", "#0").Replace(panicsIR) + inlinedMeta)
+	if err != nil {
+		t.Fatal(err)
+	}
+	metaByID := metadataByID(m)
+	tests := []struct {
+		name string
+		loc  int
+		want int // the subprogram's ID, or 0 for none
+	}{
+		{"subprogram scope", 11, 10},
+		{"lexical block scope", 22, 20},
+		{"lexical block of an inlined function", 33, 31},
+		{"missing scope", 99, 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			loc := metaByID[tt.loc]
+			if loc == nil {
+				loc = &ir.MetadataNode{Kind: "DILocation", Fields: map[string]string{"scope": "!98"}}
+			}
+			gotID := 0
+			if got := locSubprogram(metaByID, loc); got != nil {
+				gotID = got.ID
+			}
+			if gotID != tt.want {
+				t.Errorf("locSubprogram(!%d) = !%d, want !%d", tt.loc, gotID, tt.want)
+			}
+		})
+	}
+}
+
+func TestIsBPFPackageFunc(t *testing.T) {
+	tests := []struct {
+		name string
+		sp   *ir.MetadataNode
+		want bool
+	}{
+		{"Go name", &ir.MetadataNode{Fields: map[string]string{"name": "(*github.com/kyleseneker/tinybpf/bpf.Map[K, V]).Lookup"}}, true},
+		{"BTF identifier", &ir.MetadataNode{Fields: map[string]string{"name": "__github_com_kyleseneker_tinybpf_bpf_Map_uint32__uint64___Lookup"}}, true},
+		{"linkage name", &ir.MetadataNode{Fields: map[string]string{"name": "Lookup", "linkageName": "github.com/kyleseneker/tinybpf/bpf.MapLookupElem"}}, true},
+		{"package main", &ir.MetadataNode{Fields: map[string]string{"name": "main.bump"}}, false},
+		{"package with the bpf package's path as a prefix", &ir.MetadataNode{Fields: map[string]string{"name": "github.com/kyleseneker/tinybpf/bpfx.F"}}, false},
+		{"none", nil, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := isBPFPackageFunc(tt.sp); got != tt.want {
+				t.Errorf("isBPFPackageFunc() = %v, want %v", got, tt.want)
 			}
 		})
 	}

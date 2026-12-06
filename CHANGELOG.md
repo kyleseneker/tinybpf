@@ -34,6 +34,7 @@ All notable changes to tinybpf are documented in this file. Format follows [Keep
 - Maps declared outside package main failed to build
 - Arrays and structs of maps built, then failed to load
 - Types whose names contained `bpfMapDef` were taken for maps
+- Helpers given a copy of a map or another variable in place of a map built, then failed to load
 
 ## [0.10.0] - 2026-12-03
 

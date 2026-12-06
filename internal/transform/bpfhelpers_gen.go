@@ -216,3 +216,48 @@ var bpfHelperNames = [212]string{
 	210: "cgrp_storage_get",
 	211: "cgrp_storage_delete",
 }
+
+// bpfHelperMapArgs gives, by ID, the index of the argument that takes a map of each helper that takes one: a
+// struct bpf_map *, or a void * named map or ringbuf, in bpf.h.
+var bpfHelperMapArgs = map[int64]int{
+	1:   0, // map_lookup_elem
+	2:   0, // map_update_elem
+	3:   0, // map_delete_elem
+	12:  1, // tail_call
+	22:  0, // perf_event_read
+	25:  1, // perf_event_output
+	27:  1, // get_stackid
+	33:  1, // skb_under_cgroup
+	37:  0, // current_task_under_cgroup
+	51:  0, // redirect_map
+	52:  1, // sk_redirect_map
+	53:  1, // sock_map_update
+	55:  0, // perf_event_read_value
+	60:  1, // msg_redirect_map
+	70:  1, // sock_hash_update
+	71:  1, // msg_redirect_hash
+	72:  1, // sk_redirect_hash
+	81:  0, // get_local_storage
+	82:  1, // sk_select_reuseport
+	87:  0, // map_push_elem
+	88:  0, // map_pop_elem
+	89:  0, // map_peek_elem
+	107: 0, // sk_storage_get
+	108: 0, // sk_storage_delete
+	111: 1, // skb_output
+	121: 1, // xdp_output
+	130: 0, // ringbuf_output
+	131: 0, // ringbuf_reserve
+	134: 0, // ringbuf_query
+	145: 0, // inode_storage_get
+	146: 0, // inode_storage_delete
+	156: 0, // task_storage_get
+	157: 0, // task_storage_delete
+	164: 0, // for_each_map_elem
+	169: 1, // timer_init
+	195: 0, // map_lookup_percpu_elem
+	198: 0, // ringbuf_reserve_dynptr
+	209: 0, // user_ringbuf_drain
+	210: 0, // cgrp_storage_get
+	211: 0, // cgrp_storage_delete
+}

@@ -17,11 +17,15 @@ func finalizeModule(m *ir.Module, w io.Writer) {
 	cleanupModule(m)
 }
 
-// PostOptScrub runs the post-opt passes on m: relax atomic adds whose results
-// opt left unused, then end each panic path with a return of 0 and replace any
-// other unreachable terminator with a default return. It is exported for use by
-// package pipeline after the opt stage.
+// PostOptScrub runs the post-opt passes on m: fail for a helper given something
+// other than a map, relax atomic adds whose results opt left unused, then end
+// each panic path with a return of 0 and replace any other unreachable
+// terminator with a default return. It is exported for use by package pipeline
+// after the opt stage.
 func PostOptScrub(m *ir.Module, w io.Writer) error {
+	if err := mapArgumentsModule(m); err != nil {
+		return err
+	}
 	relaxUnusedAtomicAddsModule(m)
 	return rewriteUnreachableModule(m, w)
 }

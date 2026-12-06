@@ -136,7 +136,7 @@ A map without keys and values, such as a ring buffer, is a `bpf.MapDef`, as a C 
 var events = bpf.MapDef{Type: bpf.MapTypeRingbuf, MaxEntries: 1 << 24}
 ```
 
-Pass a `bpf.MapDef` to helpers by address: `bpf.RingbufReserve(unsafe.Pointer(&events), size, 0)`. It can also give sizes in place of types (`KeySize: 4, ValueSize: 8`), but the kernel needs a `bpf.Map`'s types for some features, such as a spin lock in the value.
+Pass a `bpf.MapDef` to helpers by address: `bpf.RingbufReserve(unsafe.Pointer(&events), size, 0)`. A helper given anything but a map variable itself, such as a copy, `m := counts`, fails the build. It can also give sizes in place of types (`KeySize: 4, ValueSize: 8`), but the kernel needs a `bpf.Map`'s types for some features, such as a spin lock in the value.
 
 - `Type` is a `bpf.MapType` constant from `enum bpf_map_type`: `bpf.MapTypeHash`, `bpf.MapTypeArray`, `bpf.MapTypePerCPUArray`, `bpf.MapTypeLRUHash`, `bpf.MapTypeRingbuf`, and so on.
 - `MapFlags` takes flags such as `bpf.FNoPrealloc`. A loader can change `MaxEntries` before loading, through the generated `Specs`.

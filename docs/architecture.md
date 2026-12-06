@@ -32,7 +32,10 @@ graph TD
 | ELF validate | `05-final.o` | output ELF, renamed into place | No | `elf-validate` |
 
 After opt, tinybpf's post-opt passes rewrite `03-optimized.ll` in place: they
-give monotonic ordering to atomic adds whose results are unused, so llc emits
+fail the build at each helper that takes a map, such as `bpf_map_lookup_elem`,
+given a local variable, such as a copy of a map, or a variable outside `.maps`,
+which the verifier rejects, now that opt has inlined a map's methods so the
+argument is the map the program names; they give monotonic ordering to atomic adds whose results are unused, so llc emits
 the non-fetching atomic add that kernels before 5.12 accept; they end each
 panic path that the `panics` pass kept with a return of 0 from its program,
 failing the build if one is left in a subprogram opt did not inline; and they
