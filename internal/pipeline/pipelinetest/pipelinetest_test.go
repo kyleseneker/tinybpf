@@ -17,7 +17,8 @@ func TestKitchenSinkIR(t *testing.T) {
 		name string
 		want string
 	}{
-		{"TinyGo's output for linux/amd64", `target triple = "x86_64-unknown-linux`},
+		// make fixtures builds it for amd64, and compat for each lane's architecture.
+		{"TinyGo's output for Linux", `-unknown-linux`},
 		{"of the kitchen-sink source", `filename: "kitchensink.go"`},
 	}
 	for _, tt := range tests {
