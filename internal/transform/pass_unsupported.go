@@ -12,7 +12,7 @@ import (
 )
 
 // unsupportedHint is the hint for the Go constructs that BPF programs cannot have.
-const unsupportedHint = "BPF programs have no Go runtime: use a bpf.MapDef map for a Go map, a fixed-size array " +
+const unsupportedHint = "BPF programs have no Go runtime: use a bpf.Map for a Go map, a fixed-size array " +
 	"for a slice that grows, and a [N]byte compared byte by byte for a string; docs/writing-go-for-ebpf.md lists " +
 	"what is supported"
 

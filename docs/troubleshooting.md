@@ -64,7 +64,7 @@ Run `tinybpf doctor`; each tool lists its resolved path and version. If a requir
 
 ```
 error: Go maps are not supported in BPF programs (probe.go:20)
-hint: BPF programs have no Go runtime: use a bpf.MapDef map for a Go map, ...
+hint: BPF programs have no Go runtime: use a bpf.Map for a Go map, ...
 ```
 
 TinyGo compiles maps, `append`, `defer`, string comparison and conversion, `print`/`println`, channels, interfaces, and a `make` or `new` of a size known only at run time to calls into the Go runtime, which a BPF program does not have. The error names the construct and its line. A use inside a library function is reported at your call to it:
@@ -73,7 +73,7 @@ TinyGo compiles maps, `append`, `defer`, string comparison and conversion, `prin
 error: strings.HasPrefix is not supported in BPF programs: it needs internal/stringslite.HasPrefix at strings.go:521 (probe.go:22)
 ```
 
-**Fix:** Use a `bpf.MapDef` map instead of a Go map, a fixed-size array instead of a slice that grows, and a `[N]byte` compared byte by byte instead of a string. See [Writing Go for eBPF](writing-go-for-ebpf.md#unsupported).
+**Fix:** Use a `bpf.Map` instead of a Go map, a fixed-size array instead of a slice that grows, and a `[N]byte` compared byte by byte instead of a string. See [Writing Go for eBPF](writing-go-for-ebpf.md#unsupported).
 
 ### Program sections
 
@@ -142,7 +142,7 @@ The input IR modules could not be linked together.
 The transform turns TinyGo's IR into BPF IR. Most of its errors are about the program and say what to change, such as an unknown helper (with a "did you mean?" suggestion), a function that can panic marked `//go:noinline`, or a kernel struct field read that cannot be relocated. An error whose hint calls it a tinybpf bug is one: please report it with the Go source.
 
 **Fix:**
-1. Check that BPF helper declarations use recognized names (see [Writing Go for eBPF](writing-go-for-ebpf.md#supported-bpf-helpers)).
+1. Check that BPF helper declarations use recognized names (see [Writing Go for eBPF](writing-go-for-ebpf.md#helpers)).
 2. For `tinybpf link`, ensure the IR was compiled with the flags `tinybpf build` uses:
    ```bash
    tinygo build -gc=none -scheduler=none -panic=trap -opt=0 -o program.ll ./bpf

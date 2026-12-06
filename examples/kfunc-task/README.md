@@ -30,7 +30,7 @@ func bpfKfuncBpfTaskRelease(task unsafe.Pointer)
 
 The transform pipeline recognises the `bpfKfunc` prefix, keeps the declaration as an extern (instead of rewriting it to a helper ID), and strips the trailing TinyGo context pointer from the call. The BPF loader (`cilium/ebpf` in this example) then resolves the extern against kernel BTF at load time.
 
-See [Writing Go for eBPF: kfuncs](../../docs/writing-go-for-ebpf.md#kfuncs-kernel-functions) for details.
+See [Writing Go for eBPF: kfuncs](../../docs/writing-go-for-ebpf.md#kfuncs) for details.
 
 ## Why these two kfuncs?
 
