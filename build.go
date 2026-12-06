@@ -69,9 +69,9 @@ func Build(ctx context.Context, req Request) (*Result, error) {
 		TempDir: artifacts.TempDir,
 	}
 
-	if info, err := codegen.ExtractELFInfo(req.Output); err == nil {
-		result.Programs = info.Programs
-		result.Maps = info.Maps
+	if obj, err := codegen.ReadObject(req.Output); err == nil {
+		result.Programs = obj.Programs
+		result.Maps = obj.Maps
 	}
 
 	return result, nil

@@ -64,6 +64,7 @@ internal/
     btf.go                 Kfunc BTF augmentation (resolves kfunc externs against kernel vmlinux BTF)
     btf_append.go          Appends the kfuncs' BTF to the object's, keeping the IDs and offsets .BTF.ext refers to
     abort_scrub.go         Post-opt passes on the optimized IR: TinyGo abort and trap paths, unused atomic adds
+    pipelinetest/          The IR fixtures built into objects, for the tests of packages that read objects
 ```
 
 ### IR processing

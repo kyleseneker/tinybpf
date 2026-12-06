@@ -1,8 +1,8 @@
 // The source of tinygo_kitchensink.ll, real TinyGo output that uses every feature of the bpf package and the shapes
 // that have broken builds: a panic path the transform keeps, a kfunc of five parameters, a program array, a map of
-// maps, a map in another package, CO-RE existence checks, a spin lock, struct_ops, and packet bounds checks. make
-// fixtures regenerates it, for linux/amd64 with a pinned TinyGo image, and the pipeline tests build it into an object
-// and check what the object holds.
+// maps, a map in another package, CO-RE existence checks, a spin lock, struct_ops, packet bounds checks, and an
+// exported function a program calls, which is no program. make fixtures regenerates it, for linux/amd64 with a pinned
+// TinyGo image, and the pipeline tests build it into an object and check what the object holds.
 
 //go:build tinygo
 
@@ -111,7 +111,7 @@ func handle_exec(ctx unsafe.Pointer) int32 {
 	e := (*event)(bpf.RingbufReserve(unsafe.Pointer(&events), uint64(unsafe.Sizeof(event{})), 0))
 	if e != nil {
 		e.Pid = uint32(task.Pid)
-		e.Weight = weights[pid%8]
+		e.Weight = double(weights[pid%8])
 		if bpf.CoreTypeExists[bpfCoreTaskStruct]() != 0 && bpfCoreFieldExists(unsafe.Pointer(&task.Tgid)) != 0 {
 			e.ParentTgid = uint32(task.RealParent.Tgid)
 			e.HasTgid = 1
@@ -122,6 +122,14 @@ func handle_exec(ctx unsafe.Pointer) int32 {
 	bpfKfuncBpfRbtreeAddImpl(nil, nil, nil, nil, 0)
 	jumps.TailCall(ctx, 0)
 	return 0
+}
+
+// double is a function the programs call, global as //export makes it and as C's functions are without static: it is
+// in .text, and is no program.
+//
+//export double
+func double(v uint32) uint32 {
+	return v * 2
 }
 
 // tail_target is the program jumps holds.

@@ -118,6 +118,8 @@ tinybpf generate [flags] <object.bpf.o>
 | `--package` | *(name of the output file's parent directory)* | Go package name for generated code |
 | `--output` | `<basename>_bpf.go` | Output file path |
 
+It reads the object with cilium/ebpf's `LoadCollectionSpec`, as the loader it generates does, so the two agree on what the object holds: a function in `.text`, such as an exported one a program calls, is no program.
+
 Generates a Go source file containing:
 
 - `Objects` struct with embedded `Programs`, `Maps`, and `Variables` sub-structs

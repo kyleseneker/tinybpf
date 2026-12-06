@@ -2,100 +2,63 @@
 package codegen
 
 import (
-	"debug/elf"
+	"errors"
 	"fmt"
 	"go/format"
+	"maps"
 	"slices"
 	"strings"
+
+	"github.com/cilium/ebpf"
 )
 
-// ELFInfo holds the programs, maps, and global variables extracted from a BPF ELF object.
-type ELFInfo struct {
+// Object holds the programs, maps, and global variables of a BPF object, as cilium/ebpf reads them for the loader.
+type Object struct {
 	Programs  []string
 	Maps      []string
 	Variables []string
 }
 
-// ExtractELFInfo reads a BPF ELF object and returns its program and map symbol names.
-func ExtractELFInfo(path string) (*ELFInfo, error) {
-	f, err := elf.Open(path)
+// ReadObject reads the BPF object at path with cilium/ebpf's LoadCollectionSpec, the reading the generated loader
+// loads it by, so the two can't disagree: a function in .text, such as an exported one a program calls, is no program.
+func ReadObject(path string) (*Object, error) {
+	spec, err := ebpf.LoadCollectionSpec(path)
 	if err != nil {
-		return nil, fmt.Errorf("open ELF %q: %w", path, err)
+		return nil, fmt.Errorf("read BPF object: %w", err)
 	}
-	defer func() { _ = f.Close() }()
-
-	syms, err := f.Symbols()
+	obj, err := objectOf(spec)
 	if err != nil {
-		return nil, fmt.Errorf("read symbols from %q: %w", path, err)
+		return nil, fmt.Errorf("%s: %w", path, err)
 	}
+	return obj, nil
+}
 
-	// Map definitions in .maps and struct_ops maps in .struct_ops.link both become cilium/ebpf maps.
-	mapSections, structOpsSections := map[int]bool{}, map[int]bool{}
-	for i, s := range f.Sections {
-		mapSections[i] = s.Name == ".maps" || s.Name == ".struct_ops.link"
-		structOpsSections[i] = s.Name == ".struct_ops.link"
+// objectOf returns the programs, maps, and variables of spec, each sorted. Its maps are those the program declares,
+// not the maps of .data, .bss, and .rodata sections that hold the variables, whose names start with a dot.
+func objectOf(spec *ebpf.CollectionSpec) (*Object, error) {
+	obj := &Object{
+		Programs:  slices.Sorted(maps.Keys(spec.Programs)),
+		Variables: slices.Sorted(maps.Keys(spec.Variables)),
 	}
-	structOps := 0
-
-	var info ELFInfo
-	for _, sym := range syms {
-		if sym.Section == elf.SHN_UNDEF || int(sym.Section) >= len(f.Sections) {
-			continue
-		}
-		sec := f.Sections[sym.Section]
-
-		if isProgramSymbol(sym, sec) {
-			info.Programs = append(info.Programs, sym.Name)
-		}
-
-		if mapSections[int(sym.Section)] && elf.ST_TYPE(sym.Info) == elf.STT_OBJECT {
-			info.Maps = append(info.Maps, sym.Name)
-			if structOpsSections[int(sym.Section)] {
-				structOps++
-			}
-		}
-
-		if isVariableSymbol(sym, sec) {
-			info.Variables = append(info.Variables, sym.Name)
+	structOps := false
+	for name, m := range spec.Maps {
+		if !strings.HasPrefix(name, ".") {
+			obj.Maps = append(obj.Maps, name)
+			structOps = structOps || m.Type == ebpf.StructOpsMap
 		}
 	}
-
-	slices.Sort(info.Programs)
-	slices.Sort(info.Maps)
-	slices.Sort(info.Variables)
-
+	slices.Sort(obj.Maps)
 	// An object of struct_ops maps alone, such as a sched_ext scheduler with the kernel's default operations, has
 	// no programs.
-	if len(info.Programs) == 0 && structOps == 0 {
-		return nil, fmt.Errorf("no BPF programs or struct_ops maps found in %q", path)
+	if len(obj.Programs) == 0 && !structOps {
+		return nil, errors.New("no BPF programs or struct_ops maps")
 	}
-
-	return &info, nil
-}
-
-// isProgramSymbol reports whether sym is a global function in an executable section.
-func isProgramSymbol(sym elf.Symbol, sec *elf.Section) bool {
-	return elf.ST_BIND(sym.Info) == elf.STB_GLOBAL && elf.ST_TYPE(sym.Info) == elf.STT_FUNC &&
-		sec.Type == elf.SHT_PROGBITS && sec.Flags&elf.SHF_EXECINSTR != 0
-}
-
-// isVariableSymbol reports whether sym is a global variable in a data section, as cilium/ebpf exposes them.
-func isVariableSymbol(sym elf.Symbol, sec *elf.Section) bool {
-	if elf.ST_BIND(sym.Info) != elf.STB_GLOBAL || elf.ST_TYPE(sym.Info) != elf.STT_OBJECT ||
-		elf.ST_VISIBILITY(sym.Other) != elf.STV_DEFAULT || strings.HasPrefix(sym.Name, ".") {
-		return false
-	}
-	for _, prefix := range []string{".data", ".bss", ".rodata"} {
-		if sec.Name == prefix || strings.HasPrefix(sec.Name, prefix+".") {
-			return true
-		}
-	}
-	return false
+	return obj, nil
 }
 
 // Generate produces formatted Go source code for loading the BPF objects.
-func Generate(pkg string, info *ELFInfo, embedPath string) ([]byte, error) {
-	if err := checkNameCollisions(info); err != nil {
+func Generate(pkg string, obj *Object, embedPath string) ([]byte, error) {
+	if err := checkNameCollisions(obj); err != nil {
 		return nil, err
 	}
 
@@ -105,14 +68,14 @@ func Generate(pkg string, info *ELFInfo, embedPath string) ([]byte, error) {
 		writeEmbed(&b, embedPath)
 	}
 	writeObjectsStruct(&b)
-	writeProgramsStruct(&b, info.Programs)
-	writeMapsStruct(&b, info.Maps)
-	writeVariablesStruct(&b, info.Variables)
-	writeSpecsStructs(&b, info)
-	writeLoadFuncs(&b, info, embedPath != "")
+	writeProgramsStruct(&b, obj.Programs)
+	writeMapsStruct(&b, obj.Maps)
+	writeVariablesStruct(&b, obj.Variables)
+	writeSpecsStructs(&b, obj)
+	writeLoadFuncs(&b, obj, embedPath != "")
 	writeObjectsClose(&b)
-	writeProgramsClose(&b, info.Programs)
-	writeMapsClose(&b, info.Maps)
+	writeProgramsClose(&b, obj.Programs)
+	writeMapsClose(&b, obj.Maps)
 
 	src, err := format.Source([]byte(b.String()))
 	if err != nil {
@@ -139,9 +102,9 @@ func ExportedName(s string) string {
 	return b.String()
 }
 
-func checkNameCollisions(info *ELFInfo) error {
+func checkNameCollisions(obj *Object) error {
 	seen := make(map[string]string)
-	for _, name := range slices.Concat(info.Programs, info.Maps, info.Variables) {
+	for _, name := range slices.Concat(obj.Programs, obj.Maps, obj.Variables) {
 		exported := ExportedName(name)
 		if prev, ok := seen[exported]; ok {
 			return fmt.Errorf("name collision: %q and %q both map to %q", prev, name, exported)
@@ -209,7 +172,7 @@ func writeVariablesStruct(b *strings.Builder, variables []string) {
 }
 
 // writeSpecsStructs emits the Specs struct and the typed program, map, and variable specs it embeds.
-func writeSpecsStructs(b *strings.Builder, info *ELFInfo) {
+func writeSpecsStructs(b *strings.Builder, obj *Object) {
 	fmt.Fprintf(b, "// Specs contains the specs of the BPF object's programs, maps, and variables, which LoadWith's\n")
 	fmt.Fprintf(b, "// configure can change before loading.\n")
 	fmt.Fprintf(b, "type Specs struct {\n")
@@ -217,9 +180,9 @@ func writeSpecsStructs(b *strings.Builder, info *ELFInfo) {
 	fmt.Fprintf(b, "\tMapSpecs\n")
 	fmt.Fprintf(b, "\tVariableSpecs\n")
 	fmt.Fprintf(b, "}\n\n")
-	writeSpecFields(b, "ProgramSpecs", "the specs of all BPF programs, such as their attach targets", "ProgramSpec", info.Programs)
-	writeSpecFields(b, "MapSpecs", "the specs of all BPF maps, such as their sizes", "MapSpec", info.Maps)
-	writeSpecFields(b, "VariableSpecs", "the global variables that can be set before loading", "VariableSpec", info.Variables)
+	writeSpecFields(b, "ProgramSpecs", "the specs of all BPF programs, such as their attach targets", "ProgramSpec", obj.Programs)
+	writeSpecFields(b, "MapSpecs", "the specs of all BPF maps, such as their sizes", "MapSpec", obj.Maps)
+	writeSpecFields(b, "VariableSpecs", "the global variables that can be set before loading", "VariableSpec", obj.Variables)
 }
 
 // writeSpecFields emits a struct with one *ebpf.<kind> field per name.
@@ -233,7 +196,7 @@ func writeSpecFields(b *strings.Builder, typeName, doc, kind string, names []str
 }
 
 // writeLoadFuncs emits Load and LoadWith, which read the object from a path or, when embedded, from _bpfBytes.
-func writeLoadFuncs(b *strings.Builder, info *ELFInfo, embedded bool) {
+func writeLoadFuncs(b *strings.Builder, obj *Object, embedded bool) {
 	param, arg, specExpr, what := "objectPath string, ", "objectPath, ", "ebpf.LoadCollectionSpec(objectPath)", "the BPF object from objectPath"
 	if embedded {
 		param, arg, specExpr, what = "", "", "ebpf.LoadCollectionSpecFromReader(bytes.NewReader(_bpfBytes))", "the embedded BPF object"
@@ -267,7 +230,7 @@ func writeLoadFuncs(b *strings.Builder, info *ELFInfo, embedded bool) {
 	fmt.Fprintf(b, "\t\t\treturn nil, fmt.Errorf(\"configure specs: %%w\", err)\n")
 	fmt.Fprintf(b, "\t\t}\n")
 	fmt.Fprintf(b, "\t\tfor name, prog := range map[string]*ebpf.ProgramSpec{\n")
-	for _, name := range info.Programs {
+	for _, name := range obj.Programs {
 		fmt.Fprintf(b, "\t\t\t%q: specs.%s,\n", name, ExportedName(name))
 	}
 	fmt.Fprintf(b, "\t\t} {\n")
@@ -286,17 +249,17 @@ func writeLoadFuncs(b *strings.Builder, info *ELFInfo, embedded bool) {
 	fmt.Fprintf(b, "\tdefer coll.Close()\n")
 	fmt.Fprintf(b, "\treturn &Objects{\n")
 	fmt.Fprintf(b, "\t\tPrograms: Programs{\n")
-	for _, name := range info.Programs {
+	for _, name := range obj.Programs {
 		fmt.Fprintf(b, "\t\t\t%s: coll.DetachProgram(%q),\n", ExportedName(name), name)
 	}
 	fmt.Fprintf(b, "\t\t},\n")
 	fmt.Fprintf(b, "\t\tMaps: Maps{\n")
-	for _, name := range info.Maps {
+	for _, name := range obj.Maps {
 		fmt.Fprintf(b, "\t\t\t%s: coll.DetachMap(%q),\n", ExportedName(name), name)
 	}
 	fmt.Fprintf(b, "\t\t},\n")
 	fmt.Fprintf(b, "\t\tVariables: Variables{\n")
-	for _, name := range info.Variables {
+	for _, name := range obj.Variables {
 		fmt.Fprintf(b, "\t\t\t%s: coll.Variables[%q],\n", ExportedName(name), name)
 	}
 	fmt.Fprintf(b, "\t\t},\n")

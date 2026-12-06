@@ -103,10 +103,10 @@ type Result struct {
 	// TempDir was specified.
 	TempDir string
 
-	// Programs lists the BPF program symbol names found in the output ELF.
+	// Programs lists the programs of the output object, as cilium/ebpf loads them.
 	Programs []string
 
-	// Maps lists the BPF map symbol names found in the output ELF.
+	// Maps lists the maps the output object declares, as cilium/ebpf loads them.
 	Maps []string
 }
 

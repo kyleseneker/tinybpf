@@ -3,6 +3,7 @@ package tinybpf_test
 import (
 	"context"
 	"fmt"
+	"io"
 	"maps"
 	"os"
 	"path/filepath"
@@ -15,8 +16,49 @@ import (
 
 	"github.com/kyleseneker/tinybpf"
 	"github.com/kyleseneker/tinybpf/config"
+	"github.com/kyleseneker/tinybpf/internal/pipeline/pipelinetest"
 	"github.com/kyleseneker/tinybpf/internal/testutil"
 )
+
+func TestBuild(t *testing.T) {
+	tests := []struct {
+		name         string
+		req          func(t *testing.T) tinybpf.Request
+		wantPrograms []string
+		wantMaps     []string
+	}{
+		{
+			name: "programs and maps as cilium/ebpf loads them, without the exported function in .text",
+			req: func(t *testing.T) tinybpf.Request {
+				t.Helper()
+				return tinybpf.Request{
+					Inputs:   []string{pipelinetest.KitchenSinkIR(t)},
+					Programs: slices.Sorted(maps.Keys(pipelinetest.KitchenSinkSections)),
+					Sections: pipelinetest.KitchenSinkSections,
+				}
+			},
+			wantPrograms: []string{"countRunning", "handle_exec", "kprobe_open", "tail_target", "xdp_count"},
+			wantMaps:     []string{"Hits", "counters", "events", "jumps", "perCPU", "sched", "stats"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			req := tt.req(t)
+			req.Output = filepath.Join(t.TempDir(), "prog.bpf.o")
+			req.Stdout, req.Stderr = io.Discard, io.Discard
+			result, err := tinybpf.Build(context.Background(), req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !slices.Equal(result.Programs, tt.wantPrograms) {
+				t.Errorf("Programs = %v, want %v", result.Programs, tt.wantPrograms)
+			}
+			if !slices.Equal(result.Maps, tt.wantMaps) {
+				t.Errorf("Maps = %v, want %v", result.Maps, tt.wantMaps)
+			}
+		})
+	}
+}
 
 func TestBuildValidation(t *testing.T) {
 	ctx := context.Background()

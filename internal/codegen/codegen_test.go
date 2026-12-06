@@ -1,11 +1,15 @@
 package codegen
 
 import (
-	"encoding/binary"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/cilium/ebpf"
+
+	"github.com/kyleseneker/tinybpf/internal/pipeline/pipelinetest"
 )
 
 func TestExportedName(t *testing.T) {
@@ -41,7 +45,7 @@ func TestGenerate(t *testing.T) {
 	tests := []struct {
 		name      string
 		pkg       string
-		info      *ELFInfo
+		obj       *Object
 		embedPath string
 		contains  []string
 		absent    []string
@@ -50,7 +54,7 @@ func TestGenerate(t *testing.T) {
 		{
 			name: "specs and LoadWith (file path mode)",
 			pkg:  "loader",
-			info: &ELFInfo{
+			obj: &Object{
 				Programs:  []string{"execve_enter"},
 				Maps:      []string{"events"},
 				Variables: []string{"maxArgs", "targUID"},
@@ -80,7 +84,7 @@ func TestGenerate(t *testing.T) {
 		{
 			name: "specs and LoadWith in embed mode",
 			pkg:  "loader",
-			info: &ELFInfo{
+			obj: &Object{
 				Programs:  []string{"execve_enter"},
 				Variables: []string{"targUID"},
 			},
@@ -98,7 +102,7 @@ func TestGenerate(t *testing.T) {
 		{
 			name: "objects without variables still get specs and LoadWith",
 			pkg:  "loader",
-			info: &ELFInfo{Programs: []string{"do_unlinkat"}},
+			obj:  &Object{Programs: []string{"do_unlinkat"}},
 			contains: []string{
 				`DoUnlinkat *ebpf.ProgramSpec ` + "`" + `ebpf:"do_unlinkat"` + "`",
 				"type VariableSpecs struct {\n}",
@@ -109,7 +113,7 @@ func TestGenerate(t *testing.T) {
 		{
 			name: "name collision between program and variable",
 			pkg:  "test",
-			info: &ELFInfo{
+			obj: &Object{
 				Programs:  []string{"a_b"},
 				Variables: []string{"a_b"},
 			},
@@ -118,7 +122,7 @@ func TestGenerate(t *testing.T) {
 		{
 			name: "two programs and two maps (file path mode)",
 			pkg:  "loader",
-			info: &ELFInfo{
+			obj: &Object{
 				Programs: []string{"kprobe_openat", "xdp_filter"},
 				Maps:     []string{"blocklist", "events"},
 			},
@@ -150,7 +154,7 @@ func TestGenerate(t *testing.T) {
 		{
 			name: "single program no maps",
 			pkg:  "main",
-			info: &ELFInfo{
+			obj: &Object{
 				Programs: []string{"handler"},
 			},
 			contains: []string{
@@ -162,7 +166,7 @@ func TestGenerate(t *testing.T) {
 		{
 			name: "single program single map",
 			pkg:  "loader",
-			info: &ELFInfo{
+			obj: &Object{
 				Programs: []string{"trace_openat2"},
 				Maps:     []string{"events"},
 			},
@@ -177,7 +181,7 @@ func TestGenerate(t *testing.T) {
 			name:      "embed mode",
 			pkg:       "loader",
 			embedPath: "build/probe.bpf.o",
-			info: &ELFInfo{
+			obj: &Object{
 				Programs: []string{"handler"},
 				Maps:     []string{"events"},
 			},
@@ -196,7 +200,7 @@ func TestGenerate(t *testing.T) {
 		{
 			name: "name collision between program and map",
 			pkg:  "test",
-			info: &ELFInfo{
+			obj: &Object{
 				Programs: []string{"a_b"},
 				Maps:     []string{"a_b"},
 			},
@@ -205,7 +209,7 @@ func TestGenerate(t *testing.T) {
 		{
 			name: "name collision between programs",
 			pkg:  "test",
-			info: &ELFInfo{
+			obj: &Object{
 				Programs: []string{"a_b", "a_b"},
 			},
 			wantErr: "name collision",
@@ -213,7 +217,7 @@ func TestGenerate(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			src, err := Generate(tt.pkg, tt.info, tt.embedPath)
+			src, err := Generate(tt.pkg, tt.obj, tt.embedPath)
 			if tt.wantErr != "" {
 				if err == nil {
 					t.Fatal("expected error")
@@ -241,266 +245,112 @@ func TestGenerate(t *testing.T) {
 	}
 }
 
-// testBPFELF builds a minimal valid BPF ELF with the given program and map symbols.
-func testBPFELF(t *testing.T, progNames, mapNames []string) string {
-	t.Helper()
-	return testBPFELFWithStructOps(t, progNames, mapNames, nil)
-}
-
-// testBPFELFWithStructOps writes a BPF ELF with program symbols in .text, map symbols in .maps, and struct_ops map
-// symbols in .struct_ops.link.
-func testBPFELFWithStructOps(t *testing.T, progNames, mapNames, structOpsNames []string) string {
-	t.Helper()
-
-	// String table: null + ".text" + ".maps" + ".symtab" + ".strtab" + ".shstrtab" + ".struct_ops.link"
-	shstrtab := "\x00.text\x00.maps\x00.symtab\x00.strtab\x00.shstrtab\x00.struct_ops.link\x00"
-	for len(shstrtab)%8 != 0 {
-		shstrtab += "\x00"
-	}
-
-	// Symbol string table
-	symstrtab := "\x00"
-	symNameOffsets := make(map[string]int)
-	for _, name := range progNames {
-		symNameOffsets[name] = len(symstrtab)
-		symstrtab += name + "\x00"
-	}
-	for _, name := range mapNames {
-		symNameOffsets[name] = len(symstrtab)
-		symstrtab += name + "\x00"
-	}
-	for _, name := range structOpsNames {
-		symNameOffsets[name] = len(symstrtab)
-		symstrtab += name + "\x00"
-	}
-	for len(symstrtab)%8 != 0 {
-		symstrtab += "\x00"
-	}
-
-	code := []byte{0x95, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00} // BPF exit
-	mapData := make([]byte, 8)                                     // dummy map data
-
-	// Layout: header(64) | code | mapData | symstrtab | symtab | shstrtab | sections
-	off := uint64(64)
-	codeOff := off
-	off += uint64(len(code))
-	mapDataOff := off
-	off += uint64(len(mapData))
-	symstrtabOff := off
-	off += uint64(len(symstrtab))
-	symtabOff := off
-
-	// Build symbol table: null sym + prog syms + map syms
-	nullSym := make([]byte, 24)
-	var syms []byte
-	syms = append(syms, nullSym...)
-
-	textSectionIdx := uint16(1) // .text is section 1
-	mapsSectionIdx := uint16(2) // .maps is section 2
-
-	for _, name := range progNames {
-		sym := make([]byte, 24)
-		binary.LittleEndian.PutUint32(sym[0:4], uint32(symNameOffsets[name]))
-		sym[4] = 0x12 // STT_FUNC | STB_GLOBAL
-		binary.LittleEndian.PutUint16(sym[6:8], textSectionIdx)
-		syms = append(syms, sym...)
-	}
-	for _, name := range mapNames {
-		sym := make([]byte, 24)
-		binary.LittleEndian.PutUint32(sym[0:4], uint32(symNameOffsets[name]))
-		sym[4] = 0x11 // STT_OBJECT | STB_GLOBAL
-		binary.LittleEndian.PutUint16(sym[6:8], mapsSectionIdx)
-		syms = append(syms, sym...)
-	}
-	structOpsSectionIdx := uint16(6) // .struct_ops.link is section 6
-	for _, name := range structOpsNames {
-		sym := make([]byte, 24)
-		binary.LittleEndian.PutUint32(sym[0:4], uint32(symNameOffsets[name]))
-		sym[4] = 0x11 // STT_OBJECT | STB_GLOBAL
-		binary.LittleEndian.PutUint16(sym[6:8], structOpsSectionIdx)
-		syms = append(syms, sym...)
-	}
-
-	off += uint64(len(syms))
-	shstrtabOff2 := off
-	off += uint64(len(shstrtab))
-	shOff := off
-
-	numSyms := 1 + len(progNames) + len(mapNames) + len(structOpsNames)
-	strtabIdx := uint32(3) // .strtab is section 3
-
-	makeSH := func(nameOff int, shType uint32, flags uint64, shOffset, size uint64, link, info uint32, entsize uint64) []byte {
-		sh := make([]byte, 64)
-		binary.LittleEndian.PutUint32(sh[0:4], uint32(nameOff))
-		binary.LittleEndian.PutUint32(sh[4:8], shType)
-		binary.LittleEndian.PutUint64(sh[8:16], flags)
-		binary.LittleEndian.PutUint64(sh[24:32], shOffset)
-		binary.LittleEndian.PutUint64(sh[32:40], size)
-		binary.LittleEndian.PutUint32(sh[40:44], link)
-		binary.LittleEndian.PutUint32(sh[44:48], info)
-		binary.LittleEndian.PutUint64(sh[48:56], 8)
-		binary.LittleEndian.PutUint64(sh[56:64], entsize)
-		return sh
-	}
-
-	// Section name offsets in shstrtab
-	textNameOff := 1       // ".text"
-	mapsNameOff := 7       // ".maps"
-	symtabNameOff := 13    // ".symtab"
-	strtabNameOff := 21    // ".strtab"
-	shstrtabNameOff := 29  // ".shstrtab"
-	structOpsNameOff := 39 // ".struct_ops.link"
-
-	var sections []byte
-	sections = append(sections, makeSH(0, 0, 0, 0, 0, 0, 0, 0)...)                                                      // 0: null
-	sections = append(sections, makeSH(textNameOff, 1, 6, codeOff, uint64(len(code)), 0, 0, 0)...)                      // 1: .text (PROGBITS | EXECINSTR)
-	sections = append(sections, makeSH(mapsNameOff, 1, 2, mapDataOff, uint64(len(mapData)), 0, 0, 0)...)                // 2: .maps (PROGBITS | ALLOC)
-	sections = append(sections, makeSH(strtabNameOff, 3, 0, symstrtabOff, uint64(len(symstrtab)), 0, 0, 0)...)          // 3: .strtab
-	sections = append(sections, makeSH(symtabNameOff, 2, 0, symtabOff, uint64(len(syms)), strtabIdx, uint32(1), 24)...) // 4: .symtab
-	sections = append(sections, makeSH(shstrtabNameOff, 3, 0, shstrtabOff2, uint64(len(shstrtab)), 0, 0, 0)...)         // 5: .shstrtab
-	sections = append(sections, makeSH(structOpsNameOff, 1, 3, mapDataOff, uint64(len(mapData)), 0, 0, 0)...)           // 6: .struct_ops.link (PROGBITS | WRITE | ALLOC)
-
-	_ = numSyms
-
-	hdr := make([]byte, 64)
-	copy(hdr[0:4], []byte{0x7f, 'E', 'L', 'F'})
-	hdr[4] = 2                                      // ELFCLASS64
-	hdr[5] = 1                                      // ELFDATA2LSB
-	hdr[6] = 1                                      // EV_CURRENT
-	binary.LittleEndian.PutUint16(hdr[16:18], 1)    // ET_REL
-	binary.LittleEndian.PutUint16(hdr[18:20], 0xF7) // EM_BPF
-	binary.LittleEndian.PutUint32(hdr[20:24], 1)    // EV_CURRENT
-	binary.LittleEndian.PutUint16(hdr[52:54], 64)   // e_ehsize
-	binary.LittleEndian.PutUint16(hdr[58:60], 64)   // e_shentsize
-	binary.LittleEndian.PutUint64(hdr[40:48], shOff)
-	binary.LittleEndian.PutUint16(hdr[60:62], 7) // e_shnum
-	binary.LittleEndian.PutUint16(hdr[62:64], 5) // e_shstrndx
-
-	var out []byte
-	out = append(out, hdr...)
-	out = append(out, code...)
-	out = append(out, mapData...)
-	out = append(out, []byte(symstrtab)...)
-	out = append(out, syms...)
-	out = append(out, []byte(shstrtab)...)
-	out = append(out, sections...)
-
-	p := filepath.Join(t.TempDir(), "test.bpf.o")
-	if err := os.WriteFile(p, out, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	return p
-}
-
-func TestExtractELFInfo(t *testing.T) {
+func TestReadObject(t *testing.T) {
 	tests := []struct {
-		name      string
-		setup     func(t *testing.T) string
-		wantProgs []string
-		wantMaps  []string
-		wantErr   string
+		name    string
+		path    func(t *testing.T) string
+		want    *Object
+		wantErr string
 	}{
 		{
-			name: "single program and map",
-			setup: func(t *testing.T) string {
-				t.Helper()
-				return testBPFELF(t, []string{"xdp_filter"}, []string{"blocklist"})
+			name: "every feature of the bpf package, with an exported function in .text that is no program",
+			path: pipelinetest.KitchenSink,
+			want: &Object{
+				Programs:  []string{"countRunning", "handle_exec", "kprobe_open", "tail_target", "xdp_count"},
+				Maps:      []string{"Hits", "counters", "events", "jumps", "perCPU", "sched", "stats"},
+				Variables: []string{"lastPid", "threshold", "weights"},
 			},
-			wantProgs: []string{"xdp_filter"},
-			wantMaps:  []string{"blocklist"},
 		},
 		{
-			name: "multiple programs and maps",
-			setup: func(t *testing.T) string {
-				t.Helper()
-				return testBPFELF(t, []string{"prog_b", "prog_a"}, []string{"map_y", "map_x"})
-			},
-			wantProgs: []string{"prog_a", "prog_b"},
-			wantMaps:  []string{"map_x", "map_y"},
-		},
-		{
-			name: "no maps",
-			setup: func(t *testing.T) string {
-				t.Helper()
-				return testBPFELF(t, []string{"handler"}, nil)
-			},
-			wantProgs: []string{"handler"},
-		},
-		{
-			name: "no programs",
-			setup: func(t *testing.T) string {
-				t.Helper()
-				return testBPFELF(t, nil, []string{"my_map"})
-			},
-			wantErr: "no BPF programs or struct_ops maps found",
-		},
-		{
-			name: "struct_ops maps without programs",
-			setup: func(t *testing.T) string {
-				t.Helper()
-				return testBPFELFWithStructOps(t, nil, nil, []string{"minimalSched"})
-			},
-			wantMaps: []string{"minimalSched"},
-		},
-		{
-			name: "struct_ops maps with programs and maps",
-			setup: func(t *testing.T) string {
-				t.Helper()
-				return testBPFELFWithStructOps(t, []string{"enqueue"}, []string{"queue"}, []string{"ops"})
-			},
-			wantProgs: []string{"enqueue"},
-			wantMaps:  []string{"ops", "queue"},
-		},
-		{
-			name: "non-existent file",
-			setup: func(t *testing.T) string {
+			name: "no such file",
+			path: func(t *testing.T) string {
 				t.Helper()
 				return filepath.Join(t.TempDir(), "does-not-exist.o")
 			},
-			wantErr: "open ELF",
+			wantErr: "read BPF object",
 		},
 		{
 			name: "not an ELF",
-			setup: func(t *testing.T) string {
+			path: func(t *testing.T) string {
 				t.Helper()
 				p := filepath.Join(t.TempDir(), "bad.o")
-				os.WriteFile(p, []byte("not an elf"), 0o600)
+				if err := os.WriteFile(p, []byte("not an elf"), 0o600); err != nil {
+					t.Fatal(err)
+				}
 				return p
 			},
-			wantErr: "open ELF",
+			wantErr: "read BPF object",
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			path := tt.setup(t)
-			info, err := ExtractELFInfo(path)
+			got, err := ReadObject(tt.path(t))
 			if tt.wantErr != "" {
-				if err == nil {
-					t.Fatal("expected error")
-				}
-				if !strings.Contains(err.Error(), tt.wantErr) {
-					t.Fatalf("expected %q in error, got: %v", tt.wantErr, err)
+				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+					t.Fatalf("ReadObject() error = %v, want %q", err, tt.wantErr)
 				}
 				return
 			}
 			if err != nil {
-				t.Fatalf("ExtractELFInfo failed: %v", err)
+				t.Fatal(err)
 			}
-			if len(info.Programs) != len(tt.wantProgs) {
-				t.Fatalf("programs: got %v, want %v", info.Programs, tt.wantProgs)
+			if !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("ReadObject() = %+v, want %+v", got, tt.want)
 			}
-			for i, name := range tt.wantProgs {
-				if info.Programs[i] != name {
-					t.Errorf("programs[%d]: got %q, want %q", i, info.Programs[i], name)
+		})
+	}
+}
+
+func TestObjectOf(t *testing.T) {
+	tests := []struct {
+		name    string
+		spec    *ebpf.CollectionSpec
+		want    *Object
+		wantErr string
+	}{
+		{
+			name: "programs, maps, and variables, sorted, without the maps of data sections",
+			spec: &ebpf.CollectionSpec{
+				Programs:  map[string]*ebpf.ProgramSpec{"xdp_filter": {}, "kprobe_openat": {}},
+				Maps:      map[string]*ebpf.MapSpec{"events": {}, "blocklist": {}, ".bss": {}, ".rodata": {}},
+				Variables: map[string]*ebpf.VariableSpec{"targUID": {}, "maxArgs": {}},
+			},
+			want: &Object{
+				Programs:  []string{"kprobe_openat", "xdp_filter"},
+				Maps:      []string{"blocklist", "events"},
+				Variables: []string{"maxArgs", "targUID"},
+			},
+		},
+		{
+			name: "struct_ops maps without programs",
+			spec: &ebpf.CollectionSpec{Maps: map[string]*ebpf.MapSpec{"minimalSched": {Type: ebpf.StructOpsMap}}},
+			want: &Object{Maps: []string{"minimalSched"}},
+		},
+		{
+			name:    "maps without programs",
+			spec:    &ebpf.CollectionSpec{Maps: map[string]*ebpf.MapSpec{"counts": {Type: ebpf.Hash}}},
+			wantErr: "no BPF programs or struct_ops maps",
+		},
+		{
+			name:    "empty",
+			spec:    &ebpf.CollectionSpec{},
+			wantErr: "no BPF programs or struct_ops maps",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := objectOf(tt.spec)
+			if tt.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+					t.Fatalf("objectOf() error = %v, want %q", err, tt.wantErr)
 				}
+				return
 			}
-			if len(info.Maps) != len(tt.wantMaps) {
-				t.Fatalf("maps: got %v, want %v", info.Maps, tt.wantMaps)
+			if err != nil {
+				t.Fatal(err)
 			}
-			for i, name := range tt.wantMaps {
-				if info.Maps[i] != name {
-					t.Errorf("maps[%d]: got %q, want %q", i, info.Maps[i], name)
-				}
+			if !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("objectOf() = %+v, want %+v", got, tt.want)
 			}
 		})
 	}

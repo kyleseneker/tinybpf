@@ -31,6 +31,7 @@ func TestRunE2E(t *testing.T) {
 	tests := []struct {
 		name      string
 		fixture   string
+		programs  []string
 		sections  map[string]string
 		wantErr   bool
 		wantStage diag.Stage
@@ -41,6 +42,8 @@ func TestRunE2E(t *testing.T) {
 		{
 			name:    "every feature of the bpf package",
 			fixture: "tinygo_kitchensink.ll",
+			// double is exported, as a program's function, but is no program.
+			programs: []string{"handle_exec", "tail_target", "kprobe_open", "xdp_count"},
 			sections: map[string]string{
 				"handle_exec": "tracepoint/sched/sched_process_exec",
 				"tail_target": "tracepoint/sched/sched_process_exec",
@@ -79,7 +82,8 @@ func TestRunE2E(t *testing.T) {
 			}
 			output := filepath.Join(t.TempDir(), "prog.o")
 			artifacts, err := Run(context.Background(), Config{
-				Inputs: []string{input}, Output: output, Sections: tt.sections, Timeout: 30 * time.Second,
+				Inputs: []string{input}, Output: output, Programs: tt.programs, Sections: tt.sections,
+				Timeout: 30 * time.Second,
 			})
 			if tt.wantErr {
 				if err == nil {

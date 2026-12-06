@@ -1,98 +1,13 @@
 package cli
 
 import (
-	"encoding/binary"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/kyleseneker/tinybpf/internal/pipeline/pipelinetest"
 )
-
-// bpfELFWithProgram builds a minimal BPF ELF with one program symbol properly
-// bound to an executable section, suitable for codegen extraction.
-func bpfELFWithProgram(t *testing.T) string {
-	t.Helper()
-
-	shstrtab := "\x00.text\x00.symtab\x00.strtab\x00.shstrtab\x00"
-	for len(shstrtab)%8 != 0 {
-		shstrtab += "\x00"
-	}
-
-	symstrtab := "\x00test_prog\x00"
-	for len(symstrtab)%8 != 0 {
-		symstrtab += "\x00"
-	}
-
-	code := []byte{0x95, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00}
-
-	off := uint64(64)
-	codeOff := off
-	off += uint64(len(code))
-	symstrtabOff := off
-	off += uint64(len(symstrtab))
-	symtabOff := off
-
-	nullSym := make([]byte, 24)
-	progSym := make([]byte, 24)
-	binary.LittleEndian.PutUint32(progSym[0:4], 1)
-	progSym[4] = 0x12                              // STT_FUNC | STB_GLOBAL
-	binary.LittleEndian.PutUint16(progSym[6:8], 1) // st_shndx = 1 (.text)
-
-	off += uint64(len(nullSym) + len(progSym))
-	shstrtabOff := off
-	off += uint64(len(shstrtab))
-	shOff := off
-
-	makeSH := func(nameOff int, shType uint32, flags uint64, shOffset, size uint64, link, info uint32, entsize uint64) []byte {
-		sh := make([]byte, 64)
-		binary.LittleEndian.PutUint32(sh[0:4], uint32(nameOff))
-		binary.LittleEndian.PutUint32(sh[4:8], shType)
-		binary.LittleEndian.PutUint64(sh[8:16], flags)
-		binary.LittleEndian.PutUint64(sh[24:32], shOffset)
-		binary.LittleEndian.PutUint64(sh[32:40], size)
-		binary.LittleEndian.PutUint32(sh[40:44], link)
-		binary.LittleEndian.PutUint32(sh[44:48], info)
-		binary.LittleEndian.PutUint64(sh[48:56], 8)
-		binary.LittleEndian.PutUint64(sh[56:64], entsize)
-		return sh
-	}
-
-	var sections []byte
-	sections = append(sections, makeSH(0, 0, 0, 0, 0, 0, 0, 0)...)
-	sections = append(sections, makeSH(1, 1, 6, codeOff, uint64(len(code)), 0, 0, 0)...)
-	sections = append(sections, makeSH(7, 3, 0, symstrtabOff, uint64(len(symstrtab)), 0, 0, 0)...)
-	sections = append(sections, makeSH(15, 2, 0, symtabOff, uint64(len(nullSym)+len(progSym)), 2, 1, 24)...)
-	sections = append(sections, makeSH(23, 3, 0, shstrtabOff, uint64(len(shstrtab)), 0, 0, 0)...)
-
-	hdr := make([]byte, 64)
-	copy(hdr[0:4], []byte{0x7f, 'E', 'L', 'F'})
-	hdr[4] = 2
-	hdr[5] = 1
-	hdr[6] = 1
-	binary.LittleEndian.PutUint16(hdr[16:18], 1)
-	binary.LittleEndian.PutUint16(hdr[18:20], 0xF7)
-	binary.LittleEndian.PutUint32(hdr[20:24], 1)
-	binary.LittleEndian.PutUint16(hdr[52:54], 64)
-	binary.LittleEndian.PutUint16(hdr[58:60], 64)
-	binary.LittleEndian.PutUint64(hdr[40:48], shOff)
-	binary.LittleEndian.PutUint16(hdr[60:62], 5)
-	binary.LittleEndian.PutUint16(hdr[62:64], 4)
-
-	var out []byte
-	out = append(out, hdr...)
-	out = append(out, code...)
-	out = append(out, []byte(symstrtab)...)
-	out = append(out, nullSym...)
-	out = append(out, progSym...)
-	out = append(out, []byte(shstrtab)...)
-	out = append(out, sections...)
-
-	p := filepath.Join(t.TempDir(), "test.bpf.o")
-	if err := os.WriteFile(p, out, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	return p
-}
 
 func TestRunGenerate(t *testing.T) {
 	tests := []struct {
@@ -130,7 +45,7 @@ func TestRunGenerate(t *testing.T) {
 				return []string{"generate", "/no/such/file.bpf.o"}
 			},
 			wantCode: 1,
-			wantErr:  "open ELF",
+			wantErr:  "read BPF object",
 		},
 		{
 			name: "not an ELF",
@@ -141,13 +56,13 @@ func TestRunGenerate(t *testing.T) {
 				return []string{"generate", p}
 			},
 			wantCode: 1,
-			wantErr:  "open ELF",
+			wantErr:  "read BPF object",
 		},
 		{
 			name: "valid BPF ELF generates output",
 			setup: func(t *testing.T) []string {
 				t.Helper()
-				elfPath := bpfELFWithProgram(t)
+				elfPath := pipelinetest.KitchenSink(t)
 				outDir := t.TempDir()
 				outPath := filepath.Join(outDir, "test_bpf.go")
 				return []string{"generate", "--output", outPath, "--package", "testpkg", elfPath}
@@ -159,13 +74,13 @@ func TestRunGenerate(t *testing.T) {
 			name: "default output name from object path",
 			setup: func(t *testing.T) []string {
 				t.Helper()
-				elfPath := bpfELFWithProgram(t)
+				elfPath := pipelinetest.KitchenSink(t)
 				outDir := t.TempDir()
 				outPath := filepath.Join(outDir, "probe_bpf.go")
 				return []string{"generate", "--package", "loader", "--output", outPath, elfPath}
 			},
 			wantCode: 0,
-			wantOut:  "1 programs",
+			wantOut:  "5 programs, 7 maps, 3 variables",
 		},
 	}
 	for _, tt := range tests {
@@ -207,7 +122,7 @@ func TestRunGenerateOutputContent(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			elfPath := bpfELFWithProgram(t)
+			elfPath := pipelinetest.KitchenSink(t)
 			outDir := t.TempDir()
 			outPath := filepath.Join(outDir, "objects_bpf.go")
 

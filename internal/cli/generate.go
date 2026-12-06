@@ -45,13 +45,13 @@ func runGenerate(_ context.Context, args []string, stdout, stderr io.Writer) int
 		pkg = filepath.Base(filepath.Dir(absOutput))
 	}
 
-	info, err := codegen.ExtractELFInfo(objectPath)
+	obj, err := codegen.ReadObject(objectPath)
 	if err != nil {
 		return cliErrorf(stderr, "%v", err)
 	}
 
 	embedPath := computeEmbedPath(objectPath, output)
-	src, err := codegen.Generate(pkg, info, embedPath)
+	src, err := codegen.Generate(pkg, obj, embedPath)
 	if err != nil {
 		return cliErrorf(stderr, "%v", err)
 	}
@@ -61,7 +61,7 @@ func runGenerate(_ context.Context, args []string, stdout, stderr io.Writer) int
 	}
 
 	fmt.Fprintf(stdout, "wrote %s (%d programs, %d maps, %d variables)\n",
-		output, len(info.Programs), len(info.Maps), len(info.Variables))
+		output, len(obj.Programs), len(obj.Maps), len(obj.Variables))
 	return 0
 }
 
