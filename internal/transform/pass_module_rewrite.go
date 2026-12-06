@@ -37,17 +37,44 @@ func moduleRewriteModule(m *ir.Module) error {
 	return nil
 }
 
-// retargetModule sets the module's data layout and triple to BPF's. It fails when the module was built for a target
-// that is not 64-bit little-endian, as BPF is, since its ints, pointers, and struct layouts then differ from the
-// kernel's.
+// retargetModule sets the module's data layout and triple to BPF's, and records the architecture it was built for, as
+// recordArch does. It fails when the module was built for a target that is not 64-bit little-endian, as BPF is, since
+// its ints, pointers, and struct layouts then differ from the kernel's.
 func retargetModule(m *ir.Module) error {
 	if err := checkDataLayout(m.DataLayout); err != nil {
 		return diag.WrapErrors(diag.StageTransform, "module-rewrite", []error{err},
 			"tinybpf build compiles for amd64 or arm64 (--arch); compile IR from elsewhere for one of them")
 	}
+	recordArch(m)
 	m.DataLayout = bpfDatalayoutValue
 	m.Triple = bpfTripleValue
 	return nil
+}
+
+// tripleArches maps the architecture of a target triple to its GOARCH, for those tinybpf builds objects for.
+var tripleArches = map[string]string{"x86_64": "amd64", "aarch64": "arm64", "arm64": "arm64"}
+
+// recordArch records the GOARCH of the module's triple, the architecture of the kernels the object is for, in the
+// object's .comment section, as "tinybpf arch=amd64", where a compiler names itself. The layout of bpf.PtRegs and the
+// syscall package's constants follow it, so a loader that embeds the object builds only for it. A module of another
+// triple, or of BPF's, records none.
+func recordArch(m *ir.Module) {
+	arch, ok := tripleArches[strings.SplitN(m.Triple, "-", 2)[0]]
+	if !ok {
+		return
+	}
+	at := 0
+	for i, e := range m.Entries {
+		if e.Kind == ir.TopTriple {
+			at = i + 1
+			break
+		}
+	}
+	asm := []ir.TopLevelEntry{
+		{Kind: ir.TopModuleAsm, Raw: `module asm ".section .comment,\22MS\22,@progbits,1"`},
+		{Kind: ir.TopModuleAsm, Raw: `module asm ".asciz \22tinybpf arch=` + arch + `\22"`},
+	}
+	m.Entries = append(m.Entries[:at], append(asm, m.Entries[at:]...)...)
 }
 
 // checkDataLayout returns an error unless layout, a module's data layout, is little-endian with 64-bit pointers in

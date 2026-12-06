@@ -3,12 +3,14 @@ package codegen
 
 import (
 	"bytes"
+	"debug/elf"
 	_ "embed"
 	"errors"
 	"fmt"
 	"go/format"
 	"go/token"
 	"maps"
+	"regexp"
 	"slices"
 	"strings"
 	"text/template"
@@ -27,6 +29,9 @@ type Object struct {
 	// Types are the types the loader declares in Go, as bpf2go does: the structs, unions, and enums of the maps' keys
 	// and values and of the variables, and the types ReadObject is asked for, sorted by name.
 	Types []btf.Type
+	// Arch is the architecture of the kernels the object is for, such as "amd64", as tinybpf build records it, or empty
+	// if the object records none.
+	Arch string
 }
 
 // ReadObject reads the BPF object at path with cilium/ebpf's LoadCollectionSpec, the reading the generated loader
@@ -41,6 +46,9 @@ func ReadObject(path string, types []string) (*Object, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
+	if obj.Arch, err = objectArch(path); err != nil {
+		return nil, fmt.Errorf("read BPF object: %w", err)
+	}
 	for _, name := range types {
 		typ, err := spec.Types.AnyTypeByName(name)
 		if err != nil {
@@ -53,6 +61,42 @@ func ReadObject(path string, types []string) (*Object, error) {
 	}
 	slices.SortFunc(obj.Types, func(a, b btf.Type) int { return strings.Compare(a.TypeName(), b.TypeName()) })
 	return obj, nil
+}
+
+// archPrefix starts the string of an object's .comment section in which tinybpf build records the architecture of the
+// kernels the object is for, as "tinybpf arch=amd64".
+const archPrefix = "tinybpf arch="
+
+// reGOARCH matches a GOARCH, as a build constraint names it.
+var reGOARCH = regexp.MustCompile(`^[a-z][a-z0-9]*$`)
+
+// objectArch returns the architecture that the object at path records in its .comment section, or "" if it records
+// none, as an object from another compiler or an older tinybpf does.
+func objectArch(path string) (string, error) {
+	f, err := elf.Open(path)
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = f.Close() }()
+	sec := f.Section(".comment")
+	if sec == nil {
+		return "", nil
+	}
+	data, err := sec.Data()
+	if err != nil {
+		return "", fmt.Errorf("%s: .comment: %w", path, err)
+	}
+	for _, s := range strings.Split(string(data), "\x00") {
+		arch, ok := strings.CutPrefix(s, archPrefix)
+		if !ok {
+			continue
+		}
+		if !reGOARCH.MatchString(arch) {
+			return "", fmt.Errorf("%s: .comment records architecture %q, which is no GOARCH", path, arch)
+		}
+		return arch, nil
+	}
+	return "", nil
 }
 
 // objectOf returns the programs, maps, variables, and types of spec, each sorted. Its maps are those the program
@@ -146,6 +190,7 @@ type loader struct {
 	Variables    []field
 	Types        []string // the declarations of the object's types
 	NeedsStructs bool     // whether Types declares a struct, whose layout structs.HostLayout keeps
+	Arch         string   // the architecture the loader builds for, that of the object it embeds; empty for any
 }
 
 // field is a struct field of the loader, for the program, map, or variable Name of the object.
@@ -187,6 +232,8 @@ func Generate(obj *Object, opts Options) ([]byte, error) {
 	}
 	if opts.EmbedPath != "" {
 		data.What = "the embedded BPF object"
+		// The embedded object is for one architecture, while one a loader takes the path of can be for any.
+		data.Arch = obj.Arch
 	}
 	var err error
 	if data.Types, data.NeedsStructs, err = typeDeclarations(obj.Types, data.N, opts.EmbedPath != ""); err != nil {

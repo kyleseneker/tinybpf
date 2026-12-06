@@ -38,7 +38,7 @@ Also accepts all [shared pipeline flags](#shared-pipeline-flags) and [tool path 
 
 TinyGo is resolved in order: `--tinygo` flag > `toolchain.tinygo` in config > `tinygo` on `PATH`.
 
-TinyGo compiles the package for Linux on the architecture of the kernels the object is for, which sets the layout of `bpf.PtRegs` and the values of the `syscall` package's constants, so an object built on macOS or for another architecture reads what the kernel holds. The architecture is resolved in order: `--arch` flag > `build.arch` in config > `GOARCH`, which `go generate` sets to its build's target > the host's.
+TinyGo compiles the package for Linux on the architecture of the kernels the object is for, which sets the layout of `bpf.PtRegs` and the values of the `syscall` package's constants, so an object built on macOS or for another architecture reads what the kernel holds. The architecture is resolved in order: `--arch` flag > `build.arch` in config > `GOARCH`, which `go generate` sets to its build's target > the host's. The object records it in its `.comment` section, as `tinybpf arch=amd64`, where compilers name themselves; loaders ignore that section.
 
 ---
 
@@ -130,7 +130,7 @@ Generates a Go source file containing:
 - Each BPF map as `*ebpf.Map` with `ebpf:"symbol_name"` tag
 - Each global variable as `*ebpf.Variable`, to read or write while the programs run, as a libbpf skeleton's `bss` and `data` allow
 - `Specs` struct with embedded `ProgramSpecs`, `MapSpecs`, and `VariableSpecs`: each program as `*ebpf.ProgramSpec`, each map as `*ebpf.MapSpec`, and each global variable as `*ebpf.VariableSpec`
-- `Load()` function, which loads every program and map into `Objects`. When the object is in or below the output file's directory, the loader embeds it with `//go:embed` and `Load`, `LoadWith`, and `LoadWithOptions` take no object path; otherwise each takes the object's path as its first argument, as below
+- `Load()` function, which loads every program and map into `Objects`. When the object is in or below the output file's directory, the loader embeds it with `//go:embed` and `Load`, `LoadWith`, and `LoadWithOptions` take no object path, and the loader builds only for the architecture the object records (`//go:build amd64`), so a binary can't embed an object for another; otherwise each takes the object's path as its first argument, as below. To embed an object for each architecture, run `go generate` with each `GOARCH`, with `${GOARCH}` in the object and output paths: `tinybpf build -o build/probe_${GOARCH}.bpf.o` and `tinybpf generate --output probe_${GOARCH}_bpf.go build/probe_${GOARCH}.bpf.o`
 - `LoadWith(objectPath, configure)`, which calls `configure` with the `Specs` before loading, to set a variable (see [Global variables](writing-go-for-ebpf.md#global-variables)), retarget a program (`AttachTo`), resize a map (`MaxEntries`), or skip loading a program by setting its spec to `nil`, as libbpf's skeleton allows between open and load with `bpf_program__set_autoload`; a skipped program's `Objects` field is `nil`, and the program array slots and struct_ops operations that held it are empty
 - `LoadWithOptions(objectPath, configure, opts)`, which is `LoadWith` with cilium/ebpf's `*ebpf.CollectionOptions`, such as the verifier log level (each program's `VerifierLog` then holds its log) or the kernel's BTF for CO-RE on kernels without `/sys/kernel/btf/vmlinux`, as libbpf's `bpf_object_open_opts` provides
 - `Close()` methods for cleanup

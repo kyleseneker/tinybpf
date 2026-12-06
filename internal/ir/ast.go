@@ -36,6 +36,7 @@ const (
 	TopAttrGroup
 	TopMetadata
 	TopNamedMetadata
+	TopModuleAsm
 )
 
 // TopLevelEntry preserves a single top-level item in source order.

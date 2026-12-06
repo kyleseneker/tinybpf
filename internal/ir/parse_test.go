@@ -1,6 +1,7 @@
 package ir
 
 import (
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -533,6 +534,44 @@ func TestParseEdgeCases(t *testing.T) {
 			}
 			if tt.check != nil {
 				tt.check(t, m)
+			}
+		})
+	}
+}
+
+func TestParserParseHeader(t *testing.T) {
+	tests := []struct {
+		name     string
+		line     string
+		wantKind TopLevelKind
+		want     Module // the header fields the line sets
+		wantNone bool
+	}{
+		{name: "source file name", line: `source_filename = "main.go"`, wantKind: TopSourceFilename, want: Module{SourceFilename: "main.go"}},
+		{name: "data layout", line: `target datalayout = "e-m:e"`, wantKind: TopDataLayout, want: Module{DataLayout: "e-m:e"}},
+		{name: "triple", line: `target triple = "bpf"`, wantKind: TopTriple, want: Module{Triple: "bpf"}},
+		{name: "module asm", line: `module asm ".section .comment"`, wantKind: TopModuleAsm},
+		{name: "not a header line", line: `@x = global i32 0`, wantNone: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			p := &parser{mod: &Module{}}
+			if got := p.parseHeader("  "+tt.line, tt.line); got == tt.wantNone {
+				t.Fatalf("parseHeader() = %v, want %v", got, !tt.wantNone)
+			}
+			if tt.wantNone {
+				if len(p.mod.Entries) != 0 {
+					t.Errorf("parseHeader() recorded %v, want nothing", p.mod.Entries)
+				}
+				return
+			}
+			want := []TopLevelEntry{{Kind: tt.wantKind, Raw: "  " + tt.line}}
+			if !reflect.DeepEqual(p.mod.Entries, want) {
+				t.Errorf("entries = %+v, want %+v", p.mod.Entries, want)
+			}
+			if p.mod.SourceFilename != tt.want.SourceFilename || p.mod.DataLayout != tt.want.DataLayout || p.mod.Triple != tt.want.Triple {
+				t.Errorf("header = %q, %q, %q, want %q, %q, %q", p.mod.SourceFilename, p.mod.DataLayout, p.mod.Triple,
+					tt.want.SourceFilename, tt.want.DataLayout, tt.want.Triple)
 			}
 		})
 	}

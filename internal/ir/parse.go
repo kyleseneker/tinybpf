@@ -49,6 +49,10 @@ func (p *parser) parseModule() error {
 		line := p.peek()
 		trimmed := strings.TrimSpace(line)
 
+		if p.parseHeader(line, trimmed) {
+			p.advance()
+			continue
+		}
 		switch {
 		case trimmed == "":
 			p.mod.Entries = append(p.mod.Entries, TopLevelEntry{Kind: TopBlank, Raw: line})
@@ -56,21 +60,6 @@ func (p *parser) parseModule() error {
 
 		case strings.HasPrefix(trimmed, ";"):
 			p.mod.Entries = append(p.mod.Entries, TopLevelEntry{Kind: TopComment, Raw: line})
-			p.advance()
-
-		case strings.HasPrefix(trimmed, "source_filename"):
-			p.mod.SourceFilename = extractQuoted(trimmed)
-			p.mod.Entries = append(p.mod.Entries, TopLevelEntry{Kind: TopSourceFilename, Raw: line})
-			p.advance()
-
-		case strings.HasPrefix(trimmed, "target datalayout"):
-			p.mod.DataLayout = extractQuoted(trimmed)
-			p.mod.Entries = append(p.mod.Entries, TopLevelEntry{Kind: TopDataLayout, Raw: line})
-			p.advance()
-
-		case strings.HasPrefix(trimmed, "target triple"):
-			p.mod.Triple = extractQuoted(trimmed)
-			p.mod.Entries = append(p.mod.Entries, TopLevelEntry{Kind: TopTriple, Raw: line})
 			p.advance()
 
 		case strings.HasPrefix(trimmed, "%") && strings.Contains(trimmed, "= type"):
@@ -113,6 +102,26 @@ func (p *parser) parseModule() error {
 		}
 	}
 	return nil
+}
+
+// parseHeader records line, whose text is trimmed, if it is one of the module's header lines: its source file name,
+// data layout, triple, or module-level inline assembly. It reports whether it is.
+func (p *parser) parseHeader(line, trimmed string) bool {
+	var kind TopLevelKind
+	switch {
+	case strings.HasPrefix(trimmed, "source_filename"):
+		kind, p.mod.SourceFilename = TopSourceFilename, extractQuoted(trimmed)
+	case strings.HasPrefix(trimmed, "target datalayout"):
+		kind, p.mod.DataLayout = TopDataLayout, extractQuoted(trimmed)
+	case strings.HasPrefix(trimmed, "target triple"):
+		kind, p.mod.Triple = TopTriple, extractQuoted(trimmed)
+	case strings.HasPrefix(trimmed, "module asm "):
+		kind = TopModuleAsm
+	default:
+		return false
+	}
+	p.mod.Entries = append(p.mod.Entries, TopLevelEntry{Kind: kind, Raw: line})
+	return true
 }
 
 // handleGlobalLine processes a line starting with "@" as a global variable or comment.

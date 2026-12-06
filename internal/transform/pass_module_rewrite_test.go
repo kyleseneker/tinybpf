@@ -94,6 +94,65 @@ func TestRetargetModule(t *testing.T) {
 	}
 }
 
+func TestRecordArch(t *testing.T) {
+	comment := func(arch string) string {
+		return `module asm ".section .comment,\22MS\22,@progbits,1"` + "\n" + `module asm ".asciz \22tinybpf arch=` + arch + `\22"`
+	}
+	tests := []struct {
+		name   string
+		input  string
+		triple string // the module's triple, when no line of input sets it
+		want   string
+	}{
+		{
+			name:  "amd64, after the triple",
+			input: "target triple = \"x86_64-unknown-linux\"\ndefine void @f() {\n  ret void\n}",
+			want:  "target triple = \"x86_64-unknown-linux\"\n" + comment("amd64") + "\ndefine void @f() {\n  ret void\n}",
+		},
+		{
+			name:  "arm64, as TinyGo names it for Linux",
+			input: "target triple = \"aarch64-unknown-linux-musleabihf\"",
+			want:  "target triple = \"aarch64-unknown-linux-musleabihf\"\n" + comment("arm64"),
+		},
+		{
+			name:  "arm64, as Apple names it",
+			input: "target triple = \"arm64-apple-macosx11.0.0\"",
+			want:  "target triple = \"arm64-apple-macosx11.0.0\"\n" + comment("arm64"),
+		},
+		{
+			name:  "no architecture for BPF's triple",
+			input: "target triple = \"bpf\"",
+			want:  "target triple = \"bpf\"",
+		},
+		{
+			name:  "no architecture for one tinybpf does not build for",
+			input: "target triple = \"riscv64-unknown-linux\"",
+			want:  "target triple = \"riscv64-unknown-linux\"",
+		},
+		{
+			name:   "first, without a triple line",
+			input:  "; a module built by hand",
+			triple: "x86_64-unknown-linux",
+			want:   comment("amd64") + "\n; a module built by hand",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m, err := ir.Parse(tt.input)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tt.triple != "" {
+				m.Triple = tt.triple
+			}
+			recordArch(m)
+			if got := ir.Serialize(m); got != tt.want {
+				t.Errorf("recordArch gives\n%s\nwant\n%s", got, tt.want)
+			}
+		})
+	}
+}
+
 func TestCheckDataLayout(t *testing.T) {
 	tests := []struct {
 		name    string
