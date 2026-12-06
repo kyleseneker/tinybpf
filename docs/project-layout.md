@@ -78,12 +78,14 @@ internal/
     serialize.go           Serializes AST back to IR text (round-trip safe)
     testdata/              IR fixture files for parser/serializer tests
 
-  transform/               TinyGo IR -> BPF IR rewriting (12 passes)
+  transform/               TinyGo IR -> BPF IR rewriting (16 passes)
     transform.go           Run, which parses the IR, runs the passes, and writes the result
     stages.go              Pass registration and sequencing
     pass_module_rewrite.go BPF target retarget and attribute stripping
     pass_atomics.go        Atomics: system scope, loads and stores lowered to volatile, unused adds relaxed (post-opt)
     pass_struct_ops.go     struct_ops maps and the Go functions in them, which become struct_ops programs
+    pass_prog_arrays.go    bpf.ProgArray's functions, which become programs, and the pointers to them its map holds
+    pass_initializers.go   Package variables TinyGo left to initializers at run time, reported at their Go lines
     pass_extract_programs.go Program filtering and runtime removal
     pass_unsupported.go    Go constructs BPF programs can't have, such as maps and defer, reported at their Go lines
     pass_panics.go         Panic paths: kept as calls opt can't delete, then ended with a return of 0 after opt
@@ -95,11 +97,15 @@ internal/
     pass_core_exists.go    CO-RE field existence intrinsic rewrite
     pass_core_type_info.go CO-RE type relocations for bpf.CoreTypeExists[T], from the instance's type argument
     pass_core_sanitize.go  CO-RE BTF field-name CamelCase -> snake_case sanitization
+    pass_address_arithmetic.go uintptr address arithmetic, such as packet bounds checks, rewritten as pointer arithmetic
     pass_sections.go       ELF section assignment
-    pass_map_btf.go        Map prefix strip, BTF encoding, name sanitization
+    pass_map_btf.go        Map naming after Go variables, BTF encoding, name sanitization
+    pass_map_btf_values.go BTF definitions of prog arrays and maps of maps, with the programs and maps they hold
+    pass_closed_world.go   Calls of functions without bodies, and variables holding maps, that nothing else claimed
     pass_func_btf.go       Function signatures in BTF: return types, and program names
     pass_kernel_structs.go Kernel structs of the bpf package, such as bpf_spin_lock, named as the verifier finds them in BTF
     pass_finalize.go       License injection, dead code removal, cleanup
+    pass_map_arguments.go  Helpers given something other than a map, such as a copy of one, checked after opt
     helpers.go             BPF helper name-to-ID mapping
     bpfhelpers_gen.go      Generated helper table (from kernel bpf.h)
     gen.go                 Generates bpfhelpers_gen.go and the bpf package's helpers and map types from bpf.h
