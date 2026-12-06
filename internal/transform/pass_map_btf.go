@@ -123,8 +123,12 @@ func applyRenames(m *ir.Module, renames []mapRename) {
 		}
 		for _, r := range renames {
 			e.Raw = replaceSymbol(e.Raw, r.oldRef, r.newRef)
-			if e.Kind == ir.TopGlobal && e.Global != nil && "@"+e.Global.Name == r.oldRef {
-				e.Global.Name = r.newRef[1:] // strip leading "@"
+			if e.Kind == ir.TopGlobal && e.Global != nil {
+				// A modified global is written from its fields, so its initializer's references are renamed too.
+				e.Global.Initializer = replaceSymbol(e.Global.Initializer, r.oldRef, r.newRef)
+				if "@"+e.Global.Name == r.oldRef {
+					e.Global.Name = r.newRef[1:] // strip leading "@"
+				}
 			}
 		}
 		if e.Kind == ir.TopFunction && e.Function != nil {
@@ -155,7 +159,9 @@ func rewriteMapForBTFModule(m *ir.Module) error {
 	}
 	metaByID := metadataByID(m)
 	typed, errs := collectTypedMaps(m, metaByID)
-	if len(maps) == 0 && len(typed) == 0 && len(errs) == 0 {
+	valuesMaps, valuesErrs := collectValuesMaps(m, metaByID)
+	errs = append(errs, valuesErrs...)
+	if len(maps) == 0 && len(typed) == 0 && len(valuesMaps) == 0 && len(errs) == 0 {
 		return nil
 	}
 
@@ -167,24 +173,35 @@ func rewriteMapForBTFModule(m *ir.Module) error {
 
 	fields := mapFields[:fieldCount]
 	ptrFields := strings.TrimSuffix(strings.Repeat("ptr, ", fieldCount), ", ")
+	defs := make(map[string]mapDefinition, len(maps)+len(typed)) // each map's definition, by the map's name
 	for _, md := range maps {
 		var structID int
-		structID, nextID = emitMapDefStruct(m, nextID, intTypeID, fields, md.values, nil)
+		structID, nextID = emitMapDefStruct(m, nextID, intTypeID, fields, md.values, nil, "")
 		if err := repointMapVarType(m.Entries[md.entryIdx].Global, metaByID, structID); err != nil {
 			errs = append(errs, fmt.Errorf("map %q: %w", md.name, err))
 		}
 		rewriteMapGlobalInModule(m, md.entryIdx, md.name, ptrFields)
+		defs[md.name] = mapDefinition{fields: fields, values: md.values}
 	}
 	for _, tm := range typed {
-		var structID int
-		structID, nextID = emitMapDefStruct(m, nextID, intTypeID, typedMapFields, tm.values, []mapTypeMember{
+		def := mapDefinition{fields: typedMapFields, values: tm.values, types: []mapTypeMember{
 			{cName: "key", ref: tm.key}, {cName: "value", ref: tm.value},
-		})
+		}}
+		var structID int
+		structID, nextID = emitMapDefStruct(m, nextID, intTypeID, def.fields, def.values, def.types, "")
 		if err := repointMapVarType(m.Entries[tm.entryIdx].Global, metaByID, structID); err != nil {
 			errs = append(errs, fmt.Errorf("map %q: %w", tm.name, err))
 		}
 		rewriteTypedMapGlobal(&m.Entries[tm.entryIdx], len(typedMapFields)+2)
+		defs[tm.name] = def
 	}
+	for _, vm := range valuesMaps {
+		var err error
+		if nextID, err = emitValuesMap(m, nextID, intTypeID, vm, defs, metaByID); err != nil {
+			errs = append(errs, fmt.Errorf("map %q: %w", vm.name, err))
+		}
+	}
+	removeValuesBacking(m, valuesMaps)
 
 	return diag.WrapErrors(diag.StageTransform, "map-btf", errs,
 		"a map needs the debug information TinyGo emits; build the IR with TinyGo, without -no-debug")
@@ -263,19 +280,26 @@ func readTypedMap(g *ir.Global, init string, metaByID map[int]*ir.MetadataNode) 
 	if gv == nil {
 		return tm, errors.New("it has no debug information")
 	}
+	members := compositeMembers(gv.Fields["type"], metaByID)
+	tm.key, tm.value = members["key"], members["value"]
+	if tm.key == "" || tm.value == "" {
+		return tm, errors.New("its debug type has no key and value members")
+	}
+	return tm, nil
+}
+
+// compositeMembers returns the debug types of the members of the struct type ref refers to, through typedefs, by
+// member name.
+func compositeMembers(ref string, metaByID map[int]*ir.MetadataNode) map[string]string {
 	members := map[string]string{}
-	if comp := resolveTypedefs(metaByID[parseMetaID(gv.Fields["type"])], metaByID); comp != nil {
+	if comp := resolveTypedefs(metaByID[parseMetaID(ref)], metaByID); comp != nil {
 		for _, id := range resolveMetaRefsFromAST(comp.Fields["elements"], metaByID) {
 			if mn := metaByID[id]; mn != nil {
 				members[mn.Fields["name"]] = mn.Fields["baseType"]
 			}
 		}
 	}
-	tm.key, tm.value = members["key"], members["value"]
-	if tm.key == "" || tm.value == "" {
-		return tm, errors.New("its debug type has no key and value members")
-	}
-	return tm, nil
+	return members
 }
 
 // rewriteTypedMapGlobal replaces a bpf.Map global's type and initializer with a zeroinitializer of n pointers, the
@@ -288,9 +312,10 @@ func rewriteTypedMapGlobal(e *ir.TopLevelEntry, n int) {
 }
 
 // emitMapDefStruct appends a libbpf-style map definition struct, with a member for each field, its value as the size of
-// the array a pointer points to, then a member for each of types, and returns its ID and the next free ID.
+// the array a pointer points to, then a member for each of types, then, unless valuesType is empty, a values member of
+// that type, an array of no size, as C's __array(values, ...) declares, and returns its ID and the next free ID.
 func emitMapDefStruct(m *ir.Module, next, intTypeID int, fields []mapFieldInfo, values []int,
-	types []mapTypeMember) (structID, nextOut int) {
+	types []mapTypeMember, valuesType string) (structID, nextOut int) {
 	memberRefs := make([]string, len(fields), len(fields)+len(types))
 	for fi, f := range fields {
 		subrangeID, arrayID, ptrID, memberID := next, next+1, next+2, next+3
@@ -315,12 +340,20 @@ func emitMapDefStruct(m *ir.Module, next, intTypeID int, fields []mapFieldInfo, 
 		memberRefs = append(memberRefs, fmt.Sprintf("!%d", next))
 		next++
 	}
+	size := len(memberRefs) * 64
+	if valuesType != "" {
+		appendMetaEntryToModule(m,
+			fmt.Sprintf("!%d = !DIDerivedType(tag: DW_TAG_member, name: \"values\", baseType: %s, offset: %d)",
+				next, valuesType, size))
+		memberRefs = append(memberRefs, fmt.Sprintf("!%d", next))
+		next++
+	}
 	elemsID, structID := next, next+1
 	next += 2
 	appendMetaEntryToModule(m, fmt.Sprintf("!%d = !{%s}", elemsID, strings.Join(memberRefs, ", ")))
 	appendMetaEntryToModule(m,
 		fmt.Sprintf("!%d = !DICompositeType(tag: DW_TAG_structure_type, size: %d, elements: !%d)",
-			structID, len(memberRefs)*64, elemsID))
+			structID, size, elemsID))
 	return structID, next
 }
 
@@ -372,7 +405,7 @@ func metadataByID(m *ir.Module) map[int]*ir.MetadataNode {
 // detectMapFieldCount returns the field count from a bpfMapDef type, defaulting to 5.
 func detectMapFieldCount(m *ir.Module) (int, error) {
 	for _, td := range m.TypeDefs {
-		if isMapDefRef(td.Name) && !isTypedMapRef(td.Name) {
+		if isMapDefRef(td.Name) && !isTypedMapRef(td.Name) && !isValuesMapRef(td.Name) {
 			fc := len(td.Fields)
 			if fc < 5 || fc > 7 {
 				return 0, fmt.Errorf("bpfMapDef type has %d fields (expected 5-7): %s", fc, td.Raw)

@@ -270,6 +270,20 @@ func TestSerializeGlobal(t *testing.T) {
 			want: "@bar = global i32 42",
 		},
 		{
+			name: "name that needs quotes",
+			entry: TopLevelEntry{
+				Kind: TopGlobal,
+				Global: &Global{
+					Name:        "main$alloc.1",
+					Linkage:     "internal global",
+					Type:        "[1 x ptr]",
+					Initializer: "[ptr @parse]",
+					Modified:    true,
+				},
+			},
+			want: `@"main$alloc.1" = internal global [1 x ptr] [ptr @parse]`,
+		},
+		{
 			name: "with section",
 			entry: TopLevelEntry{
 				Kind: TopGlobal,
@@ -361,6 +375,11 @@ func TestSerializeGlobal(t *testing.T) {
 			got := Serialize(mod)
 			if got != tt.want {
 				t.Errorf("got %q, want %q", got, tt.want)
+			}
+			if g := tt.entry.Global; g != nil && g.Modified {
+				if got := SerializeGlobal(g); got != tt.want {
+					t.Errorf("SerializeGlobal() = %q, want %q", got, tt.want)
+				}
 			}
 		})
 	}

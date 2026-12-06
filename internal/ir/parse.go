@@ -169,14 +169,11 @@ func parseGlobal(line, trimmed string) *Global {
 	if len(trimmed) < 2 || trimmed[0] != '@' {
 		return nil
 	}
-	nameEnd := 1
-	for nameEnd < len(trimmed) && isIdentChar(trimmed[nameEnd]) {
-		nameEnd++
-	}
+	nameEnd := identEnd(trimmed, 1)
 	if nameEnd >= len(trimmed) {
 		return nil
 	}
-	name := trimmed[1:nameEnd]
+	name := unquoteIdent(trimmed[1:nameEnd])
 
 	rest := strings.TrimSpace(trimmed[nameEnd:])
 	if !strings.HasPrefix(rest, "=") {

@@ -1,6 +1,8 @@
 package transform
 
 import (
+	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/kyleseneker/tinybpf/internal/ir"
@@ -56,15 +58,28 @@ const bpfPackageMapDef = `%"` + bpfPackage + `.MapDef"`
 // %"github.com/kyleseneker/tinybpf/bpf.Map[uint32, main.stats]".
 const bpfPackageMapPrefix = `%"` + bpfPackage + `.Map[`
 
-// isMapDefRef reports whether s refers to a map definition type: a program's bpfMapDef, or the bpf package's MapDef
-// or Map.
+// bpfPackageProgArray is the bpf package's ProgArray type as LLVM IR names it.
+const bpfPackageProgArray = `%"` + bpfPackage + `.ProgArray"`
+
+// bpfPackageMapOfMapsPrefix starts the name LLVM IR gives an instance of the bpf package's generic MapOfMaps type, such
+// as %"github.com/kyleseneker/tinybpf/bpf.MapOfMaps[uint32, github.com/kyleseneker/tinybpf/bpf.Map[uint32, uint64]]".
+const bpfPackageMapOfMapsPrefix = `%"` + bpfPackage + `.MapOfMaps[`
+
+// isMapDefRef reports whether s refers to a map definition type: a program's bpfMapDef, or the bpf package's MapDef,
+// Map, ProgArray, or MapOfMaps.
 func isMapDefRef(s string) bool {
-	return strings.Contains(s, "bpfMapDef") || strings.Contains(s, bpfPackageMapDef) || isTypedMapRef(s)
+	return strings.Contains(s, "bpfMapDef") || strings.Contains(s, bpfPackageMapDef) || isTypedMapRef(s) ||
+		isValuesMapRef(s)
 }
 
 // isTypedMapRef reports whether s refers to an instance of the bpf package's Map type.
 func isTypedMapRef(s string) bool {
 	return strings.Contains(s, bpfPackageMapPrefix)
+}
+
+// isValuesMapRef reports whether s refers to the bpf package's ProgArray or an instance of its MapOfMaps type.
+func isValuesMapRef(s string) bool {
+	return strings.Contains(s, bpfPackageProgArray) || strings.Contains(s, bpfPackageMapOfMapsPrefix)
 }
 
 const (
@@ -200,6 +215,10 @@ func entryTextLines(e ir.TopLevelEntry) []string {
 		lines = append(lines, fn.BodyRaw...)
 		return lines
 	}
+	if e.Kind == ir.TopGlobal && e.Global != nil && e.Global.Modified {
+		// A modified global is written from its fields, which its raw text may no longer match.
+		return []string{ir.SerializeGlobal(e.Global)}
+	}
 	return []string{e.Raw}
 }
 
@@ -270,4 +289,119 @@ func findMaxMetaIDFromModule(m *ir.Module) int {
 // appendMetaEntryToModule appends a raw metadata entry to the module's entry list.
 func appendMetaEntryToModule(m *ir.Module, raw string) {
 	m.Entries = append(m.Entries, ir.TopLevelEntry{Kind: ir.TopMetadata, Raw: raw})
+}
+
+// symbolName returns the name of the symbol ref refers to, such as main$alloc for @"main$alloc", without its sigil and
+// quotes.
+func symbolName(ref string) string {
+	return strings.Trim(strings.TrimPrefix(strings.TrimSpace(ref), "@"), `"`)
+}
+
+// sliceBacking returns the global that backs the slice in field i of g's struct initializer, and the slice's length,
+// or nil and 0 for a nil slice. globals holds the module's globals by name.
+func sliceBacking(g *ir.Global, i int, globals map[string]*ir.Global) (*ir.Global, int, error) {
+	init := strings.TrimSpace(g.Initializer)
+	if isZeroInitializer(init) {
+		return nil, 0, nil
+	}
+	if !strings.HasPrefix(init, "{") || !strings.HasSuffix(init, "}") {
+		return nil, 0, fmt.Errorf("its initializer %q is not a struct", init)
+	}
+	fields := splitAggregate(init[1 : len(init)-1])
+	if i >= len(fields) {
+		return nil, 0, fmt.Errorf("its initializer has %d fields, not %d", len(fields), i+1)
+	}
+	_, val := splitTypedValue(fields[i])
+	if isZeroInitializer(val) {
+		return nil, 0, nil
+	}
+	parts := splitAggregate(strings.TrimSuffix(strings.TrimPrefix(val, "{"), "}"))
+	if len(parts) != 3 {
+		return nil, 0, fmt.Errorf("field %d, %q, is not a slice", i, val)
+	}
+	ref := strings.TrimSpace(strings.TrimPrefix(parts[0], "ptr"))
+	n, err := strconv.Atoi(strings.TrimSpace(strings.TrimPrefix(parts[1], "i64")))
+	if err != nil {
+		return nil, 0, fmt.Errorf("field %d, %q, has no constant length", i, val)
+	}
+	if n == 0 {
+		return nil, 0, nil
+	}
+	backing := globals[symbolName(ref)]
+	if backing == nil {
+		return nil, 0, fmt.Errorf("field %d's elements, %s, are not a global", i, ref)
+	}
+	return backing, n, nil
+}
+
+// pointerWords returns the pointers that val, a constant of type typ made of pointers, holds in order: the symbol each
+// points to, such as @f, or null.
+func pointerWords(typ, val string) ([]string, error) {
+	typ, val = strings.TrimSpace(typ), strings.TrimSpace(val)
+	zero := isZeroInitializer(val)
+	switch {
+	case typ == "ptr":
+		if zero {
+			return []string{"null"}, nil
+		}
+		if strings.HasPrefix(val, "@") {
+			return []string{val}, nil
+		}
+		return nil, fmt.Errorf("%q is not a pointer to a symbol", val)
+	case strings.HasPrefix(typ, "[") && strings.HasSuffix(typ, "]"):
+		count, elemType, ok := strings.Cut(typ[1:len(typ)-1], " x ")
+		n, err := strconv.Atoi(strings.TrimSpace(count))
+		if !ok || err != nil {
+			return nil, fmt.Errorf("%s is not an array type", typ)
+		}
+		if zero {
+			return repeatPointerWords(elemType, n)
+		}
+		return aggregatePointerWords(val, "[", "]")
+	case strings.HasPrefix(typ, "{") && strings.HasSuffix(typ, "}"):
+		if !zero {
+			return aggregatePointerWords(val, "{", "}")
+		}
+		var words []string
+		for _, t := range splitAggregate(typ[1 : len(typ)-1]) {
+			w, err := pointerWords(t, "zeroinitializer")
+			if err != nil {
+				return nil, err
+			}
+			words = append(words, w...)
+		}
+		return words, nil
+	default:
+		return nil, fmt.Errorf("%s is not a pointer", typ)
+	}
+}
+
+// repeatPointerWords returns the pointers of n zero values of type typ.
+func repeatPointerWords(typ string, n int) ([]string, error) {
+	one, err := pointerWords(typ, "zeroinitializer")
+	if err != nil {
+		return nil, err
+	}
+	words := make([]string, 0, n*len(one))
+	for range n {
+		words = append(words, one...)
+	}
+	return words, nil
+}
+
+// aggregatePointerWords returns the pointers of val, an array or struct constant between open and closing, whose
+// elements are typed values.
+func aggregatePointerWords(val, open, closing string) ([]string, error) {
+	if !strings.HasPrefix(val, open) || !strings.HasSuffix(val, closing) {
+		return nil, fmt.Errorf("%q is not an aggregate constant", val)
+	}
+	var words []string
+	for _, elem := range splitAggregate(val[len(open) : len(val)-len(closing)]) {
+		w, err := pointerWords(splitTypedValue(elem))
+		if err != nil {
+			return nil, err
+		}
+		words = append(words, w...)
+	}
+	return words, nil
 }

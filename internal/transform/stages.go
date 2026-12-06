@@ -15,6 +15,7 @@ func buildModuleStages(opts Options) []moduleStage {
 	return []moduleStage{
 		{"module-rewrite", moduleRewriteModule},
 		{"struct-ops", structOpsModule},
+		{"prog-arrays", progArraysModule},
 		{"extract-programs", func(m *ir.Module) error {
 			return extractProgramsModule(m, opts.Programs, opts.Verbose, opts.Stdout)
 		}},

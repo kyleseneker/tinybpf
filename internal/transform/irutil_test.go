@@ -1,6 +1,8 @@
 package transform
 
 import (
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/kyleseneker/tinybpf/internal/ir"
@@ -175,6 +177,12 @@ func TestEntryTextLines(t *testing.T) {
 				},
 			},
 			want: []string{"define i32 @f() {", "entry:", "  ret i32 0"},
+		},
+		{
+			name: "modified global returns its fields, which its raw text no longer matches",
+			entry: ir.TopLevelEntry{Kind: ir.TopGlobal, Raw: "@x = global { ptr, i64, i64 } { ptr @a, i64 1, i64 1 }",
+				Global: &ir.Global{Name: "x", Linkage: "global", Type: "{ ptr }", Initializer: "zeroinitializer", Modified: true}},
+			want: []string{"@x = global { ptr } zeroinitializer"},
 		},
 		{
 			name:  "function kind with nil Function returns Raw",
@@ -596,6 +604,8 @@ func TestIsMapDefRef(t *testing.T) {
 		{`%main.bpfMapDef`, true},
 		{`%"github.com/kyleseneker/tinybpf/bpf.MapDef"`, true},
 		{`%"github.com/kyleseneker/tinybpf/bpf.Map[uint32, main.stats]"`, true},
+		{`%"github.com/kyleseneker/tinybpf/bpf.ProgArray"`, true},
+		{`%"github.com/kyleseneker/tinybpf/bpf.MapOfMaps[uint32, github.com/kyleseneker/tinybpf/bpf.MapDef]"`, true},
 		{`%"github.com/kyleseneker/tinybpf/bpf.PtRegs"`, false},
 		{`%main.Map`, false},
 	}
@@ -621,6 +631,155 @@ func TestIsTypedMapRef(t *testing.T) {
 		t.Run(tt.s, func(t *testing.T) {
 			if got := isTypedMapRef(tt.s); got != tt.want {
 				t.Errorf("isTypedMapRef(%q) = %v, want %v", tt.s, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestIsValuesMapRef(t *testing.T) {
+	tests := []struct {
+		s    string
+		want bool
+	}{
+		{`%"github.com/kyleseneker/tinybpf/bpf.ProgArray"`, true},
+		{`%"github.com/kyleseneker/tinybpf/bpf.MapOfMaps[uint32, main.bpfMapDef]"`, true},
+		{`%"github.com/kyleseneker/tinybpf/bpf.Map[uint32, main.stats]"`, false},
+		{`%"github.com/kyleseneker/tinybpf/bpf.MapDef"`, false},
+		{`%main.bpfMapDef`, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.s, func(t *testing.T) {
+			if got := isValuesMapRef(tt.s); got != tt.want {
+				t.Errorf("isValuesMapRef(%q) = %v, want %v", tt.s, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestSymbolName(t *testing.T) {
+	tests := []struct {
+		ref, want string
+	}{
+		{"@main.parse", "main.parse"},
+		{`@"main$alloc.1"`, "main$alloc.1"},
+		{" @counts ", "counts"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.ref, func(t *testing.T) {
+			if got := symbolName(tt.ref); got != tt.want {
+				t.Errorf("symbolName(%q) = %q, want %q", tt.ref, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestSliceBacking(t *testing.T) {
+	backing := &ir.Global{Name: "main$alloc", Type: "[2 x ptr]", Initializer: "[ptr null, ptr @main.in1]"}
+	globals := map[string]*ir.Global{"main$alloc": backing}
+	tests := []struct {
+		name    string
+		init    string
+		field   int
+		want    *ir.Global
+		wantN   int
+		wantErr string
+	}{
+		{"slice", `{ i32 1, { ptr, i64, i64 } { ptr @"main$alloc", i64 2, i64 2 } }`, 1, backing, 2, ""},
+		{"nil slice", `{ i32 1, { ptr, i64, i64 } zeroinitializer }`, 1, nil, 0, ""},
+		{"struct of zeros", "zeroinitializer", 1, nil, 0, ""},
+		{"empty slice", `{ i32 1, { ptr, i64, i64 } { ptr @"main$alloc", i64 0, i64 0 } }`, 1, nil, 0, ""},
+		{"not a struct", "42", 1, nil, 0, "is not a struct"},
+		{"field past the struct", `{ i32 1 }`, 1, nil, 0, "has 1 fields"},
+		{"field that is not a slice", `{ i32 1, i32 2 }`, 1, nil, 0, "is not a slice"},
+		{"length that is not a constant", `{ i32 1, { ptr, i64, i64 } { ptr @"main$alloc", i64 %n, i64 2 } }`, 1, nil, 0,
+			"no constant length"},
+		{"elements that are not a global", `{ i32 1, { ptr, i64, i64 } { ptr @missing, i64 1, i64 1 } }`, 1, nil, 0,
+			"are not a global"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, n, err := sliceBacking(&ir.Global{Initializer: tt.init}, tt.field, globals)
+			if (err != nil) != (tt.wantErr != "") || (err != nil && !strings.Contains(err.Error(), tt.wantErr)) {
+				t.Fatalf("sliceBacking() error = %v, want one containing %q", err, tt.wantErr)
+			}
+			if got != tt.want || n != tt.wantN {
+				t.Errorf("sliceBacking() = %v, %d, want %v, %d", got, n, tt.want, tt.wantN)
+			}
+		})
+	}
+}
+
+func TestPointerWords(t *testing.T) {
+	tests := []struct {
+		name, typ, val string
+		want           []string
+		wantErr        string
+	}{
+		{"pointer", "ptr", "@f", []string{"@f"}, ""},
+		{"null pointer", "ptr", "null", []string{"null"}, ""},
+		{"array of pointers", "[2 x ptr]", "[ptr null, ptr @main.in1]", []string{"null", "@main.in1"}, ""},
+		{"array of TinyGo's function values, each a context and a function", "[2 x { ptr, ptr }]",
+			"[{ ptr, ptr } zeroinitializer, { ptr, ptr } { ptr null, ptr @main.parse }]",
+			[]string{"null", "null", "null", "@main.parse"}, ""},
+		{"zero array", "[2 x { ptr, ptr }]", "zeroinitializer", []string{"null", "null", "null", "null"}, ""},
+		{"zero struct", "{ ptr, [2 x ptr] }", "zeroinitializer", []string{"null", "null", "null"}, ""},
+		{"quoted symbol", "[1 x ptr]", `[ptr @"main$string"]`, []string{`@"main$string"`}, ""},
+		{"integer", "[1 x i64]", "[i64 7]", nil, "is not a pointer"},
+		{"pointer that is not to a symbol", "ptr", "inttoptr (i64 2 to ptr)", nil, "not a pointer to a symbol"},
+		{"array type without a count", "[ptr]", "[ptr null]", nil, "not an array type"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := pointerWords(tt.typ, tt.val)
+			if (err != nil) != (tt.wantErr != "") || (err != nil && !strings.Contains(err.Error(), tt.wantErr)) {
+				t.Fatalf("pointerWords() error = %v, want one containing %q", err, tt.wantErr)
+			}
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("pointerWords() = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestRepeatPointerWords(t *testing.T) {
+	tests := []struct {
+		name, typ string
+		n         int
+		want      []string
+		wantErr   bool
+	}{
+		{"pointers", "ptr", 2, []string{"null", "null"}, false},
+		{"function values", "{ ptr, ptr }", 2, []string{"null", "null", "null", "null"}, false},
+		{"none", "ptr", 0, []string{}, false},
+		{"integers", "i64", 2, nil, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := repeatPointerWords(tt.typ, tt.n)
+			if (err != nil) != tt.wantErr || !slices.Equal(got, tt.want) {
+				t.Errorf("repeatPointerWords() = %q, %v, want %q, error %v", got, err, tt.want, tt.wantErr)
+			}
+		})
+	}
+}
+
+func TestAggregatePointerWords(t *testing.T) {
+	tests := []struct {
+		name, val, open, closing string
+		want                     []string
+		wantErr                  bool
+	}{
+		{"array", "[ptr @a, ptr null]", "[", "]", []string{"@a", "null"}, false},
+		{"struct", "{ ptr null, ptr @f }", "{", "}", []string{"null", "@f"}, false},
+		{"nested", "[{ ptr, ptr } { ptr null, ptr @f }]", "[", "]", []string{"null", "@f"}, false},
+		{"not between the delimiters", "{ ptr @a }", "[", "]", nil, true},
+		{"element that is not a pointer", "[i32 1]", "[", "]", nil, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := aggregatePointerWords(tt.val, tt.open, tt.closing)
+			if (err != nil) != tt.wantErr || !slices.Equal(got, tt.want) {
+				t.Errorf("aggregatePointerWords() = %q, %v, want %q, error %v", got, err, tt.want, tt.wantErr)
 			}
 		})
 	}

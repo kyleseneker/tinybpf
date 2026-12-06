@@ -11,6 +11,8 @@ A BPF program in Go is a `main` package that `tinybpf build` compiles to a BPF o
 | `bpf_map_lookup_elem(&counts, &key)` | `counts.Lookup(&key)` | [Maps](#maps) |
 | `__sync_fetch_and_add(&v->count, 1)` | `atomic.AddUint64(&v.Count, 1)` | [Atomics](#atomics) |
 | `struct bpf_spin_lock lock;`, `bpf_spin_lock(&v->lock)` | `Lock bpf.BpfSpinLock`, `v.Lock.Lock()` | [Spin locks](#spin-locks) |
+| A `BPF_MAP_TYPE_PROG_ARRAY` with `__array(values, int(void *))`, `bpf_tail_call` | `bpf.ProgArray`, `jumpTable.TailCall(ctx, i)` | [Tail calls](#tail-calls) |
+| A map of maps with `__array(values, struct inner)` | `bpf.MapOfMaps[K, I]` | [Maps of maps](#maps-of-maps) |
 | `const volatile u32 targ_uid;` | `var targUID uint32` | [Global variables](#global-variables) |
 | `bpf_get_current_pid_tgid()` | `bpf.GetCurrentPidTgid()` | [Helpers](#helpers) |
 | `bpf_printk("ret = %d", ret)` | `bpf.Printk("ret = %d\x00", ret, 0, 0)` | [Printing](#printing-to-the-trace-pipe) |
@@ -179,6 +181,54 @@ if f := flows.Lookup(&id); f != nil {
 - While the lock is held, the verifier rejects any call but `Unlock`, and a function that returns holding it.
 - XDP, TC, cgroup, LSM, struct_ops, and fentry and fexit programs can use spin locks; kprobe, tracepoint, perf event, and socket filter programs can't.
 - Userspace reads a value under its lock with cilium/ebpf's `ebpf.LookupLock` flag. See [`examples/flows`](../examples/flows/).
+
+### Tail calls
+
+A `bpf.ProgArray` is a program array. Give it its programs in `Programs`, by index, as C initializes `values`, and jump to one with `TailCall`:
+
+```go
+const parseDNS = 0
+
+var jumpTable = bpf.ProgArray{MaxEntries: 1, Programs: []bpf.Program{parseDNS: parse_dns}}
+
+//export xdp_main
+func xdp_main(ctx unsafe.Pointer) int32 {
+    jumpTable.TailCall(ctx, parseDNS)
+    return xdpPass // the jump failed
+}
+
+func parse_dns(ctx unsafe.Pointer) int32 {
+    // ...
+}
+```
+
+- Each function in `Programs` becomes a program, named after it, with its section in `build.programs` like any other, of the same type as the programs that jump to it.
+- It isn't marked `//export`: Go can't use an exported function as a value.
+- The loader puts each program in the array when it loads the object, as libbpf and cilium/ebpf do for C. Userspace can replace them through the map.
+- `TailCall` returns only when it can't jump, such as to an index without a program.
+
+### Maps of maps
+
+A `bpf.MapOfMaps[K, I]` holds maps of type `I`, a `bpf.Map` or a `bpf.MapDef`, by keys of type `K`. Give it its maps in `Values`, by index:
+
+```go
+var perCPU = bpf.Map[uint32, uint64]{Type: bpf.MapTypePerCPUArray, MaxEntries: 1}
+
+var counters = bpf.MapOfMaps[uint32, bpf.Map[uint32, uint64]]{
+    Type: bpf.MapTypeArrayOfMaps, MaxEntries: 4,
+    Values: []*bpf.Map[uint32, uint64]{0: &perCPU},
+}
+
+if m := counters.Lookup(&index); m != nil {
+    if v := m.Lookup(&zero); v != nil {
+        *v++
+    }
+}
+```
+
+- `Type` is `bpf.MapTypeArrayOfMaps` or `bpf.MapTypeHashOfMaps`. A hash of maps with `Values` needs a 4-byte key, as loaders put each map at its index.
+- The kernel creates it with a template of the maps it holds: `Inner`, or the definition of the first map in `Values`. Userspace can put in any map with the same type, key and value sizes, and flags.
+- A program can only look maps up; userspace adds and deletes them.
 
 ## Global variables
 

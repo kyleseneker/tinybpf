@@ -678,6 +678,13 @@ func TestParseGlobal(t *testing.T) {
 			wantMetaLen: 1,
 		},
 		{
+			name:      "quoted name, as TinyGo gives the data it generates",
+			line:      `@"main$alloc.1" = internal global [2 x ptr] [ptr null, ptr @main.parse], align 8`,
+			trimmed:   `@"main$alloc.1" = internal global [2 x ptr] [ptr null, ptr @main.parse], align 8`,
+			wantName:  "main$alloc.1",
+			wantAlign: 8,
+		},
+		{
 			name:     "global with empty name after @",
 			line:     "@ = global i32 0",
 			trimmed:  "@ = global i32 0",

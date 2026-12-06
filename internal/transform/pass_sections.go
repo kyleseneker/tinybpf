@@ -74,7 +74,8 @@ func assignDataSectionsModule(m *ir.Module) []error {
 	for i := range m.Entries {
 		e := &m.Entries[i]
 		g := e.Global
-		if e.Removed || e.Kind != ir.TopGlobal || g == nil || isRuntimeGlobal(g.Name) || isMapDefRef(g.Raw) {
+		if e.Removed || e.Kind != ir.TopGlobal || g == nil || isRuntimeGlobal(g.Name) || isMapDefRef(g.Raw) ||
+			isTinyGoData(g.Name) {
 			continue
 		}
 		switch {
@@ -95,6 +96,13 @@ func assignDataSectionsModule(m *ir.Module) []error {
 		}
 	}
 	return errs
+}
+
+// isTinyGoData reports whether a global is data TinyGo generates, named pkg$kind, such as the bytes of a string
+// (main$string) or the elements of a slice (main$alloc), rather than a Go variable. llc places it as it does C's
+// literals, such as a string with a NUL in a mergeable .rodata.str1.1.
+func isTinyGoData(name string) bool {
+	return strings.Contains(name, "$")
 }
 
 // checkVariableSection returns an error unless g is in a data section, the license section, or a section of maps.

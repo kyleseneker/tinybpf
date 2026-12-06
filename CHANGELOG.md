@@ -11,6 +11,8 @@ All notable changes to tinybpf are documented in this file. Format follows [Keep
 - off_cpu example, a port of perf's off-CPU profiler
 - `bpf.BpfSpinLock`, for spin locks in map values
 - flows example, a port of OpenTelemetry eBPF Instrumentation's network flow monitor
+- `bpf.ProgArray`, for tail calls, with its programs set at load
+- `bpf.MapOfMaps[K, I]`, for maps of maps, with its maps set at load
 
 ### Changed
 - Examples declare maps with keys and values as `bpf.Map`, as their C originals use `__type`

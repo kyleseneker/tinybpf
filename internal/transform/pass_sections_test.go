@@ -209,6 +209,8 @@ func TestAssignDataSectionsModule(t *testing.T) {
 			"variable KVER is extern (//go:extern), which is not supported",
 		},
 		{"extern variable no program uses", "@KVER = external global i64, align 8", "", ""},
+		{"string TinyGo generates", `@"main$string" = internal unnamed_addr constant [2 x i8] c"hi", align 1`, "", ""},
+		{"slice elements TinyGo generates", `@"main$alloc.1" = internal global [1 x ptr] [ptr null], align 8`, "", ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -222,6 +224,27 @@ func TestAssignDataSectionsModule(t *testing.T) {
 			}
 			if got := m.Globals[0].Section; got != tt.wantSection {
 				t.Errorf("Section = %q, want %q", got, tt.wantSection)
+			}
+		})
+	}
+}
+
+func TestIsTinyGoData(t *testing.T) {
+	tests := []struct {
+		name string
+		want bool
+	}{
+		{"main$string", true},
+		{"main$string.3", true},
+		{"main$alloc.1", true},
+		{"runtime$pack.46", true},
+		{"main.count", false},
+		{"count", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := isTinyGoData(tt.name); got != tt.want {
+				t.Errorf("isTinyGoData(%q) = %v, want %v", tt.name, got, tt.want)
 			}
 		})
 	}

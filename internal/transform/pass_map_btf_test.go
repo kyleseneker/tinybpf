@@ -2,6 +2,7 @@ package transform
 
 import (
 	"errors"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -194,10 +195,12 @@ func TestApplyRenames(t *testing.T) {
 	tests := []struct {
 		name        string
 		entryRaw    string
+		global      *ir.Global
 		funcRaw     string
 		bodyRaw     []string
 		renames     []mapRename
 		wantInEntry string
+		wantInit    string
 		wantAbsent  string
 	}{
 		{
@@ -209,6 +212,18 @@ func TestApplyRenames(t *testing.T) {
 			wantInEntry: "@events",
 			wantAbsent:  "@main.events",
 		},
+		{
+			name:     "renames refs in the initializer of a global written from its fields",
+			entryRaw: `@"main$alloc" = internal global [2 x ptr] [ptr null, ptr @main.inner], section ".data"`,
+			global: &ir.Global{Name: "main$alloc", Linkage: "internal global", Type: "[2 x ptr]",
+				Initializer: "[ptr null, ptr @main.inner]", Section: ".data", Modified: true},
+			funcRaw:     "define i32 @f() {",
+			bodyRaw:     []string{"  ret i32 0"},
+			renames:     []mapRename{{oldRef: "@main.inner", newRef: "@inner"}},
+			wantInEntry: "ptr @inner]",
+			wantInit:    "[ptr null, ptr @inner]",
+			wantAbsent:  "@main.inner",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -218,7 +233,7 @@ func TestApplyRenames(t *testing.T) {
 			}
 			m := &ir.Module{
 				Entries: []ir.TopLevelEntry{
-					{Kind: ir.TopGlobal, Raw: tt.entryRaw},
+					{Kind: ir.TopGlobal, Raw: tt.entryRaw, Global: tt.global},
 					{Kind: ir.TopFunction, Function: fn, Raw: fn.Raw},
 				},
 			}
@@ -226,6 +241,9 @@ func TestApplyRenames(t *testing.T) {
 
 			if !strings.Contains(m.Entries[0].Raw, tt.wantInEntry) {
 				t.Error("entry raw not renamed")
+			}
+			if tt.global != nil && tt.global.Initializer != tt.wantInit {
+				t.Errorf("initializer = %q, want %q", tt.global.Initializer, tt.wantInit)
 			}
 			if strings.Contains(fn.Raw, tt.wantAbsent) {
 				t.Error("function raw not renamed")
@@ -265,6 +283,30 @@ func TestDetectMapFieldCount(t *testing.T) {
 			name:    "too few fields",
 			types:   []*ir.TypeDef{{Name: "%main.bpfMapDef", Fields: []string{"i32"}, Raw: "bad"}},
 			wantErr: true,
+		},
+		{
+			name: "ProgArray before a bpfMapDef",
+			types: []*ir.TypeDef{
+				{Name: `%"github.com/kyleseneker/tinybpf/bpf.ProgArray"`, Fields: []string{"i32", "i32", "{ ptr, i64, i64 }"}},
+				{Name: "%main.bpfMapDef", Fields: []string{"i32", "i32", "i32", "i32", "i32", "i32"}},
+			},
+			want: 6,
+		},
+		{
+			name: "MapOfMaps before a bpfMapDef",
+			types: []*ir.TypeDef{
+				{
+					Name:   `%"github.com/kyleseneker/tinybpf/bpf.MapOfMaps[uint32, main.bpfMapDef]"`,
+					Fields: []string{"i32", "i32", "i32", "i32", "%main.bpfMapDef", "{ ptr, i64, i64 }", "ptr"},
+				},
+				{Name: "%main.bpfMapDef", Fields: []string{"i32", "i32", "i32", "i32", "i32", "i32"}},
+			},
+			want: 6,
+		},
+		{
+			name:  "only a ProgArray defaults to 5",
+			types: []*ir.TypeDef{{Name: `%"github.com/kyleseneker/tinybpf/bpf.ProgArray"`, Fields: []string{"i32", "i32", "{ ptr, i64, i64 }"}}},
+			want:  5,
 		},
 	}
 	for _, tt := range tests {
@@ -500,6 +542,53 @@ func TestCollectTypedMaps(t *testing.T) {
 	}
 }
 
+func TestReadTypedMap(t *testing.T) {
+	tests := []struct {
+		name       string
+		init       string
+		dbg        string
+		keyName    string
+		wantValues []int
+		wantErr    string
+	}{
+		{name: "fields and types", init: "i32 1, i32 1024, i32 1, i32 1, ptr null, ptr null", dbg: ", !dbg !0",
+			wantValues: []int{1, 1024, 1, 1}},
+		{name: "zero value", dbg: ", !dbg !0", wantValues: []int{0, 0, 0, 0}},
+		{name: "too few fields", init: "i32 1, i32 1024", dbg: ", !dbg !0", wantErr: "initializer has 2 fields, want 6"},
+		{name: "field that is not a constant", init: "i32 1, ptr @x, i32 0, i32 0, ptr null, ptr null", dbg: ", !dbg !0",
+			wantErr: "give each field a constant value"},
+		{name: "no debug information", wantErr: "it has no debug information"},
+		{name: "debug type without a key member", dbg: ", !dbg !0", keyName: "notkey",
+			wantErr: "its debug type has no key and value members"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			keyName := tt.keyName
+			if keyName == "" {
+				keyName = "key"
+			}
+			src := strings.NewReplacer("INIT", "zeroinitializer", "DBG", tt.dbg, "KEYNAME", keyName).Replace(typedMapIR)
+			m, err := ir.Parse(src)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := readTypedMap(m.Globals[0], tt.init, metadataByID(m))
+			if tt.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+					t.Fatalf("readTypedMap error = %v, want it to contain %q", err, tt.wantErr)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.key != "!11" || got.value != "!13" || !slices.Equal(got.values, tt.wantValues) {
+				t.Errorf("readTypedMap = %+v, want values %v, key !11, and value !13", got, tt.wantValues)
+			}
+		})
+	}
+}
+
 func TestRewriteMapForBTFModule(t *testing.T) {
 	perMapIR := strings.Join([]string{
 		`%main.bpfMapDef = type { i32, i32, i32, i32, i32 }`,
@@ -628,6 +717,32 @@ func TestRewriteMapForBTFModule(t *testing.T) {
 			},
 			absent: []string{`type: !2, isLocal`},
 		},
+		{
+			name: "prog array and maps of maps",
+			src:  valuesMapsIR,
+			want: []string{
+				`@in1 = global { ptr, ptr, ptr, ptr, ptr, ptr } zeroinitializer, section ".maps"`,
+				`@outer = global { ptr, ptr, ptr, ptr, ptr, [2 x ptr] } { ptr null, ptr null, ptr null, ptr null, ptr null, [2 x ptr] [ptr null, ptr @in1] }, section ".maps"`,
+				`@progs = global { ptr, ptr, ptr, ptr, [1 x ptr] } { ptr null, ptr null, ptr null, ptr null, [1 x ptr] [ptr @parse] }, section ".maps"`,
+				`@hashOuter = global { ptr, ptr, ptr, ptr, ptr } zeroinitializer, section ".maps"`,
+				`!DISubroutineType(types: !{`,
+				`!DISubrange(count: -1)`,
+				`name: "values"`,
+				// What the program's slice held is in the maps.
+				`@"main$alloc.2" = internal global [2 x i64]`,
+			},
+			absent: []string{`@"main$alloc" =`, `@"main$alloc.1" =`},
+		},
+		{
+			name:    "map of maps with neither Inner nor Values",
+			src:     strings.Replace(valuesMapsIR, outerValues, noValues, 1),
+			wantErr: `map "outer": give it an Inner, the definition of the maps it holds, or Values`,
+		},
+		{
+			name:    "map of maps holding a value that is not a map",
+			src:     strings.Replace(valuesMapsIR, `[ptr null, ptr @in1]`, `[ptr null, ptr @parse]`, 1),
+			wantErr: `map "outer": its Values[1], @parse, is not a map`,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -656,6 +771,106 @@ func TestRewriteMapForBTFModule(t *testing.T) {
 }
 
 // requireText fails unless out contains each of want and none of absent.
+func TestCompositeMembers(t *testing.T) {
+	src := strings.NewReplacer("INIT", "zeroinitializer", "DBG", ", !dbg !0", "KEYNAME", "key").Replace(typedMapIR)
+	m, err := ir.Parse(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	metaByID := metadataByID(m)
+	members := map[string]string{"Type": "!8", "MaxEntries": "!8", "MapFlags": "!8", "Pinning": "!8", "key": "!11", "value": "!13"}
+	tests := []struct {
+		name string
+		ref  string
+		want map[string]string
+	}{
+		{"typedef of a struct", "!2", members},
+		{"struct", "!3", members},
+		{"struct without members", "!15", map[string]string{}},
+		{"type that is not a struct", "!8", map[string]string{}},
+		{"missing type", "!99", map[string]string{}},
+		{"no type", "", map[string]string{}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := compositeMembers(tt.ref, metaByID); !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("compositeMembers(%q) = %v, want %v", tt.ref, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestEmitMapDefStruct(t *testing.T) {
+	tests := []struct {
+		name       string
+		fields     []mapFieldInfo
+		values     []int
+		types      []mapTypeMember
+		valuesType string
+		wantStruct int
+		wantNext   int
+		want       []string
+	}{
+		{
+			name:       "fields",
+			fields:     typedMapFields[:2],
+			values:     []int{2, 1024},
+			wantStruct: 19,
+			wantNext:   20,
+			want: []string{
+				`!10 = !DISubrange(count: 2)`,
+				`!11 = !DICompositeType(tag: DW_TAG_array_type, baseType: !9, elements: !{!10})`,
+				`!12 = !DIDerivedType(tag: DW_TAG_pointer_type, baseType: !11, size: 64)`,
+				`!13 = !DIDerivedType(tag: DW_TAG_member, name: "type", baseType: !12, size: 64, offset: 0)`,
+				`!14 = !DISubrange(count: 1024)`,
+				`!17 = !DIDerivedType(tag: DW_TAG_member, name: "max_entries", baseType: !16, size: 64, offset: 64)`,
+				`!18 = !{!13, !17}`,
+				`!19 = !DICompositeType(tag: DW_TAG_structure_type, size: 128, elements: !18)`,
+			},
+		},
+		{
+			name:       "fields and types",
+			fields:     typedMapFields[:1],
+			values:     []int{2},
+			types:      []mapTypeMember{{cName: "key", ref: "!5"}, {cName: "value", ref: "!6"}},
+			wantStruct: 17,
+			wantNext:   18,
+			want: []string{
+				`!14 = !DIDerivedType(tag: DW_TAG_member, name: "key", baseType: !5, size: 64, offset: 64)`,
+				`!15 = !DIDerivedType(tag: DW_TAG_member, name: "value", baseType: !6, size: 64, offset: 128)`,
+				`!16 = !{!13, !14, !15}`,
+				`!17 = !DICompositeType(tag: DW_TAG_structure_type, size: 192, elements: !16)`,
+			},
+		},
+		{
+			// The values array has no size, so the struct's size is that of the members before it.
+			name:       "values",
+			fields:     typedMapFields[:1],
+			values:     []int{12},
+			types:      []mapTypeMember{{cName: "key", ref: "!5"}},
+			valuesType: "!7",
+			wantStruct: 17,
+			wantNext:   18,
+			want: []string{
+				`!14 = !DIDerivedType(tag: DW_TAG_member, name: "key", baseType: !5, size: 64, offset: 64)`,
+				`!15 = !DIDerivedType(tag: DW_TAG_member, name: "values", baseType: !7, offset: 128)`,
+				`!16 = !{!13, !14, !15}`,
+				`!17 = !DICompositeType(tag: DW_TAG_structure_type, size: 128, elements: !16)`,
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m := &ir.Module{}
+			structID, next := emitMapDefStruct(m, 10, 9, tt.fields, tt.values, tt.types, tt.valuesType)
+			if structID != tt.wantStruct || next != tt.wantNext {
+				t.Errorf("emitMapDefStruct = %d, %d, want %d, %d", structID, next, tt.wantStruct, tt.wantNext)
+			}
+			requireText(t, ir.Serialize(m), tt.want, nil)
+		})
+	}
+}
+
 func requireText(t *testing.T, out string, want, absent []string) {
 	t.Helper()
 	for _, w := range want {

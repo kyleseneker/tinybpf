@@ -207,9 +207,20 @@ func isFuncFree(members []*ir.MetadataNode, metaByID map[int]*ir.MetadataNode) b
 	return true
 }
 
-// makeStructOpsProgram makes fn a struct_ops program, in section struct_ops/<name>, with the global linkage and the
-// one context argument of a BPF program, and returns its name: fn's without the main. prefix.
+// makeStructOpsProgram makes fn a struct_ops program, in section struct_ops/<name>, and returns its name.
 func makeStructOpsProgram(fn *ir.Function, metaByID map[int]*ir.MetadataNode) (string, error) {
+	name, err := makeProgram(fn, metaByID)
+	if err != nil {
+		return "", err
+	}
+	fn.Section = "struct_ops/" + name
+	return name, nil
+}
+
+// makeProgram makes fn, a function a variable holds as a value, a program, with the global linkage and the one
+// context argument of a BPF program, as an exported function has, and returns its name: fn's without the main.
+// prefix.
+func makeProgram(fn *ir.Function, metaByID map[int]*ir.MetadataNode) (string, error) {
 	name := strings.TrimPrefix(fn.Name, "main.")
 	if !reIdentifier.MatchString(name) {
 		return "", fmt.Errorf("%s is not a package-level function of package main", fn.Name)
@@ -232,10 +243,9 @@ func makeStructOpsProgram(fn *ir.Function, metaByID map[int]*ir.MetadataNode) (s
 		}
 	}
 	if len(fn.ParamList()) != 1 {
-		return "", fmt.Errorf("%s takes %d arguments; a struct_ops program takes its context", fn.Name, len(fn.ParamList()))
+		return "", fmt.Errorf("%s takes %d arguments; a program takes its context", fn.Name, len(fn.ParamList()))
 	}
 	fn.Name = name
-	fn.Section = "struct_ops/" + name
 	fn.Modified = true
 	if sp := subprogram(fn, metaByID); sp != nil {
 		sp.SetString("name", name)
@@ -324,7 +334,12 @@ func splitAggregate(body string) []string {
 // splitTypedValue splits an aggregate element such as "{ ptr, ptr } { ptr null, ptr @f }" into its type and value.
 func splitTypedValue(elem string) (string, string) {
 	end := strings.IndexByte(elem, ' ')
-	if elem != "" && strings.ContainsRune("{[<", rune(elem[0])) {
+	if strings.HasPrefix(elem, `%"`) {
+		// A quoted type name, such as %"github.com/kyleseneker/tinybpf/bpf.Map[uint32, uint64]", holds spaces.
+		if q := strings.IndexByte(elem[2:], '"'); q >= 0 {
+			end = q + 3
+		}
+	} else if elem != "" && strings.ContainsRune("{[<", rune(elem[0])) {
 		depth := 0
 		for i := range len(elem) {
 			switch elem[i] {
