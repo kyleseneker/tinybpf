@@ -13,9 +13,9 @@ const progArraysField = 2
 
 // progArraysModule makes each function a bpf.ProgArray holds a program, as the struct-ops pass does the functions a
 // struct_ops variable holds, and gives the array that backs its Programs a pointer to each program, which the map-btf
-// pass emits as the map's values. It runs before extract-programs, which keeps the programs and drops other functions
-// nothing calls.
-func progArraysModule(m *ir.Module) error {
+// pass emits as the map's values. It returns the programs, which extract-programs, the pass after it, keeps whatever
+// programs the build names, since the array refers to them.
+func progArraysModule(m *ir.Module) ([]string, error) {
 	globals := make(map[string]*ir.Global, len(m.Globals))
 	for _, g := range m.Globals {
 		globals[g.Name] = g
@@ -26,6 +26,7 @@ func progArraysModule(m *ir.Module) error {
 	}
 	metaByID := metadataByID(m)
 	var renames []mapRename
+	var programs []string
 	var errs []error
 	for _, g := range m.Globals {
 		if g.Type != bpfPackageProgArray {
@@ -36,9 +37,12 @@ func progArraysModule(m *ir.Module) error {
 			errs = append(errs, fmt.Errorf("bpf.ProgArray %s: %w", g.Name, err))
 		}
 		renames = append(renames, r...)
+		for _, rn := range r {
+			programs = append(programs, symbolName(rn.newRef))
+		}
 	}
 	applyRenames(m, renames)
-	return diag.WrapErrors(diag.StageTransform, "prog-arrays", errs,
+	return programs, diag.WrapErrors(diag.StageTransform, "prog-arrays", errs,
 		"give a bpf.ProgArray's Programs functions of package main that take the program's context and are not "+
 			"exported, as in Programs: []bpf.Program{0: parse_packet}")
 }

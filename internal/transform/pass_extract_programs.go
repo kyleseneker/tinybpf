@@ -13,9 +13,10 @@ import (
 	"github.com/kyleseneker/tinybpf/internal/ir"
 )
 
-// extractProgramsModule keeps the BPF programs and the user functions they reference, and removes the rest.
-func extractProgramsModule(m *ir.Module, programNames []string, verbose bool, w io.Writer) error {
-	programSet, err := buildProgramSet(m, programNames)
+// extractProgramsModule keeps the BPF programs and the user functions they reference, and removes the rest. The
+// programs are programNames, or the exported functions if it is empty, and the tail-call targets of bpf.ProgArrays.
+func extractProgramsModule(m *ir.Module, programNames, tailCallTargets []string, verbose bool, w io.Writer) error {
+	programSet, err := buildProgramSet(m, programNames, tailCallTargets)
 	if err != nil {
 		return err
 	}
@@ -66,10 +67,15 @@ func applyProgramSelection(m *ir.Module, programSet, subprograms map[string]bool
 	}
 }
 
-// buildProgramSet resolves which functions to keep based on explicit names or auto-detection.
-func buildProgramSet(m *ir.Module, programNames []string) (map[string]bool, error) {
+// buildProgramSet resolves which functions to keep based on explicit names or auto-detection. The tail-call targets
+// of bpf.ProgArrays are programs either way, as the arrays refer to them: one a build's names leave out would
+// otherwise become a subprogram, which a loader cannot put in an array.
+func buildProgramSet(m *ir.Module, programNames, tailCallTargets []string) (map[string]bool, error) {
 	exported := exportedFuncs(m)
 	programSet := make(map[string]bool)
+	for _, name := range tailCallTargets {
+		programSet[name] = true
+	}
 	if len(programNames) == 0 {
 		for _, name := range exported {
 			programSet[name] = true

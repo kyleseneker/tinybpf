@@ -578,6 +578,21 @@ entry:
 			absent:   []string{"@handler_b"},
 		},
 		{
+			name:    "tail-call target left out by Programs, without a section",
+			input:   progArraySrc(`{ ptr @"main$alloc.1", i64 2, i64 2 }`, "@main.parse", "ptr %context"),
+			opts:    Options{Programs: []string{"tracker"}, Sections: map[string]string{"tracker": "xdp"}},
+			wantErr: "program parse has no section",
+		},
+		{
+			name:  "tail-call target left out by Programs, with a section",
+			input: progArraySrc(`{ ptr @"main$alloc.1", i64 2, i64 2 }`, "@main.parse", "ptr %context"),
+			opts: Options{
+				Programs: []string{"tracker"},
+				Sections: map[string]string{"tracker": "xdp", "parse": "xdp"},
+			},
+			contains: []string{`define i32 @parse(ptr %ctx) unnamed_addr #0 section "xdp"`, "[ptr null, ptr @parse]"},
+		},
+		{
 			name: "dump dir writes snapshots",
 			input: `target triple = "x86_64-unknown-linux-gnu"
 

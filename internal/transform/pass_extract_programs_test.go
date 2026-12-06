@@ -76,7 +76,7 @@ func TestExtractProgramsModule(t *testing.T) {
 			m := &ir.Module{Functions: tt.funcs, Entries: entries}
 
 			var buf bytes.Buffer
-			err := extractProgramsModule(m, tt.programs, tt.verbose, &buf)
+			err := extractProgramsModule(m, tt.programs, nil, tt.verbose, &buf)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -177,7 +177,7 @@ func TestExtractProgramsKeepsSubprograms(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := extractProgramsModule(m, tt.programs, false, &bytes.Buffer{}); err != nil {
+			if err := extractProgramsModule(m, tt.programs, nil, false, &bytes.Buffer{}); err != nil {
 				t.Fatal(err)
 			}
 			checkSelection(t, m, tt.wantPrograms, tt.wantText, tt.wantRemoved)
@@ -214,6 +214,7 @@ func TestBuildProgramSet(t *testing.T) {
 		funcs    []*ir.Function
 		globals  []*ir.Global
 		programs []string
+		targets  []string
 		wantSet  map[string]bool
 		wantErr  string
 	}{
@@ -255,6 +256,19 @@ func TestBuildProgramSet(t *testing.T) {
 			wantSet:  map[string]bool{"my_prog": true, "running": true},
 		},
 		{
+			name:     "explicit names without a tail-call target",
+			funcs:    []*ir.Function{{Name: "tracker"}, {Name: "parse"}},
+			programs: []string{"tracker"},
+			targets:  []string{"parse"},
+			wantSet:  map[string]bool{"tracker": true, "parse": true},
+		},
+		{
+			name:    "auto-detect with a tail-call target",
+			funcs:   []*ir.Function{{Name: "tracker"}, {Name: "parse"}},
+			targets: []string{"parse"},
+			wantSet: map[string]bool{"tracker": true, "parse": true},
+		},
+		{
 			name:    "no programs with a struct_ops map",
 			funcs:   []*ir.Function{{Name: "runtime.run"}},
 			globals: []*ir.Global{{Name: "main.minimalSched", Section: structOpsSection}},
@@ -264,7 +278,7 @@ func TestBuildProgramSet(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			m := &ir.Module{Functions: tt.funcs, Globals: tt.globals}
-			got, err := buildProgramSet(m, tt.programs)
+			got, err := buildProgramSet(m, tt.programs, tt.targets)
 			if tt.wantErr != "" {
 				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
 					t.Fatalf("buildProgramSet error = %v, want one containing %q", err, tt.wantErr)

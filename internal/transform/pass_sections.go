@@ -171,7 +171,8 @@ func assignProgramSectionsModule(m *ir.Module, sections map[string]string) error
 	errs = append(errs, unknownSectionFuncs(m, sections)...)
 	return diag.WrapErrors(diag.StageTransform, "sections", errs,
 		"a program's section, such as kprobe/<function> or xdp, comes from build.programs in tinybpf.json or from "+
-			"--section <program>=<section>; a struct_ops program's comes from the bpf.StructOps variable that holds it")
+			"--section <program>=<section>, which a bpf.ProgArray's programs need too; a struct_ops program's comes "+
+			"from the bpf.StructOps variable that holds it")
 }
 
 // assignProgramSection places program fn in sec, the section it is mapped to, or keeps the section it has.

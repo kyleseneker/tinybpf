@@ -29,6 +29,8 @@ entry:
   ret i32 0
 }
 
+declare i64 @"github.com/kyleseneker/tinybpf/bpf.TailCall"(ptr, ptr, i32, ptr)
+
 attributes #0 = { nounwind }
 
 !9 = !DIFile(filename: "x.go", directory: "/")
@@ -43,10 +45,11 @@ func progArraySrc(programs, fn, params string) string {
 
 func TestProgArraysModule(t *testing.T) {
 	tests := []struct {
-		name    string
-		src     string
-		want    []string
-		wantErr string
+		name         string
+		src          string
+		want         []string
+		wantPrograms []string
+		wantErr      string
 	}{
 		{
 			name: "program at an index",
@@ -56,6 +59,7 @@ func TestProgArraysModule(t *testing.T) {
 				`define i32 @parse(ptr %ctx) unnamed_addr #0 !dbg !20 {`,
 				`name: "parse", linkageName: "parse"`,
 			},
+			wantPrograms: []string{"parse"},
 		},
 		{
 			name: "no Programs",
@@ -82,7 +86,7 @@ func TestProgArraysModule(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			err = progArraysModule(m)
+			programs, err := progArraysModule(m)
 			if tt.wantErr != "" {
 				var de *diag.Errors
 				if !errors.As(err, &de) || !strings.Contains(err.Error(), tt.wantErr) {
@@ -92,6 +96,9 @@ func TestProgArraysModule(t *testing.T) {
 			}
 			if err != nil {
 				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(programs, tt.wantPrograms) {
+				t.Errorf("programs = %v, want %v", programs, tt.wantPrograms)
 			}
 			requireText(t, ir.Serialize(m), tt.want, nil)
 		})

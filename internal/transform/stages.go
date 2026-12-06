@@ -12,12 +12,17 @@ type moduleStage struct {
 
 // buildModuleStages returns the ordered pipeline of AST-based IR transforms.
 func buildModuleStages(opts Options) []moduleStage {
+	var tailCallTargets []string
 	return []moduleStage{
 		{"module-rewrite", moduleRewriteModule},
 		{"struct-ops", structOpsModule},
-		{"prog-arrays", progArraysModule},
+		{"prog-arrays", func(m *ir.Module) error {
+			var err error
+			tailCallTargets, err = progArraysModule(m)
+			return err
+		}},
 		{"extract-programs", func(m *ir.Module) error {
-			return extractProgramsModule(m, opts.Programs, opts.Verbose, opts.Stdout)
+			return extractProgramsModule(m, opts.Programs, tailCallTargets, opts.Verbose, opts.Stdout)
 		}},
 		{"unsupported", unsupportedModule},
 		{"panics", panicsModule},
