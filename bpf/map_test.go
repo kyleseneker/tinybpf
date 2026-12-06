@@ -7,18 +7,12 @@ import (
 	"testing"
 )
 
-func TestMapMethods(t *testing.T) {
-	var m Map[uint32, uint64]
-	var k uint32
-	var v uint64
-	tests := []struct {
-		name string
-		call func()
-	}{
-		{"Lookup", func() { m.Lookup(&k) }},
-		{"Update", func() { m.Update(&k, &v, Any) }},
-		{"Delete", func() { m.Delete(&k) }},
-	}
+// runNotBPF runs each call as a subtest, which must panic with errNotBPF, as the bpf package does outside TinyGo.
+func runNotBPF(t *testing.T, tests []struct {
+	name string
+	call func()
+}) {
+	t.Helper()
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			defer func() {
@@ -29,4 +23,52 @@ func TestMapMethods(t *testing.T) {
 			tt.call()
 		})
 	}
+}
+
+func TestMapLookup(t *testing.T) {
+	var m Map[uint32, uint64]
+	var k uint32
+	runNotBPF(t, []struct {
+		name string
+		call func()
+	}{
+		{"key", func() { m.Lookup(&k) }},
+		{"nil key", func() { m.Lookup(nil) }},
+	})
+}
+
+func TestMapUpdate(t *testing.T) {
+	var m Map[uint32, uint64]
+	var k uint32
+	var v uint64
+	runNotBPF(t, []struct {
+		name string
+		call func()
+	}{
+		{"any", func() { m.Update(&k, &v, Any) }},
+		{"no exist", func() { m.Update(&k, &v, NoExist) }},
+	})
+}
+
+func TestMapDelete(t *testing.T) {
+	var m Map[uint32, uint64]
+	var k uint32
+	runNotBPF(t, []struct {
+		name string
+		call func()
+	}{
+		{"key", func() { m.Delete(&k) }},
+	})
+}
+
+func TestMapTaskStorageGet(t *testing.T) {
+	var m Map[int32, uint64]
+	var v uint64
+	runNotBPF(t, []struct {
+		name string
+		call func()
+	}{
+		{"create from init", func() { m.TaskStorageGet(nil, &v, LocalStorageGetFCreate) }},
+		{"get without init", func() { m.TaskStorageGet(nil, nil, 0) }},
+	})
 }

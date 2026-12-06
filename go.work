@@ -11,6 +11,7 @@ use (
 	./examples/kprobe
 	./examples/lsm
 	./examples/minimal
+	./examples/off_cpu
 	./examples/profile
 	./examples/sched_ext
 	./examples/sched_ext_counter

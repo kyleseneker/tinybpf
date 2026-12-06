@@ -165,6 +165,15 @@ var exampleObjects = map[string]exampleObject{
 		maps:      map[string]string{".bss": "Array 4/4/1", ".rodata.str1.1": "Array 4/28/1"},
 		variables: []string{"myPid"},
 	},
+	"off_cpu": {
+		programs: map[string]string{"on_newtask": "tp_btf/task_newtask", "on_switch": "tp_btf/sched_switch"},
+		maps: map[string]string{
+			".bss": "Array 4/32/1", ".data": "Array 4/2/1", "cgroupFilter": "Hash 8/1/1", "cpuFilter": "Hash 4/1/1",
+			"offCPU": "Hash 24/8/102400", "offcpuOutput": "PerfEventArray 4/4/4096", "offcpuPayload": "PerCPUArray 4/296/1",
+			"stacks": "StackTrace 4/256/102400", "taskFilter": "Hash 4/1/1", "tstamp": "TaskStorage 4/272/0",
+		},
+		variables: []string{"enabled", "hasCPU", "hasCgroup", "hasPrevState", "hasTask", "needsCgroup", "offcpuThreshNs", "usesTgid"},
+	},
 	"profile": {
 		programs: map[string]string{"profile": "perf_event"},
 		maps:     map[string]string{"events": "RingBuf 0/0/262144"},

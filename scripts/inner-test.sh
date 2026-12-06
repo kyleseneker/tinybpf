@@ -38,6 +38,10 @@
 #   sched_ext_counter:<binary>:<object>
 #                                     the same, and the scheduler's running
 #                                     operation must count tasks with a pid
+#   off_cpu:<binary>:<object>         the off_cpu example must report known
+#                                     waits of a process and the children it
+#                                     forks; before 5.11, which has no task
+#                                     storage, it must fail to create its map
 set -euo pipefail
 
 if [[ "${1:-}" == "--args-file" ]]; then
@@ -303,6 +307,53 @@ s.sendto(b"tinybpf", ("127.0.0.1", 40002))'
   check "${log}" "^interface: lo.protocol: UDP.127\\.0\\.0\\.1:40001\\(src\\) -> 127\\.0\\.0\\.1:40002\\(dst\\)$" "sockfilter: a UDP datagram between loopback ports"
 }
 
+# check_off_cpu runs the off_cpu example (binary:object) on a workload that waits one second for a child that sleeps,
+# then for five children that sleep 50ms, and checks the samples of the long waits and the totals of the short ones.
+# Kernels before 5.11 have no task storage, so there it must fail to create its tstamp map.
+check_off_cpu() {
+  local bin="${1%%:*}" obj="${1#*:}" log result work bin_pid major minor
+  log="$(mktemp)"
+  result="$(mktemp)"
+  IFS=. read -r major minor _ <<< "$(uname -r)"
+  if (( major * 100 + minor < 511 )); then
+    "${bin}" --object "${obj}" > "${log}" 2>&1 || true
+    check "${log}" "map tstamp: map create" "off_cpu: fails to create its task storage map on a kernel without task storage"
+    return
+  fi
+  # The workload stops itself until off_cpu is recording it.
+  sh -c 'kill -STOP $$; sleep 1; for i in 1 2 3 4 5; do sleep 0.05; done' &
+  work=$!
+  for _ in $(seq 1 50); do
+    [[ "$(ps -o stat= -p "${work}" 2>/dev/null)" == T* ]] && break
+    sleep 0.1
+  done
+  "${bin}" --object "${obj}" -p "${work}" -t 300 > "${log}" 2>&1 &
+  bin_pid=$!
+  for _ in $(seq 1 100); do
+    grep -q "^TIME" "${log}" && break
+    kill -0 "${bin_pid}" 2>/dev/null || break
+    sleep 0.1
+  done
+  kill -CONT "${work}"
+  wait "${work}" || true
+  sleep 0.2
+  kill -INT "${bin_pid}" 2>/dev/null || true
+  wait "${bin_pid}" 2>/dev/null || true
+
+  # Samples: TIME TGID PID OFF-CPU(ms) FRAMES. Totals: TGID PID STATE OFF-CPU(ms) FRAMES.
+  awk -v w="${work}" '
+    $1 ~ /^[0-9]+:[0-9]+:[0-9]+$/ && $2 == w && $3 == w && $4 >= 950 && $5 >= 1 { print "workload sample" }
+    $1 ~ /^[0-9]+:[0-9]+:[0-9]+$/ && $2 != w && $4 >= 950 { print "child sample" }
+    $1 ~ /^[0-9]+$/ && NF == 5 && $1 == w && $3 == "S" && $4 >= 200 { print "workload total" }
+    $1 ~ /^[0-9]+$/ && NF == 5 && $1 != w && $3 == "S" && $4 >= 45 { children++ }
+    END { print "child totals " children + 0 }' "${log}" > "${result}"
+  cat "${log}" >> "${result}"
+  check "${result}" "^workload sample$" "off_cpu: a sample of at least 950ms, with a user stack, for the workload's one-second wait"
+  check "${result}" "^child sample$" "off_cpu: a sample of at least 950ms for the forked child that slept one second"
+  check "${result}" "^workload total$" "off_cpu: a total of at least 200ms for the workload's five 50ms waits"
+  check "${result}" "^child totals ([5-9]|[1-9][0-9]+)$" "off_cpu: totals of at least 45ms for the five forked children that slept 50ms"
+}
+
 # check_lsm runs the lsm example (binary:object) and checks that bpf() fails with EPERM while it runs and works after.
 check_lsm() {
   local bin="${1%%:*}" obj="${1#*:}" log errnos
@@ -405,6 +456,7 @@ for spec in "${CHECKS[@]}"; do
     lsm) check_lsm "${spec#*:}" ;;
     sched_ext) check_sched_ext "${spec#*:}" ;;
     sched_ext_counter) check_sched_ext "${spec#*:}" counting '^tasks started running: [1-9][0-9]* \(last pid [1-9][0-9]*\)$' ;;
+    off_cpu) check_off_cpu "${spec#*:}" ;;
     *) echo "  guest: FAIL — unknown check ${spec}"; exit 1 ;;
   esac
 done

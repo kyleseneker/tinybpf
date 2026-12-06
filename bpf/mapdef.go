@@ -30,6 +30,16 @@ const (
 	FLock   = 4 // BPF_F_LOCK: update an element that holds a bpf_spin_lock under the lock
 )
 
+// Flags for Map.MapFlags and MapDef.MapFlags, from include/uapi/linux/bpf.h.
+const (
+	FNoPrealloc = 1 << 0 // BPF_F_NO_PREALLOC: allocate elements on demand, as local storage maps require
+)
+
+// Flags for TaskStorageGet and the other local storage helpers, from include/uapi/linux/bpf.h.
+const (
+	LocalStorageGetFCreate = 1 << 0 // BPF_LOCAL_STORAGE_GET_F_CREATE: create the value if there is none
+)
+
 // Flags for GetStack, GetStackid, and PerfEventOutput, from include/uapi/linux/bpf.h.
 const (
 	FUserStack    = 1 << 8     // BPF_F_USER_STACK: the user stack rather than the kernel's

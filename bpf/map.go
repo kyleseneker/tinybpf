@@ -36,3 +36,10 @@ func (m *Map[K, V]) Update(key *K, value *V, flags uint64) int64 {
 func (m *Map[K, V]) Delete(key *K) int64 {
 	return MapDeleteElem(unsafe.Pointer(m), unsafe.Pointer(key)) //nolint:gosec // as Lookup
 }
+
+// TaskStorageGet returns a pointer to task's value in m, a task storage map, as bpf_task_storage_get does. With
+// LocalStorageGetFCreate in flags, it first creates task's value, a copy of init or zero if init is nil, if task has
+// none. task is a struct task_struct pointer the verifier knows, such as GetCurrentTaskBtf's result.
+func (m *Map[K, V]) TaskStorageGet(task unsafe.Pointer, init *V, flags uint64) *V {
+	return (*V)(TaskStorageGet(unsafe.Pointer(m), task, unsafe.Pointer(init), flags)) //nolint:gosec // as Lookup
+}

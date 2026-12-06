@@ -141,6 +141,7 @@ examples/
   sched_ext_counter/       sched_ext scheduler with a Go running operation: struct_ops program + CO-RE + atomic counts
   lsm/                     Port of libbpf-bootstrap's lsm: deny bpf() + per-kernel program selection with LoadWith
   profile/                 Port of libbpf-bootstrap's profile: perf_event sampling + bpf_get_stack + symbolization
+  off_cpu/                 Port of perf's off_cpu: tp_btf sched_switch + task local storage + CO-RE flavors + perf output
   cgroup_skb/              Port of cilium/ebpf's cgroup_skb: cgroup egress hook through a BPF link + array map + atomic count
   xdp/                     Port of cilium/ebpf's xdp: XDP through a BPF link + LRU hash map + atomic counts
   sockfilter/              Port of libbpf-bootstrap's sockfilter: socket filter on a raw packet socket + ring buffer

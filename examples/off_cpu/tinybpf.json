@@ -1,0 +1,9 @@
+{
+  "build": {
+    "output": "build/off_cpu.bpf.o",
+    "programs": {
+      "on_newtask": "tp_btf/task_newtask",
+      "on_switch": "tp_btf/sched_switch"
+    }
+  }
+}
