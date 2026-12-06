@@ -3,6 +3,7 @@ package cache
 import (
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"strings"
 	"testing"
 	"time"
@@ -404,6 +405,33 @@ func TestHashFiles(t *testing.T) {
 			},
 		},
 		{
+			name: "differs when bytes move between files",
+			setup: func(t *testing.T) []string {
+				t.Helper()
+				dir := t.TempDir()
+				f1 := filepath.Join(dir, "a")
+				f2 := filepath.Join(dir, "b")
+				os.WriteFile(f1, []byte("aa"), 0o600)
+				os.WriteFile(f2, []byte("abbb"), 0o600)
+				return []string{f1, f2}
+			},
+			check: func(t *testing.T, hash string, _ []string) {
+				t.Helper()
+				dir := t.TempDir()
+				f1 := filepath.Join(dir, "a")
+				f2 := filepath.Join(dir, "b")
+				os.WriteFile(f1, []byte("aaa"), 0o600)
+				os.WriteFile(f2, []byte("bbb"), 0o600)
+				other, err := HashFiles([]string{f1, f2})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if hash == other {
+					t.Error("aa+abbb hashes the same as aaa+bbb")
+				}
+			},
+		},
+		{
 			name: "missing file returns error",
 			setup: func(t *testing.T) []string {
 				t.Helper()
@@ -565,9 +593,65 @@ func TestSortedSections(t *testing.T) {
 	}
 }
 
-func TestSelfFingerprintStable(t *testing.T) {
-	a, b := SelfFingerprint(), SelfFingerprint()
+func TestBuildIdentity(t *testing.T) {
+	a, b := BuildIdentity(), BuildIdentity()
 	if a == "" || a != b {
-		t.Fatalf("fingerprint should be non-empty and stable, got %q then %q", a, b)
+		t.Fatalf("identity should be non-empty and stable, got %q then %q", a, b)
+	}
+}
+
+func TestIdentity(t *testing.T) {
+	const sum = "h1:abc="
+	digest := func() string { return "digest" }
+	tests := []struct {
+		name string
+		bi   *debug.BuildInfo
+		want string
+	}{
+		{name: "no build info", want: "digest"},
+		{
+			name: "main module from the module cache",
+			bi:   &debug.BuildInfo{Main: debug.Module{Path: modulePath, Version: "v0.11.0", Sum: sum}},
+			want: modulePath + "@v0.11.0 " + sum,
+		},
+		{
+			name: "main module from a working tree",
+			bi:   &debug.BuildInfo{Main: debug.Module{Path: modulePath, Version: "v0.11.1-0.20261206000000-abcdef123456+dirty"}},
+			want: "digest",
+		},
+		{
+			name: "dependency",
+			bi: &debug.BuildInfo{Main: debug.Module{Path: "example.com/host"}, Deps: []*debug.Module{
+				{Path: "github.com/cilium/ebpf", Version: "v0.20.0", Sum: "h1:other="},
+				{Path: modulePath, Version: "v0.11.0", Sum: sum},
+			}},
+			want: modulePath + "@v0.11.0 " + sum,
+		},
+		{
+			name: "dependency replaced by another version",
+			bi: &debug.BuildInfo{Main: debug.Module{Path: "example.com/host"}, Deps: []*debug.Module{
+				{Path: modulePath, Version: "v0.11.0", Replace: &debug.Module{Path: "example.com/fork", Version: "v0.11.2", Sum: sum}},
+			}},
+			want: "example.com/fork@v0.11.2 " + sum,
+		},
+		{
+			name: "dependency replaced by a directory",
+			bi: &debug.BuildInfo{Main: debug.Module{Path: "example.com/host"}, Deps: []*debug.Module{
+				{Path: modulePath, Version: "v0.11.0", Sum: sum, Replace: &debug.Module{Path: "../tinybpf"}},
+			}},
+			want: "digest",
+		},
+		{
+			name: "not in the build",
+			bi:   &debug.BuildInfo{Main: debug.Module{Path: "example.com/host"}},
+			want: "digest",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := identity(tt.bi, digest); got != tt.want {
+				t.Errorf("identity() = %q, want %q", got, tt.want)
+			}
+		})
 	}
 }

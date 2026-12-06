@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -1086,24 +1087,80 @@ func TestRunCache(t *testing.T) {
 	}
 }
 
-func TestOptCacheKey(t *testing.T) {
-	keyOf := func(in, out string, flags ...string) string {
-		rc := &runContext{
-			tools:     llvm.Tools{Opt: "opt", VersionHash: "v"},
-			artifacts: &Artifacts{TransformedLL: in, OptimizedLL: out},
-		}
-		return rc.optCacheKey("hash", append(flags, "-S", in, "-o", out))
+func TestStageKey(t *testing.T) {
+	root := t.TempDir()
+	input := filepath.Join(root, "in.ll")
+	os.WriteFile(input, []byte("ir"), 0o600)
+	store, err := cache.NewStore(filepath.Join(root, "cache"))
+	if err != nil {
+		t.Fatal(err)
 	}
-	base := keyOf("/a/02-transformed.ll", "/a/03-optimized.ll", "-passes=default<O2>", "-unroll-threshold=300")
+	keyOf := func(store *cache.Store, name string, inputs []string, parts ...string) string {
+		rc := &runContext{store: store, tools: llvm.Tools{VersionHash: "v"}}
+		return rc.stageKey(name, inputs, parts...)
+	}
+	base := keyOf(store, "transform", []string{input}, "main", "main=xdp")
+	if base == "" {
+		t.Fatal("stageKey() = \"\" with a cache and a readable input")
+	}
+	tests := []struct {
+		name      string
+		key       string
+		wantSame  bool
+		wantEmpty bool
+	}{
+		{name: "same", key: keyOf(store, "transform", []string{input}, "main", "main=xdp"), wantSame: true},
+		{name: "another part", key: keyOf(store, "transform", []string{input}, "main", "main=tc")},
+		{name: "another stage", key: keyOf(store, "opt", []string{input}, "main", "main=xdp")},
+		{name: "another input", key: keyOf(store, "transform", []string{input, input}, "main", "main=xdp")},
+		{name: "no cache", key: keyOf(nil, "transform", []string{input}), wantEmpty: true},
+		{name: "missing input", key: keyOf(store, "transform", []string{filepath.Join(root, "missing.ll")}), wantEmpty: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if empty := tt.key == ""; empty != tt.wantEmpty {
+				t.Fatalf("key = %q, want empty %v", tt.key, tt.wantEmpty)
+			}
+			if same := tt.key == base; !tt.wantEmpty && same != tt.wantSame {
+				t.Errorf("key equal to the base's = %v, want %v", same, tt.wantSame)
+			}
+		})
+	}
+}
+
+func TestToolKey(t *testing.T) {
+	root := t.TempDir()
+	store, err := cache.NewStore(filepath.Join(root, "cache"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// keyOf returns the key of running bin with flags on input, written with content, in the work directory work.
+	// input is relative to root, and to work when it starts with "work:".
+	keyOf := func(work, input, content, bin string, flags ...string) string {
+		workDir := filepath.Join(root, work)
+		path := filepath.Join(root, input)
+		if rel, ok := strings.CutPrefix(input, "work:"); ok {
+			path = filepath.Join(workDir, rel)
+		}
+		os.MkdirAll(filepath.Dir(path), 0o700)
+		os.WriteFile(path, []byte(content), 0o600)
+		rc := &runContext{workDir: workDir, store: store, tools: llvm.Tools{VersionHash: "v"}}
+		args := append(slices.Clone(flags), "-S", path, "-o", filepath.Join(workDir, "03-optimized.ll"))
+		return rc.toolKey("opt", bin, args, []string{path})
+	}
+	base := keyOf("a", "work:02-transformed.ll", "ir", "opt", "-passes=default<O2>", "-unroll-threshold=300")
 	tests := []struct {
 		name     string
 		key      string
 		wantSame bool
 	}{
-		{"same flags in another directory", keyOf("/b/02-transformed.ll", "/b/03-optimized.ll", "-passes=default<O2>", "-unroll-threshold=300"), true},
-		{"another flag", keyOf("/a/02-transformed.ll", "/a/03-optimized.ll", "-passes=default<O2>", "-unroll-threshold=150"), false},
-		{"no flag", keyOf("/a/02-transformed.ll", "/a/03-optimized.ll", "-passes=default<O2>"), false},
-		{"another pipeline", keyOf("/a/02-transformed.ll", "/a/03-optimized.ll", "-passes=default<O3>", "-unroll-threshold=300"), false},
+		{"same flags in another work directory", keyOf("b", "work:02-transformed.ll", "ir", "opt", "-passes=default<O2>", "-unroll-threshold=300"), true},
+		{"input outside the work directory", keyOf("a", "src/prog.ll", "ir", "opt", "-passes=default<O2>", "-unroll-threshold=300"), true},
+		{"another flag", keyOf("a", "work:02-transformed.ll", "ir", "opt", "-passes=default<O2>", "-unroll-threshold=150"), false},
+		{"no flag", keyOf("a", "work:02-transformed.ll", "ir", "opt", "-passes=default<O2>"), false},
+		{"another pipeline", keyOf("a", "work:02-transformed.ll", "ir", "opt", "-passes=default<O3>", "-unroll-threshold=300"), false},
+		{"another input", keyOf("a", "work:02-transformed.ll", "other ir", "opt", "-passes=default<O2>", "-unroll-threshold=300"), false},
+		{"another tool", keyOf("a", "work:02-transformed.ll", "ir", "opt-23", "-passes=default<O2>", "-unroll-threshold=300"), false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

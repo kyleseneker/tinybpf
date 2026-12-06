@@ -66,14 +66,16 @@ BTF is read from `/sys/kernel/btf/vmlinux`; on hosts where it is unavailable
 
 Each cached stage computes a SHA-256 key from its inputs and tool configuration. A stage first removes its output, which a reused `--tmpdir` may hold from another build, and stores it only when the stage succeeds. A cancelled or timed-out tool gets SIGTERM, which lets it remove the output it was writing, and is killed five seconds later.
 
-| Stage | Key components |
-|-------|---------------|
-| Link | `"link"` + file content hashes + `llvm-link` path + tool version hash |
-| Transform | `"transform"` + linked IR hash + tinybpf build fingerprint + programs + sorted sections |
-| Opt | `"opt"` + transformed IR hash + `opt` path + tool version hash + pass pipeline + profile + custom passes |
-| Codegen | `"codegen"` + optimized IR hash + `llc` path + tool version hash + CPU flag |
+Every key holds the stage's input files' contents, the `--version` output of `llvm-link`, `opt`, and `llc`, and tinybpf's identity. That identity is the tinybpf module's version and checksum from the build info when it has them, as builds from the module cache do, whether `go install` of a version or a program that depends on tinybpf. Otherwise, as in a build from a working tree, whose edits the build info can't tell apart, it is a digest of the running executable. A stage that runs a tool also holds the tool's path and every argument, with the paths of its inputs and of the work directory replaced by placeholders, so a change to any flag misses.
 
-Cache is stored under `$XDG_CACHE_HOME/tinybpf/v1/` in two-character hex shard directories. Tool paths are included (not versions) because the same path with an upgraded binary produces different output.
+| Stage | Key also holds |
+|-------|---------------|
+| Link | `llvm-link` path and arguments |
+| Transform | programs + sorted sections |
+| Opt | `opt` path and arguments: the pass pipeline, the profile's flags, custom passes |
+| Codegen | `llc` path and arguments, including `-mcpu` |
+
+Cache is stored under `$XDG_CACHE_HOME/tinybpf/v1/` in two-character hex shard directories.
 
 ## IR transformation pipeline
 

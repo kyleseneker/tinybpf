@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"slices"
 	"strings"
 	"sync"
@@ -116,23 +117,59 @@ func Key(parts ...string) string {
 	return hex.EncodeToString(h.Sum(nil))
 }
 
+// modulePath is tinybpf's module path.
+const modulePath = "github.com/kyleseneker/tinybpf"
+
 var (
-	selfFingerprintOnce sync.Once
-	selfFingerprint     string
+	buildIdentityOnce sync.Once
+	buildIdentity     string
 )
 
-// SelfFingerprint returns a digest of the running executable, or a per-process value if it cannot be read.
-func SelfFingerprint() string {
-	selfFingerprintOnce.Do(func() {
-		if exe, err := os.Executable(); err == nil {
-			if h, err := HashFile(exe); err == nil {
-				selfFingerprint = h
-				return
+// BuildIdentity returns what identifies the tinybpf code that is running. A build from the module cache, as a `go
+// install` of a version and a program depending on tinybpf are, is identified by the module's version and checksum.
+// Any other, such as one from a working tree, whose edits its build info can't tell apart, is identified by a digest
+// of the running executable.
+func BuildIdentity() string {
+	buildIdentityOnce.Do(func() {
+		bi, _ := debug.ReadBuildInfo()
+		buildIdentity = identity(bi, executableDigest)
+	})
+	return buildIdentity
+}
+
+// identity returns the identity of the tinybpf module in the build bi: its version and checksum, following a replace
+// directive, or digest's result when bi has no checksum for it.
+func identity(bi *debug.BuildInfo, digest func() string) string {
+	if bi == nil {
+		return digest()
+	}
+	mod := &bi.Main
+	if mod.Path != modulePath {
+		mod = nil
+		for _, dep := range bi.Deps {
+			if dep.Path == modulePath {
+				mod = dep
+				break
 			}
 		}
-		selfFingerprint = fmt.Sprintf("unhashable-%d-%d", os.Getpid(), time.Now().UnixNano())
-	})
-	return selfFingerprint
+	}
+	if mod != nil && mod.Replace != nil {
+		mod = mod.Replace
+	}
+	if mod == nil || mod.Sum == "" {
+		return digest()
+	}
+	return mod.Path + "@" + mod.Version + " " + mod.Sum
+}
+
+// executableDigest returns a digest of the running executable, or a value unique to the process if it can't be read.
+func executableDigest() string {
+	if exe, err := os.Executable(); err == nil {
+		if h, err := HashFile(exe); err == nil {
+			return h
+		}
+	}
+	return fmt.Sprintf("unhashable-%d-%d", os.Getpid(), time.Now().UnixNano())
 }
 
 // HashFile returns the hex-encoded SHA-256 digest of a file's contents.
@@ -153,31 +190,18 @@ func HashFile(path string) (hash string, retErr error) {
 	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
-// HashFiles returns a combined hash of multiple files in the order given.
+// HashFiles returns a hash of the contents of the files paths, in order. It hashes their digests, so moving bytes from
+// the end of one file to the start of the next changes it.
 func HashFiles(paths []string) (string, error) {
 	h := sha256.New()
 	for _, p := range paths {
-		if err := hashFileInto(h, p); err != nil {
+		digest, err := HashFile(p)
+		if err != nil {
 			return "", err
 		}
-		h.Write([]byte{0})
+		h.Write([]byte(digest))
 	}
 	return hex.EncodeToString(h.Sum(nil)), nil
-}
-
-// hashFileInto hashes the contents of a file into a SHA-256 hash.
-func hashFileInto(h io.Writer, path string) (retErr error) {
-	f, err := os.Open(path)
-	if err != nil {
-		return err
-	}
-	defer func() {
-		if cErr := f.Close(); retErr == nil {
-			retErr = cErr
-		}
-	}()
-	_, err = io.Copy(h, f)
-	return err
 }
 
 // Clean removes all cached artifacts.

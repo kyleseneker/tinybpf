@@ -150,13 +150,8 @@ func (rc *runContext) linkInputs() error {
 		return err
 	}
 
-	var key string
-	if rc.store != nil {
-		if inputHash, hashErr := cache.HashFiles(inputs); hashErr == nil {
-			key = cache.Key("link", inputHash, rc.tools.LLVMLink, rc.tools.VersionHash)
-		}
-	}
 	linkArgs := append(append([]string{}, inputs...), "-S", "-o", rc.artifacts.LinkedBC)
+	key := rc.toolKey("link", rc.tools.LLVMLink, linkArgs, inputs)
 	return rc.cachedStage("link", diag.StageLink, key, rc.artifacts.LinkedBC, func() error {
 		return runStage(rc.ctx, rc.cfg, diag.StageLink, rc.tools.LLVMLink, linkArgs,
 			"validate your IR files and ensure they are LLVM .ll/.bc modules")
@@ -182,12 +177,9 @@ func (rc *runContext) runTransformStage() error {
 
 	// A cached transform runs no passes, so it would write no snapshots.
 	var key string
-	if rc.store != nil && dumpDir == "" {
-		if inputHash, hashErr := cache.HashFile(rc.artifacts.LinkedBC); hashErr == nil {
-			key = cache.Key("transform", inputHash, cache.SelfFingerprint(),
-				strings.Join(slices.Sorted(slices.Values(rc.cfg.Programs)), ","),
-				cache.SortedSections(rc.cfg.Sections))
-		}
+	if dumpDir == "" {
+		key = rc.stageKey("transform", []string{rc.artifacts.LinkedBC},
+			strings.Join(slices.Sorted(slices.Values(rc.cfg.Programs)), ","), cache.SortedSections(rc.cfg.Sections))
 	}
 	return rc.cachedStage("transform", diag.StageTransform, key, rc.artifacts.TransformedLL, func() error {
 		return rc.transform(dumpDir)
@@ -254,36 +246,47 @@ func (rc *runContext) runOpt() error {
 		optArgs = validated
 	}
 
-	var key string
-	if rc.store != nil {
-		if inputHash, hashErr := cache.HashFile(rc.artifacts.TransformedLL); hashErr == nil {
-			key = rc.optCacheKey(inputHash, optArgs)
-		}
-	}
+	key := rc.toolKey("opt", rc.tools.Opt, optArgs, []string{rc.artifacts.TransformedLL})
 	return rc.cachedStage("opt", diag.StageOpt, key, rc.artifacts.OptimizedLL, func() error {
 		return runStage(rc.ctx, rc.cfg, diag.StageOpt, rc.tools.Opt, optArgs,
 			"try a less aggressive --pass-pipeline or inspect linked IR")
 	})
 }
 
-// optCacheKey returns the cache key of opt's output for an input whose hash is inputHash and opt's arguments args,
-// leaving out the input and output paths, which differ from build to build, so a change to any flag misses.
-func (rc *runContext) optCacheKey(inputHash string, args []string) string {
-	flags := slices.DeleteFunc(slices.Clone(args), func(arg string) bool {
-		return arg == rc.artifacts.TransformedLL || arg == rc.artifacts.OptimizedLL
-	})
-	return cache.Key("opt", inputHash, rc.tools.Opt, rc.tools.VersionHash, strings.Join(flags, " "))
+// stageKey returns the cache key of the output of the stage the cache calls name, made from the files inputs as parts
+// describe: it holds the inputs' contents, parts, the LLVM tools' versions, and tinybpf's identity. It is "" when
+// there is no cache or an input can't be read.
+func (rc *runContext) stageKey(name string, inputs []string, parts ...string) string {
+	if rc.store == nil {
+		return ""
+	}
+	inputHash, err := cache.HashFiles(inputs)
+	if err != nil {
+		return ""
+	}
+	return cache.Key(append([]string{name, inputHash, rc.tools.VersionHash, cache.BuildIdentity()}, parts...)...)
+}
+
+// toolKey returns the cache key of the output of the stage the cache calls name, which runs the tool bin with args on
+// the files inputs. It holds the tool and each argument, with the inputs' paths, whose contents it holds instead, and
+// the work directory's, which differ from build to build, replaced by placeholders.
+func (rc *runContext) toolKey(name, bin string, args, inputs []string) string {
+	argv := []string{bin}
+	for _, arg := range args {
+		if slices.Contains(inputs, arg) {
+			arg = "<input>"
+		} else if rc.workDir != "" {
+			arg = strings.ReplaceAll(arg, rc.workDir, "<work>")
+		}
+		argv = append(argv, arg)
+	}
+	return rc.stageKey(name, inputs, argv...)
 }
 
 // runCodegen runs llc code generation, or copies its cached output.
 func (rc *runContext) runCodegen() error {
-	var key string
-	if rc.store != nil {
-		if inputHash, hashErr := cache.HashFile(rc.artifacts.OptimizedLL); hashErr == nil {
-			key = cache.Key("codegen", inputHash, rc.tools.LLC, rc.tools.VersionHash, rc.cfg.CPU)
-		}
-	}
 	llcArgs := buildLLCArgs(rc.cfg.CPU, rc.artifacts.OptimizedLL, rc.artifacts.CodegenObj)
+	key := rc.toolKey("codegen", rc.tools.LLC, llcArgs, []string{rc.artifacts.OptimizedLL})
 	return rc.cachedStage("codegen", diag.StageCodegen, key, rc.artifacts.CodegenObj, func() error {
 		err := runStage(rc.ctx, rc.cfg, diag.StageCodegen, rc.tools.LLC, llcArgs, "")
 		var derr *diag.Error
