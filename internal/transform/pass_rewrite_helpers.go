@@ -30,8 +30,8 @@ func rewriteHelpersModule(m *ir.Module) error {
 					if err != nil {
 						errs = append(errs, err)
 					}
-					if intResultHelpers[helperID] && inst.SSAName != "" && inst.Call.RetType == "i64" {
-						insts = append(insts, signExtendResult(inst, extended)...)
+					if ext := signExtendResult(inst, helperID, extended); ext != nil {
+						insts = append(insts, ext...)
 						extended++
 					}
 				} else if inst.Kind == ir.InstOther && strings.Contains(inst.Raw, "call") &&
@@ -102,10 +102,14 @@ var intResultHelpers = map[int64]bool{
 	164: true, // for_each_map_elem
 }
 
-// signExtendResult renames the result of inst, the n-th call of fn to sign-extend, and returns the instructions that
-// define its old name as its lower 32 bits sign-extended, which are the whole result on every kernel. The call gets a
-// new name since LLVM requires unnamed values, such as %5, to be numbered in the order they are defined.
-func signExtendResult(inst *ir.Instruction, n int) []*ir.Instruction {
+// signExtendResult returns nil unless inst calls one of intResultHelpers, helperID, and uses its result. Then it
+// renames the result, as the n-th of its function to sign-extend, and returns the instructions that define its old
+// name as its lower 32 bits sign-extended, which are the whole result on every kernel. The call gets a new name since
+// LLVM requires unnamed values, such as %5, to be numbered in the order they are defined.
+func signExtendResult(inst *ir.Instruction, helperID int64, n int) []*ir.Instruction {
+	if !intResultHelpers[helperID] || inst.SSAName == "" || inst.Call.RetType != "i64" {
+		return nil
+	}
 	result := inst.SSAName
 	raw := fmt.Sprintf("%%helper.%d", n)
 	low := raw + ".lo"
