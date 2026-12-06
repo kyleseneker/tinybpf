@@ -111,6 +111,16 @@ func NewProcess(pid int, files map[string]*elfFile) (*Process, error) {
 	return &Process{pid: pid, maps: maps, files: files}, nil
 }
 
+// covers reports whether one of the process's mappings contains addr.
+func (p *Process) covers(addr uint64) bool {
+	for _, m := range p.maps {
+		if addr >= m.start && addr < m.end {
+			return true
+		}
+	}
+	return false
+}
+
 // Symbolize returns the function containing addr in the file mapped there.
 func (p *Process) Symbolize(addr uint64) (Symbol, bool) {
 	for _, m := range p.maps {
@@ -340,10 +350,12 @@ func New() (*Symbolizer, error) {
 	return &Symbolizer{Kernel: k, procs: map[int]*Process{}, files: map[string]*elfFile{}}, nil
 }
 
-// User returns the function containing addr in process pid.
+// User returns the function containing addr in process pid. It reads the process's mappings on its first sample, and
+// again when they do not cover addr: a process sampled between fork and exec, or that has since mapped another file,
+// has mappings that no longer describe it.
 func (s *Symbolizer) User(pid int, addr uint64) (Symbol, bool) {
 	p, ok := s.procs[pid]
-	if !ok {
+	if !ok || p != nil && !p.covers(addr) {
 		p, _ = NewProcess(pid, s.files)
 		s.procs[pid] = p
 	}

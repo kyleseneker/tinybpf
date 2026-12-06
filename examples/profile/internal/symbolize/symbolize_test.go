@@ -80,6 +80,47 @@ func TestSymbolize(t *testing.T) {
 	}
 }
 
+func TestSymbolizerUser(t *testing.T) {
+	if _, err := os.Stat("/proc/self/maps"); err != nil {
+		t.Skip("needs /proc")
+	}
+	exe := buildBurn(t)
+	burnCPU := symbolValue(t, exe, "main.burnCPU")
+	burn := exec.Command(exe, "-for", "1m")
+	if err := burn.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = burn.Process.Kill()
+		_ = burn.Wait()
+	})
+	pid := burn.Process.Pid
+	tests := []struct {
+		name   string
+		cached *Process // the process as read before, or nil if it was never sampled
+	}{
+		{name: "first sample of the process"},
+		{name: "mappings read before the process ran this program, as between fork and exec", cached: &Process{pid: pid}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			s, err := New()
+			if err != nil {
+				t.Skip(err)
+			}
+			if tt.cached != nil {
+				tt.cached.files = s.files
+				s.procs[pid] = tt.cached
+			}
+			// burn is a static, position-dependent executable, so burnCPU runs at its ELF address.
+			sym, ok := s.User(pid, burnCPU+8)
+			if !ok || sym.Name != "main.burnCPU" {
+				t.Errorf("User(%#x) = %q, %v; want main.burnCPU", burnCPU+8, sym.Name, ok)
+			}
+		})
+	}
+}
+
 // firstInlinedCall returns the start address and function name of the first inlined call in the file's DWARF.
 func firstInlinedCall(t *testing.T, ef *elfFile) (uint64, string) {
 	t.Helper()
