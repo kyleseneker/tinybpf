@@ -1,9 +1,13 @@
 package testutil
 
 import (
+	"bytes"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"testing"
+
+	"github.com/cilium/ebpf"
 )
 
 func TestMakeFakeTool(t *testing.T) {
@@ -50,6 +54,17 @@ func TestFakeToolDir(t *testing.T) {
 				if _, err := os.Stat(filepath.Join(dir, name)); err != nil {
 					t.Fatalf("expected %s to exist: %v", name, err)
 				}
+			}
+			out := filepath.Join(t.TempDir(), "prog.o")
+			if b, err := exec.Command(filepath.Join(dir, "llc"), "-march=bpf", "-o", out, "in.ll").CombinedOutput(); err != nil {
+				t.Fatalf("llc: %v\n%s", err, b)
+			}
+			got, err := os.ReadFile(out)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !bytes.Equal(got, MinimalBPFELF()) {
+				t.Errorf("llc wrote %d bytes, want MinimalBPFELF's %d", len(got), len(MinimalBPFELF()))
 			}
 		})
 	}
@@ -112,6 +127,47 @@ func TestBadPath(t *testing.T) {
 			p := BadPath(tt.child)
 			if _, err := os.Stat(p); err == nil {
 				t.Fatalf("expected BadPath(%q) to not exist", p)
+			}
+		})
+	}
+}
+
+func TestOctalEscapes(t *testing.T) {
+	tests := []struct {
+		data []byte
+		want string
+	}{
+		{[]byte{0x7f, 'E', 0, '%', '\\', '\''}, `\177\105\000\045\134\047`},
+		{nil, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.want, func(t *testing.T) {
+			if got := octalEscapes(tt.data); got != tt.want {
+				t.Errorf("octalEscapes(%q) = %q, want %q", tt.data, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestMinimalBPFELF(t *testing.T) {
+	spec, err := ebpf.LoadCollectionSpecFromReader(bytes.NewReader(MinimalBPFELF()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	tests := []struct {
+		program string
+		want    ebpf.ProgramType
+	}{
+		{"test_sym", ebpf.XDP},
+	}
+	for _, tt := range tests {
+		t.Run(tt.program, func(t *testing.T) {
+			p := spec.Programs[tt.program]
+			if p == nil {
+				t.Fatalf("no program %s in %v", tt.program, spec.Programs)
+			}
+			if p.Type != tt.want {
+				t.Errorf("program %s has type %v, want %v", tt.program, p.Type, tt.want)
 			}
 		})
 	}

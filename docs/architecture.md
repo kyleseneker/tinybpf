@@ -44,7 +44,10 @@ rejects, with a default return. The opt cache holds opt's output from before
 these passes, so they run on every build.
 
 Finalize copies the codegen object to `05-final.o` in the work directory,
-edits its BTF in place, and validates it. Only an object that passes is
+edits its BTF in place, and validates it: cilium/ebpf's `LoadCollectionSpec`,
+which generated loaders load objects with, must read it, and `elfcheck` adds
+the kernel's BTF name rules and rejects variables holding addresses. Only an
+object that passes is
 written beside the output path and renamed over it, so a failed or interrupted
 build leaves the output path as it was (`internal/pipeline/pipeline.go`'s
 `finalizeOutput`). There is no separate Finalize stage between codegen and BTF.

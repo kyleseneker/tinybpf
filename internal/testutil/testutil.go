@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -15,28 +16,21 @@ out=""; in=""
 for arg in "$@"; do case "$arg" in -o) n=1;; -passes=*|-S|-march=*|-mcpu=*|-filetype=*) ;; *) if [ "${n:-}" = 1 ]; then out="$arg"; n=0; else in="$arg"; fi;; esac; done
 [ -n "$in" ] && [ -n "$out" ] && cp "$in" "$out"; exit 0`
 
-// LLCELFScript is a shell script that produces a minimal valid BPF ELF object at its -o path.
-const LLCELFScript = `
+// LLCELFScript is a shell script that writes MinimalBPFELF's object to its -o path.
+var LLCELFScript = `
 out=""
 for arg in "$@"; do case "$arg" in -o) n=1;; *) [ "${n:-}" = 1 ] && { out="$arg"; n=0; };; esac; done
-python3 -c "
-import struct,sys
-h=bytearray(64);h[0:4]=b'\\x7fELF';h[4]=2;h[5]=1;h[6]=1
-struct.pack_into('<H',h,16,1);struct.pack_into('<H',h,18,247);struct.pack_into('<I',h,20,1)
-struct.pack_into('<H',h,52,64);struct.pack_into('<H',h,58,64)
-c=b'\\x95\\x00\\x00\\x00\\x00\\x00\\x00\\x00'
-st=b'\\x00test\\x00\\x00\\x00\\x00'
-ns=b'\\x00'*24;rs=struct.pack('<IBBHQQ',1,18,0,1,0,len(c))
-ss=b'\\x00.text\\x00.symtab\\x00.strtab\\x00.shstrtab\\x00\\x00\\x00\\x00'
-o=64;d=c;sto=o+len(d);d+=st;syo=o+len(d);d+=ns+rs;sso=o+len(d);d+=ss;so=o+len(d)
-def s(n,t,f,off,sz,l=0,i=0,e=0):
- r=bytearray(64);struct.pack_into('<I',r,0,n);struct.pack_into('<I',r,4,t);struct.pack_into('<Q',r,8,f)
- struct.pack_into('<Q',r,24,off);struct.pack_into('<Q',r,32,sz);struct.pack_into('<I',r,40,l)
- struct.pack_into('<I',r,44,i);struct.pack_into('<Q',r,48,8);struct.pack_into('<Q',r,56,e);return bytes(r)
-sh=s(0,0,0,0,0)+s(1,1,6,o,len(c))+s(7,3,0,sto,len(st))+s(15,2,0,syo,48,2,1,24)+s(23,3,0,sso,len(ss))
-struct.pack_into('<Q',h,40,so);struct.pack_into('<H',h,60,5);struct.pack_into('<H',h,62,4)
-sys.stdout.buffer.write(bytes(h)+d+sh)" > "$out"
+printf '` + octalEscapes(MinimalBPFELF()) + `' > "$out"
 exit 0`
+
+// octalEscapes returns data as printf's octal escapes, one per byte.
+func octalEscapes(data []byte) string {
+	var b strings.Builder
+	for _, c := range data {
+		fmt.Fprintf(&b, "\\%03o", c)
+	}
+	return b.String()
+}
 
 // MakeFakeTool creates an executable shell script in dir and returns its path.
 func MakeFakeTool(t *testing.T, dir, name, script string) string {
@@ -101,7 +95,8 @@ func MinimalBPFELF() []byte {
 	binary.LittleEndian.PutUint16(hdr[52:54], 64)   // e_ehsize
 	binary.LittleEndian.PutUint16(hdr[58:60], 64)   // e_shentsize
 
-	strtab := []byte("\x00.text\x00.symtab\x00.strtab\x00.shstrtab\x00")
+	// The program's section, xdp, is padded to the length of .text, keeping the other names' offsets.
+	strtab := []byte("\x00xdp\x00\x00\x00.symtab\x00.strtab\x00.shstrtab\x00")
 	for len(strtab)%8 != 0 {
 		strtab = append(strtab, 0)
 	}
@@ -116,7 +111,7 @@ func MinimalBPFELF() []byte {
 	realSym := make([]byte, 24)
 	binary.LittleEndian.PutUint32(realSym[0:4], 1)
 	realSym[4] = 0x12                                                // STT_FUNC | STB_GLOBAL
-	binary.LittleEndian.PutUint16(realSym[6:8], 1)                   // st_shndx = .text (defined, not an extern)
+	binary.LittleEndian.PutUint16(realSym[6:8], 1)                   // st_shndx = xdp (defined, not an extern)
 	binary.LittleEndian.PutUint64(realSym[16:24], uint64(len(code))) // st_size
 
 	off := uint64(64)
@@ -146,7 +141,7 @@ func MinimalBPFELF() []byte {
 
 	var sections []byte
 	sections = append(sections, makeSH(0, 0, 0, 0, 0, 0, 0, 0)...)                                           // null
-	sections = append(sections, makeSH(1, 1, 6, codeOff, uint64(len(code)), 0, 0, 0)...)                     // .text
+	sections = append(sections, makeSH(1, 1, 6, codeOff, uint64(len(code)), 0, 0, 0)...)                     // xdp
 	sections = append(sections, makeSH(7, 3, 0, symStrtabOff, uint64(len(symStrtab)), 0, 0, 0)...)           // .strtab
 	sections = append(sections, makeSH(15, 2, 0, symtabOff, uint64(len(nullSym)+len(realSym)), 2, 1, 24)...) // .symtab
 	sections = append(sections, makeSH(23, 3, 0, shstrtabOff, uint64(len(strtab)), 0, 0, 0)...)              // .shstrtab

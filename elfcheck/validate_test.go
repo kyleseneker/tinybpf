@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/cilium/ebpf"
+
 	"github.com/kyleseneker/tinybpf/diag"
 	"github.com/kyleseneker/tinybpf/internal/testutil"
 )
@@ -174,61 +176,6 @@ func buildELF(class byte, machine uint16, addCode bool, sym symMode) []byte {
 	return b.finalize(shstrtabNameOff)
 }
 
-// buildELFWithSection builds a BPF ELF whose only content section is name, with flags and size bytes.
-func buildELFWithSection(name string, flags uint64, size int) []byte {
-	b := newELFBuilder(elfClass64, machBPF)
-	nameOff := b.addStrtabEntry(name)
-	symtabNameOff := b.addStrtabEntry(".symtab")
-	symstrtabNameOff := b.addStrtabEntry(".strtab")
-	shstrtabNameOff := b.addStrtabEntry(".shstrtab")
-	b.padStrtab()
-
-	b.appendSH(0, 0, 0, 0, 0, 0, 0, 0) // null section
-	dataOff := b.appendData(make([]byte, size))
-	b.padData()
-	b.appendSH(nameOff, 1, flags, dataOff, uint64(size), 0, 0, 0)
-
-	b.addSymtab(symOne, symtabNameOff, symstrtabNameOff)
-	return b.finalize(shstrtabNameOff)
-}
-
-func buildELFWithMaps(class byte, machine uint16, addCode bool, sym symMode, mapsExec bool) []byte {
-	b := newELFBuilder(class, machine)
-
-	codeNameOff := 0
-	if addCode {
-		codeNameOff = b.addStrtabEntry(".text")
-	}
-	mapsNameOff := b.addStrtabEntry(".maps")
-	symtabNameOff, symstrtabNameOff := 0, 0
-	if sym != symNone {
-		symtabNameOff = b.addStrtabEntry(".symtab")
-		symstrtabNameOff = b.addStrtabEntry(".strtab")
-	}
-	shstrtabNameOff := b.addStrtabEntry(".shstrtab")
-	b.padStrtab()
-
-	b.appendSH(0, 0, 0, 0, 0, 0, 0, 0) // null section
-
-	if addCode {
-		codeData := []byte{0x95, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00}
-		codeOff := b.appendData(codeData)
-		b.padData()
-		b.appendSH(codeNameOff, 1, 6, codeOff, uint64(len(codeData)), 0, 0, 0)
-	}
-
-	mapsData := make([]byte, 40)
-	mapsDataOff := b.appendData(mapsData)
-	mapsFlags := uint64(3)
-	if mapsExec {
-		mapsFlags |= 4
-	}
-	b.appendSH(mapsNameOff, 1, mapsFlags, mapsDataOff, uint64(len(mapsData)), 0, 0, 0)
-
-	b.addSymtab(sym, symtabNameOff, symstrtabNameOff)
-	return b.finalize(shstrtabNameOff)
-}
-
 func buildELFWithBTF(btf []byte) []byte {
 	b := newELFBuilder(elfClass64, machBPF)
 	codeNameOff := b.addStrtabEntry(".text")
@@ -258,16 +205,6 @@ func writeELF(t *testing.T, name string, data []byte) string {
 		t.Fatal(err)
 	}
 	return path
-}
-
-func validBPFObject(t *testing.T) string {
-	t.Helper()
-	return writeELF(t, "valid.o", buildELF(elfClass64, machBPF, true, symOne))
-}
-
-func validBPFObjectWithMaps(t *testing.T) string {
-	t.Helper()
-	return writeELF(t, "goodmaps.o", buildELFWithMaps(elfClass64, machBPF, true, symOne, false))
 }
 
 // llcObject compiles ir, with a program in section xdp that reads the variable target, to a BPF object with llc, or
@@ -323,7 +260,10 @@ func TestValidate(t *testing.T) {
 	}{
 		{
 			name: "valid BPF ELF",
-			path: validBPFObject,
+			path: func(t *testing.T) string {
+				t.Helper()
+				return llcObject(t, "@target = global i32 0, section \".data\", align 4\n")
+			},
 		},
 		{
 			name:    "non-ELF file",
@@ -354,32 +294,8 @@ func TestValidate(t *testing.T) {
 				t.Helper()
 				return writeELF(t, "nocode.o", buildELF(elfClass64, machBPF, false, symOne))
 			},
-			wantErr:  "executable program section",
+			wantErr:  "the object holds no programs or struct_ops maps",
 			wantHint: "BPF program function section",
-		},
-		{
-			name: "empty code section",
-			path: func(t *testing.T) string {
-				t.Helper()
-				return writeELF(t, "emptycode.o", buildELFWithSection(".text", 6, 0))
-			},
-			wantErr:  "executable program section",
-			wantHint: "bpf.StructOps variable",
-		},
-		{
-			name: "struct_ops map without programs",
-			path: func(t *testing.T) string {
-				t.Helper()
-				return writeELF(t, "structops.o", buildELFWithSection(".struct_ops.link", 3, 128))
-			},
-		},
-		{
-			name: "empty struct_ops section",
-			path: func(t *testing.T) string {
-				t.Helper()
-				return writeELF(t, "emptystructops.o", buildELFWithSection(".struct_ops.link", 3, 0))
-			},
-			wantErr: "executable program section",
 		},
 		{
 			name: "empty symbol table",
@@ -387,32 +303,8 @@ func TestValidate(t *testing.T) {
 				t.Helper()
 				return writeELF(t, "emptysym.o", buildELF(elfClass64, machBPF, true, symEmpty))
 			},
-			wantErr:  "no symbols",
-			wantHint: "global function symbol",
-		},
-		{
-			name: "executable maps section",
-			path: func(t *testing.T) string {
-				t.Helper()
-				return writeELF(t, "execmaps.o", buildELFWithMaps(elfClass64, machBPF, true, symOne, true))
-			},
-			wantErr:  ".maps section has executable flag",
-			wantHint: "data sections, not executable code",
-		},
-		{
-			name: "valid with non-exec maps section",
-			path: validBPFObjectWithMaps,
-		},
-		{
-			name: "valid BTF",
-			path: func(t *testing.T) string {
-				t.Helper()
-				return writeELF(t, "btf.o", buildELFWithBTF(buildBTF(
-					btfTestType{name: "task_struct", kind: btfKindStruct, members: []string{"pid"}},
-					btfTestType{name: "events", kind: btfKindVar},
-					btfTestType{name: ".maps", kind: btfKindDatasec, members: []string{""}},
-				)))
-			},
+			wantErr:  "loaders can't read the object",
+			wantHint: "cilium/ebpf",
 		},
 		{
 			name: "BTF name the kernel rejects",
@@ -480,12 +372,15 @@ func TestValidate(t *testing.T) {
 			},
 		},
 		{
-			name: "program array",
+			// A program array's relocations are no variable's, but loaders read a .maps section by its BTF.
+			name: "program array without BTF",
 			path: func(t *testing.T) string {
 				t.Helper()
 				return llcObject(t, "@target = global i32 0, section \".data\", align 4\n"+
 					"@jmp = global [2 x ptr] [ptr null, ptr @prog], section \".maps\", align 8\n")
 			},
+			wantErr:  "load BTF maps: missing BTF",
+			wantHint: "cilium/ebpf",
 		},
 	}
 	for _, tt := range tests {
@@ -511,6 +406,31 @@ func TestValidate(t *testing.T) {
 				if !strings.Contains(derr.Hint, tt.wantHint) {
 					t.Fatalf("hint %q does not contain %q", derr.Hint, tt.wantHint)
 				}
+			}
+		})
+	}
+}
+
+func TestValidateSpec(t *testing.T) {
+	tests := []struct {
+		name    string
+		spec    *ebpf.CollectionSpec
+		wantErr bool
+	}{
+		{"program", &ebpf.CollectionSpec{Programs: map[string]*ebpf.ProgramSpec{"handle": {}}}, false},
+		{"struct_ops map without programs",
+			&ebpf.CollectionSpec{Maps: map[string]*ebpf.MapSpec{"ops": {Type: ebpf.StructOpsMap}}}, false},
+		{"maps without programs", &ebpf.CollectionSpec{Maps: map[string]*ebpf.MapSpec{"counts": {Type: ebpf.Hash}}}, true},
+		{"nothing", &ebpf.CollectionSpec{}, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := validateSpec(tt.spec)
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("validateSpec() = %v, want error %v", err, tt.wantErr)
+			}
+			if err != nil && !diag.IsStage(err, diag.StageValidate) {
+				t.Errorf("validateSpec() = %v, want stage %q", err, diag.StageValidate)
 			}
 		})
 	}

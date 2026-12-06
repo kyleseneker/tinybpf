@@ -38,7 +38,7 @@ config/                    Project config loading (tinybpf.json), validation, an
 
 diag/                      Structured error types with stage context, hints, and snippets
 
-elfcheck/                  Post-link ELF validation (class, machine, sections, symbols, BTF names)
+elfcheck/                  Post-link ELF validation (class, machine, variables holding addresses, BTF names, cilium/ebpf's reading)
 ```
 
 ## CLI
