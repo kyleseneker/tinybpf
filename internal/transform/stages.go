@@ -21,6 +21,7 @@ func buildModuleStages(opts Options) []moduleStage {
 			tailCallTargets, err = progArraysModule(m)
 			return err
 		}},
+		{"initializers", initializersModule},
 		{"extract-programs", func(m *ir.Module) error {
 			return extractProgramsModule(m, opts.Programs, tailCallTargets, opts.Verbose, opts.Stdout)
 		}},

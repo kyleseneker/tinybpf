@@ -26,6 +26,7 @@ All notable changes to tinybpf are documented in this file. Format follows [Keep
 - The build cache no longer reuses output built with other flags or by another tinybpf
 - Packet bounds checks on `uintptr`s compile to pointer comparisons the verifier follows, as C's do
 - Failed or interrupted builds cached partial output and left unvalidated objects
+- Package variables TinyGo couldn't compute at build time read zero
 
 ## [0.10.0] - 2026-12-03
 

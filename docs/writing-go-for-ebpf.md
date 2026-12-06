@@ -260,6 +260,8 @@ err = objs.Enabled.Set(int32(1)) // turn recording on once the programs are atta
 
 Without the generated loader, use cilium/ebpf's `CollectionSpec.Variables` before loading and `Collection.Variables` after. Only variables in package `main` are exported.
 
+A variable's initial value has to be one TinyGo computes at build time, because a BPF program has no start-up code to set it. TinyGo computes a package's variables at build time only if it can compute all of them: one initializer that calls a BPF helper or computes with an address, such as `uintptr(unsafe.Pointer(&buf[0]))`, leaves the whole package's to run at start-up, and the build fails, naming each variable and its line.
+
 These variables stay writable, so unlike libbpf's `const volatile` options the verifier doesn't treat their values as constants: it checks both sides of a branch on one, and a loop bound or array size must be a Go `const`. `//go:section .rodata` makes a variable read-only once loaded, and a constant to the verifier; `//go:section .data.<name>` gives it a map of its own. Any other section fails the build.
 
 ```go
