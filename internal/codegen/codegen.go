@@ -15,18 +15,24 @@ import (
 	"unicode"
 
 	"github.com/cilium/ebpf"
+	"github.com/cilium/ebpf/btf"
 )
 
-// Object holds the programs, maps, and global variables of a BPF object, as cilium/ebpf reads them for the loader.
+// Object holds the programs, maps, global variables, and types of a BPF object, as cilium/ebpf reads them for the
+// loader.
 type Object struct {
 	Programs  []string
 	Maps      []string
 	Variables []string
+	// Types are the types the loader declares in Go, as bpf2go does: the structs, unions, and enums of the maps' keys
+	// and values and of the variables, and the types ReadObject is asked for, sorted by name.
+	Types []btf.Type
 }
 
 // ReadObject reads the BPF object at path with cilium/ebpf's LoadCollectionSpec, the reading the generated loader
 // loads it by, so the two can't disagree: a function in .text, such as an exported one a program calls, is no program.
-func ReadObject(path string) (*Object, error) {
+// Its Types include those named types, such as an event struct a ring buffer carries, whatever holds them.
+func ReadObject(path string, types []string) (*Object, error) {
 	spec, err := ebpf.LoadCollectionSpec(path)
 	if err != nil {
 		return nil, fmt.Errorf("read BPF object: %w", err)
@@ -35,30 +41,79 @@ func ReadObject(path string) (*Object, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
+	for _, name := range types {
+		typ, err := spec.Types.AnyTypeByName(name)
+		if err != nil {
+			return nil, fmt.Errorf("type %s: %w", name, err)
+		}
+		if declaredType(typ) == nil {
+			return nil, fmt.Errorf("type %s is no struct, union, or enum, which a loader declares", name)
+		}
+		obj.Types = addType(obj.Types, typ)
+	}
+	slices.SortFunc(obj.Types, func(a, b btf.Type) int { return strings.Compare(a.TypeName(), b.TypeName()) })
 	return obj, nil
 }
 
-// objectOf returns the programs, maps, and variables of spec, each sorted. Its maps are those the program declares,
-// not the maps of .data, .bss, and .rodata sections that hold the variables, whose names start with a dot.
+// objectOf returns the programs, maps, variables, and types of spec, each sorted. Its maps are those the program
+// declares, not the maps of .data, .bss, and .rodata sections that hold the variables, whose names start with a dot.
 func objectOf(spec *ebpf.CollectionSpec) (*Object, error) {
 	obj := &Object{
 		Programs:  slices.Sorted(maps.Keys(spec.Programs)),
 		Variables: slices.Sorted(maps.Keys(spec.Variables)),
 	}
 	structOps := false
-	for name, m := range spec.Maps {
-		if !strings.HasPrefix(name, ".") {
+	for _, name := range slices.Sorted(maps.Keys(spec.Maps)) {
+		if m := spec.Maps[name]; !strings.HasPrefix(name, ".") {
 			obj.Maps = append(obj.Maps, name)
-			structOps = structOps || m.Type == ebpf.StructOpsMap
+			// A struct_ops map's value is the kernel's struct of operations, whose function pointers Go can't declare.
+			if m.Type == ebpf.StructOpsMap {
+				structOps = true
+				continue
+			}
+			obj.Types = addType(addType(obj.Types, m.Key), m.Value)
 		}
 	}
-	slices.Sort(obj.Maps)
+	for _, name := range obj.Variables {
+		if v := spec.Variables[name].Type; v != nil {
+			obj.Types = addType(obj.Types, v.Type)
+		}
+	}
+	slices.SortFunc(obj.Types, func(a, b btf.Type) int { return strings.Compare(a.TypeName(), b.TypeName()) })
 	// An object of struct_ops maps alone, such as a sched_ext scheduler with the kernel's default operations, has
 	// no programs.
 	if len(obj.Programs) == 0 && !structOps {
 		return nil, errors.New("no BPF programs or struct_ops maps")
 	}
 	return obj, nil
+}
+
+// addType adds to types the type a loader declares for t, unless types holds one of its name: the struct, union, or
+// enum t is, through qualifiers and arrays, with the typedef that names it. Other types, such as integers, are Go's.
+func addType(types []btf.Type, t btf.Type) []btf.Type {
+	if t = declaredType(t); t == nil || slices.ContainsFunc(types, func(u btf.Type) bool {
+		return u.TypeName() == t.TypeName()
+	}) {
+		return types
+	}
+	return append(types, t)
+}
+
+// declaredType returns the named struct, union, or enum t is, through qualifiers and arrays, keeping the typedef that
+// names it, or nil.
+func declaredType(t btf.Type) btf.Type {
+	if t == nil {
+		return nil
+	}
+	switch u := btf.UnderlyingType(t).(type) {
+	case *btf.Struct, *btf.Union, *btf.Enum:
+		if t = btf.QualifiedType(t); t.TypeName() != "" {
+			return t
+		}
+	case *btf.Array:
+		return declaredType(u.Type)
+	}
+	return nil
 }
 
 // Options are what Generate generates a loader with.
@@ -82,13 +137,15 @@ var loaderTemplate = template.Must(template.New("loader").Parse(loaderSource))
 
 // loader is what loaderTemplate executes with.
 type loader struct {
-	Package   string
-	Embed     string
-	What      string // the object the loader loads, as its comments name it
-	N         names
-	Programs  []field
-	Maps      []field
-	Variables []field
+	Package      string
+	Embed        string
+	What         string // the object the loader loads, as its comments name it
+	N            names
+	Programs     []field
+	Maps         []field
+	Variables    []field
+	Types        []string // the declarations of the object's types
+	NeedsStructs bool     // whether Types declares a struct, whose layout structs.HostLayout keeps
 }
 
 // field is a struct field of the loader, for the program, map, or variable Name of the object.
@@ -131,6 +188,10 @@ func Generate(obj *Object, opts Options) ([]byte, error) {
 	if opts.EmbedPath != "" {
 		data.What = "the embedded BPF object"
 	}
+	var err error
+	if data.Types, data.NeedsStructs, err = typeDeclarations(obj.Types, data.N, opts.EmbedPath != ""); err != nil {
+		return nil, err
+	}
 	var b bytes.Buffer
 	if err := loaderTemplate.Execute(&b, data); err != nil {
 		return nil, fmt.Errorf("generate loader: %w", err)
@@ -140,6 +201,38 @@ func Generate(obj *Object, opts Options) ([]byte, error) {
 		return nil, fmt.Errorf("format generated source: %w", err)
 	}
 	return src, nil
+}
+
+// typeDeclarations returns the Go declarations of types, each named for its BTF name after the stem of n, as bpf2go
+// names them: Stat for stat, and ProbeStat with the stem Probe. It reports whether one declares a struct, and fails for
+// a type whose name another type or the loader has.
+func typeDeclarations(types []btf.Type, n names, embedded bool) ([]string, bool, error) {
+	taken := map[string]string{}
+	for _, name := range n.all(embedded) {
+		taken[name] = "the loader's " + name
+	}
+	typeNames := make(map[btf.Type]string, len(types))
+	for _, typ := range types {
+		name := n.stem + ExportedName(typ.TypeName())
+		if what, ok := taken[name]; ok {
+			return nil, false, fmt.Errorf("type %s would be named %s, as %s is", typ.TypeName(), name, what)
+		}
+		taken[name] = "type " + typ.TypeName()
+		typeNames[typ] = name
+	}
+	gf := &btf.GoFormatter{Names: typeNames, Identifier: ExportedName}
+	decls := make([]string, 0, len(types))
+	needsStructs := false
+	for _, typ := range types {
+		decl, err := gf.TypeDeclaration(typeNames[typ], typ)
+		if err != nil {
+			return nil, false, fmt.Errorf("declare type %s in Go: %w", typ.TypeName(), err)
+		}
+		decls = append(decls, decl)
+		_, isStruct := btf.As[*btf.Struct](typ)
+		needsStructs = needsStructs || isStruct
+	}
+	return decls, needsStructs, nil
 }
 
 // names are the loader's top-level identifiers, which stem prefixes as Options.Ident describes.
@@ -185,6 +278,17 @@ func (n names) Bytes() string {
 	return "_" + n.stem + "Bytes"
 }
 
+// all returns every top-level identifier of the loader: its types and functions, and the variable that holds the
+// object when the loader embeds it.
+func (n names) all(embedded bool) []string {
+	all := []string{n.Objects(), n.Programs(), n.Maps(), n.Variables(), n.Specs(), n.ProgramSpecs(), n.MapSpecs(),
+		n.VariableSpecs(), n.Load(), n.LoadWith(), n.LoadWithOptions(), n.ConfigureSpec()}
+	if embedded {
+		all = append(all, n.Bytes())
+	}
+	return all
+}
+
 // upperFirst returns s with its first letter in upper case.
 func upperFirst(s string) string {
 	if s == "" {
@@ -193,7 +297,8 @@ func upperFirst(s string) string {
 	return strings.ToUpper(s[:1]) + s[1:]
 }
 
-// ExportedName converts a snake_case symbol name to the PascalCase field name tinybpf generate gives it.
+// ExportedName converts a snake_case symbol name to the PascalCase field name tinybpf generate gives it, or to the blank
+// identifier for a name of underscores, such as the _ of a Go struct's padding.
 func ExportedName(s string) string {
 	var b strings.Builder
 	for _, part := range strings.Split(s, "_") {
@@ -207,6 +312,9 @@ func ExportedName(s string) string {
 			b.WriteByte(c)
 		}
 		b.WriteString(part[1:])
+	}
+	if b.Len() == 0 {
+		return "_"
 	}
 	return b.String()
 }

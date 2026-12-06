@@ -14,6 +14,7 @@ import (
 // runGenerate generates Go loader code from a compiled BPF ELF object.
 func runGenerate(_ context.Context, args []string, stdout, stderr io.Writer) int {
 	var pkg, output, ident string
+	var types multiStringFlag
 
 	fs := newFlagSet(stderr,
 		"tinybpf generate [flags] <object.bpf.o>",
@@ -22,6 +23,8 @@ func runGenerate(_ context.Context, args []string, stdout, stderr io.Writer) int
 	fs.StringVar(&output, "output", "", "Output file path (default: <basename>_bpf.go in current directory).")
 	fs.StringVar(&ident, "ident", "", "Prefix of the generated types and functions, so a package can hold the loaders of "+
 		"several objects: Probe gives ProbeObjects and LoadProbe, and probe keeps them unexported (default: none).")
+	fs.Var(&types, "type", "BTF type to declare in Go besides those of the maps and variables, such as the event "+
+		"struct a ring buffer carries; repeatable.")
 
 	if code, ok := parseFlags(fs, args); !ok {
 		return code
@@ -47,7 +50,7 @@ func runGenerate(_ context.Context, args []string, stdout, stderr io.Writer) int
 		pkg = filepath.Base(filepath.Dir(absOutput))
 	}
 
-	obj, err := codegen.ReadObject(objectPath)
+	obj, err := codegen.ReadObject(objectPath, types)
 	if err != nil {
 		return cliErrorf(stderr, "%v", err)
 	}
@@ -63,8 +66,8 @@ func runGenerate(_ context.Context, args []string, stdout, stderr io.Writer) int
 		return cliErrorf(stderr, "write %s: %v", output, err)
 	}
 
-	fmt.Fprintf(stdout, "wrote %s (%d programs, %d maps, %d variables)\n",
-		output, len(obj.Programs), len(obj.Maps), len(obj.Variables))
+	fmt.Fprintf(stdout, "wrote %s (%d programs, %d maps, %d variables, %d types)\n",
+		output, len(obj.Programs), len(obj.Maps), len(obj.Variables), len(obj.Types))
 	return 0
 }
 

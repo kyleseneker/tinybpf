@@ -69,7 +69,7 @@ func Build(ctx context.Context, req Request) (*Result, error) {
 		TempDir: artifacts.TempDir,
 	}
 
-	if obj, err := codegen.ReadObject(req.Output); err == nil {
+	if obj, err := codegen.ReadObject(req.Output, nil); err == nil {
 		result.Programs = obj.Programs
 		result.Maps = obj.Maps
 	}

@@ -5,10 +5,55 @@ package loader
 import (
 	"fmt"
 	"slices"
+	"structs"
 
 	"github.com/cilium/ebpf"
 	"github.com/cilium/ebpf/rlimit"
 )
+
+type ConnInitiatorKey struct {
+	_          structs.HostLayout
+	LowIP      [16]uint8
+	HighIP     [16]uint8
+	LowIPPort  uint16
+	HighIPPort uint16
+}
+
+type FlowID struct {
+	_                 structs.HostLayout
+	SrcIP             [16]uint8
+	DstIP             [16]uint8
+	IfIndex           uint32
+	EthProtocol       uint16
+	SrcPort           uint16
+	DstPort           uint16
+	TransportProtocol uint8
+	_                 [1]uint8
+}
+
+type FlowMetrics struct {
+	_               structs.HostLayout
+	Bytes           uint64
+	StartMonoTimeNs uint64
+	EndMonoTimeNs   uint64
+	Packets         uint32
+	Flags           uint16
+	IfaceDirection  uint8
+	Initiator       uint8
+	Errno           uint8
+	_               [3]uint8
+	Lock            struct {
+		_   structs.HostLayout
+		Val uint32
+	}
+}
+
+type PacketCount struct {
+	_          structs.HostLayout
+	Total      uint64
+	Ignored    uint64
+	Collisions uint64
+}
 
 // Objects contains all programs, maps, and global variables from the BPF object.
 type Objects struct {

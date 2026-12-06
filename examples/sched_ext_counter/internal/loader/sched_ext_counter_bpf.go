@@ -5,10 +5,17 @@ package loader
 import (
 	"fmt"
 	"slices"
+	"structs"
 
 	"github.com/cilium/ebpf"
 	"github.com/cilium/ebpf/rlimit"
 )
+
+type Counts struct {
+	_       structs.HostLayout
+	Running uint64
+	LastPid uint64
+}
 
 // Objects contains all programs, maps, and global variables from the BPF object.
 type Objects struct {

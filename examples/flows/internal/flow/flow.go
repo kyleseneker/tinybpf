@@ -17,22 +17,16 @@ import (
 	"strings"
 
 	"github.com/cilium/ebpf"
+
+	"github.com/kyleseneker/tinybpf/examples/flows/internal/loader"
 )
 
 // batchLen is how many flows one batch of LookupAndDelete reads.
 const batchLen = 256
 
-// ID matches flow_id, the attributes that identify a flow. An IPv4 address is stored as an IPv4-mapped IPv6 address.
-type ID struct {
-	SrcIP             [16]byte
-	DstIP             [16]byte
-	IfIndex           uint32
-	EthProtocol       uint16
-	SrcPort           uint16
-	DstPort           uint16
-	TransportProtocol uint8
-	_                 [1]uint8
-}
+// ID is flow_id, the attributes that identify a flow, as the loader declares it from the object's BTF. An IPv4
+// address is stored as an IPv4-mapped IPv6 address.
+type ID loader.FlowID
 
 // Src returns the flow's source address, IPv4 for an IPv4-mapped one, and port.
 func (id ID) Src() netip.AddrPort {
@@ -59,20 +53,10 @@ func (id ID) Protocol() string {
 	return strconv.Itoa(int(id.TransportProtocol))
 }
 
-// Metrics matches flow_metrics: a flow's bytes and packets, the times of its first and last packets, the TCP flags
-// seen, its direction and initiator, and the errno that sent it through the ring buffer.
-type Metrics struct {
-	Bytes           uint64
-	StartMonoTimeNs uint64
-	EndMonoTimeNs   uint64
-	Packets         uint32
-	Flags           uint16
-	IfaceDirection  uint8
-	Initiator       uint8
-	Errno           uint8
-	_               [3]uint8
-	Lock            uint32 // struct bpf_spin_lock, zero in a copy the kernel makes
-}
+// Metrics is flow_metrics, as the loader declares it: a flow's bytes and packets, the times of its first and last
+// packets, the TCP flags seen, its direction and initiator, and the errno that sent it through the ring buffer. Its
+// spin lock is zero in a copy the kernel makes.
+type Metrics loader.FlowMetrics
 
 // Add accumulates src into m, as OBI's NetFlowMetrics.Accumulate does: the bytes, packets, and flags of both, the
 // earlier start with the direction and initiator of its packet, and the later end. A zero time is unset.
@@ -145,13 +129,9 @@ func DecodeRecord(raw []byte) (Record, error) {
 	return r, err
 }
 
-// PacketCount matches packet_count: the packets seen, those that reached neither map, and those whose flow another
-// CPU inserted first.
-type PacketCount struct {
-	Total      uint64
-	Ignored    uint64
-	Collisions uint64
-}
+// PacketCount is packet_count, as the loader declares it: the packets seen, those that reached neither map, and those
+// whose flow another CPU inserted first.
+type PacketCount loader.PacketCount
 
 // SumPacketCounts returns the packet counts in m, a flowPacketStats map, summed over the CPUs.
 func SumPacketCounts(m *ebpf.Map) (PacketCount, error) {

@@ -5,10 +5,22 @@ package loader
 import (
 	"fmt"
 	"slices"
+	"structs"
 
 	"github.com/cilium/ebpf"
 	"github.com/cilium/ebpf/rlimit"
 )
+
+type TstampData struct {
+	_         structs.HostLayout
+	StackID   uint32
+	State     uint32
+	Timestamp uint64
+	Stack     struct {
+		_     structs.HostLayout
+		Array [32]uint64
+	}
+}
 
 // Objects contains all programs, maps, and global variables from the BPF object.
 type Objects struct {

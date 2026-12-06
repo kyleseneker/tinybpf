@@ -9,11 +9,16 @@ import (
 {{- end }}
 	"fmt"
 	"slices"
+{{- if .NeedsStructs }}
+	"structs"
+{{- end }}
 
 	"github.com/cilium/ebpf"
 	"github.com/cilium/ebpf/rlimit"
 )
-{{ if .Embed }}
+{{ range .Types }}
+{{ . }}
+{{ end }}{{ if .Embed }}
 //go:embed {{ .Embed }}
 var {{ .N.Bytes }} []byte
 {{ end }}

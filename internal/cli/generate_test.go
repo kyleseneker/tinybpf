@@ -80,7 +80,29 @@ func TestRunGenerate(t *testing.T) {
 				return []string{"generate", "--package", "loader", "--output", outPath, elfPath}
 			},
 			wantCode: 0,
-			wantOut:  "5 programs, 7 maps, 3 variables",
+			wantOut:  "5 programs, 7 maps, 3 variables, 1 types",
+		},
+		{
+			name: "--type declares a type besides those of the maps and variables",
+			setup: func(t *testing.T) []string {
+				t.Helper()
+				outPath := filepath.Join(t.TempDir(), "probe_bpf.go")
+				return []string{"generate", "--package", "loader", "--output", outPath, "--type", "xdp_md",
+					pipelinetest.KitchenSink(t)}
+			},
+			wantCode: 0,
+			wantOut:  "2 types",
+		},
+		{
+			name: "--type of a type the object lacks",
+			setup: func(t *testing.T) []string {
+				t.Helper()
+				outPath := filepath.Join(t.TempDir(), "probe_bpf.go")
+				return []string{"generate", "--package", "loader", "--output", outPath, "--type", "nosuch",
+					pipelinetest.KitchenSink(t)}
+			},
+			wantCode: 1,
+			wantErr:  "type nosuch",
 		},
 	}
 	for _, tt := range tests {

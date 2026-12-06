@@ -118,11 +118,13 @@ tinybpf generate [flags] <object.bpf.o>
 | `--package` | *(name of the output file's parent directory)* | Go package name for generated code |
 | `--output` | `<basename>_bpf.go` | Output file path |
 | `--ident` | *(none)* | Prefix of the generated types and functions, as bpf2go's identifier stem, so a package can hold the loaders of several objects: `Probe` gives `ProbeObjects` and `LoadProbe`, and `probe` keeps them unexported, as `probeObjects` and `loadProbe` |
+| `--type` | *(none)* | A BTF type to declare beyond those the loader declares itself, as bpf2go's `-type`; repeatable. The type must be a struct, union, or enum in the object's BTF, which holds only types a map, variable, or function uses |
 
 It reads the object with cilium/ebpf's `LoadCollectionSpec`, as the loader it generates does, so the two agree on what the object holds: a function in `.text`, such as an exported one a program calls, is no program.
 
 Generates a Go source file containing:
 
+- The Go declaration of each struct, union, and enum type of a map's key or value or of a global variable, with the object's layout, as bpf2go declares them: `stat` in package `main` gives `Stat`, and a type nested in one of them is declared inline
 - `Objects` struct with embedded `Programs`, `Maps`, and `Variables` sub-structs
 - Each BPF program as `*ebpf.Program` with `ebpf:"symbol_name"` tag
 - Each BPF map as `*ebpf.Map` with `ebpf:"symbol_name"` tag

@@ -1,6 +1,7 @@
 package codegen
 
 import (
+	"go/format"
 	"maps"
 	"os"
 	"os/exec"
@@ -8,10 +9,12 @@ import (
 	"reflect"
 	"regexp"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/cilium/ebpf"
+	"github.com/cilium/ebpf/btf"
 
 	"github.com/kyleseneker/tinybpf/internal/pipeline/pipelinetest"
 )
@@ -34,6 +37,8 @@ func TestExportedName(t *testing.T) {
 		{"0init", "0init"},
 		{"123_bad", "123Bad"},
 		{"Already_upper", "AlreadyUpper"},
+		{"_", "_"},
+		{"__", "_"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.in, func(t *testing.T) {
@@ -51,6 +56,7 @@ func TestGenerate(t *testing.T) {
 		pkg       string
 		obj       *Object
 		object    func(t *testing.T) string // a BPF object whose Object, read by ReadObject, is obj
+		types     []string                  // the types ReadObject reads object with
 		embedPath string
 		ident     string
 		alongside string // the prefix of another loader of obj, in the package test runs in
@@ -104,6 +110,43 @@ func TestConfigureSpecs(t *testing.T) {
 		if spec.Programs["xdp_count"] != nil {
 			t.Error("xdp_count is still a program")
 		}
+	}
+}
+`,
+		},
+		{
+			name:   "the object's types, declared with its layout",
+			pkg:    "loader",
+			object: pipelinetest.KitchenSink,
+			types:  []string{"xdp_md"},
+			contains: []string{
+				"\t\"structs\"\n",
+				"type Stat struct {\n\t_    structs.HostLayout\n\tLock struct {\n",
+				"type XdpMd struct {\n\t_       structs.HostLayout\n\tData    uint32\n\tDataEnd uint32\n}",
+			},
+			test: `package loader
+
+import (
+	"os"
+	"testing"
+	"unsafe"
+
+	"github.com/cilium/ebpf"
+)
+
+func TestTypes(t *testing.T) {
+	spec, err := ebpf.LoadCollectionSpec(os.Getenv("OBJECT"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if size := unsafe.Sizeof(Stat{}); size != uintptr(spec.Maps["stats"].ValueSize) {
+		t.Errorf("Stat is %d bytes, but stats's values are %d", size, spec.Maps["stats"].ValueSize)
+	}
+	if off := unsafe.Offsetof(Stat{}.Count); off != 8 {
+		t.Errorf("Stat.Count is at %d, want 8, after the lock and its padding", off)
+	}
+	if size := unsafe.Sizeof(XdpMd{}); size != 8 {
+		t.Errorf("XdpMd is %d bytes, want 8", size)
 	}
 }
 `,
@@ -348,7 +391,7 @@ func TestConfigureSpec(t *testing.T) {
 			if tt.object != nil {
 				object = tt.object(t)
 				var err error
-				if obj, err = ReadObject(object); err != nil {
+				if obj, err = ReadObject(object, tt.types); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -434,20 +477,43 @@ func runLoaderTest(t *testing.T, loaders map[string][]byte, test, object string)
 }
 
 func TestReadObject(t *testing.T) {
+	kitchenSink := &Object{
+		Programs:  []string{"countRunning", "handle_exec", "kprobe_open", "tail_target", "xdp_count"},
+		Maps:      []string{"Hits", "counters", "events", "jumps", "perCPU", "sched", "stats"},
+		Variables: []string{"lastPid", "threshold", "weights"},
+	}
 	tests := []struct {
-		name    string
-		path    func(t *testing.T) string
-		want    *Object
-		wantErr string
+		name      string
+		path      func(t *testing.T) string
+		types     []string
+		want      *Object
+		wantTypes []string
+		wantErr   string
 	}{
 		{
-			name: "every feature of the bpf package, with an exported function in .text that is no program",
-			path: pipelinetest.KitchenSink,
-			want: &Object{
-				Programs:  []string{"countRunning", "handle_exec", "kprobe_open", "tail_target", "xdp_count"},
-				Maps:      []string{"Hits", "counters", "events", "jumps", "perCPU", "sched", "stats"},
-				Variables: []string{"lastPid", "threshold", "weights"},
-			},
+			name:      "every feature of the bpf package, with an exported function in .text that is no program",
+			path:      pipelinetest.KitchenSink,
+			want:      kitchenSink,
+			wantTypes: []string{"stat"},
+		},
+		{
+			name:      "a type asked for, besides those of the maps and variables",
+			path:      pipelinetest.KitchenSink,
+			types:     []string{"xdp_md"},
+			want:      kitchenSink,
+			wantTypes: []string{"stat", "xdp_md"},
+		},
+		{
+			name:    "a type the object lacks",
+			path:    pipelinetest.KitchenSink,
+			types:   []string{"nosuch"},
+			wantErr: "type nosuch",
+		},
+		{
+			name:    "a type Go has",
+			path:    pipelinetest.KitchenSink,
+			types:   []string{"uint32"},
+			wantErr: "type uint32 is no struct, union, or enum",
 		},
 		{
 			name: "no such file",
@@ -472,7 +538,7 @@ func TestReadObject(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, err := ReadObject(tt.path(t))
+			got, err := ReadObject(tt.path(t), tt.types)
 			if tt.wantErr != "" {
 				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
 					t.Fatalf("ReadObject() error = %v, want %q", err, tt.wantErr)
@@ -482,12 +548,34 @@ func TestReadObject(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			if names := typeNames(got.Types); !slices.Equal(names, tt.wantTypes) {
+				t.Errorf("ReadObject() types = %v, want %v", names, tt.wantTypes)
+			}
+			got.Types = nil
 			if !reflect.DeepEqual(got, tt.want) {
 				t.Errorf("ReadObject() = %+v, want %+v", got, tt.want)
 			}
 		})
 	}
 }
+
+// typeNames returns the names of types.
+func typeNames(types []btf.Type) []string {
+	var names []string
+	for _, typ := range types {
+		names = append(names, typ.TypeName())
+	}
+	return names
+}
+
+// The types of TestObjectOf's, TestAddType's, TestDeclaredType's, and TestTypeDeclarations's cases.
+var (
+	u32       = &btf.Int{Name: "uint32", Size: 4}
+	statType  = &btf.Typedef{Name: "stat", Type: &btf.Struct{Size: 8, Members: []btf.Member{{Name: "count", Type: u32}}}}
+	eventType = &btf.Struct{Name: "event", Size: 4, Members: []btf.Member{{Name: "pid", Type: u32}}}
+	kindType  = &btf.Enum{Name: "kind", Size: 4, Values: []btf.EnumValue{{Name: "KIND_A", Value: 0}}}
+	opsType   = &btf.Struct{Name: "sched_ext_ops", Size: 8, Members: []btf.Member{{Name: "running", Type: &btf.Pointer{}}}}
+)
 
 func TestObjectOf(t *testing.T) {
 	tests := []struct {
@@ -496,6 +584,27 @@ func TestObjectOf(t *testing.T) {
 		want    *Object
 		wantErr string
 	}{
+		{
+			name: "the types of the maps' keys and values and of the variables, each once, without a struct_ops map's",
+			spec: &ebpf.CollectionSpec{
+				Programs: map[string]*ebpf.ProgramSpec{"handle": {}},
+				Maps: map[string]*ebpf.MapSpec{
+					"stats": {Type: ebpf.Hash, Key: u32, Value: statType},
+					"byPid": {Type: ebpf.Hash, Key: &btf.Const{Type: statType}, Value: eventType},
+					"ops":   {Type: ebpf.StructOpsMap, Value: opsType},
+				},
+				Variables: map[string]*ebpf.VariableSpec{
+					"events": {Type: &btf.Var{Name: "events", Type: &btf.Array{Type: eventType, Nelems: 2}}},
+					"kinds":  {Type: &btf.Var{Name: "kinds", Type: kindType}},
+				},
+			},
+			want: &Object{
+				Programs:  []string{"handle"},
+				Maps:      []string{"byPid", "ops", "stats"},
+				Variables: []string{"events", "kinds"},
+				Types:     []btf.Type{eventType, kindType, statType},
+			},
+		},
 		{
 			name: "programs, maps, and variables, sorted, without the maps of data sections",
 			spec: &ebpf.CollectionSpec{
@@ -539,6 +648,145 @@ func TestObjectOf(t *testing.T) {
 			}
 			if !reflect.DeepEqual(got, tt.want) {
 				t.Errorf("objectOf() = %+v, want %+v", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestAddType(t *testing.T) {
+	tests := []struct {
+		name  string
+		types []btf.Type
+		t     btf.Type
+		want  []btf.Type
+	}{
+		{"a struct", nil, eventType, []btf.Type{eventType}},
+		{"one of a name already added", []btf.Type{statType}, &btf.Typedef{Name: "stat", Type: eventType}, []btf.Type{statType}},
+		{"an integer", []btf.Type{statType}, u32, []btf.Type{statType}},
+		{"nothing", nil, nil, nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := addType(tt.types, tt.t); !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("addType() = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestDeclaredType(t *testing.T) {
+	tests := []struct {
+		name string
+		t    btf.Type
+		want btf.Type
+	}{
+		{"a struct", eventType, eventType},
+		{"a typedef of a struct, which names it", statType, statType},
+		{"a const struct", &btf.Const{Type: eventType}, eventType},
+		{"an array of enums", &btf.Array{Type: kindType, Nelems: 4}, kindType},
+		{"an unnamed struct", &btf.Struct{Size: 4}, nil},
+		{"an integer", u32, nil},
+		{"a pointer", &btf.Pointer{Target: eventType}, nil},
+		{"nothing", nil, nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := declaredType(tt.t); got != tt.want {
+				t.Errorf("declaredType() = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestTypeDeclarations(t *testing.T) {
+	tests := []struct {
+		name             string
+		types            []btf.Type
+		stem             string
+		embedded         bool
+		want             []string
+		wantNeedsStructs bool
+		wantErr          string
+	}{
+		{
+			name:  "an enum",
+			types: []btf.Type{kindType},
+			want:  []string{"type Kind uint32\n\nconst (\n\tKindKINDA Kind = 0\n)"},
+		},
+		{
+			name:             "a struct, after the stem",
+			types:            []btf.Type{eventType},
+			stem:             "probe",
+			want:             []string{"type probeEvent struct {\n\t_   structs.HostLayout\n\tPid uint32\n}"},
+			wantNeedsStructs: true,
+		},
+		{
+			name: "a struct with a Go struct's padding",
+			types: []btf.Type{&btf.Struct{Name: "flow_id", Size: 4, Members: []btf.Member{
+				{Name: "proto", Type: &btf.Int{Name: "uint8", Size: 1}},
+				{Name: "_", Type: &btf.Array{Type: &btf.Int{Name: "uint8", Size: 1}, Nelems: 3}, Offset: 8},
+			}}},
+			want:             []string{"type FlowId struct {\n\t_     structs.HostLayout\n\tProto uint8\n\t_     [3]uint8\n}"},
+			wantNeedsStructs: true,
+		},
+		{
+			name:    "a name the loader has",
+			types:   []btf.Type{&btf.Struct{Name: "objects", Size: 4}},
+			wantErr: "type objects would be named Objects, as the loader's Objects is",
+		},
+		{
+			name:    "two types of one name",
+			types:   []btf.Type{eventType, &btf.Typedef{Name: "event_", Type: eventType}},
+			wantErr: "type event_ would be named Event, as type event is",
+		},
+		{
+			name:    "a type Go can't declare",
+			types:   []btf.Type{opsType},
+			wantErr: "declare type sched_ext_ops in Go",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, needsStructs, err := typeDeclarations(tt.types, names{tt.stem}, tt.embedded)
+			if tt.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+					t.Fatalf("typeDeclarations() error = %v, want %q", err, tt.wantErr)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			for i := range got {
+				src, err := format.Source([]byte(got[i]))
+				if err != nil {
+					t.Fatalf("format %q: %v", got[i], err)
+				}
+				got[i] = string(src)
+			}
+			if !slices.Equal(got, tt.want) || needsStructs != tt.wantNeedsStructs {
+				t.Errorf("typeDeclarations() = %q, %v, want %q, %v", got, needsStructs, tt.want, tt.wantNeedsStructs)
+			}
+		})
+	}
+}
+
+func TestNamesAll(t *testing.T) {
+	tests := []struct {
+		stem     string
+		embedded bool
+		want     []string
+	}{
+		{"", false, []string{"Objects", "Programs", "Maps", "Variables", "Specs", "ProgramSpecs", "MapSpecs",
+			"VariableSpecs", "Load", "LoadWith", "LoadWithOptions", "configureSpec"}},
+		{"probe", true, []string{"probeObjects", "probePrograms", "probeMaps", "probeVariables", "probeSpecs",
+			"probeProgramSpecs", "probeMapSpecs", "probeVariableSpecs", "loadProbe", "loadProbeWith",
+			"loadProbeWithOptions", "_probeConfigureSpec", "_probeBytes"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.stem, func(t *testing.T) {
+			if got := (names{tt.stem}).all(tt.embedded); !slices.Equal(got, tt.want) {
+				t.Errorf("names{%q}.all(%v) = %q, want %q", tt.stem, tt.embedded, got, tt.want)
 			}
 		})
 	}

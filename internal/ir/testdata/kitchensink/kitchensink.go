@@ -40,9 +40,10 @@ type ethHdr struct {
 	Proto    uint16
 }
 
-// stat is the value in stats, guarded by its lock.
+// stat is the value in stats, guarded by its lock, with the padding after it named, as Go structs that mirror C's do.
 type stat struct {
 	Lock  bpf.BpfSpinLock
+	_     uint32
 	Count uint64
 }
 

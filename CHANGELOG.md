@@ -16,6 +16,7 @@ All notable changes to tinybpf are documented in this file. Format follows [Keep
 - rdns example, a port of OpenTelemetry eBPF Instrumentation's reverse DNS tracker
 - `--arch` and `build.arch`, the architecture of the kernels an object is for
 - `generate --ident`, a prefix for a loader's names, so a package can hold several loaders
+- Generated loaders declare the Go types of map keys, values, and variables, and of `--type`, as bpf2go does
 
 ### Changed
 - Examples declare maps with keys and values as `bpf.Map`, as their C originals use `__type`
