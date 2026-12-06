@@ -18,6 +18,7 @@ All notable changes to tinybpf are documented in this file. Format follows [Keep
 - `generate --ident`, a prefix for a loader's names, so a package can hold several loaders
 - Generated loaders declare the Go types of map keys, values, and variables, and of `--type`, as bpf2go does
 - Generated loaders that embed their object build only for the architecture the object records
+- The bootstrap example's event type is shared by its BPF program and user space
 
 ### Changed
 - Examples declare maps with keys and values as `bpf.Map`, as their C originals use `__type`

@@ -143,6 +143,28 @@ Pass a `bpf.MapDef` to helpers by address: `bpf.RingbufReserve(unsafe.Pointer(&e
 - `Pinning: bpf.PinByName` pins the map at `/sys/fs/bpf/<name>`.
 - `TaskStorageGet` gets a task's value in a `bpf.MapTypeTaskStorage` map, creating it with `bpf.LocalStorageGetFCreate`; see [`examples/off_cpu`](../examples/off_cpu/).
 
+### Types shared with user space
+
+Declare a type that the program and its user space both read, such as the event a ring buffer carries, once, in a package both import, as a C program and its user space include one header. The compiler then lays it out the same for both. A package with initialization TinyGo leaves to run time fails the program's build, so keep the shared package to types and constants. Give a struct a `structs.HostLayout` field, which lays it out as C does, and copy a record into it in user space instead of decoding it with `encoding/binary`, which ignores the padding between fields:
+
+```go
+// Package event is imported by the BPF program and its loader.
+package event
+
+type Exec struct {
+    _    structs.HostLayout
+    Pid  int32
+    Comm [16]byte
+}
+```
+
+```go
+var e event.Exec
+copy(unsafe.Slice((*byte)(unsafe.Pointer(&e)), unsafe.Sizeof(e)), record.RawSample)
+```
+
+See [`examples/bootstrap`](../examples/bootstrap/). The generated loader declares the types of map keys and values and of global variables itself; see [`generate`](cli-reference.md#generate).
+
 ### Atomics
 
 A program runs on every CPU at once, so update shared values with `sync/atomic`, as C uses `__sync_fetch_and_add`, `READ_ONCE`, and `WRITE_ONCE`:

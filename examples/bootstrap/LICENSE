@@ -3,9 +3,10 @@ This example is a port of bootstrap from libbpf-bootstrap
 
 - bpf/bootstrap.go ports bootstrap.bpf.c, licensed (GPL-2.0 OR BSD-3-Clause),
   under the BSD-3-Clause option.
-- The event layout in bpf/bootstrap.go and internal/event comes from
-  bootstrap.h, and the output format in internal/reader from bootstrap.c, both
-  licensed (LGPL-2.1 OR BSD-2-Clause), under the BSD-2-Clause option.
+- The event layout in internal/bootstrap, which bpf/bootstrap.go and
+  internal/event share, comes from bootstrap.h, and the output format in
+  internal/reader from bootstrap.c, both licensed (LGPL-2.1 OR BSD-2-Clause),
+  under the BSD-2-Clause option.
 
 The rest of this example (the loader, command, and scripts) is part of tinybpf
 and licensed under the MIT license in the repository root.

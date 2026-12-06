@@ -15,23 +15,8 @@ import (
 	"unsafe"
 
 	"github.com/kyleseneker/tinybpf/bpf"
+	"github.com/kyleseneker/tinybpf/examples/bootstrap/internal/bootstrap"
 )
-
-const (
-	taskCommLen    = 16
-	maxFilenameLen = 127
-)
-
-// event matches struct event in libbpf-bootstrap's bootstrap.h.
-type event struct {
-	Pid        int32
-	Ppid       int32
-	ExitCode   uint32
-	DurationNs uint64
-	Comm       [taskCommLen]byte
-	Filename   [maxFilenameLen]byte
-	ExitEvent  bool
-}
 
 // execStart maps a pid to the time it called exec.
 var execStart = bpf.Map[uint32, uint64]{
@@ -81,21 +66,21 @@ func handle_exec(ctx unsafe.Pointer) int32 { //nolint:revive
 		return 0
 	}
 
-	p := bpf.RingbufReserve(unsafe.Pointer(&rb), uint64(unsafe.Sizeof(event{})), 0)
+	p := bpf.RingbufReserve(unsafe.Pointer(&rb), uint64(unsafe.Sizeof(bootstrap.Event{})), 0)
 	if p == nil {
 		return 0
 	}
-	e := (*event)(p)
+	e := (*bootstrap.Event)(p)
 	task := (*bpfCoreTaskStruct)(unsafe.Pointer(uintptr(bpf.GetCurrentTask())))
 
 	e.ExitEvent = false
 	e.Pid = int32(pid)
 	e.Ppid = parentTgid(task)
-	bpf.GetCurrentComm(unsafe.Pointer(&e.Comm), taskCommLen)
+	bpf.GetCurrentComm(unsafe.Pointer(&e.Comm), bootstrap.TaskCommLen)
 
 	tp := (*bpfCoreTraceEventRawSchedProcessExec)(ctx)
 	fnameOff := uintptr(tp.__data_loc_filename & 0xFFFF)
-	bpf.ProbeReadKernelStr(unsafe.Pointer(&e.Filename), maxFilenameLen, unsafe.Pointer(uintptr(ctx)+fnameOff))
+	bpf.ProbeReadKernelStr(unsafe.Pointer(&e.Filename), bootstrap.MaxFilenameLen, unsafe.Pointer(uintptr(ctx)+fnameOff))
 
 	bpf.RingbufSubmit(p, 0)
 	return 0
@@ -124,11 +109,11 @@ func handle_exit(ctx unsafe.Pointer) int32 { //nolint:revive
 		return 0
 	}
 
-	p := bpf.RingbufReserve(unsafe.Pointer(&rb), uint64(unsafe.Sizeof(event{})), 0)
+	p := bpf.RingbufReserve(unsafe.Pointer(&rb), uint64(unsafe.Sizeof(bootstrap.Event{})), 0)
 	if p == nil {
 		return 0
 	}
-	e := (*event)(p)
+	e := (*bootstrap.Event)(p)
 	task := (*bpfCoreTaskStruct)(unsafe.Pointer(uintptr(bpf.GetCurrentTask())))
 
 	e.ExitEvent = true
@@ -138,7 +123,7 @@ func handle_exit(ctx unsafe.Pointer) int32 { //nolint:revive
 	var exitCode int32
 	bpf.ProbeReadKernel(unsafe.Pointer(&exitCode), 4, unsafe.Pointer(&task.ExitCode))
 	e.ExitCode = uint32(exitCode>>8) & 0xff
-	bpf.GetCurrentComm(unsafe.Pointer(&e.Comm), taskCommLen)
+	bpf.GetCurrentComm(unsafe.Pointer(&e.Comm), bootstrap.TaskCommLen)
 
 	bpf.RingbufSubmit(p, 0)
 	return 0
