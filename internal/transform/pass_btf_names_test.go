@@ -101,6 +101,33 @@ func TestSanitizeBTFNamesModule(t *testing.T) {
 	}
 }
 
+func TestNameProgramSubprograms(t *testing.T) {
+	tests := []struct {
+		name     string
+		define   string // a function's definition, up to the !dbg !5 attachment, of a subprogram named main.f
+		wantName string
+	}{
+		{"program", `define i32 @prog(ptr %ctx) section "xdp"`, "prog"},
+		{"struct_ops program", `define i32 @countRunning(ptr %ctx) section "struct_ops/countRunning"`, "countRunning"},
+		{"function in .text", `define internal i32 @main.helper() section ".text"`, "main.f"},
+		{"function without a section", `define internal i32 @main.helper()`, "main.f"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m, err := ir.Parse(tt.define + " !dbg !5 {\nentry:\n  ret i32 0\n}\n\n" +
+				`!5 = distinct !DISubprogram(name: "main.f", linkageName: "main.f", spFlags: DISPFlagDefinition)` + "\n")
+			if err != nil {
+				t.Fatal(err)
+			}
+			nameProgramSubprograms(m)
+			if sp := m.MetadataNodes[0]; sp.Fields["name"] != tt.wantName || sp.Fields["linkageName"] != tt.wantName {
+				t.Errorf("subprogram named %q, linkage name %q, want %q", sp.Fields["name"], sp.Fields["linkageName"],
+					tt.wantName)
+			}
+		})
+	}
+}
+
 func TestSourceTypeName(t *testing.T) {
 	tests := []struct {
 		name string

@@ -57,7 +57,6 @@ func TestProgArraysModule(t *testing.T) {
 			want: []string{
 				`@"main$alloc.1" = internal global [2 x ptr] [ptr null, ptr @parse], align 8`,
 				`define i32 @parse(ptr %ctx) unnamed_addr #0 !dbg !20 {`,
-				`name: "parse", linkageName: "parse"`,
 			},
 			wantPrograms: []string{"parse"},
 		},
@@ -184,7 +183,7 @@ func TestLowerProgArray(t *testing.T) {
 			for _, fn := range m.Functions {
 				funcs[fn.Name] = fn
 			}
-			renames, err := lowerProgArray(globals["main.progs"], globals, funcs, metadataByID(m))
+			renames, err := lowerProgArray(globals["main.progs"], globals, funcs)
 			if tt.wantErr != "" {
 				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
 					t.Fatalf("lowerProgArray error = %v, want it to contain %q", err, tt.wantErr)

@@ -579,6 +579,16 @@ entry:
 			contains: []string{`define i32 @parse(ptr %ctx) unnamed_addr #0 section "xdp"`, "[ptr null, ptr @parse]"},
 		},
 		{
+			name:  "struct_ops member typed as a pointer to its function's prototype, return type included",
+			input: strings.NewReplacer("FUNC", "@main.countRunning", "PARAMS", "ptr %context").Replace(structOpsFuncsIR),
+			contains: []string{
+				`!5 = !DIDerivedType(tag: DW_TAG_member, name: "running", baseType: !24,`,
+				`!20 = distinct !DISubprogram(name: "countRunning", linkageName: "countRunning", scope: !9, file: !9, type: !23,`,
+				`!23 = !DISubroutineType(types: !{!22})`,
+				`!24 = !DIDerivedType(tag: DW_TAG_pointer_type, baseType: !23, size: 64, align: 64)`,
+			},
+		},
+		{
 			name: "dump dir writes snapshots",
 			input: `target triple = "x86_64-unknown-linux-gnu"
 

@@ -7,12 +7,11 @@ import (
 	"github.com/kyleseneker/tinybpf/internal/ir"
 )
 
-// funcBTFModule makes each function's debug information describe it as its BTF must. TinyGo's DISubroutineType lists
-// only a function's parameter types, but LLVM, and so the BTF llc emits, reads the first element as the return type,
-// so every BTF signature was shifted by one: a program returned its context pointer and took no arguments. It adds
-// the return type, from the function's IR return type, since TinyGo records none. It also names each program's
-// DISubprogram after the program, as clang does, so that the BTF function matches the program's symbol, by which
-// freplace programs and fentry programs on BPF programs find it.
+// funcBTFModule makes each function's debug type describe it as its BTF must. TinyGo's DISubroutineType lists only a
+// function's parameter types, but LLVM, and so the BTF llc emits, reads the first element as the return type, so
+// every BTF signature was shifted by one: a program returned its context pointer and took no arguments. It adds the
+// return type, from the function's IR return type, since TinyGo records none. It runs before struct-ops, which types
+// each function member of a struct_ops variable as a pointer to its function's prototype.
 func funcBTFModule(m *ir.Module) {
 	b := newDIBuilder(m)
 	retyped := map[string]string{} // old subroutine type and return type -> new subroutine type
@@ -23,10 +22,6 @@ func funcBTFModule(m *ir.Module) {
 		sp := subprogram(fn, b.byID)
 		if sp == nil {
 			continue
-		}
-		if fn.Section != "" && fn.Section != ".text" && sp.Fields["name"] != fn.Name {
-			sp.SetString("name", fn.Name)
-			sp.SetString("linkageName", fn.Name)
 		}
 		ret, ok := b.typeRef(fn.RetType)
 		if !ok {

@@ -24,7 +24,6 @@ func progArraysModule(m *ir.Module) ([]string, error) {
 	for _, fn := range m.Functions {
 		funcs[fn.Name] = fn
 	}
-	metaByID := metadataByID(m)
 	var renames []symbolRename
 	var programs []string
 	var errs []error
@@ -32,7 +31,7 @@ func progArraysModule(m *ir.Module) ([]string, error) {
 		if g.Type != bpfPackageProgArray {
 			continue
 		}
-		r, err := lowerProgArray(g, globals, funcs, metaByID)
+		r, err := lowerProgArray(g, globals, funcs)
 		if err != nil {
 			errs = append(errs, fmt.Errorf("bpf.ProgArray %s: %w", g.Name, err))
 		}
@@ -51,8 +50,7 @@ func progArraysModule(m *ir.Module) ([]string, error) {
 // in place of TinyGo's closure context and function for each, a pointer to the program, or null for an index without
 // one. globals and funcs hold the module's globals and functions by name. It returns the renames of the functions'
 // symbols, which drop the main. prefix.
-func lowerProgArray(g *ir.Global, globals map[string]*ir.Global, funcs map[string]*ir.Function,
-	metaByID map[int]*ir.MetadataNode) ([]symbolRename, error) {
+func lowerProgArray(g *ir.Global, globals map[string]*ir.Global, funcs map[string]*ir.Function) ([]symbolRename, error) {
 	backing, n, err := sliceBacking(g, progArraysField, globals)
 	if err != nil || backing == nil {
 		return nil, err
@@ -77,7 +75,7 @@ func lowerProgArray(g *ir.Global, globals map[string]*ir.Global, funcs map[strin
 		if fn == nil {
 			return nil, fmt.Errorf("its Programs[%d], %s, is not a function defined in the program", i, ref)
 		}
-		name, err := makeProgram(fn, metaByID)
+		name, err := makeProgram(fn)
 		if err != nil {
 			return nil, fmt.Errorf("its Programs[%d]: %w", i, err)
 		}

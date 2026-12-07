@@ -4,6 +4,9 @@ All notable changes to tinybpf are documented in this file. Format follows [Keep
 
 ## [Unreleased]
 
+### Fixed
+- A struct_ops member's BTF prototype matches its program's
+
 ## [0.11.0] - 2026-12-07
 
 ### Added

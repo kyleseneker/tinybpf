@@ -17,6 +17,7 @@ func preOptStages(opts Options) []moduleStage {
 	return []moduleStage{
 		{"module-rewrite", moduleRewriteModule},
 		{"atomics", infallible(atomicsModule)},
+		{"func-btf", infallible(funcBTFModule)},
 		{"struct-ops", structOpsModule},
 		{"prog-arrays", func(m *ir.Module) error {
 			var err error
@@ -45,7 +46,6 @@ func preOptStages(opts Options) []moduleStage {
 		{"export-variables", exportUserGlobalsModule},
 		{"map-btf", mapBTFPassModule},
 		{"string-debug-info", infallible(stripStringDebugInfoModule)},
-		{"func-btf", infallible(funcBTFModule)},
 		{"kernel-structs", infallible(kernelStructsModule)},
 		{"btf-names", infallible(sanitizeBTFNamesModule)},
 		{"closed-world", closedWorldModule},
