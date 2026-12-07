@@ -70,7 +70,7 @@ func TestMapArgumentsModule(t *testing.T) {
 			if !slices.Equal(got, tt.wantErr) {
 				t.Errorf("errors = %q, want %q", got, tt.wantErr)
 			}
-			if errs.Stage != diag.StageOpt || errs.PassName != "map arguments" || !strings.Contains(errs.Hint, "m := counts") {
+			if errs.Stage != diag.StageOpt || errs.PassName != "map-arguments" || !strings.Contains(errs.Hint, "m := counts") {
 				t.Errorf("stage, pass, hint = %v, %q, %q", errs.Stage, errs.PassName, errs.Hint)
 			}
 		})

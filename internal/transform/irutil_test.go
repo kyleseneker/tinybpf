@@ -655,3 +655,34 @@ func TestBPFPackageLayout(t *testing.T) {
 		})
 	}
 }
+
+func TestBuildModuleIdentRefs(t *testing.T) {
+	tests := []struct {
+		name     string
+		entries  []ir.TopLevelEntry
+		wantRefs map[string]int
+	}{
+		{
+			name: "tracks global and function references",
+			entries: []ir.TopLevelEntry{
+				{Kind: ir.TopGlobal, Raw: `@my_global = global i32 42`},
+				{Kind: ir.TopFunction, Function: &ir.Function{
+					Raw:     `define i32 @my_func(ptr %ctx) {`,
+					BodyRaw: []string{"  %0 = load i32, ptr @my_global"},
+				}},
+			},
+			wantRefs: map[string]int{"@my_global": 2, "@my_func": 1},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m := &ir.Module{Entries: tt.entries}
+			refs := buildModuleIdentRefs(m)
+			for ident, wantCount := range tt.wantRefs {
+				if len(refs[ident]) != wantCount {
+					t.Errorf("%s referenced in %d entries, want %d", ident, len(refs[ident]), wantCount)
+				}
+			}
+		})
+	}
+}

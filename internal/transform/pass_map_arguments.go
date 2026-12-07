@@ -52,7 +52,7 @@ func mapArgumentsModule(m *ir.Module) error {
 			}
 		}
 	}
-	return diag.WrapErrors(diag.StageOpt, "map arguments", errs, mapArgumentHint)
+	return diag.WrapErrors(diag.StageOpt, "map-arguments", errs, mapArgumentHint)
 }
 
 // reHelperCallee matches the callee of a helper call, as rewrite-helpers writes it, capturing the helper's ID.

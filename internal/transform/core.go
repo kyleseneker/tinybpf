@@ -20,21 +20,6 @@ func formatPreserveAccessIndexArgs(elementType, base, gepIndex, diIndex string) 
 	return fmt.Sprintf("ptr elementtype(%s) %s, i32 %s, i32 %s", elementType, base, gepIndex, diIndex)
 }
 
-// corePassModule runs all CO-RE transforms: struct access rewriting, exists intrinsics, and field name sanitization.
-func corePassModule(m *ir.Module) error {
-	if err := rewriteCoreAccessModule(m); err != nil {
-		return err
-	}
-	if err := rewriteCoreExistsModule(m); err != nil {
-		return err
-	}
-	if err := rewriteCoreTypeInfoModule(m); err != nil {
-		return err
-	}
-	sanitizeCoreFieldNamesModule(m)
-	return nil
-}
-
 // findCoreTypeMetaFromAST maps bpfCore type names ("%main.bpfCoreX") to their struct DI nodes, naming anonymous
 // structs from their typedef.
 func findCoreTypeMetaFromAST(m *ir.Module) map[string]int {

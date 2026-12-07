@@ -10,11 +10,13 @@ type moduleStage struct {
 	fn   func(*ir.Module) error
 }
 
-// preOptStages returns the stages Run runs, in order, on the module TinyGo's IR was linked into.
+// preOptStages returns the stages Run runs, in order, on the module TinyGo's IR was linked into. Each stage is the
+// file pass_<name>.go.
 func preOptStages(opts Options) []moduleStage {
 	var tailCallTargets []string
 	return []moduleStage{
 		{"module-rewrite", moduleRewriteModule},
+		{"atomics", infallible(atomicsModule)},
 		{"struct-ops", structOpsModule},
 		{"prog-arrays", func(m *ir.Module) error {
 			var err error
@@ -30,51 +32,47 @@ func preOptStages(opts Options) []moduleStage {
 		{"force-inline", forceInlineModule},
 		{"replace-alloc", replaceAllocModule},
 		{"rewrite-helpers", rewriteHelpersModule},
-		{"core", corePassModule},
+		{"core-access", rewriteCoreAccessModule},
+		{"core-exists", rewriteCoreExistsModule},
+		{"core-type-info", rewriteCoreTypeInfoModule},
+		{"core-sanitize", infallible(sanitizeCoreFieldNamesModule)},
 		{"address-arithmetic", addressArithmeticModule},
-		{"sections", func(m *ir.Module) error {
-			return sectionsPassModule(m, opts.Sections)
+		{"data-sections", assignDataSectionsModule},
+		{"place-maps", placeMapsModule},
+		{"program-sections", func(m *ir.Module) error {
+			return assignProgramSectionsModule(m, opts.Sections)
 		}},
+		{"export-variables", exportUserGlobalsModule},
 		{"map-btf", mapBTFPassModule},
-		{"string-debug-info", func(m *ir.Module) error {
-			stripStringDebugInfoModule(m)
-			return nil
-		}},
-		{"func-btf", func(m *ir.Module) error {
-			funcBTFModule(m)
-			return nil
-		}},
-		{"kernel-structs", func(m *ir.Module) error {
-			kernelStructsModule(m)
-			return nil
-		}},
-		{"btf-names", func(m *ir.Module) error {
-			sanitizeBTFNamesModule(m)
-			return nil
-		}},
+		{"string-debug-info", infallible(stripStringDebugInfoModule)},
+		{"func-btf", infallible(funcBTFModule)},
+		{"kernel-structs", infallible(kernelStructsModule)},
+		{"btf-names", infallible(sanitizeBTFNamesModule)},
 		{"closed-world", closedWorldModule},
-		{"finalize", func(m *ir.Module) error {
-			finalizeModule(m)
-			return nil
-		}},
+		{"kfuncs", infallible(stripKfuncPrefixModule)},
+		{"license", infallible(addLicenseModule)},
+		{"cleanup", infallible(cleanupModule)},
 	}
 }
 
 // postOptStages returns the stages RunPostOpt runs, in order, on opt's output. They run after opt's cache, so its
-// entries stay valid when they change, and the source files they name are the build's, not a cached build's.
+// entries stay valid when they change, and the source files they name are the build's, not a cached build's. Each
+// stage is the file pass_<name>.go.
 func postOptStages(opts Options) []moduleStage {
 	return []moduleStage{
 		{"map-arguments", mapArgumentsModule},
-		{"relax-atomics", func(m *ir.Module) error {
-			relaxUnusedAtomicAddsModule(m)
-			return nil
-		}},
+		{"relax-atomics", infallible(relaxUnusedAtomicAddsModule)},
 		{"unreachable", func(m *ir.Module) error {
 			return rewriteUnreachableModule(m, opts.log())
 		}},
-		{"source-paths", func(m *ir.Module) error {
-			sourcePathsModule(m)
-			return nil
-		}},
+		{"source-paths", infallible(sourcePathsModule)},
+	}
+}
+
+// infallible makes fn, a stage that cannot fail, a stage's function.
+func infallible(fn func(*ir.Module)) func(*ir.Module) error {
+	return func(m *ir.Module) error {
+		fn(m)
+		return nil
 	}
 }

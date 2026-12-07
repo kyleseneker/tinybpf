@@ -342,3 +342,55 @@ func aggregatePointerWords(val, open, closing string) ([]string, error) {
 	}
 	return words, nil
 }
+
+// isZeroInitializer reports whether a global's initializer is a zero value, which llc places in .bss.
+func isZeroInitializer(init string) bool {
+	return zeroInitializers[strings.TrimSpace(init)]
+}
+
+// buildModuleIdentRefs scans all entries and builds a map of @-identifier to entry indices.
+func buildModuleIdentRefs(m *ir.Module) map[string][]int {
+	refs := make(map[string][]int)
+	for i, e := range m.Entries {
+		if e.Removed {
+			continue
+		}
+		for _, line := range entryTextLines(e) {
+			for pos := 0; pos < len(line); pos++ {
+				if line[pos] != '@' {
+					continue
+				}
+				if pos+1 < len(line) && line[pos+1] == '"' {
+					if end := strings.IndexByte(line[pos+2:], '"'); end >= 0 {
+						ident := "@" + line[pos+2:pos+2+end]
+						refs[ident] = append(refs[ident], i)
+						pos += end + 2
+					}
+					continue
+				}
+				j := pos + 1
+				for j < len(line) && isIdentCharByte(line[j]) {
+					j++
+				}
+				if j > pos+1 {
+					ident := line[pos:j]
+					refs[ident] = append(refs[ident], i)
+					pos = j - 1
+				}
+			}
+		}
+	}
+	return refs
+}
+
+// isUnreachable reports whether inst is an unreachable terminator.
+func isUnreachable(inst *ir.Instruction) bool {
+	s := strings.TrimSpace(inst.Raw)
+	return s == "unreachable" || strings.HasPrefix(s, "unreachable ") || strings.HasPrefix(s, "unreachable,")
+}
+
+// zeroInitializers are the initializers of a zero value of a scalar type, or of any type.
+var zeroInitializers = map[string]bool{
+	"zeroinitializer": true, "0": true, "null": true, "false": true, "undef": true, "poison": true,
+	"0.0": true, "0.000000e+00": true,
+}
