@@ -26,15 +26,8 @@ func isRuntimeFuncInModule(fn *ir.Function, metaByID map[int]*ir.MetadataNode) b
 	if isRuntimeFunc(fn.Name) {
 		return true
 	}
-	for _, ma := range fn.Metadata {
-		if ma.Key != "dbg" {
-			continue
-		}
-		if sp := metaByID[parseMetaID(ma.Value)]; sp != nil && sp.Kind == "DISubprogram" {
-			return isRuntimeFunc(sp.Fields["name"])
-		}
-	}
-	return false
+	sp := subprogram(fn, metaByID)
+	return sp != nil && isRuntimeFunc(sp.Fields["name"])
 }
 
 // isRuntimeGlobal reports whether a global name belongs to the TinyGo runtime or standard library.
@@ -393,4 +386,16 @@ func isUnreachable(inst *ir.Instruction) bool {
 var zeroInitializers = map[string]bool{
 	"zeroinitializer": true, "0": true, "null": true, "false": true, "undef": true, "poison": true,
 	"0.0": true, "0.000000e+00": true,
+}
+
+// subprogram returns fn's DISubprogram, or nil without debug info.
+func subprogram(fn *ir.Function, metaByID map[int]*ir.MetadataNode) *ir.MetadataNode {
+	for _, ma := range fn.Metadata {
+		if ma.Key == "dbg" {
+			if sp := metaByID[parseMetaID(ma.Value)]; sp != nil && sp.Kind == "DISubprogram" {
+				return sp
+			}
+		}
+	}
+	return nil
 }

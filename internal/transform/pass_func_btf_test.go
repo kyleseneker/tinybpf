@@ -71,10 +71,10 @@ func TestFuncBTFModule(t *testing.T) {
 	tests := []struct {
 		name, want string
 	}{
-		{"program named after its symbol, returning the existing int32", `!10 = distinct !DISubprogram(name: "prog", linkageName: "prog", scope: !1, file: !1, type: !61,`},
+		{"program returning the existing int32", `!10 = distinct !DISubprogram(name: "main.prog", linkageName: "main.prog", scope: !1, file: !1, type: !61,`},
 		{"program's signature", `!61 = !DISubroutineType(types: !{!2, !3})`},
-		{"program sharing a signature reuses the new one", `!50 = distinct !DISubprogram(name: "prog2", linkageName: "prog2", scope: !1, file: !1, type: !61,`},
-		{"subprogram keeps its name", `!20 = distinct !DISubprogram(name: "main.helper", linkageName: "main.helper", scope: !1, file: !1, type: !63,`},
+		{"program sharing a signature reuses the new one", `!50 = distinct !DISubprogram(name: "main.prog2", linkageName: "main.prog2", scope: !1, file: !1, type: !61,`},
+		{"subprogram", `!20 = distinct !DISubprogram(name: "main.helper", linkageName: "main.helper", scope: !1, file: !1, type: !63,`},
 		{"new basic type for a return type the module lacks", `!62 = !DIBasicType(name: "int64", size: 64, encoding: DW_ATE_signed)`},
 		{"subprogram's signature", `!63 = !DISubroutineType(types: !{!62, !4, !4})`},
 		{"void return", `!64 = !DISubroutineType(types: !{null})`},

@@ -157,7 +157,7 @@ func lowerFuncMember(
 		if fn == nil {
 			return "", nil, fmt.Errorf("member %s: %s is not a function defined in the program", member.Fields["name"], mat[1])
 		}
-		name, err := makeStructOpsProgram(fn, metaByID)
+		name, err := makeStructOpsProgram(fn)
 		if err != nil {
 			return "", nil, err
 		}
@@ -208,8 +208,8 @@ func isFuncFree(members []*ir.MetadataNode, metaByID map[int]*ir.MetadataNode) b
 }
 
 // makeStructOpsProgram makes fn a struct_ops program, in section struct_ops/<name>, and returns its name.
-func makeStructOpsProgram(fn *ir.Function, metaByID map[int]*ir.MetadataNode) (string, error) {
-	name, err := makeProgram(fn, metaByID)
+func makeStructOpsProgram(fn *ir.Function) (string, error) {
+	name, err := makeProgram(fn)
 	if err != nil {
 		return "", err
 	}
@@ -220,7 +220,7 @@ func makeStructOpsProgram(fn *ir.Function, metaByID map[int]*ir.MetadataNode) (s
 // makeProgram makes fn, a function a variable holds as a value, a program, with the global linkage and the one
 // context argument of a BPF program, as an exported function has, and returns its name: fn's without the main.
 // prefix.
-func makeProgram(fn *ir.Function, metaByID map[int]*ir.MetadataNode) (string, error) {
+func makeProgram(fn *ir.Function) (string, error) {
 	name := strings.TrimPrefix(fn.Name, "main.")
 	if !reIdentifier.MatchString(name) {
 		return "", fmt.Errorf("%s is not a package-level function of package main", fn.Name)
@@ -247,10 +247,6 @@ func makeProgram(fn *ir.Function, metaByID map[int]*ir.MetadataNode) (string, er
 	}
 	fn.Name = name
 	fn.Modified = true
-	if sp := subprogram(fn, metaByID); sp != nil {
-		sp.SetString("name", name)
-		sp.SetString("linkageName", name)
-	}
 	return name, nil
 }
 
@@ -263,18 +259,6 @@ func isContextParam(param string) bool {
 
 // reIdentifier matches a Go identifier that is also a valid BPF program and BTF name.
 var reIdentifier = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
-
-// subprogram returns fn's DISubprogram, or nil without debug info.
-func subprogram(fn *ir.Function, metaByID map[int]*ir.MetadataNode) *ir.MetadataNode {
-	for _, ma := range fn.Metadata {
-		if ma.Key == "dbg" {
-			if sp := metaByID[parseMetaID(ma.Value)]; sp != nil && sp.Kind == "DISubprogram" {
-				return sp
-			}
-		}
-	}
-	return nil
-}
 
 // subprogramType returns the reference to fn's DISubroutineType, or "" without debug info.
 func subprogramType(fn *ir.Function, metaByID map[int]*ir.MetadataNode) string {

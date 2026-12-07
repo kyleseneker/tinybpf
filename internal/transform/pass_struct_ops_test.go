@@ -193,7 +193,6 @@ func TestStructOpsModuleFunctions(t *testing.T) {
 				`@main.ops = internal global { ptr, ptr, [8 x i8] } { ptr @countRunning, ptr null, [8 x i8] c"a,b}\00\00\00\00" }, section ".struct_ops.link"`,
 				`define i32 @countRunning(ptr %ctx) unnamed_addr #0 section "struct_ops/countRunning" !dbg !20 {`,
 				`call void @main.helper(ptr undef)`,
-				`name: "countRunning", linkageName: "countRunning"`,
 				// The members laid out with one pointer each: name moves from bit 256 to 128, the struct to 192 bits.
 				`!3 = !DICompositeType(tag: DW_TAG_structure_type, name: "main.bpfCoreSchedExtOps", size: 192,`,
 				`!6 = !DIDerivedType(tag: DW_TAG_member, name: "Enqueue", baseType: !24, size: 64, align: 64, offset: 64)`,
@@ -266,15 +265,15 @@ attributes #0 = { nounwind }
 !21 = !DISubroutineType(types: !{})
 `
 
-// parseProgram returns the function in programIR with its placeholders replaced, and the module's metadata by ID.
-func parseProgram(t *testing.T, name, linkage, params, dbg string) (*ir.Module, map[int]*ir.MetadataNode) {
+// parseProgram returns the module of programIR with its placeholders replaced.
+func parseProgram(t *testing.T, name, linkage, params, dbg string) *ir.Module {
 	t.Helper()
 	src := strings.NewReplacer("NAME", name, "LINKAGE", linkage, "PARAMS", params, "DBG", dbg).Replace(programIR)
 	m, err := ir.Parse(src)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return m, metadataByID(m)
+	return m
 }
 
 func TestMakeProgram(t *testing.T) {
@@ -295,7 +294,6 @@ func TestMakeProgram(t *testing.T) {
 				// Its callers rename the references to it, its definition's among them.
 				`define i32 @main.parse(ptr %ctx) unnamed_addr #0 !dbg !20 {`,
 				`call void @main.helper(ptr undef)`,
-				`name: "parse", linkageName: "parse"`,
 			},
 		},
 		{
@@ -307,11 +305,6 @@ func TestMakeProgram(t *testing.T) {
 			name: "context with attributes, as from TinyGo 0.45", fn: "@main.parse", linkage: "internal",
 			params: "ptr %ctx, ptr readnone captures(none) %context", dbg: "!dbg !20", wantName: "parse",
 			want: []string{`define i32 @main.parse(ptr %ctx) unnamed_addr #0 !dbg !20 {`},
-		},
-		{
-			name: "function without debug information", fn: "@main.parse", linkage: "internal",
-			params: "ptr %ctx, ptr %context", wantName: "parse",
-			want: []string{`define i32 @main.parse(ptr %ctx) unnamed_addr #0`, `name: "main.parse"`},
 		},
 		{
 			name: "function with more than its context", fn: "@main.parse", linkage: "internal",
@@ -333,8 +326,8 @@ func TestMakeProgram(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			m, metaByID := parseProgram(t, tt.fn, tt.linkage, tt.params, tt.dbg)
-			got, err := makeProgram(m.Functions[0], metaByID)
+			m := parseProgram(t, tt.fn, tt.linkage, tt.params, tt.dbg)
+			got, err := makeProgram(m.Functions[0])
 			if tt.wantErr != "" {
 				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
 					t.Fatalf("makeProgram error = %v, want it to contain %q", err, tt.wantErr)
@@ -365,9 +358,8 @@ func TestMakeStructOpsProgram(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			m, metaByID := parseProgram(t, "@main.parse", "internal", tt.params, "!dbg !20")
-			fn := m.Functions[0]
-			got, err := makeStructOpsProgram(fn, metaByID)
+			fn := parseProgram(t, "@main.parse", "internal", tt.params, "!dbg !20").Functions[0]
+			got, err := makeStructOpsProgram(fn)
 			if tt.wantErr != "" && (err == nil || !strings.Contains(err.Error(), tt.wantErr)) ||
 				tt.wantErr == "" && err != nil {
 				t.Fatalf("makeStructOpsProgram error = %v, want %q", err, tt.wantErr)

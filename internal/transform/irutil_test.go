@@ -271,6 +271,46 @@ define i32 @nodebug(ptr %ctx) {
 	}
 }
 
+func TestSubprogram(t *testing.T) {
+	src := `define i32 @prog(ptr %ctx) !dbg !1 {
+  ret i32 0
+}
+define i32 @nodebug(ptr %ctx) {
+  ret i32 0
+}
+define i32 @located(ptr %ctx) !dbg !2 {
+  ret i32 0
+}
+!1 = distinct !DISubprogram(name: "main.prog", spFlags: DISPFlagDefinition)
+!2 = !DILocation(line: 1, column: 1, scope: !1)
+`
+	m, err := ir.Parse(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	metaByID := metadataByID(m)
+	tests := []struct {
+		fn     int
+		wantID int // 0 for none
+	}{
+		{0, 1},
+		{1, 0},
+		{2, 0}, // a !dbg that is not a DISubprogram
+	}
+	for _, tt := range tests {
+		fn := m.Functions[tt.fn]
+		t.Run(fn.Name, func(t *testing.T) {
+			got, gotID := subprogram(fn, metaByID), 0
+			if got != nil {
+				gotID = got.ID
+			}
+			if gotID != tt.wantID {
+				t.Errorf("subprogram(%s) = !%d, want !%d", fn.Name, gotID, tt.wantID)
+			}
+		})
+	}
+}
+
 func TestUnquotedCallee(t *testing.T) {
 	tests := []struct {
 		name string
