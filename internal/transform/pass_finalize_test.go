@@ -2,7 +2,6 @@ package transform
 
 import (
 	"bytes"
-	"io"
 	"slices"
 	"strings"
 	"testing"
@@ -525,56 +524,6 @@ func TestCompactModuleEntries(t *testing.T) {
 				if kinds[i] != tt.wantKinds[i] {
 					t.Errorf("entry %d kind = %d, want %d", i, kinds[i], tt.wantKinds[i])
 				}
-			}
-		})
-	}
-}
-
-func TestPostOptScrub(t *testing.T) {
-	tests := []struct {
-		name    string
-		ir      string
-		want    string
-		wantErr string
-	}{
-		{
-			name: "unreachable terminator",
-			ir:   "define i32 @prog() section \"xdp\" {\nentry:\n  unreachable\n}\n",
-			want: "ret i32 0",
-		},
-		{
-			name: "helper given a variable",
-			ir: mapArgumentsGlobals + "define i32 @prog(ptr %key) section \"xdp\" {\nentry:\n" +
-				"  %0 = call ptr inttoptr (i64 1 to ptr)(ptr @total, ptr %key)\n  unreachable\n}\n",
-			wantErr: "bpf_map_lookup_elem is given variable total, not a map",
-		},
-		{
-			name: "source file named by its directory's absolute path",
-			ir: "define i32 @prog() section \"xdp\" !dbg !2 {\nentry:\n  ret i32 0\n}\n\n" +
-				"!0 = distinct !DICompileUnit(language: DW_LANG_C99, file: !1, emissionKind: FullDebug)\n" +
-				"!1 = !DIFile(filename: \"prog.go\", directory: \"/nonexistent/src/example.com/m/bpf\")\n" +
-				"!2 = distinct !DISubprogram(name: \"main.prog\", scope: !1, file: !1, unit: !0, spFlags: DISPFlagDefinition)\n",
-			want: `!DIFile(filename: "prog.go", directory: "example.com/m/bpf")`,
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			m, err := ir.Parse(tt.ir)
-			if err != nil {
-				t.Fatal(err)
-			}
-			err = PostOptScrub(m, io.Discard)
-			if tt.wantErr != "" {
-				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
-					t.Fatalf("PostOptScrub() = %v, want %q", err, tt.wantErr)
-				}
-				return
-			}
-			if err != nil {
-				t.Fatal(err)
-			}
-			if out := ir.Serialize(m); !strings.Contains(out, tt.want) {
-				t.Errorf("PostOptScrub() output lacks %q:\n%s", tt.want, out)
 			}
 		})
 	}

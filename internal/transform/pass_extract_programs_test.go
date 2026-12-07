@@ -2,6 +2,7 @@ package transform
 
 import (
 	"bytes"
+	"io"
 	"strings"
 	"testing"
 
@@ -76,7 +77,7 @@ func TestExtractProgramsModule(t *testing.T) {
 			m := &ir.Module{Functions: tt.funcs, Entries: entries}
 
 			var buf bytes.Buffer
-			err := extractProgramsModule(m, tt.programs, nil, tt.verbose, &buf)
+			err := extractProgramsModule(m, tt.programs, nil, Options{Verbose: tt.verbose, Stdout: &buf}.log())
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -177,7 +178,7 @@ func TestExtractProgramsKeepsSubprograms(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := extractProgramsModule(m, tt.programs, nil, false, &bytes.Buffer{}); err != nil {
+			if err := extractProgramsModule(m, tt.programs, nil, io.Discard); err != nil {
 				t.Fatal(err)
 			}
 			checkSelection(t, m, tt.wantPrograms, tt.wantText, tt.wantRemoved)

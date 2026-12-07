@@ -195,7 +195,7 @@ func (rc *runContext) transform(dumpDir string) error {
 		DumpDir:  dumpDir,
 	}
 	if err := transform.Run(rc.ctx, rc.artifacts.LinkedLL, rc.artifacts.TransformedLL, transformOpts); err != nil {
-		if diag.IsStage(err, diag.StageTransform) {
+		if diag.IsStage(err, diag.StageTransform) || rc.ctx.Err() != nil {
 			return err
 		}
 		return diag.Wrap(diag.StageTransform, err,
@@ -216,13 +216,20 @@ func (rc *runContext) finalizeAndValidate() error {
 	return rc.finalizeOutput()
 }
 
-// runOptStage runs the opt pass with optional custom passes, then tinybpf's post-opt passes. The cache holds opt's
-// output from before the post-opt passes, so a cached entry stays valid when they change.
+// runOptStage runs the opt pass with optional custom passes, then the transform's post-opt stages on its output. The
+// cache holds opt's output from before them, so a cached entry stays valid when they change.
 func (rc *runContext) runOptStage() error {
 	if err := rc.runOpt(); err != nil {
 		return err
 	}
-	return scrubAbortFromOptimized(rc.artifacts.OptimizedLL, rc.verboseLog())
+	opts := transform.Options{Verbose: rc.cfg.Verbose, Stdout: rc.cfg.Stdout, DumpDir: rc.artifacts.DumpIRDir}
+	if err := transform.RunPostOpt(rc.ctx, rc.artifacts.OptimizedLL, rc.artifacts.OptimizedLL, opts); err != nil {
+		if diag.IsStage(err, diag.StageOpt) || rc.ctx.Err() != nil {
+			return err
+		}
+		return diag.Wrap(diag.StageOpt, err, bugHint)
+	}
+	return nil
 }
 
 // verboseLog returns the writer for progress messages: stdout in verbose mode, and otherwise none.
