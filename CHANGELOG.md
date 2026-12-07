@@ -4,6 +4,8 @@ All notable changes to tinybpf are documented in this file. Format follows [Keep
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-07
+
 ### Added
 - `bpf.Map[K, V]`: maps whose BTF carries their key and value types, with typed `Lookup`, `Update`, and `Delete`
 - Generated loaders expose global variables to read and write after load
