@@ -3,7 +3,6 @@ package transform
 import (
 	"errors"
 	"fmt"
-	"regexp"
 	"strconv"
 	"strings"
 
@@ -48,19 +47,12 @@ func parseI32Initializer(s string) []int {
 
 // --- Map BTF pass ---
 
-// mapBTFPassModule strips map name prefixes, rewrites map definitions for BTF, and sanitizes DI names.
+// mapBTFPassModule names each map for its Go name and rewrites each map's definition to libbpf's BTF map definition.
 func mapBTFPassModule(m *ir.Module) error {
 	if err := stripMapPrefixModule(m); err != nil {
 		return err
 	}
-	if err := rewriteMapForBTFModule(m); err != nil {
-		return err
-	}
-	stripStringDebugInfoModule(m)
-	funcBTFModule(m)
-	kernelStructsModule(m)
-	sanitizeBTFNamesModule(m)
-	return nil
+	return rewriteMapForBTFModule(m)
 }
 
 // stripMapPrefixModule names each map global for its Go name, as C names a map for its variable: events for
@@ -411,85 +403,4 @@ func readMapDef(g *ir.Global, n int) (mapDef, error) {
 		return mapDef{}, fmt.Errorf("initializer has %d fields, want %d: %s", len(values), n, g.Initializer)
 	}
 	return mapDef{g: g, name: g.Name, values: values}, nil
-}
-
-// reStringConstant matches a TinyGo string constant: @"main$string.1" = internal unnamed_addr constant [N x i8] c"...".
-var reStringConstant = regexp.MustCompile(`^@"[^"]*\$string(\.\d+)?" = .*unnamed_addr constant `)
-
-// reTrailingDbg matches a trailing !dbg attachment.
-var reTrailingDbg = regexp.MustCompile(`, !dbg !\d+$`)
-
-// stripStringDebugInfoModule drops the debug info of TinyGo string constants so they get no BTF variable, as C
-// string literals get none.
-func stripStringDebugInfoModule(m *ir.Module) {
-	for i := range m.Entries {
-		e := &m.Entries[i]
-		if !e.Removed && reStringConstant.MatchString(e.Raw) {
-			e.Raw = reTrailingDbg.ReplaceAllString(e.Raw, "")
-		}
-	}
-}
-
-// sanitizeBTFNamesModule makes DI metadata names valid BTF identifiers and strips pointer names. It names a type as
-// package main's source does, as C names a struct: stat for main.stat, and shared_Event for
-// example.com/shared.Event.
-func sanitizeBTFNamesModule(m *ir.Module) {
-	for _, mn := range m.MetadataNodes {
-		isType := false
-		switch mn.Kind {
-		case "DIBasicType", "DIDerivedType", "DICompositeType":
-			isType = true
-		case "DIGlobalVariable", "DISubprogram":
-		default:
-			continue
-		}
-		if mn.Kind == "DIDerivedType" && mn.Fields["tag"] == "DW_TAG_pointer_type" {
-			mn.DeleteField("name")
-			continue
-		}
-		for _, field := range []string{"name", "linkageName"} {
-			if v, ok := mn.Fields[field]; ok {
-				id := v
-				if isType {
-					id = sourceTypeName(id)
-				}
-				if id = btfIdentifier(id); id != v {
-					mn.SetString(field, id)
-				}
-			}
-		}
-	}
-}
-
-// reTypeNameToken matches a token of a Go type's name between its brackets, commas, spaces, and parentheses, such as
-// uint32 or github.com/x/shared.Event.
-var reTypeNameToken = regexp.MustCompile(`[\w./~-]+`)
-
-// sourceTypeName returns name, a Go type's name as TinyGo's debug information spells it, which qualifies each
-// identifier with its package's import path, with each identifier qualified as package main's source does: stat for
-// main.stat, shared.Event for github.com/x/shared.Event, and bpf.Map[uint32, stat] for
-// github.com/kyleseneker/tinybpf/bpf.Map[uint32, main.stat].
-func sourceTypeName(name string) string {
-	return reTypeNameToken.ReplaceAllStringFunc(name, func(tok string) string {
-		dot := strings.LastIndexByte(tok, '.')
-		if dot < 0 {
-			return tok
-		}
-		path, ident := tok[:dot], tok[dot+1:]
-		if pkg := path[strings.LastIndexByte(path, '/')+1:]; pkg != "main" {
-			return pkg + "." + ident
-		}
-		return ident
-	})
-}
-
-// btfIdentifier replaces each character the kernel rejects in a BTF type, function, or variable name with an
-// underscore, such as the dots, slashes, and parentheses in Go names.
-func btfIdentifier(name string) string {
-	return strings.Map(func(r rune) rune {
-		if r == '_' || (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') {
-			return r
-		}
-		return '_'
-	}, name)
 }

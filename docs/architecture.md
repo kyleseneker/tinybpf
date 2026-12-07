@@ -103,7 +103,7 @@ Cache is stored under `$XDG_CACHE_HOME/tinybpf/v1/` in two-character hex shard d
 
 ## IR transformation pipeline
 
-TinyGo emits valid LLVM IR, but it targets the host architecture and carries Go runtime artifacts that the BPF verifier would reject. The 16-pass transformation bridges this gap, including automatic CO-RE (Compile Once -- Run Everywhere) support for `bpfCore`-prefixed struct types.
+TinyGo emits valid LLVM IR, but it targets the host architecture and carries Go runtime artifacts that the BPF verifier would reject. The 20 stages before opt bridge this gap, including automatic CO-RE (Compile Once -- Run Everywhere) support for `bpfCore`-prefixed struct types.
 
 ```mermaid
 graph LR
@@ -120,7 +120,11 @@ graph LR
     E --> X["address-arithmetic"]
     X --> F["sections"]
     F --> G["map-btf"]
-    G --> W["closed-world"]
+    G --> Q["string-debug-info"]
+    Q --> FB["func-btf"]
+    FB --> K["kernel-structs"]
+    K --> BN["btf-names"]
+    BN --> W["closed-world"]
     W --> H["finalize"]
 ```
 
@@ -139,9 +143,13 @@ graph LR
 | 11 | **core** | rewrite-core-access, rewrite-core-exists, sanitize-core-fields | Replace getelementptr on `bpfCore` structs with preserve intrinsics; rewrite field/type existence calls; convert CamelCase metadata field names to snake_case. Activates only on types prefixed `bpfCore`; no-op otherwise. | Collect-all |
 | 12 | **address-arithmetic** | | Rewrite the `uintptr` arithmetic that computes an address, such as a packet's data plus an offset, into getelementptrs from a pointer, and comparisons of addresses into those of pointers, as clang compiles C's pointer arithmetic, so opt keeps each bounds check in the form the verifier learns a packet's size from | Never fails |
 | 13 | **sections** | assign-data-sections, place-maps, assign-program-sections | Place user-defined globals into `.data`/`.rodata`/`.bss`; place each global whose type is a map's in `.maps`, the only globals the map passes read; apply BPF section attributes to functions; promote `internal` linkage to global. A program without a section, a section for a function the module lacks, a variable in a section loaders do not read variables from, an extern variable, a map `//go:section` puts elsewhere, and a variable in `.maps` that is not a map are errors, naming the variable's Go line | Collect-all |
-| 14 | **map-btf** | strip-map-prefix, rewrite-map-btf, func-btf, sanitize-btf-names | Name each map global after its Go variable, failing when two share a name (`@main.events` -> `@events`, `@"example.com/pkg.Counts"` -> `@Counts`); rewrite each `bpf.MapDef`, `Map`, `ProgArray` and `MapOfMaps` global to libbpf's BTF map definition; add each function's return type to its debug signature, which TinyGo leaves out, and name each program's after its symbol; name each type as package main's source does, as C names a struct (`main.stat` -> `stat`, `example.com/shared.Event` -> `shared_Event`), with `_` for characters BTF rejects | Collect-all |
-| 15 | **closed-world** | | Fail the build at each call to a function without a body that is not a helper, a kfunc, or an LLVM intrinsic, such as a misspelled CO-RE intrinsic or a helper of another `bpf` package, naming it and its Go line; llc would leave it a call loaders look up as a kfunc. Fail it, too, for each variable that holds maps without being one, such as an array of maps, naming it and its Go line | Collect-all |
-| 16 | **finalize** | strip-kfunc-prefix, add-license, cleanup | Rename `@main.bpfKfuncXxx` declarations and call sites to the kernel kfunc name, without the context parameter TinyGo gives Go functions (`stripKfuncPrefixModule`); inject `license` section with `"GPL"` if not present; remove orphaned declares, unreferenced globals, and stale attribute groups | Fail-fast |
+| 14 | **map-btf** | strip-map-prefix, rewrite-map-btf | Name each map global after its Go variable, failing when two share a name (`@main.events` -> `@events`, `@"example.com/pkg.Counts"` -> `@Counts`); rewrite each `bpf.MapDef`, `Map`, `ProgArray` and `MapOfMaps` global to libbpf's BTF map definition | Collect-all |
+| 15 | **string-debug-info** | | Drop the debug information of TinyGo's string constants, so they get no BTF variable, as C string literals get none | None |
+| 16 | **func-btf** | | Add each function's return type to its debug signature, which TinyGo leaves out, and name each program's after its symbol | None |
+| 17 | **kernel-structs** | | Give each bpf package type that is a kernel struct, such as `BpfSpinLock`, its kernel name in BTF, with struct members pointing at the struct, not its typedef | None |
+| 18 | **btf-names** | | Name each type as package main's source does, as C names a struct (`main.stat` -> `stat`, `example.com/shared.Event` -> `shared_Event`), with `_` for characters BTF rejects | None |
+| 19 | **closed-world** | | Fail the build at each call to a function without a body that is not a helper, a kfunc, or an LLVM intrinsic, such as a misspelled CO-RE intrinsic or a helper of another `bpf` package, naming it and its Go line; llc would leave it a call loaders look up as a kfunc. Fail it, too, for each variable that holds maps without being one, such as an array of maps, naming it and its Go line | Collect-all |
+| 20 | **finalize** | strip-kfunc-prefix, add-license, cleanup | Rename `@main.bpfKfuncXxx` declarations and call sites to the kernel kfunc name, without the context parameter TinyGo gives Go functions (`stripKfuncPrefixModule`); inject `license` section with `"GPL"` if not present; remove orphaned declares, unreferenced globals, and stale attribute groups | Fail-fast |
 
 **Error behavior** falls into two camps that match the structural-vs-item-level
 split. Item-level passes (`struct-ops`, `prog-arrays`, `initializers`, `unsupported`, `panics`, `force-inline`, `replace-alloc`,
@@ -150,7 +158,7 @@ traversal and return them together, so the user sees every error at once.
 Structural passes (`module-rewrite`, `extract-programs`,
 `finalize`) are **fail-fast**: they stop on the first failure because their
 errors cascade and a follow-on pass cannot make progress against a partly
-rewritten module.
+rewritten module. `string-debug-info`, `func-btf`, `kernel-structs`, and `btf-names` have no errors.
 
 Each pass receives a parsed `*ir.Module` and modifies the AST in place.
 

@@ -9,7 +9,7 @@ func TestPreOptStages(t *testing.T) {
 	want := []string{
 		"module-rewrite", "struct-ops", "prog-arrays", "initializers", "extract-programs", "unsupported", "panics",
 		"force-inline", "replace-alloc", "rewrite-helpers", "core", "address-arithmetic", "sections", "map-btf",
-		"closed-world", "finalize",
+		"string-debug-info", "func-btf", "kernel-structs", "btf-names", "closed-world", "finalize",
 	}
 	if got := stageNames(preOptStages(Options{})); !slices.Equal(got, want) {
 		t.Errorf("preOptStages = %q, want %q", got, want)

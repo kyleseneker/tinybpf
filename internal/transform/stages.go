@@ -36,6 +36,22 @@ func preOptStages(opts Options) []moduleStage {
 			return sectionsPassModule(m, opts.Sections)
 		}},
 		{"map-btf", mapBTFPassModule},
+		{"string-debug-info", func(m *ir.Module) error {
+			stripStringDebugInfoModule(m)
+			return nil
+		}},
+		{"func-btf", func(m *ir.Module) error {
+			funcBTFModule(m)
+			return nil
+		}},
+		{"kernel-structs", func(m *ir.Module) error {
+			kernelStructsModule(m)
+			return nil
+		}},
+		{"btf-names", func(m *ir.Module) error {
+			sanitizeBTFNamesModule(m)
+			return nil
+		}},
 		{"closed-world", closedWorldModule},
 		{"finalize", func(m *ir.Module) error {
 			finalizeModule(m)
