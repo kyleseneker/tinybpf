@@ -1,6 +1,6 @@
 # Writing Go for eBPF
 
-A BPF program in Go is a `main` package that `tinybpf build` compiles to a BPF object. The `bpf` package, `github.com/kyleseneker/tinybpf/bpf`, has what `bpf_helpers.h`, `bpf_tracing.h`, and `bpf_core_read.h` give a C program. This guide covers each part of a program, with the C it replaces. For a first program, start with [Getting started](getting-started.md); each construct here is used in one of the [examples](../examples/).
+A BPF program in Go is a `main` package that `tinybpf build` compiles to a BPF object. The `bpf` package, `github.com/kyleseneker/tinybpf/bpf`, has what `bpf_helpers.h`, `bpf_tracing.h`, and `bpf_core_read.h` give a C program. This guide covers each part of a program, with the C it replaces. For a first program, start with the [tutorial](tutorial.md); each construct here is used in one of the [examples](../examples/).
 
 ## C to Go
 
@@ -16,7 +16,10 @@ A BPF program in Go is a `main` package that `tinybpf build` compiles to a BPF o
 | `const volatile u32 targ_uid;` | `var targUID uint32` | [Global variables](#global-variables) |
 | `bpf_get_current_pid_tgid()` | `bpf.GetCurrentPidTgid()` | [Helpers](#helpers) |
 | `bpf_printk("ret = %d", ret)` | `bpf.Printk("ret = %d\x00", ret, 0, 0)` | [Printing](#printing-to-the-trace-pipe) |
-| `PT_REGS_PARM2(ctx)` | `(*bpf.PtRegs)(ctx).Parm2()` | [Kprobes](#kprobes-and-system-calls) |
+| `BPF_KPROBE(prog, int dfd, struct filename *name)`, `PT_REGS_PARM2(ctx)` | `regs := (*bpf.PtRegs)(ctx)`, `regs.Parm2()` | [Kprobes](#kprobes-and-system-calls) |
+| `BPF_KRETPROBE(prog, long ret)`, `PT_REGS_RC(ctx)` | `(*bpf.PtRegs)(ctx).Ret()` | [Kprobes](#kprobes-and-system-calls) |
+| `BPF_KSYSCALL(prog, const char *pathname)` | `(*bpf.PtRegs)(ctx).SyscallParm1()` | [Kprobes](#kprobes-and-system-calls) |
+| `BPF_PROG(prog, int dfd, struct filename *name)` | A struct of the arguments, one 8-byte field each: `args := (*unlinkatArgs)(ctx)` | [fentry](#fentry-fexit-and-btf-tracepoints) |
 | `vmlinux.h` and `BPF_CORE_READ(task, real_parent, tgid)` | A `bpfCoreTaskStruct` with the fields you read, and `bpf.ProbeReadKernel` | [CO-RE](#co-re) |
 | `bpf_core_field_exists(t->f)`, `bpf_core_type_exists(T)` | `bpfCoreFieldExists(unsafe.Pointer(&t.F))`, `bpf.CoreTypeExists[T]()` | [Existence checks](#existence-checks) |
 | `struct task_struct___old` | `bpfCoreTaskStruct___old` | [Flavors](#fields-that-differ-between-kernels) |

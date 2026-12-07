@@ -1,8 +1,8 @@
 # Toolchain Install
 
 For the build flow (scaffold -> build -> generate -> load) see the
-[README quickstart](../README.md#quick-start). This page covers toolchain
-installation only.
+[README quickstart](../README.md#quick-start) and the [tutorial](tutorial.md).
+This page covers toolchain installation only.
 
 ## Prerequisites
 

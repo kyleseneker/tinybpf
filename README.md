@@ -105,7 +105,8 @@ tp, err := link.Tracepoint("syscalls", "sys_enter_execve", objs.MyProbe, nil)
 
 The loader embeds the object when it is in or below the loader's directory, as `build/my_probe.bpf.o` is here; otherwise
 `Load` takes the object's path. Field names like `MyProbe` come from the program's function name (`my_probe`),
-converted from snake_case to PascalCase. For complete programs, see the [examples](#examples).
+converted from snake_case to PascalCase. The [tutorial](docs/tutorial.md) writes a program and its loader from
+here; for complete programs, see the [examples](#examples).
 
 ### Prerequisites
 
@@ -211,12 +212,13 @@ See the [`Request`](https://pkg.go.dev/github.com/kyleseneker/tinybpf#Request) d
 | Document | Description |
 |----------|-------------|
 | [Toolchain Install](docs/getting-started.md) | Toolchain prerequisites and install |
+| [Tutorial](docs/tutorial.md) | A program and its loader, from `init` to running it, and a verifier rejection |
 | [Writing Go for eBPF](docs/writing-go-for-ebpf.md) | Language constraints, helpers, CO-RE, kfuncs |
 | [CLI Reference](docs/cli-reference.md) | Every command, flag, and default |
 | [Config Reference](docs/config-reference.md) | `tinybpf.json` schema and merge rules |
 | [Troubleshooting](docs/troubleshooting.md) | Setup issues and build errors |
 | [Debugging verifier rejections](docs/verifier-debugging.md) | The verifier's log, from a rejection to the Go line |
-| [Architecture](docs/architecture.md) | Pipeline design and the 12-pass IR transformation |
+| [Architecture](docs/architecture.md) | Pipeline design and the 16-pass IR transformation |
 | [Project Layout](docs/project-layout.md) | Package map |
 | [Support Matrix](docs/support-matrix.md) | Tested toolchain versions and platforms |
 
