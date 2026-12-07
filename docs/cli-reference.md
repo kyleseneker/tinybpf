@@ -157,7 +157,7 @@ make generate
 
 ## doctor
 
-Check toolchain installation: discovers LLVM tools, TinyGo, and `pahole`, prints resolved paths and versions, and warns on issues. The tools are the ones a build in the working directory would use, so `tinybpf.json`'s toolchain settings apply.
+Check toolchain installation: discovers LLVM tools, TinyGo, and `pahole`, prints resolved paths and versions, and warns on issues. The tools are the ones a build in the working directory would use, so `tinybpf.json`'s toolchain settings apply. It reports every check, then exits 1 if `llvm-link`, `opt`, or `llc` can't be found or a tool given by a flag or the config can't be used.
 
 ```
 tinybpf doctor [flags]
@@ -171,7 +171,7 @@ tinybpf doctor [flags]
 
 Also accepts [tool path overrides](#tool-path-overrides).
 
-Warns if system LLVM major version is below the version bundled with TinyGo (currently 22; see [Support Matrix](support-matrix.md)).
+Warns if system LLVM major version is below the version bundled with TinyGo (currently 22; see [Support Matrix](support-matrix.md)), if TinyGo is a release other than the supported one (0.45), and if TinyGo can't build, as when it refuses the Go on `PATH`.
 
 ---
 

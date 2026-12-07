@@ -5,9 +5,12 @@ package doctor
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"io"
+	"os"
 	"os/exec"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -27,23 +30,28 @@ type Config struct {
 	Timeout time.Duration
 }
 
-// Run discovers LLVM tools and prints their resolved paths and versions.
+// Run reports the path and version of each tool a build would use and warns of each problem it finds. It returns
+// an error, after reporting every check, if a tool a build needs can't be used.
 func Run(ctx context.Context, cfg Config) error {
 	normalizeConfig(&cfg)
 
-	tools, err := llvm.DiscoverTools(cfg.Tools)
-	if err != nil {
-		return err
-	}
-
 	fmt.Fprintln(cfg.Stdout, "tinybpf doctor")
 
-	llvmMajor := reportLLVMTools(ctx, cfg, tools)
+	found := llvm.FindTools(cfg.Tools)
+	llvmMajor, errs := reportLLVMTools(ctx, cfg, found)
 
 	var warnings []string
 
-	tinygoLine, w := checkTinyGo(ctx, cfg)
+	tinygo, tinygoLine, w := checkTinyGo(ctx, cfg)
 	if w != "" {
+		warnings = append(warnings, w)
+	}
+
+	if w := tinygoGoWarning(ctx, cfg, tinygo); w != "" {
+		warnings = append(warnings, w)
+	}
+
+	if w := tinygoVersionWarning(tinygoLine); w != "" {
 		warnings = append(warnings, w)
 	}
 
@@ -51,12 +59,12 @@ func Run(ctx context.Context, cfg Config) error {
 		warnings = append(warnings, w)
 	}
 
-	if tools.Pahole == "" {
+	if i := slices.IndexFunc(found, func(f llvm.FoundTool) bool { return f.Name == "pahole" }); found[i].Path == "" {
 		warnings = append(warnings, "pahole is not installed; needed for --btf flag. Install dwarves package.")
 	}
 
-	printSummary(cfg.Stdout, warnings)
-	return nil
+	printSummary(cfg.Stdout, warnings, len(errs))
+	return errors.Join(errs...)
 }
 
 // normalizeConfig normalizes the config.
@@ -72,12 +80,19 @@ func normalizeConfig(cfg *Config) {
 	}
 }
 
-// reportLLVMTools reports the LLVM tools and their versions.
-func reportLLVMTools(ctx context.Context, cfg Config, tools llvm.Tools) int {
+// reportLLVMTools reports each tool's path and version, or why it can't be used, and returns the LLVM major version
+// and the errors of the tools that can't be used.
+func reportLLVMTools(ctx context.Context, cfg Config, found []llvm.FoundTool) (int, []error) {
 	var llvmMajor int
-	for _, t := range tools.List() {
+	var errs []error
+	for _, t := range found {
 		label := t.Name + ":"
-		if t.Path == "" {
+		switch {
+		case t.Err != nil:
+			fmt.Fprintf(cfg.Stdout, "  %-14s (unusable; see the error below)\n", label)
+			errs = append(errs, t.Err)
+			continue
+		case t.Path == "":
 			fmt.Fprintf(cfg.Stdout, "  %-14s (not found, %s)\n", label, t.Note)
 			continue
 		}
@@ -90,24 +105,45 @@ func reportLLVMTools(ctx context.Context, cfg Config, tools llvm.Tools) int {
 			llvmMajor = major
 		}
 	}
-	return llvmMajor
+	return llvmMajor, errs
 }
 
-// checkTinyGo reports the path and version of the TinyGo a build would use, cfg.TinyGo or PATH's, and returns the
-// version line or a not-found warning.
-func checkTinyGo(ctx context.Context, cfg Config) (versionLine, warning string) {
+// checkTinyGo reports the path and version of the TinyGo a build would use, cfg.TinyGo or PATH's, and returns its
+// path and version line, or a not-found warning.
+func checkTinyGo(ctx context.Context, cfg Config) (path, versionLine, warning string) {
 	path, err := exec.LookPath(cmp.Or(cfg.TinyGo, "tinygo"))
 	if err != nil {
 		fmt.Fprintf(cfg.Stdout, "  %-14s (not found)\n", "tinygo:")
 		if cfg.TinyGo != "" {
-			return "", fmt.Sprintf("tinygo not found at %q", cfg.TinyGo)
+			return "", "", fmt.Sprintf("tinygo not found at %q", cfg.TinyGo)
 		}
-		return "", "TinyGo is not installed; install from https://tinygo.org/getting-started/install/"
+		return "", "", "TinyGo is not installed; install from https://tinygo.org/getting-started/install/"
 	}
 	fmt.Fprintf(cfg.Stdout, "  %-14s %s\n", "tinygo:", path)
 	line := getToolVersion(ctx, cfg, path, "tinygo", "version")
 	fmt.Fprintf(cfg.Stdout, "  [OK]   tinygo: %s\n", line)
-	return line, ""
+	return path, line, ""
+}
+
+// tinygoGoWarning returns a warning when the TinyGo at path can't build in the environment a build gives it, as when
+// it refuses the Go on PATH: `tinygo version` names that Go without checking it, and `tinygo info` checks it.
+func tinygoGoWarning(ctx context.Context, cfg Config, path string) string {
+	if path == "" {
+		return ""
+	}
+	cmdCtx, cancel := context.WithTimeout(ctx, cfg.Timeout)
+	defer cancel()
+	cmd := exec.CommandContext(cmdCtx, path, "info")
+	cmd.Env = append(os.Environ(), "GOOS=linux", "GOARCH=amd64")
+	out, err := cmd.CombinedOutput()
+	if err == nil {
+		return ""
+	}
+	msg := cmp.Or(firstNonEmptyLine(string(out)), err.Error())
+	if strings.Contains(msg, "requires go version") {
+		return fmt.Sprintf("TinyGo refuses the Go on PATH (%s); put a Go it accepts first on PATH (see docs/support-matrix.md)", msg)
+	}
+	return fmt.Sprintf("TinyGo can't build: tinygo info failed: %s", msg)
 }
 
 // getToolVersion gets the version of a tool.
@@ -127,8 +163,8 @@ func getToolVersion(ctx context.Context, cfg Config, path, name, flag string) st
 	return line
 }
 
-// printSummary prints the summary of the doctor check.
-func printSummary(w io.Writer, warnings []string) {
+// printSummary prints the warnings and the counts of failed checks and warnings.
+func printSummary(w io.Writer, warnings []string, failed int) {
 	if len(warnings) > 0 {
 		fmt.Fprintln(w, "")
 		fmt.Fprintln(w, "warnings:")
@@ -137,11 +173,31 @@ func printSummary(w io.Writer, warnings []string) {
 		}
 	}
 	fmt.Fprintln(w, "")
-	if len(warnings) == 0 {
-		fmt.Fprintln(w, "all checks passed")
-	} else {
+	switch {
+	case failed > 0:
+		fmt.Fprintf(w, "%d tool(s) unusable, %d warning(s)\n", failed, len(warnings))
+	case len(warnings) > 0:
 		fmt.Fprintf(w, "%d warning(s); see above\n", len(warnings))
+	default:
+		fmt.Fprintln(w, "all checks passed")
 	}
+}
+
+// supportedTinyGo is the TinyGo release tinybpf supports, as docs/support-matrix.md gives it, and the Makefile's
+// FIXTURE_IMAGE has.
+const supportedTinyGo = "0.45"
+
+// tinygoVersionWarning returns a warning when a `tinygo version` line is of a release other than supportedTinyGo.
+func tinygoVersionWarning(line string) string {
+	fields := strings.Fields(line)
+	if len(fields) < 3 || fields[0] != "tinygo" || fields[1] != "version" {
+		return ""
+	}
+	if v := fields[2]; v != supportedTinyGo && !strings.HasPrefix(v, supportedTinyGo+".") {
+		return fmt.Sprintf("TinyGo %s is not the TinyGo tinybpf supports, %s.x, whose IR it rewrites; "+
+			"install TinyGo %s from https://tinygo.org/getting-started/install/", v, supportedTinyGo, supportedTinyGo)
+	}
+	return ""
 }
 
 // llvmVersionWarning returns a warning when system LLVM is older than TinyGo's bundled LLVM or minLLVMMajor.

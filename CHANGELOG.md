@@ -19,6 +19,8 @@ All notable changes to tinybpf are documented in this file. Format follows [Keep
 - Generated loaders declare the Go types of map keys, values, and variables, and of `--type`, as bpf2go does
 - Generated loaders that embed their object build only for the architecture the object records
 - The bootstrap example's event type is shared by its BPF program and user space
+- LLVM installed off `PATH`, by Homebrew or apt.llvm.org, is found without `llvm_dir`
+- `doctor` warns of a TinyGo other than 0.45 and of one that refuses the Go on `PATH`
 
 ### Changed
 - Examples declare maps with keys and values as `bpf.Map`, as their C originals use `__type`
@@ -49,7 +51,7 @@ All notable changes to tinybpf are documented in this file. Format follows [Keep
 - `--program` and `--section` each replaced half of `build.programs`
 - `--tmpdir` changed an existing directory's permissions
 - `llvm_dir` without `llvm-ar` or `llvm-objcopy` failed every build
-- `doctor` ignored `tinybpf.json` and `--pahole`
+- `doctor` ignored `tinybpf.json` and `--pahole`, and stopped at the first missing tool
 - `init` took names its project couldn't build with, and `generate` names its loader couldn't compile with
 
 ## [0.10.0] - 2026-12-03

@@ -39,7 +39,7 @@ TINYGO_FLAGS := -gc=none -scheduler=none -panic=trap -opt=0
 
 # The IR fixtures are TinyGo's output for linux/amd64 from a pinned image, so they are the same wherever they are
 # made: the image fixes TinyGo, Go, and the paths in their debug information. CI regenerates them and fails on a diff.
-# Keep the image's TinyGo the setup-toolchain default.
+# Keep the image's TinyGo the setup-toolchain default and internal/doctor's supportedTinyGo.
 FIXTURE_IMAGE := docker.io/tinygo/tinygo:0.45.0
 CONTAINER ?= $(shell command -v docker || command -v podman)
 FIXTURE_TINYGO = $(CONTAINER) run --rm --platform linux/amd64 -v "$(CURDIR):/src:ro" -e GOWORK=off -e GOOS=linux -e GOARCH=amd64 \

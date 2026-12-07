@@ -51,7 +51,9 @@ go tool tinybpf doctor   # or tinybpf doctor, if it is on your PATH
 ```
 
 `doctor` resolves each LLVM tool, prints its path and version, and warns if
-anything is missing or too old.
+anything is missing or too old, or if TinyGo refuses the Go on your `PATH`.
+LLVM doesn't have to be on your `PATH`: Homebrew's keg-only `llvm` and
+apt.llvm.org's `/usr/lib/llvm-22/bin` are found as they are installed.
 
 ## Editor setup
 

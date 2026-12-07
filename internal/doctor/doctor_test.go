@@ -100,6 +100,9 @@ func TestNormalizeConfig(t *testing.T) {
 }
 
 func TestRun(t *testing.T) {
+	installs := llvm.InstallGlobs
+	t.Cleanup(func() { llvm.InstallGlobs = installs })
+	llvm.InstallGlobs = nil
 	tests := []struct {
 		name        string
 		tools       func(t *testing.T) llvm.ToolOverrides
@@ -130,12 +133,62 @@ func TestRun(t *testing.T) {
 			wantStdout: []string{"(not found"},
 		},
 		{
-			name: "fails when required tool missing",
+			name: "reports every check, then fails, when a required tool is missing",
 			tools: func(t *testing.T) llvm.ToolOverrides {
 				t.Helper()
-				return llvm.ToolOverrides{LLVMLink: testutil.BadPath("llvm-link")}
+				tools := fakeToolOverrides(t, "echo 'LLVM version 22.1.4'")
+				tools.LLVMLink = testutil.BadPath("llvm-link")
+				return tools
+			},
+			setupPath: func(t *testing.T) {
+				t.Helper()
+				addFakeToolsToPath(t, map[string]string{"tinygo": "echo 'tinygo version 0.45.0'"})
 			},
 			wantErr: true,
+			wantStdout: []string{"llvm-link:     (unusable; see the error below)", "[OK]   opt:", "[OK]   llc:",
+				"[OK]   tinygo:", "1 tool(s) unusable"},
+		},
+		{
+			name: "warns of a TinyGo that refuses the Go on PATH",
+			tools: func(t *testing.T) llvm.ToolOverrides {
+				t.Helper()
+				return fakeToolOverrides(t, "echo 'LLVM version 22.1.4'")
+			},
+			setupPath: func(t *testing.T) {
+				t.Helper()
+				addFakeToolsToPath(t, map[string]string{"tinygo": `case "$1" in
+info) echo 'requires go version 1.26 through 1.27, got go1.30' >&2; exit 1;;
+*) echo 'tinygo version 0.45.0 linux/amd64 (using go version go1.30.0 and LLVM version 22.1.4)';;
+esac`})
+			},
+			wantStdout: []string{"TinyGo refuses the Go on PATH (requires go version 1.26 through 1.27, got go1.30)"},
+		},
+		{
+			name: "warns of a TinyGo that can't build",
+			tools: func(t *testing.T) llvm.ToolOverrides {
+				t.Helper()
+				return fakeToolOverrides(t, "echo 'LLVM version 22.1.4'")
+			},
+			setupPath: func(t *testing.T) {
+				t.Helper()
+				addFakeToolsToPath(t, map[string]string{"tinygo": `case "$1" in
+info) echo 'error: could not find wasm-opt' >&2; exit 1;;
+*) echo 'tinygo version 0.45.0';;
+esac`})
+			},
+			wantStdout: []string{"TinyGo can't build: tinygo info failed: error: could not find wasm-opt"},
+		},
+		{
+			name: "warns of another TinyGo release",
+			tools: func(t *testing.T) llvm.ToolOverrides {
+				t.Helper()
+				return fakeToolOverrides(t, "echo 'LLVM version 22.1.4'")
+			},
+			setupPath: func(t *testing.T) {
+				t.Helper()
+				addFakeToolsToPath(t, map[string]string{"tinygo": "echo 'tinygo version 0.44.0 linux/amd64'"})
+			},
+			wantStdout: []string{"TinyGo 0.44.0 is not the TinyGo tinybpf supports, 0.45.x"},
 		},
 		{
 			name: "version check failure",
@@ -201,10 +254,10 @@ func TestRun(t *testing.T) {
 			setupPath: func(t *testing.T) {
 				t.Helper()
 				addFakeToolsToPath(t, map[string]string{
-					"tinygo": "echo 'tinygo version 0.44.0'",
+					"tinygo": "echo 'tinygo version 0.45.0'",
 				})
 			},
-			wantStdout: []string{"tinygo:", "[OK]   tinygo:", "0.44.0"},
+			wantStdout: []string{"tinygo:", "[OK]   tinygo:", "0.45.0"},
 		},
 		{
 			name: "tinygo not found",
@@ -235,9 +288,9 @@ func TestRun(t *testing.T) {
 			},
 			setupPath: func(t *testing.T) {
 				t.Helper()
-				addFakeToolsToPath(t, map[string]string{"tinygo": "echo 'tinygo version 0.44.0' >&2"})
+				addFakeToolsToPath(t, map[string]string{"tinygo": "echo 'tinygo version 0.45.0' >&2"})
 			},
-			wantStdout: []string{"0.44.0"},
+			wantStdout: []string{"0.45.0"},
 		},
 		{
 			name: "tinygo no version output",
@@ -260,7 +313,7 @@ func TestRun(t *testing.T) {
 			setupPath: func(t *testing.T) {
 				t.Helper()
 				addFakeToolsToPath(t, map[string]string{
-					"tinygo": "echo 'tinygo version 0.44.0'",
+					"tinygo": "echo 'tinygo version 0.45.0'",
 					"pahole": "echo 'v1.27'",
 				})
 			},
@@ -275,7 +328,7 @@ func TestRun(t *testing.T) {
 			setupPath: func(t *testing.T) {
 				t.Helper()
 				addFakeToolsToPath(t, map[string]string{
-					"tinygo": "echo 'tinygo version 0.44.0'",
+					"tinygo": "echo 'tinygo version 0.45.0'",
 				})
 			},
 			wantStdout: []string{"pahole:", "(not found, needed for --btf)", "dwarves"},
@@ -302,15 +355,15 @@ func TestRun(t *testing.T) {
 			tinygo: func(t *testing.T) string {
 				t.Helper()
 				p := filepath.Join(t.TempDir(), "tinygo")
-				os.WriteFile(p, []byte("#!/bin/sh\necho 'tinygo version 0.45.0'\n"), 0o755)
+				os.WriteFile(p, []byte("#!/bin/sh\necho 'tinygo version 0.45.1'\n"), 0o755)
 				return p
 			},
 			setupPath: func(t *testing.T) {
 				t.Helper()
-				addFakeToolsToPath(t, map[string]string{"tinygo": "echo 'tinygo version 0.44.0'"})
+				addFakeToolsToPath(t, map[string]string{"tinygo": "echo 'tinygo version 0.45.0'"})
 			},
-			wantStdout:  []string{"[OK]   tinygo: tinygo version 0.45.0"},
-			notInStdout: []string{"0.44.0"},
+			wantStdout:  []string{"[OK]   tinygo: tinygo version 0.45.1"},
+			notInStdout: []string{"0.45.0"},
 		},
 		{
 			name: "a given tinygo that isn't there",
@@ -330,7 +383,7 @@ func TestRun(t *testing.T) {
 			setupPath: func(t *testing.T) {
 				t.Helper()
 				addFakeToolsToPath(t, map[string]string{
-					"tinygo": "echo 'tinygo version 0.44.0'",
+					"tinygo": "echo 'tinygo version 0.45.0'",
 					"pahole": "echo 'v1.27'",
 				})
 			},
@@ -361,14 +414,8 @@ func TestRun(t *testing.T) {
 			}
 
 			err := Run(context.Background(), cfg)
-			if tt.wantErr {
-				if err == nil {
-					t.Fatal("expected error")
-				}
-				return
-			}
-			if err != nil {
-				t.Fatalf("unexpected error: %v", err)
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("Run error = %v, want an error: %v", err, tt.wantErr)
 			}
 			for _, want := range tt.wantStdout {
 				if !strings.Contains(stdout.String(), want) {
@@ -393,9 +440,17 @@ func TestPrintSummary(t *testing.T) {
 	tests := []struct {
 		name        string
 		warnings    []string
+		failed      int
 		wantContain []string
 		notContain  []string
 	}{
+		{
+			name:        "failed checks",
+			warnings:    []string{"something is wrong"},
+			failed:      2,
+			wantContain: []string{"warnings:", "something is wrong", "2 tool(s) unusable, 1 warning(s)"},
+			notContain:  []string{"all checks passed", "see above"},
+		},
 		{
 			name:        "no warnings",
 			warnings:    nil,
@@ -417,7 +472,7 @@ func TestPrintSummary(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			var buf bytes.Buffer
-			printSummary(&buf, tt.warnings)
+			printSummary(&buf, tt.warnings, tt.failed)
 			out := buf.String()
 			for _, want := range tt.wantContain {
 				if !strings.Contains(out, want) {
@@ -467,6 +522,31 @@ func TestLLVMVersionWarning(t *testing.T) {
 			}
 			if tt.wantSub != "" && !strings.Contains(got, tt.wantSub) {
 				t.Fatalf("warning missing %q, got %q", tt.wantSub, got)
+			}
+		})
+	}
+}
+
+func TestTinygoVersionWarning(t *testing.T) {
+	tests := []struct {
+		name string
+		line string
+		want string // in the warning; "" for none
+	}{
+		{name: "the supported release", line: "tinygo version 0.45.0 linux/amd64 (using go version go1.26.2 and LLVM version 22.1.4)"},
+		{name: "a later patch", line: "tinygo version 0.45.1 darwin/arm64"},
+		{name: "an earlier release", line: "tinygo version 0.44.0 darwin/arm64", want: "TinyGo 0.44.0 is not the TinyGo tinybpf supports, 0.45.x"},
+		{name: "a later release", line: "tinygo version 0.46.0 linux/amd64", want: "TinyGo 0.46.0"},
+		{name: "a prefix of it", line: "tinygo version 0.450.0 linux/amd64", want: "TinyGo 0.450.0"},
+		{name: "a development build", line: "tinygo version 0.46.0-dev-abc123 linux/amd64", want: "0.46.0-dev-abc123"},
+		{name: "no version line", line: "(version check failed)"},
+		{name: "none", line: ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := tinygoVersionWarning(tt.line)
+			if (got == "") != (tt.want == "") || !strings.Contains(got, tt.want) {
+				t.Errorf("tinygoVersionWarning(%q) = %q, want one with %q", tt.line, got, tt.want)
 			}
 		})
 	}

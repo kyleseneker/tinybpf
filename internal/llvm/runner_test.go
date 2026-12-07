@@ -3,8 +3,10 @@ package llvm
 import (
 	"context"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -121,48 +123,103 @@ func TestSanitizedEnv(t *testing.T) {
 	}
 }
 
-func TestToolsList(t *testing.T) {
-	tools := Tools{
-		LLVMLink: "/usr/bin/llvm-link",
-		Opt:      "/usr/bin/opt",
-		LLC:      "/usr/bin/llc",
-		LLVMAr:   "/usr/bin/llvm-ar",
-		Objcopy:  "",
-		Pahole:   "/usr/bin/pahole",
+// setInstallGlobs makes InstallGlobs the patterns under root, for a test.
+func setInstallGlobs(t *testing.T, root string, patterns ...string) {
+	t.Helper()
+	old := InstallGlobs
+	t.Cleanup(func() { InstallGlobs = old })
+	InstallGlobs = nil
+	for _, p := range patterns {
+		InstallGlobs = append(InstallGlobs, filepath.Join(root, p))
 	}
+}
 
-	list := tools.List()
-	if len(list) != 6 {
-		t.Fatalf("expected 6 tools, got %d", len(list))
+// makeLLVMInstall makes the bin directory rel under root with the named tools, and returns it.
+func makeLLVMInstall(t *testing.T, root, rel string, tools ...string) string {
+	t.Helper()
+	dir := filepath.Join(root, rel)
+	if err := os.MkdirAll(dir, 0o750); err != nil {
+		t.Fatal(err)
 	}
+	for _, name := range tools {
+		makeTool(t, dir, name)
+	}
+	return dir
+}
 
-	expected := []struct {
-		name     string
-		required bool
+func TestFindTools(t *testing.T) {
+	all := []string{"llvm-link", "opt", "llc", "llvm-ar", "llvm-objcopy", "pahole"}
+	tests := []struct {
+		name  string
+		setup func(t *testing.T, root string) ToolOverrides
+		want  []string // each tool's path under root, "" if not found, or "error"
 	}{
-		{"llvm-link", true},
-		{"opt", true},
-		{"llc", true},
-		{"llvm-ar", false},
-		{"llvm-objcopy", false},
-		{"pahole", false},
+		{
+			name: "each from its override",
+			setup: func(t *testing.T, root string) ToolOverrides {
+				t.Helper()
+				dir := makeLLVMInstall(t, root, "tools", all...)
+				return ToolOverrides{
+					LLVMLink: filepath.Join(dir, "llvm-link"), Opt: filepath.Join(dir, "opt"), LLC: filepath.Join(dir, "llc"),
+					LLVMAr: filepath.Join(dir, "llvm-ar"), Objcopy: filepath.Join(dir, "llvm-objcopy"),
+					Pahole: filepath.Join(dir, "pahole"),
+				}
+			},
+			want: []string{"tools/llvm-link", "tools/opt", "tools/llc", "tools/llvm-ar", "tools/llvm-objcopy", "tools/pahole"},
+		},
+		{
+			name: "every tool, past one that can't be used",
+			setup: func(t *testing.T, root string) ToolOverrides {
+				t.Helper()
+				dir := makeLLVMInstall(t, root, "tools", "opt", "llc")
+				return ToolOverrides{LLVMLink: testutil.BadPath("llvm-link"), Opt: filepath.Join(dir, "opt"),
+					LLC: filepath.Join(dir, "llc"), LLVMAr: testutil.BadPath("llvm-ar")}
+			},
+			want: []string{"error", "tools/opt", "tools/llc", "error", "", ""},
+		},
+		{
+			name: "off PATH, from an LLVM installation, but pahole",
+			setup: func(t *testing.T, root string) ToolOverrides {
+				t.Helper()
+				makeLLVMInstall(t, root, "usr/lib/llvm-22/bin", all...)
+				setInstallGlobs(t, root, "usr/lib/llvm-*/bin")
+				return ToolOverrides{}
+			},
+			want: []string{"usr/lib/llvm-22/bin/llvm-link", "usr/lib/llvm-22/bin/opt", "usr/lib/llvm-22/bin/llc",
+				"usr/lib/llvm-22/bin/llvm-ar", "usr/lib/llvm-22/bin/llvm-objcopy", "usr/lib/llvm-22/bin/pahole"},
+		},
+		{
+			name: "none installed",
+			setup: func(t *testing.T, root string) ToolOverrides {
+				t.Helper()
+				setInstallGlobs(t, root)
+				return ToolOverrides{}
+			},
+			want: []string{"error", "error", "error", "", "", ""},
+		},
 	}
-	for i, tt := range expected {
+	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if list[i].Name != tt.name {
-				t.Errorf("Name = %q, want %q", list[i].Name, tt.name)
+			root := t.TempDir()
+			t.Setenv("PATH", t.TempDir())
+			setInstallGlobs(t, root)
+			found := FindTools(tt.setup(t, root))
+			got := make([]string, len(found))
+			for i, f := range found {
+				switch {
+				case f.Err != nil:
+					got[i] = "error"
+				case f.Path != "":
+					got[i], _ = filepath.Rel(root, f.Path)
+				}
+				if f.Name != all[i] || f.Required != (i < 3) || (i >= 3 && f.Note == "") {
+					t.Errorf("tool %d = %+v, want %s, required %v, with a note if optional", i, f, all[i], i < 3)
+				}
 			}
-			if list[i].Required != tt.required {
-				t.Errorf("Required = %v, want %v", list[i].Required, tt.required)
-			}
-			if !tt.required && list[i].Note == "" {
-				t.Error("optional tool should have a note")
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("FindTools = %q, want %q", got, tt.want)
 			}
 		})
-	}
-
-	if list[4].Path != "" {
-		t.Errorf("expected empty path for llvm-objcopy, got %q", list[4].Path)
 	}
 }
 
@@ -635,6 +692,23 @@ func TestFindRequired(t *testing.T) {
 			},
 			wantErr: true,
 		},
+		{
+			name: "off PATH, in an LLVM installation",
+			setup: func(t *testing.T) string {
+				t.Helper()
+				root := t.TempDir()
+				makeLLVMInstall(t, root, "llvm-22/bin", "llc")
+				setInstallGlobs(t, root, "llvm-*/bin")
+				t.Setenv("PATH", t.TempDir())
+				return "llc"
+			},
+			check: func(t *testing.T, got string) {
+				t.Helper()
+				if !strings.HasSuffix(got, filepath.Join("llvm-22", "bin", "llc")) {
+					t.Fatalf("got %q, want the installation's llc", got)
+				}
+			},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -674,6 +748,23 @@ func TestFindOptional(t *testing.T) {
 				t.Helper()
 				if got != "" {
 					t.Fatalf("expected empty, got %q", got)
+				}
+			},
+		},
+		{
+			name: "off PATH, in an LLVM installation",
+			setup: func(t *testing.T) (string, string) {
+				t.Helper()
+				root := t.TempDir()
+				makeLLVMInstall(t, root, "llvm-22/bin", "llvm-ar")
+				setInstallGlobs(t, root, "llvm-*/bin")
+				t.Setenv("PATH", t.TempDir())
+				return "", "llvm-ar"
+			},
+			check: func(t *testing.T, got string) {
+				t.Helper()
+				if !strings.HasSuffix(got, filepath.Join("llvm-22", "bin", "llvm-ar")) {
+					t.Fatalf("got %q, want the installation's llvm-ar", got)
 				}
 			},
 		},
@@ -782,5 +873,108 @@ func TestShellQuote(t *testing.T) {
 		if got != tt.want {
 			t.Errorf("shellQuote(%q) = %q, want %q", tt.in, got, tt.want)
 		}
+	}
+}
+
+func TestInstalledLLVMDirs(t *testing.T) {
+	tests := []struct {
+		name  string
+		dirs  []string // the bin directories that exist
+		globs []string
+		want  []string
+	}{
+		{
+			name: "the unversioned Homebrew llvm, then the newest major first",
+			dirs: []string{"usr/lib/llvm-18/bin", "usr/lib/llvm-22/bin", "brew/opt/llvm@21/bin", "brew/opt/llvm/bin",
+				"usr/lib64/llvm19/bin"},
+			globs: []string{"brew/opt/llvm/bin", "brew/opt/llvm@*/bin", "usr/lib/llvm-*/bin", "usr/lib64/llvm*/bin"},
+			want: []string{"brew/opt/llvm/bin", "usr/lib/llvm-22/bin", "brew/opt/llvm@21/bin", "usr/lib64/llvm19/bin",
+				"usr/lib/llvm-18/bin"},
+		},
+		{
+			name:  "a pattern without matches",
+			dirs:  []string{"usr/lib/llvm-22/bin"},
+			globs: []string{"brew/opt/llvm/bin", "usr/lib/llvm-*/bin"},
+			want:  []string{"usr/lib/llvm-22/bin"},
+		},
+		{
+			name:  "none",
+			globs: []string{"usr/lib/llvm-*/bin"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			root := t.TempDir()
+			for _, d := range tt.dirs {
+				makeLLVMInstall(t, root, d)
+			}
+			setInstallGlobs(t, root, tt.globs...)
+			var got []string
+			for _, d := range installedLLVMDirs() {
+				rel, _ := filepath.Rel(root, d)
+				got = append(got, rel)
+			}
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("installedLLVMDirs = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestLLVMDirMajor(t *testing.T) {
+	tests := []struct {
+		dir  string
+		want int
+	}{
+		{"/usr/lib/llvm-22/bin", 22},
+		{"/opt/homebrew/opt/llvm@21/bin", 21},
+		{"/usr/lib64/llvm19/bin", 19},
+		{"/opt/homebrew/opt/llvm/bin", math.MaxInt},
+		{"/usr/lib/llvm-rc/bin", 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.dir, func(t *testing.T) {
+			if got := llvmDirMajor(tt.dir); got != tt.want {
+				t.Errorf("llvmDirMajor(%q) = %d, want %d", tt.dir, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestLookPath(t *testing.T) {
+	tests := []struct {
+		name     string
+		onPath   bool
+		installs []string // LLVM bin directories that have the tool
+		want     string   // under root; "" for an error
+	}{
+		{name: "PATH's over an installation's", onPath: true, installs: []string{"usr/lib/llvm-22/bin"}, want: "path/llc"},
+		{name: "off PATH, the newest installation's", installs: []string{"usr/lib/llvm-21/bin", "usr/lib/llvm-22/bin"},
+			want: "usr/lib/llvm-22/bin/llc"},
+		{name: "nowhere"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			root := t.TempDir()
+			pathDir := makeLLVMInstall(t, root, "path")
+			if tt.onPath {
+				makeTool(t, pathDir, "llc")
+			}
+			t.Setenv("PATH", pathDir)
+			for _, d := range tt.installs {
+				makeLLVMInstall(t, root, d, "llc")
+			}
+			setInstallGlobs(t, root, "usr/lib/llvm-*/bin")
+			got, err := lookPath("llc")
+			if tt.want == "" {
+				if err == nil {
+					t.Fatalf("lookPath = %q, want an error", got)
+				}
+				return
+			}
+			if rel, _ := filepath.Rel(root, got); err != nil || rel != tt.want {
+				t.Errorf("lookPath = %q, %v, want %s", rel, err, tt.want)
+			}
+		})
 	}
 }

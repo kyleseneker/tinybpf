@@ -50,7 +50,10 @@ running kernel's verifier with `bpftool`. On macOS it builds and validates
 every example without loading.
 
 `tinybpf doctor` reads the installed TinyGo's bundled LLVM version and warns
-if system LLVM is older. The full allowed-tool basename list lives in
+if system LLVM is older, and warns if TinyGo is another release than the one
+above or refuses the Go on `PATH`. LLVM that isn't on `PATH`, such as
+Homebrew's keg-only `llvm` or apt.llvm.org's `/usr/lib/llvm-22/bin`, is found
+without configuration. The full allowed-tool basename list lives in
 `internal/llvm/runner.go`.
 
 [^tinygo-patch]: Tested patch release: 0.45.0 (bundles LLVM 22.1.4).
