@@ -1,0 +1,10 @@
+program socket_handler
+	section socket
+	type SocketFilter
+	helpers FnRingbufReserve FnRingbufSubmit FnSkbLoadBytes
+	maps rb
+map rb
+	type RingBuf
+	key 0
+	value 0
+	max entries 262144

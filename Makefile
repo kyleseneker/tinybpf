@@ -10,7 +10,7 @@ help:
 	@echo "tinybpf Makefile targets:"
 	@echo "  build              Build the tinybpf binary"
 	@echo "  test               Run unit tests"
-	@echo "  test-examples      Build every example and check its programs, maps, and variables (needs TinyGo, LLVM)"
+	@echo "  test-examples      Build every example twice per arch and check it against testdata/examples (UPDATE=1 rewrites them; needs TinyGo, LLVM)"
 	@echo "  fixtures           Regenerate the TinyGo IR fixtures the transform tests read (needs docker or podman)"
 	@echo "  bench              Run transform-pass benchmarks"
 	@echo "  cover              Run tests with coverage report"
@@ -33,7 +33,7 @@ test:
 	go test ./...
 
 test-examples:
-	TINYBPF_EXAMPLES=1 GOWORK=off go test -run TestBuildExamples -v .
+	TINYBPF_EXAMPLES=1 GOWORK=off go test -run TestBuildExamples -v . $(if $(UPDATE),-update)
 
 TINYGO_FLAGS := -gc=none -scheduler=none -panic=trap -opt=0
 

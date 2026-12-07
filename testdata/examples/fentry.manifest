@@ -1,0 +1,23 @@
+program do_unlinkat
+	section fentry/filename_unlinkat
+	type Tracing
+	helpers FnGetCurrentPidTgid FnMapUpdateElem FnProbeReadKernelStr FnTracePrintk
+	maps .rodata.str1.1 names
+	core CORERelocation(byte_off, Struct:"filename"[0:0])
+program do_unlinkat_exit
+	section fexit/filename_unlinkat
+	type Tracing
+	helpers FnGetCurrentPidTgid FnMapDeleteElem FnMapLookupElem FnTracePrintk
+	maps .rodata.str1.1 names
+map .rodata.str1.1
+	type Array
+	key 4
+	value 76
+	max entries 1
+	flags 0x80
+	contents 0 "fentry: pid = %d, filename = %s\n\x00fexit: pid = %d, filename = %s, ret = %ld\n\x00"
+map names
+	type Hash
+	key 4 Int:"uint32"[unsigned size=4]
+	value 256 Array[index=Int:"__ARRAY_SIZE_TYPE__" type=Int:"byte" n=256]
+	max entries 10240

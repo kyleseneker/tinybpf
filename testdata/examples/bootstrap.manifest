@@ -1,0 +1,35 @@
+program handle_exec
+	section tracepoint/sched/sched_process_exec
+	type TracePoint
+	helpers FnGetCurrentComm FnGetCurrentPidTgid FnGetCurrentTask FnKtimeGetNs FnMapUpdateElem FnProbeReadKernel FnProbeReadKernelStr FnRingbufReserve FnRingbufSubmit
+	maps .bss execStart rb
+	core CORERelocation(byte_off, Struct:"task_struct"[0:1])
+	core CORERelocation(byte_off, Struct:"task_struct"[0:2])
+	core CORERelocation(byte_off, Struct:"trace_event_raw_sched_process_exec"[0:0])
+program handle_exit
+	section tracepoint/sched/sched_process_exit
+	type TracePoint
+	helpers FnGetCurrentComm FnGetCurrentPidTgid FnGetCurrentTask FnKtimeGetNs FnMapDeleteElem FnMapLookupElem FnProbeReadKernel FnRingbufReserve FnRingbufSubmit
+	maps .bss execStart rb
+	core CORERelocation(byte_off, Struct:"task_struct"[0:0])
+	core CORERelocation(byte_off, Struct:"task_struct"[0:1])
+	core CORERelocation(byte_off, Struct:"task_struct"[0:2])
+map .bss
+	type Array
+	key 4 Void
+	value 8 Datasec:".bss"
+	max entries 1
+map execStart
+	type Hash
+	key 4 Int:"uint32"[unsigned size=4]
+	value 8 Int:"uint64"[unsigned size=8]
+	max entries 8192
+map rb
+	type RingBuf
+	key 0
+	value 0
+	max entries 262144
+variable minDurationNs
+	section .bss
+	size 8
+	type Int:"uint64"[unsigned size=8]

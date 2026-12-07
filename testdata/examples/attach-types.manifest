@@ -1,0 +1,53 @@
+program fentry_bprm_check
+	section fentry/security_bprm_check
+	type Tracing
+	helpers FnGetCurrentComm FnGetCurrentPidTgid FnGetCurrentUidGid FnPerfEventOutput FnProbeReadKernelStr FnTracePrintk
+	maps .rodata.str1.1 output
+	core CORERelocation(byte_off, Struct:"linux_binprm"[0:0])
+program kprobe_bprm_check
+	section kprobe/security_bprm_check
+	type Kprobe
+	helpers FnGetCurrentComm FnGetCurrentPidTgid FnGetCurrentUidGid FnPerfEventOutput FnProbeReadKernel FnProbeReadKernelStr FnTracePrintk
+	maps .rodata.str1.1 output
+	core CORERelocation(byte_off, Struct:"linux_binprm"[0:0])
+program kprobe_sys_execve
+	section ksyscall/execve
+	type Kprobe
+	helpers FnGetCurrentComm FnGetCurrentPidTgid FnGetCurrentUidGid FnPerfEventOutput FnProbeReadKernel FnProbeReadUserStr FnTracePrintk
+	maps .rodata.str1.1 output
+program raw_tp_exec
+	section raw_tp/sched_process_exec
+	type RawTracepoint
+	helpers FnGetCurrentComm FnGetCurrentPidTgid FnGetCurrentUidGid FnPerfEventOutput FnProbeReadKernel FnProbeReadKernelStr
+	maps output
+	core CORERelocation(byte_off, Struct:"linux_binprm"[0:0])
+program tp_btf_exec
+	section tp_btf/sched_process_exec
+	type Tracing
+	helpers FnGetCurrentComm FnGetCurrentPidTgid FnGetCurrentUidGid FnPerfEventOutput FnProbeReadKernelStr
+	maps output
+	core CORERelocation(byte_off, Struct:"linux_binprm"[0:0])
+program tp_sys_enter_execve
+	section tp/syscalls/sys_enter_execve
+	type TracePoint
+	helpers FnGetCurrentComm FnGetCurrentPidTgid FnGetCurrentUidGid FnPerfEventOutput FnProbeReadUserStr FnTracePrintk
+	maps .rodata.str1.1 output
+map .rodata
+	type Array
+	key 4
+	value 63
+	max entries 1
+	flags 0x80
+	contents 0 "sys_execvekprobe_execfentry_exectp_execvetp_btf_execraw_tp_exec"
+map .rodata.str1.1
+	type Array
+	key 4
+	value 113
+	max entries 1
+	flags 0x80
+	contents 0 "sys_execve: pathname: %s\x00kprobe_exec: bprm->filename: %s\x00fentry_exec: bprm->filename: %s\x00tp_execve: filename: %s\x00"
+map output
+	type PerfEventArray
+	key 4
+	value 4
+	max entries 0

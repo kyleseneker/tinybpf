@@ -1,0 +1,17 @@
+program lsm_bpf
+	section lsm/bpf
+	type LSM
+	helpers FnTracePrintk
+	maps .rodata.str1.1
+program lsm_bpf_kernel
+	section lsm/bpf
+	type LSM
+	helpers FnTracePrintk
+	maps .rodata.str1.1
+map .rodata.str1.1
+	type Array
+	key 4
+	value 24
+	max entries 1
+	flags 0x80
+	contents 0 "LSM: block bpf() worked\x00"

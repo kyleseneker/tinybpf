@@ -1,0 +1,74 @@
+program obi_egress_flow_parse
+	section tc
+	type SchedCLS
+	helpers FnGetPrandomU32 FnKtimeGetNs FnMapDeleteElem FnMapLookupElem FnMapUpdateElem FnRingbufReserve FnRingbufSubmit FnSpinLock FnSpinUnlock FnTracePrintk
+	calls main.getConnectionInitiator main.setFlags
+	maps .bss .rodata.str1.1 aggregatedFlows connInitiators directFlows flowDirections flowPacketStats
+	core CORERelocation(byte_off, Struct:"__sk_buff"[0:0])
+	core CORERelocation(byte_off, Struct:"__sk_buff"[0:1])
+	core CORERelocation(byte_off, Struct:"__sk_buff"[0:2])
+	core CORERelocation(byte_off, Struct:"__sk_buff"[0:3])
+	core CORERelocation(byte_off, Struct:"__sk_buff"[0:4])
+	core CORERelocation(field_exists, Struct:"__sk_buff"[0:4])
+program obi_ingress_flow_parse
+	section tc
+	type SchedCLS
+	helpers FnGetPrandomU32 FnKtimeGetNs FnMapDeleteElem FnMapLookupElem FnMapUpdateElem FnRingbufReserve FnRingbufSubmit FnSpinLock FnSpinUnlock FnTracePrintk
+	calls main.getConnectionInitiator main.setFlags
+	maps .bss .rodata.str1.1 aggregatedFlows connInitiators directFlows flowDirections flowPacketStats
+	core CORERelocation(byte_off, Struct:"__sk_buff"[0:0])
+	core CORERelocation(byte_off, Struct:"__sk_buff"[0:1])
+	core CORERelocation(byte_off, Struct:"__sk_buff"[0:2])
+	core CORERelocation(byte_off, Struct:"__sk_buff"[0:3])
+	core CORERelocation(byte_off, Struct:"__sk_buff"[0:4])
+	core CORERelocation(field_exists, Struct:"__sk_buff"[0:4])
+map .bss
+	type Array
+	key 4 Void
+	value 6 Datasec:".bss"
+	max entries 1
+map .rodata.str1.1
+	type Array
+	key 4
+	value 99
+	max entries 1
+	flags 0x80
+	contents 0 "error adding flow, ret=%d, bytes=%d\x00couldn't reserve space in the ringbuf. Dropping flow. Bytes=%d\x00"
+map aggregatedFlows
+	type Hash
+	key 44 Typedef:"flowID"[Struct]
+	value 40 Typedef:"flowMetrics"[Struct]
+	max entries 5000
+	flags 0x1
+map connInitiators
+	type LRUHash
+	key 36 Typedef:"connInitiatorKey"[Struct]
+	value 1 Int:"uint8"[unsigned size=1]
+	max entries 5000
+map directFlows
+	type RingBuf
+	key 0
+	value 0
+	max entries 1048576
+map flowDirections
+	type LRUHash
+	key 44 Typedef:"flowID"[Struct]
+	value 1 Int:"uint8"[unsigned size=1]
+	max entries 5000
+map flowPacketStats
+	type PerCPUArray
+	key 4 Int:"uint32"[unsigned size=4]
+	value 24 Typedef:"packetCount"[Struct]
+	max entries 1
+variable portGuessing
+	section .bss
+	size 1
+	type Int:"uint8"[unsigned size=1]
+variable sampling
+	section .bss
+	size 4
+	type Int:"uint32"[unsigned size=4]
+variable traceMessages
+	section .bss
+	size 1
+	type Int:"uint8"[unsigned size=1]

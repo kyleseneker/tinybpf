@@ -1,0 +1,11 @@
+program trace_openat2
+	section fentry/do_sys_openat2
+	type Tracing
+	helpers FnGetCurrentPidTgid FnRingbufOutput
+	kfuncs bpf_task_from_pid bpf_task_release
+	maps events
+map events
+	type RingBuf
+	key 0
+	value 0
+	max entries 16777216

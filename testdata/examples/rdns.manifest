@@ -1,0 +1,43 @@
+program dns_response_tracker
+	section xdp
+	type XDP
+	helpers FnMapLookupElem FnTailCall FnTracePrintk
+	maps .rodata .rodata.str1.1 dataOffStorage rdnsXdpProgs
+program parse_dns_response
+	section xdp
+	type XDP
+	helpers FnMapLookupElem FnRingbufReserve FnRingbufSubmit FnTracePrintk
+	maps .rodata .rodata.str1.1 dataOffStorage ringBuffer
+map .rodata
+	type Array
+	key 4 Void
+	value 1 Datasec:".rodata"
+	max entries 1
+	flags 0x80
+map .rodata.str1.1
+	type Array
+	key 4
+	value 263
+	max entries 1
+	flags 0x80
+	contents 0 "Failed to reserve %u bytes in the ring buffer\x00Found possible DNS response: %x!\x00flags[0]=%x\x00id=%x, qr=%u, opcode=%u\x00aa=%u, tc=%u, rd=%u\x00ra=%u\x00flags[1]=%x\x00z=%u, rcode=%u\x00qdcount=%u, ancount=%u\x00invalid qsection, bailing\x00found qsection, dns_packet_size=%u\x00udp_len=%u\x00"
+map dataOffStorage
+	type PerCPUArray
+	key 4 Int:"uint32"[unsigned size=4]
+	value 4 Int:"uint32"[unsigned size=4]
+	max entries 1
+map rdnsXdpProgs
+	type ProgramArray
+	key 4
+	value 4
+	max entries 1
+	contents 0 parse_dns_response
+map ringBuffer
+	type RingBuf
+	key 0
+	value 0
+	max entries 262144
+variable bpfDebug
+	section .rodata
+	size 1
+	type Int:"uint8"[unsigned size=1]

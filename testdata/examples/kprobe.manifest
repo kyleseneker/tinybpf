@@ -1,0 +1,18 @@
+program do_unlinkat
+	section kprobe/do_unlinkat
+	type Kprobe
+	helpers FnGetCurrentPidTgid FnProbeReadKernel FnTracePrintk
+	maps .rodata.str1.1
+	core CORERelocation(byte_off, Struct:"filename"[0:0])
+program do_unlinkat_exit
+	section kretprobe/do_unlinkat
+	type Kprobe
+	helpers FnGetCurrentPidTgid FnTracePrintk
+	maps .rodata.str1.1
+map .rodata.str1.1
+	type Array
+	key 4
+	value 72
+	max entries 1
+	flags 0x80
+	contents 0 "KPROBE ENTRY pid = %d, filename = %s\n\x00KPROBE EXIT: pid = %d, ret = %ld\n\x00"

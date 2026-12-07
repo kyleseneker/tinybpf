@@ -1,0 +1,49 @@
+program execve_enter
+	section tracepoint/syscalls/sys_enter_execve
+	type TracePoint
+	helpers FnGetCurrentPidTgid FnGetCurrentTask FnGetCurrentUidGid FnMapLookupElem FnMapUpdateElem FnProbeReadKernel FnProbeReadUser FnProbeReadUserStr
+	maps .bss .data execs
+	core CORERelocation(byte_off, Struct:"task_struct"[0:0])
+	core CORERelocation(byte_off, Struct:"task_struct"[0:1])
+program execve_exit
+	section tracepoint/syscalls/sys_exit_execve
+	type TracePoint
+	helpers FnGetCurrentComm FnGetCurrentPidTgid FnGetCurrentUidGid FnMapDeleteElem FnMapLookupElem FnPerfEventOutput
+	maps .data events execs
+map .bss
+	type Array
+	key 4 Void
+	value 7720 Datasec:".bss"
+	max entries 1
+map .data
+	type Array
+	key 4 Void
+	value 12 Datasec:".data"
+	max entries 1
+	contents 0 "\xff\xff\xff\xff\x01\x00\x00\x00\x14\x00\x00\x00"
+map events
+	type PerfEventArray
+	key 4
+	value 4
+	max entries 0
+map execs
+	type Hash
+	key 4 Int:"uint32"[unsigned size=4]
+	value 7720 Typedef:"event"[Struct]
+	max entries 10240
+variable emptyEvent
+	section .bss
+	size 7720
+	type Typedef:"event"[Struct]
+variable ignoreFailed
+	section .data
+	size 4
+	type Int:"uint32"[unsigned size=4]
+variable maxArgs
+	section .data
+	size 4
+	type Int:"uint32"[unsigned size=4]
+variable targUID
+	section .data
+	size 4
+	type Int:"uint32"[unsigned size=4]

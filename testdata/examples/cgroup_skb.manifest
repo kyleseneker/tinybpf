@@ -1,0 +1,10 @@
+program count_egress_packets
+	section cgroup_skb/egress
+	type CGroupSKB
+	helpers FnMapLookupElem FnMapUpdateElem
+	maps pktCount
+map pktCount
+	type Array
+	key 4 Int:"uint32"[unsigned size=4]
+	value 8 Int:"uint64"[unsigned size=8]
+	max entries 1

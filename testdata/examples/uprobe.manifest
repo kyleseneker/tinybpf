@@ -1,0 +1,27 @@
+program uprobe_add
+	section uprobe
+	type Kprobe
+	helpers FnTracePrintk
+	maps .rodata.str1.1
+program uprobe_sub
+	section uprobe
+	type Kprobe
+	helpers FnTracePrintk
+	maps .rodata.str1.1
+program uretprobe_add
+	section uprobe
+	type Kprobe
+	helpers FnTracePrintk
+	maps .rodata.str1.1
+program uretprobe_sub
+	section uprobe
+	type Kprobe
+	helpers FnTracePrintk
+	maps .rodata.str1.1
+map .rodata.str1.1
+	type Array
+	key 4
+	value 128
+	max entries 1
+	flags 0x80
+	contents 0 "uprobed_add ENTRY: a = %d, b = %d\x00uprobed_add EXIT: return = %d\x00uprobed_sub ENTRY: a = %d, b = %d\x00uprobed_sub EXIT: return = %d\x00"

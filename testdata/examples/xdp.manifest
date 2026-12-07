@@ -1,0 +1,10 @@
+program xdp_prog_func
+	section xdp
+	type XDP
+	helpers FnMapLookupElem FnMapUpdateElem
+	maps xdpStatsMap
+map xdpStatsMap
+	type LRUHash
+	key 4 Int:"uint32"[unsigned size=4]
+	value 4 Int:"uint32"[unsigned size=4]
+	max entries 16

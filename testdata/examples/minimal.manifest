@@ -1,0 +1,21 @@
+program handle_tp
+	section tp/syscalls/sys_enter_write
+	type TracePoint
+	helpers FnGetCurrentPidTgid FnTracePrintk
+	maps .bss .rodata.str1.1
+map .bss
+	type Array
+	key 4 Void
+	value 4 Datasec:".bss"
+	max entries 1
+map .rodata.str1.1
+	type Array
+	key 4
+	value 28
+	max entries 1
+	flags 0x80
+	contents 0 "BPF triggered from PID %d.\n\x00"
+variable myPid
+	section .bss
+	size 4
+	type Int:"int32"[signed size=4]

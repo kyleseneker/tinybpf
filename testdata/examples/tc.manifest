@@ -1,0 +1,12 @@
+program tc_ingress
+	section tc
+	type SchedCLS
+	helpers FnTracePrintk
+	maps .rodata.str1.1
+map .rodata.str1.1
+	type Array
+	key 4
+	value 36
+	max entries 1
+	flags 0x80
+	contents 0 "Got IP packet: tot_len: %d, ttl: %d\x00"

@@ -41,15 +41,19 @@ macOS installs via Homebrew. Linux installs via apt (requires `sudo`).
 
 ```bash
 make test           # unit tests
-make test-examples  # build every example and check its programs, maps, and variables
+make test-examples  # build every example twice per arch and check it against its manifest
 make check          # lint + tests
 make cover          # tests with coverage
 make bench          # transform benchmarks
 make fixtures       # regenerate the TinyGo IR fixtures in internal/ir/testdata, in a pinned TinyGo image (docker or podman); CI fails on a diff
 ```
 
-Tests that require LLVM tools skip when the tools are not on `PATH`. `make test-examples` needs TinyGo and LLVM; when
-an example's programs, maps, or variables change on purpose, update its entry in `exampleObjects` in `build_test.go`.
+Tests that require LLVM tools skip when the tools are not on `PATH`. `make test-examples` needs TinyGo and LLVM.
+It builds each example for amd64 and arm64, twice each without the cache, and fails if two builds differ by a byte or
+an object differs from the example's manifest in `testdata/examples`: its programs with the helpers, kfuncs, and maps
+they use and their CO-RE relocations, its maps with their types, sizes, flags, pinning, inner maps, and contents, and
+its variables. When an object changes on purpose, `make test-examples UPDATE=1` rewrites the manifests; commit them
+with the change, whose effect their diff shows.
 
 ## VM workflow
 

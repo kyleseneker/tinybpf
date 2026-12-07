@@ -1,18 +1,23 @@
 package tinybpf_test
 
 import (
+	"bytes"
 	"context"
+	"flag"
 	"fmt"
 	"io"
 	"maps"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/cilium/ebpf"
+	"github.com/cilium/ebpf/asm"
+	"github.com/cilium/ebpf/btf"
 
 	"github.com/kyleseneker/tinybpf"
 	"github.com/kyleseneker/tinybpf/config"
@@ -199,121 +204,13 @@ func TestBuildTinyGoFailureHint(t *testing.T) {
 	}
 }
 
-// exampleObject is what an example's object holds: each program's section, each map's type with its key size, value
-// size, and maximum entries, and the variables a loader can set.
-type exampleObject struct {
-	programs  map[string]string
-	maps      map[string]string
-	variables []string
-}
+// update rewrites the golden manifests TestBuildExamples compares the examples' objects with.
+var update = flag.Bool("update", false, "rewrite testdata/examples/*.manifest from the examples' objects")
 
-// exampleObjects is what each example in examples/ builds.
-var exampleObjects = map[string]exampleObject{
-	"attach-types": {
-		programs: map[string]string{
-			"fentry_bprm_check":   "fentry/security_bprm_check",
-			"kprobe_bprm_check":   "kprobe/security_bprm_check",
-			"kprobe_sys_execve":   "ksyscall/execve",
-			"raw_tp_exec":         "raw_tp/sched_process_exec",
-			"tp_btf_exec":         "tp_btf/sched_process_exec",
-			"tp_sys_enter_execve": "tp/syscalls/sys_enter_execve",
-		},
-		maps: map[string]string{".rodata": "Array 4/63/1", ".rodata.str1.1": "Array 4/113/1", "output": "PerfEventArray 4/4/0"},
-	},
-	"bootstrap": {
-		programs:  map[string]string{"handle_exec": "tracepoint/sched/sched_process_exec", "handle_exit": "tracepoint/sched/sched_process_exit"},
-		maps:      map[string]string{".bss": "Array 4/8/1", "execStart": "Hash 4/8/8192", "rb": "RingBuf 0/0/262144"},
-		variables: []string{"minDurationNs"},
-	},
-	"cgroup_skb": {
-		programs: map[string]string{"count_egress_packets": "cgroup_skb/egress"},
-		maps:     map[string]string{"pktCount": "Array 4/8/1"},
-	},
-	"execsnoop": {
-		programs: map[string]string{"execve_enter": "tracepoint/syscalls/sys_enter_execve", "execve_exit": "tracepoint/syscalls/sys_exit_execve"},
-		maps: map[string]string{
-			".bss": "Array 4/7720/1", ".data": "Array 4/12/1", "events": "PerfEventArray 4/4/0", "execs": "Hash 4/7720/10240",
-		},
-		variables: []string{"emptyEvent", "ignoreFailed", "maxArgs", "targUID"},
-	},
-	"fentry": {
-		programs: map[string]string{"do_unlinkat": "fentry/filename_unlinkat", "do_unlinkat_exit": "fexit/filename_unlinkat"},
-		maps:     map[string]string{".rodata.str1.1": "Array 4/76/1", "names": "Hash 4/256/10240"},
-	},
-	"flows": {
-		programs: map[string]string{"obi_egress_flow_parse": "tc", "obi_ingress_flow_parse": "tc"},
-		maps: map[string]string{
-			".bss": "Array 4/6/1", ".rodata.str1.1": "Array 4/99/1", "aggregatedFlows": "Hash 44/40/5000",
-			"connInitiators": "LRUHash 36/1/5000", "directFlows": "RingBuf 0/0/1048576", "flowDirections": "LRUHash 44/1/5000",
-			"flowPacketStats": "PerCPUArray 4/24/1",
-		},
-		variables: []string{"portGuessing", "sampling", "traceMessages"},
-	},
-	"kfunc-task": {
-		programs: map[string]string{"trace_openat2": "fentry/do_sys_openat2"},
-		maps:     map[string]string{"events": "RingBuf 0/0/16777216"},
-	},
-	"kprobe": {
-		programs: map[string]string{"do_unlinkat": "kprobe/do_unlinkat", "do_unlinkat_exit": "kretprobe/do_unlinkat"},
-		maps:     map[string]string{".rodata.str1.1": "Array 4/72/1"},
-	},
-	"lsm": {
-		programs: map[string]string{"lsm_bpf": "lsm/bpf", "lsm_bpf_kernel": "lsm/bpf"},
-		maps:     map[string]string{".rodata.str1.1": "Array 4/24/1"},
-	},
-	"minimal": {
-		programs:  map[string]string{"handle_tp": "tp/syscalls/sys_enter_write"},
-		maps:      map[string]string{".bss": "Array 4/4/1", ".rodata.str1.1": "Array 4/28/1"},
-		variables: []string{"myPid"},
-	},
-	"off_cpu": {
-		programs: map[string]string{"on_newtask": "tp_btf/task_newtask", "on_switch": "tp_btf/sched_switch"},
-		maps: map[string]string{
-			".bss": "Array 4/32/1", ".data": "Array 4/2/1", "cgroupFilter": "Hash 8/1/1", "cpuFilter": "Hash 4/1/1",
-			"offCPU": "Hash 24/8/102400", "offcpuOutput": "PerfEventArray 4/4/4096", "offcpuPayload": "PerCPUArray 4/296/1",
-			"stacks": "StackTrace 4/256/102400", "taskFilter": "Hash 4/1/1", "tstamp": "TaskStorage 4/272/0",
-		},
-		variables: []string{"enabled", "hasCPU", "hasCgroup", "hasPrevState", "hasTask", "needsCgroup", "offcpuThreshNs", "usesTgid"},
-	},
-	"profile": {
-		programs: map[string]string{"profile": "perf_event"},
-		maps:     map[string]string{"events": "RingBuf 0/0/262144"},
-	},
-	"rdns": {
-		programs: map[string]string{"dns_response_tracker": "xdp", "parse_dns_response": "xdp"},
-		maps: map[string]string{
-			".rodata": "Array 4/1/1", ".rodata.str1.1": "Array 4/263/1", "dataOffStorage": "PerCPUArray 4/4/1",
-			"rdnsXdpProgs": "ProgramArray 4/4/1", "ringBuffer": "RingBuf 0/0/262144",
-		},
-		variables: []string{"bpfDebug"},
-	},
-	"sched_ext": {
-		maps: map[string]string{"minimalSched": "StructOpsMap 4/128/1"},
-	},
-	"sched_ext_counter": {
-		programs: map[string]string{"countRunning": "struct_ops/countRunning"},
-		maps:     map[string]string{"countingSched": "StructOpsMap 4/136/1", "stats": "Array 4/16/1"},
-	},
-	"sockfilter": {
-		programs: map[string]string{"socket_handler": "socket"},
-		maps:     map[string]string{"rb": "RingBuf 0/0/262144"},
-	},
-	"tc": {
-		programs: map[string]string{"tc_ingress": "tc"},
-		maps:     map[string]string{".rodata.str1.1": "Array 4/36/1"},
-	},
-	"uprobe": {
-		programs: map[string]string{"uprobe_add": "uprobe", "uprobe_sub": "uprobe", "uretprobe_add": "uprobe", "uretprobe_sub": "uprobe"},
-		maps:     map[string]string{".rodata.str1.1": "Array 4/128/1"},
-	},
-	"xdp": {
-		programs: map[string]string{"xdp_prog_func": "xdp"},
-		maps:     map[string]string{"xdpStatsMap": "LRUHash 4/4/16"},
-	},
-}
-
-// TestBuildExamples builds every example with its tinybpf.json, as `tinybpf build` does in its directory, and checks
-// the object's programs, maps, and variables. It needs TinyGo and LLVM, so it runs only with TINYBPF_EXAMPLES=1.
+// TestBuildExamples builds every example with its tinybpf.json, as `tinybpf build` does in its directory, for amd64
+// and for arm64, each twice and without the cache, and checks that both builds write the same bytes and that each
+// object holds what the example's manifest in testdata/examples records. It needs TinyGo and LLVM, so it runs only
+// with TINYBPF_EXAMPLES=1; -update rewrites the manifests.
 func TestBuildExamples(t *testing.T) {
 	if os.Getenv("TINYBPF_EXAMPLES") == "" {
 		t.Skip("set TINYBPF_EXAMPLES=1 to build every example; it needs TinyGo and LLVM")
@@ -322,44 +219,75 @@ func TestBuildExamples(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dirs, err := filepath.Glob(filepath.Join(root, "examples", "*", "tinybpf.json"))
+	configs, err := filepath.Glob(filepath.Join(root, "examples", "*", "tinybpf.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
+	manifests := filepath.Join(root, "testdata", "examples")
 	found := make(map[string]bool)
-	for _, path := range dirs {
+	for _, path := range configs {
 		dir := filepath.Dir(path)
 		name := filepath.Base(dir)
-		found[name] = true
+		found[name+".manifest"] = true
 		t.Run(name, func(t *testing.T) {
-			want, ok := exampleObjects[name]
-			if !ok {
-				t.Fatalf("examples/%s has no entry in exampleObjects", name)
-			}
-			got := buildExample(t, dir)
-			for _, c := range []struct {
-				what      string
-				got, want []string
-			}{
-				{"programs", got.programsList(), want.programsList()},
-				{"maps", got.mapsList(), want.mapsList()},
-				{"variables", got.variables, want.variables},
-			} {
-				if strings.Join(c.got, "\n") != strings.Join(c.want, "\n") {
-					t.Errorf("%s:\n%s\nwant:\n%s", c.what, strings.Join(c.got, "\n"), strings.Join(c.want, "\n"))
-				}
-			}
+			checkManifest(t, filepath.Join(manifests, name+".manifest"), exampleManifest(t, dir))
 		})
 	}
-	for name := range exampleObjects {
-		if !found[name] {
-			t.Errorf("exampleObjects has %s, which is not an example", name)
+	entries, err := os.ReadDir(manifests)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range entries {
+		if !found[e.Name()] {
+			t.Errorf("testdata/examples has %s, which is no example's manifest", e.Name())
 		}
 	}
 }
 
-// buildExample builds the example in dir from its tinybpf.json, and returns what its object holds.
-func buildExample(t *testing.T, dir string) exampleObject {
+// exampleManifest builds the example in dir for amd64 and for arm64, each twice, checks that the two builds wrote the
+// same bytes and that the arm64 object holds what the amd64 one does, and returns the manifest of the amd64 one.
+func exampleManifest(t *testing.T, dir string) string {
+	t.Helper()
+	var got string
+	for _, arch := range []string{"amd64", "arm64"} {
+		obj := buildExample(t, dir, arch)
+		if again := buildExample(t, dir, arch); !bytes.Equal(obj, again) {
+			t.Errorf("two %s builds wrote different objects, of %d and %d bytes", arch, len(obj), len(again))
+		}
+		spec, err := ebpf.LoadCollectionSpecFromReader(bytes.NewReader(obj))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if m := manifest(spec); got == "" {
+			got = m
+		} else if m != got {
+			t.Errorf("the %s object differs from the amd64 one:\n%s", arch, lineDiff(got, m))
+		}
+	}
+	return got
+}
+
+// checkManifest checks that got is the manifest in the file golden, or with -update writes it there.
+func checkManifest(t *testing.T, golden, got string) {
+	t.Helper()
+	if *update {
+		if err := os.WriteFile(golden, []byte(got), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	want, err := os.ReadFile(golden)
+	if err != nil {
+		t.Fatalf("%v; make test-examples UPDATE=1 writes it", err)
+	}
+	if got != string(want) {
+		t.Errorf("the object differs from %s, which make test-examples UPDATE=1 rewrites:\n%s", golden,
+			lineDiff(string(want), got))
+	}
+}
+
+// buildExample builds the example in dir from its tinybpf.json for arch, without the cache, and returns its object.
+func buildExample(t *testing.T, dir, arch string) []byte {
 	t.Helper()
 	t.Chdir(dir)
 	cfg, err := config.Load(config.Filename)
@@ -369,39 +297,131 @@ func buildExample(t *testing.T, dir string) exampleObject {
 	req := config.ToRequest(cfg)
 	req.Package = "./bpf"
 	req.Output = filepath.Join(t.TempDir(), "out.o")
+	req.Cache = false
+	req.Arch = arch
 	if _, err := tinybpf.Build(context.Background(), req); err != nil {
 		t.Fatal(err)
 	}
-	spec, err := ebpf.LoadCollectionSpec(req.Output)
+	obj, err := os.ReadFile(req.Output)
 	if err != nil {
 		t.Fatal(err)
 	}
-	obj := exampleObject{programs: map[string]string{}, maps: map[string]string{}}
-	for name, p := range spec.Programs {
-		obj.programs[name] = p.SectionName
-	}
-	for name, m := range spec.Maps {
-		obj.maps[name] = fmt.Sprintf("%v %d/%d/%d", m.Type, m.KeySize, m.ValueSize, m.MaxEntries)
-	}
-	obj.variables = slices.Sorted(maps.Keys(spec.Variables))
 	return obj
 }
 
-// programsList returns o's programs as sorted "name=section" lines.
-func (o exampleObject) programsList() []string {
-	return sortedPairs(o.programs)
-}
+// reLocalID matches the BTF type ID in a CO-RE relocation's description, which any change to the object's types
+// renumbers.
+var reLocalID = regexp.MustCompile(`, local_id=\d+`)
 
-// mapsList returns o's maps as sorted "name=type sizes" lines.
-func (o exampleObject) mapsList() []string {
-	return sortedPairs(o.maps)
-}
-
-// sortedPairs returns m as "key=value" lines sorted by key.
-func sortedPairs(m map[string]string) []string {
-	lines := make([]string, 0, len(m))
-	for _, k := range slices.Sorted(maps.Keys(m)) {
-		lines = append(lines, k+"="+m[k])
+// manifest describes what spec holds, as testdata/examples records it for each example: each program's section and
+// type, the helpers, kfuncs, and functions it calls, the maps it uses, and its CO-RE relocations; each map's type,
+// key and value with their BTF types, maximum entries, flags, pinning, inner map, and contents; and each variable's
+// section, size, and type.
+func manifest(spec *ebpf.CollectionSpec) string {
+	var b strings.Builder
+	for _, name := range slices.Sorted(maps.Keys(spec.Programs)) {
+		writeProgramSpec(&b, name, spec.Programs[name])
 	}
-	return lines
+	for _, name := range slices.Sorted(maps.Keys(spec.Maps)) {
+		fmt.Fprintf(&b, "map %s\n", name)
+		writeMapSpec(&b, spec.Maps[name], "\t")
+	}
+	for _, name := range slices.Sorted(maps.Keys(spec.Variables)) {
+		v := spec.Variables[name]
+		fmt.Fprintf(&b, "variable %s\n\tsection %s\n\tsize %d\n\ttype %v\n", name, v.SectionName, v.Size(), v.Type.Type)
+	}
+	return b.String()
+}
+
+// writeProgramSpec writes the lines of the manifest of p, the program name, to b.
+func writeProgramSpec(b *strings.Builder, name string, p *ebpf.ProgramSpec) {
+	fmt.Fprintf(b, "program %s\n\tsection %s\n\ttype %s\n", name, p.SectionName, p.Type)
+	uses := map[string]map[string]bool{}
+	add := func(kind, what string) {
+		if uses[kind] == nil {
+			uses[kind] = map[string]bool{}
+		}
+		uses[kind][what] = true
+	}
+	defined := map[string]bool{}
+	for _, ins := range p.Instructions {
+		if sym := ins.Symbol(); sym != "" {
+			defined[sym] = true
+		}
+	}
+	for _, ins := range p.Instructions {
+		switch {
+		case ins.IsBuiltinCall():
+			add("helpers", asm.BuiltinFunc(ins.Constant).String())
+		case ins.IsKfuncCall(), ins.IsFunctionCall() && !defined[ins.Reference()]:
+			// A kfunc is a function the object calls but doesn't define; a loader finds it by the BTF finalize adds
+			// from the building machine's kernel, which a macOS build has none of.
+			add("kfuncs", ins.Reference())
+		case ins.IsFunctionCall():
+			add("calls", ins.Reference())
+		case ins.IsLoadFromMap():
+			add("maps", ins.Reference())
+		}
+		if cr := btf.CORERelocationMetadata(&ins); cr != nil {
+			add("core", reLocalID.ReplaceAllString(cr.String(), ""))
+		}
+	}
+	for _, kind := range []string{"helpers", "kfuncs", "calls", "maps"} {
+		if len(uses[kind]) > 0 {
+			fmt.Fprintf(b, "\t%s %s\n", kind, strings.Join(slices.Sorted(maps.Keys(uses[kind])), " "))
+		}
+	}
+	for _, cr := range slices.Sorted(maps.Keys(uses["core"])) {
+		fmt.Fprintf(b, "\tcore %s\n", cr)
+	}
+}
+
+// writeMapSpec writes the lines of m's manifest to b, each after indent.
+func writeMapSpec(b *strings.Builder, m *ebpf.MapSpec, indent string) {
+	fmt.Fprintf(b, "%stype %s\n%skey %d%s\n%svalue %d%s\n%smax entries %d\n", indent, m.Type,
+		indent, m.KeySize, btfTypeSuffix(m.Key), indent, m.ValueSize, btfTypeSuffix(m.Value), indent, m.MaxEntries)
+	if m.Flags != 0 {
+		fmt.Fprintf(b, "%sflags %#x\n", indent, m.Flags)
+	}
+	if m.Pinning != ebpf.PinNone {
+		fmt.Fprintf(b, "%spinning %d\n", indent, m.Pinning)
+	}
+	for _, kv := range m.Contents {
+		if data, ok := kv.Value.([]byte); ok {
+			if !slices.ContainsFunc(data, func(c byte) bool { return c != 0 }) {
+				continue
+			}
+			kv.Value = fmt.Sprintf("%q", data)
+		}
+		fmt.Fprintf(b, "%scontents %v %v\n", indent, kv.Key, kv.Value)
+	}
+	if m.InnerMap != nil {
+		fmt.Fprintf(b, "%sinner map\n", indent)
+		writeMapSpec(b, m.InnerMap, indent+"\t")
+	}
+}
+
+// btfTypeSuffix returns typ after a space, or "" if there is no type.
+func btfTypeSuffix(typ btf.Type) string {
+	if typ == nil {
+		return ""
+	}
+	return fmt.Sprintf(" %v", typ)
+}
+
+// lineDiff returns the lines of got that want lacks, after a +, and those of want that got lacks, after a -.
+func lineDiff(want, got string) string {
+	wantLines, gotLines := strings.Split(want, "\n"), strings.Split(got, "\n")
+	var b strings.Builder
+	for _, l := range wantLines {
+		if !slices.Contains(gotLines, l) {
+			fmt.Fprintf(&b, "-%s\n", l)
+		}
+	}
+	for _, l := range gotLines {
+		if !slices.Contains(wantLines, l) {
+			fmt.Fprintf(&b, "+%s\n", l)
+		}
+	}
+	return b.String()
 }

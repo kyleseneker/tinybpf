@@ -1,0 +1,10 @@
+program profile
+	section perf_event
+	type PerfEvent
+	helpers FnGetCurrentComm FnGetCurrentPidTgid FnGetSmpProcessorId FnGetStack FnRingbufReserve FnRingbufSubmit
+	maps events
+map events
+	type RingBuf
+	key 0
+	value 0
+	max entries 262144
