@@ -171,7 +171,7 @@ func readInnerMap(field, ref string, metaByID map[int]*ir.MetadataNode) (*mapDef
 		def.fields = typedMapFields
 		def.types = []mapTypeMember{{cName: "key", ref: members["key"]}, {cName: "value", ref: members["value"]}}
 	case typ == bpfPackageMapDef:
-		def.fields = mapFields[:len(mapFields)-1]
+		def.fields = mapFields
 	default:
 		return nil, fmt.Errorf("its Inner, a %s, is not a bpf.Map or a bpf.MapDef", typ)
 	}

@@ -55,7 +55,7 @@ type TopLevelEntry struct {
 
 // TypeDef represents a named struct type: %name = type { fields... }
 type TypeDef struct {
-	Name     string   // e.g. "%main.bpfMapDef"
+	Name     string   // e.g. "%main.event"
 	Fields   []string // raw field types: ["i32", "i32", "ptr"]
 	Raw      string
 	Modified bool
@@ -65,7 +65,7 @@ type TypeDef struct {
 type Global struct {
 	Name        string       // without leading @
 	Linkage     string       // "global", "internal global", "constant", "private unnamed_addr global", etc.
-	Type        string       // e.g. "%main.bpfMapDef", "[4 x i8]", "i64"
+	Type        string       // e.g. "%main.event", "[4 x i8]", "i64"
 	Initializer string       // "{ i32 27, ... }", "zeroinitializer", `c"GPL\00"`, "42", etc.
 	Section     string       // ".maps", "license", ".data", etc. (empty if none)
 	Align       int          // 0 if unspecified

@@ -32,6 +32,9 @@ All notable changes to tinybpf are documented in this file. Format follows [Keep
 - Relative paths in `tinybpf.json` are relative to its directory, not the working directory
 - Objects have no DWARF, which loaders ignore, and kfunc builds no longer need `llvm-objcopy`
 
+### Removed
+- Maps of a program's own `bpfMapDef` type; declare them with `bpf.MapDef` or `bpf.Map`
+
 ### Fixed
 - CO-RE reads through `___` flavors of one layout are relocated against their own flavor
 - Map helpers return negative errors as negative on kernels before 6.4
@@ -60,7 +63,6 @@ All notable changes to tinybpf are documented in this file. Format follows [Keep
 - `init` took names its project couldn't build with, and `generate` names its loader couldn't compile with
 - Objects held the building machine's paths, so the same source built elsewhere differed
 - A map that `//go:section` placed outside `.maps` built, as data
-- A module declaring maps with both `bpf.MapDef` and its own `bpfMapDef` failed to build
 - A variable named like a program, or with a name LLVM quotes such as `café`, failed in opt
 - Programs in sections cilium/ebpf gives no type, such as `tp.s/...`, built, and loaders skipped them
 

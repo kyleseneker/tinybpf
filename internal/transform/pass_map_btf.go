@@ -19,7 +19,7 @@ type mapFieldInfo struct {
 	cName  string
 }
 
-// mapFields lists all bpfMapDef fields in order.
+// mapFields lists bpf.MapDef's fields in order.
 var mapFields = []mapFieldInfo{
 	{"Type", "type"},
 	{"KeySize", "key_size"},
@@ -27,7 +27,6 @@ var mapFields = []mapFieldInfo{
 	{"MaxEntries", "max_entries"},
 	{"MapFlags", "map_flags"},
 	{"Pinning", "pinning"},
-	{"InnerMapFd", "inner_map_fd"},
 }
 
 // parseI32Initializer extracts integer values from an LLVM IR struct initializer.
@@ -86,8 +85,8 @@ func collectMapRenames(m *ir.Module) ([]symbolRename, []error) {
 	return goNameRenames(m, maps, "map")
 }
 
-// rewriteMapForBTFModule converts map definitions, bpfMapDef and MapDef globals and Map globals, to pointer-based BTF
-// map definitions, one struct per map, as libbpf reads them.
+// rewriteMapForBTFModule converts map globals, of the bpf package's MapDef, Map, ProgArray and MapOfMaps, to
+// pointer-based BTF map definitions, one struct per map, as libbpf reads them.
 func rewriteMapForBTFModule(m *ir.Module) error {
 	maps, err := collectMapDefs(m)
 	if err != nil {
@@ -110,12 +109,12 @@ func rewriteMapForBTFModule(m *ir.Module) error {
 	defs := make(map[string]mapDefinition, len(maps)+len(typed)) // each map's definition, by the map's name
 	for _, md := range maps {
 		var structID int
-		structID, nextID = emitMapDefStruct(m, nextID, intTypeID, md.fields, md.values, nil, "")
+		structID, nextID = emitMapDefStruct(m, nextID, intTypeID, mapFields, md.values, nil, "")
 		if err := repointMapVarType(md.g, metaByID, structID); err != nil {
 			errs = append(errs, fmt.Errorf("map %q: %w", md.name, err))
 		}
-		rewriteMapGlobal(md.g, len(md.fields), nil)
-		defs[md.name] = mapDefinition{fields: md.fields, values: md.values}
+		rewriteMapGlobal(md.g, len(mapFields), nil)
+		defs[md.name] = mapDefinition{fields: mapFields, values: md.values}
 	}
 	for _, tm := range typed {
 		def := mapDefinition{fields: typedMapFields, values: tm.values, types: []mapTypeMember{
@@ -359,31 +358,26 @@ func metadataByID(m *ir.Module) map[int]*ir.MetadataNode {
 	return byID
 }
 
-// mapDef is a map declared by a map definition of integer fields alone, a bpf.MapDef or a program's bpfMapDef: its
-// global and name, and its fields' libbpf names and values.
+// mapDef is a map declared by a bpf.MapDef: its global and name, and its fields' values.
 type mapDef struct {
 	g      *ir.Global
 	name   string
-	fields []mapFieldInfo
 	values []int
 }
 
-// collectMapDefs returns the module's globals whose type is a map definition of integer fields alone, each with the
-// values of the fields its own type has.
+// collectMapDefs returns the module's bpf.MapDef globals, each with its fields' values.
 func collectMapDefs(m *ir.Module) ([]mapDef, error) {
-	typeDefs := make(map[string]*ir.TypeDef, len(m.TypeDefs))
+	n := 0 // the fields bpf.MapDef has in the bpf package the program was built with
 	for _, td := range m.TypeDefs {
-		typeDefs[td.Name] = td
+		if td.Name == bpfPackageMapDef {
+			n = len(td.Fields)
+		}
 	}
 	var maps []mapDef
 	var errs []error
 	for _, e := range m.Entries {
-		if e.Removed || e.Kind != ir.TopGlobal || e.Global == nil || !isMapDefType(e.Global.Type) {
+		if e.Removed || e.Kind != ir.TopGlobal || e.Global == nil || e.Global.Type != bpfPackageMapDef {
 			continue
-		}
-		n := 0
-		if td := typeDefs[e.Global.Type]; td != nil {
-			n = len(td.Fields)
 		}
 		md, err := readMapDef(e.Global, n)
 		if err != nil {
@@ -399,11 +393,11 @@ func collectMapDefs(m *ir.Module) ([]mapDef, error) {
 	return maps, nil
 }
 
-// readMapDef reads g, a global whose type is a map definition of n integer fields alone, the fields' values from its
-// initializer.
+// readMapDef reads g, a bpf.MapDef global whose type has n fields, the fields' values from its initializer. n is
+// other than mapFields' count when the program was built with a bpf package of another version.
 func readMapDef(g *ir.Global, n int) (mapDef, error) {
-	if n < 5 || n > len(mapFields) {
-		return mapDef{}, fmt.Errorf("its type %s has %d fields, want 5 to %d", g.Type, n, len(mapFields))
+	if n != len(mapFields) {
+		return mapDef{}, fmt.Errorf("its type %s has %d fields, want %d", g.Type, n, len(mapFields))
 	}
 	values := make([]int, n)
 	init, ok := initializerFields(g.Initializer)
@@ -416,7 +410,7 @@ func readMapDef(g *ir.Global, n int) (mapDef, error) {
 	case len(values) != n:
 		return mapDef{}, fmt.Errorf("initializer has %d fields, want %d: %s", len(values), n, g.Initializer)
 	}
-	return mapDef{g: g, name: g.Name, fields: mapFields[:n], values: values}, nil
+	return mapDef{g: g, name: g.Name, values: values}, nil
 }
 
 // reStringConstant matches a TinyGo string constant: @"main$string.1" = internal unnamed_addr constant [N x i8] c"...".

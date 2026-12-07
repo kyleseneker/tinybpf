@@ -242,7 +242,7 @@ func TestReadMapOfMaps(t *testing.T) {
 			global:     "hashOuter",
 			wantValues: []int{13, 8, 0, 0},
 			wantKey:    "!9",
-			wantInner:  &mapDefinition{fields: mapFields[:6], values: []int{1, 4, 4, 16, 0, 0}},
+			wantInner:  &mapDefinition{fields: mapFields, values: []int{1, 4, 4, 16, 0, 0}},
 		},
 		{
 			name:   "maps of Map with an Inner and Values",
@@ -369,7 +369,7 @@ func TestReadInnerMap(t *testing.T) {
 			name:  "MapDef",
 			field: mapOfMapsMapDefType + " { i32 1, i32 4, i32 4, i32 16, i32 0, i32 0 }",
 			ref:   "!56",
-			want:  &mapDefinition{fields: mapFields[:6], values: []int{1, 4, 4, 16, 0, 0}},
+			want:  &mapDefinition{fields: mapFields, values: []int{1, 4, 4, 16, 0, 0}},
 		},
 		{name: "zero MapDef", field: mapOfMapsMapDefType + " zeroinitializer", ref: "!56"},
 		{
@@ -650,7 +650,7 @@ func TestEmitValuesMap(t *testing.T) {
 }
 
 func TestInnerDefinition(t *testing.T) {
-	mapDef := mapDefinition{fields: mapFields[:6], values: []int{1, 4, 4, 16, 0, 1}}
+	mapDef := mapDefinition{fields: mapFields, values: []int{1, 4, 4, 16, 0, 1}}
 	unpinnedMapDef := mapDefinition{fields: mapFields[:5], values: []int{1, 4, 4, 16, 0}}
 	unpinnedIn1 := mapDefinition{fields: typedMapFields[:3], values: []int{2, 1, 0}, types: in1Def.types}
 	tests := []struct {

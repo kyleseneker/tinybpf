@@ -231,7 +231,7 @@ entry:
 }`)
 	f.Add(`target triple = "x86_64-unknown-linux-gnu"
 
-@main.events = global %main.bpfMapDef { i32 27, i32 0, i32 0, i32 16777216, i32 0 }, align 4
+@main.events = global %"github.com/kyleseneker/tinybpf/bpf.MapDef" { i32 27, i32 0, i32 0, i32 16777216, i32 0, i32 0 }, align 4
 
 define i32 @my_func(ptr %ctx) #0 {
 entry:

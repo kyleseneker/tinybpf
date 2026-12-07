@@ -179,8 +179,8 @@ func TestPlaceMapsModule(t *testing.T) {
 			wantLinkage: "global",
 		},
 		{
-			name:        "variable of a type whose name only ends in bpfMapDef",
-			global:      "%main.MybpfMapDef = type { i32, i32, i32, i32, i32 }\n" + `@main.x = internal global %main.MybpfMapDef zeroinitializer, section ".data", align 4`,
+			name:        "variable of a program's own map definition type",
+			global:      "%main.bpfMapDef = type { i32, i32, i32, i32, i32 }\n" + `@main.x = internal global %main.bpfMapDef zeroinitializer, section ".data", align 4`,
 			wantSection: ".data",
 			wantLinkage: "internal global",
 		},
@@ -247,7 +247,7 @@ func TestAssignDataSectionsModule(t *testing.T) {
 		{"string TinyGo generates", `@"main$string" = internal unnamed_addr constant [2 x i8] c"hi", align 1`, "", ""},
 		{"slice elements TinyGo generates", `@"main$alloc.1" = internal global [1 x ptr] [ptr null], align 8`, "", ""},
 		{"map", `@main.m = internal global %"github.com/kyleseneker/tinybpf/bpf.MapDef" zeroinitializer, align 4`, "", ""},
-		{"type named like a map definition", "@main.d = internal global %main.bpfMapDefaults { i32 64, i32 1 }, align 4", ".data", ""},
+		{"type named like the bpf package's MapDef", "@main.d = internal global %main.MapDef { i32 64, i32 1 }, align 4", ".data", ""},
 		{
 			"array of maps",
 			`@main.shards = internal global [2 x %"github.com/kyleseneker/tinybpf/bpf.MapDef"] zeroinitializer, align 4`,

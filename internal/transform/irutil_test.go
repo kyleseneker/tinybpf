@@ -409,14 +409,14 @@ func TestIsMapType(t *testing.T) {
 		t    string
 		want bool
 	}{
-		{`%main.bpfMapDef`, true},
 		{`%"github.com/kyleseneker/tinybpf/bpf.MapDef"`, true},
 		{`%"github.com/kyleseneker/tinybpf/bpf.Map[uint32, main.stats]"`, true},
 		{`%"github.com/kyleseneker/tinybpf/bpf.ProgArray"`, true},
 		{`%"github.com/kyleseneker/tinybpf/bpf.MapOfMaps[uint32, github.com/kyleseneker/tinybpf/bpf.MapDef]"`, true},
 		{`%"github.com/kyleseneker/tinybpf/bpf.PtRegs"`, false},
 		{`%main.Map`, false},
-		{`%main.bpfMapDefaults`, false},
+		{`%main.MapDef`, false},
+		{`%main.bpfMapDef`, false},
 		{`[2 x %"github.com/kyleseneker/tinybpf/bpf.Map[uint32, uint64]"]`, false},
 		{`{ %"github.com/kyleseneker/tinybpf/bpf.MapDef", i32 }`, false},
 	}
@@ -429,28 +429,6 @@ func TestIsMapType(t *testing.T) {
 	}
 }
 
-func TestIsMapDefType(t *testing.T) {
-	tests := []struct {
-		t    string
-		want bool
-	}{
-		{`%main.bpfMapDef`, true},
-		{`%bpfMapDef`, true},
-		{`%"github.com/kyleseneker/tinybpf/bpf.MapDef"`, true},
-		{`%main.bpfMapDefaults`, false},
-		{`%main.notbpfMapDef`, false},
-		{`%"github.com/kyleseneker/tinybpf/bpf.Map[uint32, main.stats]"`, false},
-		{`%"github.com/kyleseneker/tinybpf/bpf.ProgArray"`, false},
-	}
-	for _, tt := range tests {
-		t.Run(tt.t, func(t *testing.T) {
-			if got := isMapDefType(tt.t); got != tt.want {
-				t.Errorf("isMapDefType(%q) = %v, want %v", tt.t, got, tt.want)
-			}
-		})
-	}
-}
-
 func TestIsGenericInstance(t *testing.T) {
 	tests := []struct {
 		t      string
@@ -458,8 +436,8 @@ func TestIsGenericInstance(t *testing.T) {
 		want   bool
 	}{
 		{`%"github.com/kyleseneker/tinybpf/bpf.Map[uint32, main.stats]"`, bpfPackageMapPrefix, true},
-		{`%"github.com/kyleseneker/tinybpf/bpf.MapOfMaps[uint32, main.bpfMapDef]"`, bpfPackageMapOfMapsPrefix, true},
-		{`%"github.com/kyleseneker/tinybpf/bpf.MapOfMaps[uint32, main.bpfMapDef]"`, bpfPackageMapPrefix, false},
+		{`%"github.com/kyleseneker/tinybpf/bpf.MapOfMaps[uint32, main.inner]"`, bpfPackageMapOfMapsPrefix, true},
+		{`%"github.com/kyleseneker/tinybpf/bpf.MapOfMaps[uint32, main.inner]"`, bpfPackageMapPrefix, false},
 		{`%"github.com/kyleseneker/tinybpf/bpf.MapDef"`, bpfPackageMapPrefix, false},
 		{`[2 x %"github.com/kyleseneker/tinybpf/bpf.Map[uint32, uint64]"]`, bpfPackageMapPrefix, false},
 	}
@@ -628,9 +606,9 @@ func TestBPFPackageLayout(t *testing.T) {
 			name:   "MapDef",
 			typ:    reflect.TypeFor[bpf.MapDef](),
 			irName: bpfPackageMapDef,
-			fields: goNames(mapFields[:len(mapFields)-1]),
-			ints:   len(mapFields) - 1,
-			count:  len(mapFields) - 1,
+			fields: goNames(mapFields),
+			ints:   len(mapFields),
+			count:  len(mapFields),
 		},
 		{
 			name:   "Map",

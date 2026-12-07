@@ -199,9 +199,9 @@ entry:
 			name: "map BTF rewrite",
 			input: `target triple = "x86_64-unknown-linux-gnu"
 
-%main.bpfMapDef = type { i32, i32, i32, i32, i32 }
+%"github.com/kyleseneker/tinybpf/bpf.MapDef" = type { i32, i32, i32, i32, i32, i32 }
 
-@main.events = global %main.bpfMapDef { i32 27, i32 0, i32 0, i32 16777216, i32 0 }, align 4
+@main.events = global %"github.com/kyleseneker/tinybpf/bpf.MapDef" { i32 27, i32 0, i32 0, i32 16777216, i32 0, i32 0 }, align 4
 
 define i32 @my_func(ptr %ctx) {
 entry:
@@ -266,9 +266,9 @@ declare i64 @main.bpfFakeHelper(ptr)`,
 			name: "strip map prefix",
 			input: `target triple = "x86_64-unknown-linux-gnu"
 
-%main.bpfMapDef = type { i32, i32, i32, i32, i32 }
+%"github.com/kyleseneker/tinybpf/bpf.MapDef" = type { i32, i32, i32, i32, i32, i32 }
 
-@main.events = global %main.bpfMapDef { i32 27, i32 0, i32 0, i32 16777216, i32 0 }, align 4
+@main.events = global %"github.com/kyleseneker/tinybpf/bpf.MapDef" { i32 27, i32 0, i32 0, i32 16777216, i32 0, i32 0 }, align 4
 
 define i32 @my_func(ptr %ctx) {
 entry:
@@ -415,9 +415,9 @@ declare i32 @main.bpfCoreFieldExists(ptr, ptr)`,
 			name: "per-cpu hash map BTF rewrite",
 			input: `target triple = "x86_64-unknown-linux-gnu"
 
-%main.bpfMapDef = type { i32, i32, i32, i32, i32 }
+%"github.com/kyleseneker/tinybpf/bpf.MapDef" = type { i32, i32, i32, i32, i32, i32 }
 
-@main.counters = global %main.bpfMapDef { i32 9, i32 4, i32 8, i32 1024, i32 0 }, align 4
+@main.counters = global %"github.com/kyleseneker/tinybpf/bpf.MapDef" { i32 9, i32 4, i32 8, i32 1024, i32 0, i32 0 }, align 4
 
 define i32 @my_func(ptr %ctx) {
 entry:
@@ -426,22 +426,6 @@ entry:
 			opts:     Options{Sections: myFuncSections},
 			contains: []string{`section ".maps"`, `@counters`},
 			absent:   []string{`@main.counters`},
-		},
-		{
-			name: "array-of-maps BTF rewrite",
-			input: `target triple = "x86_64-unknown-linux-gnu"
-
-%main.bpfMapDef = type { i32, i32, i32, i32, i32, i32, i32 }
-
-@main.outer_map = global %main.bpfMapDef { i32 12, i32 4, i32 4, i32 16, i32 0, i32 0, i32 0 }, align 4
-
-define i32 @my_func(ptr %ctx) {
-entry:
-  ret i32 0
-}`,
-			opts:     Options{Sections: myFuncSections},
-			contains: []string{`section ".maps"`, `@outer_map`},
-			absent:   []string{`@main.outer_map`},
 		},
 		{
 			name: "ringbuf reserve and submit helpers",
@@ -464,9 +448,9 @@ declare void @main.bpfRingbufSubmit(ptr, i64, ptr)`,
 			name: "tail call helper rewrite",
 			input: `target triple = "x86_64-unknown-linux-gnu"
 
-%main.bpfMapDef = type { i32, i32, i32, i32, i32 }
+%"github.com/kyleseneker/tinybpf/bpf.MapDef" = type { i32, i32, i32, i32, i32, i32 }
 
-@main.jmp_table = global %main.bpfMapDef { i32 3, i32 4, i32 4, i32 8, i32 0 }, align 4
+@main.jmp_table = global %"github.com/kyleseneker/tinybpf/bpf.MapDef" { i32 3, i32 4, i32 4, i32 8, i32 0, i32 0 }, align 4
 
 define i32 @dispatcher(ptr %ctx) {
 entry:
