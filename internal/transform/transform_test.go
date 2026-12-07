@@ -622,12 +622,11 @@ entry:
 
 func TestRunPostOpt(t *testing.T) {
 	tests := []struct {
-		name     string
-		ir       string
-		dump     bool
-		want     string
-		wantErr  string
-		wantDump string // the first snapshot when dump is set
+		name    string
+		ir      string
+		dump    bool
+		want    string
+		wantErr string
 	}{
 		{
 			name: "unreachable terminator",
@@ -635,11 +634,10 @@ func TestRunPostOpt(t *testing.T) {
 			want: "ret i32 0",
 		},
 		{
-			name:     "snapshots numbered after the pre-opt stages'",
-			ir:       "define i32 @prog() section \"xdp\" {\nentry:\n  ret i32 0\n}\n",
-			dump:     true,
-			want:     "ret i32 0",
-			wantDump: "17-map-arguments.ll",
+			name: "snapshots numbered after the pre-opt stages'",
+			ir:   "define i32 @prog() section \"xdp\" {\nentry:\n  ret i32 0\n}\n",
+			dump: true,
+			want: "ret i32 0",
 		},
 		{
 			name: "helper given a variable",
@@ -688,9 +686,10 @@ func TestRunPostOpt(t *testing.T) {
 				t.Errorf("RunPostOpt() output lacks %q:\n%s", tt.want, out)
 			}
 			if tt.dump {
+				first := fmt.Sprintf("%02d-map-arguments.ll", len(preOptStages(opts))+1)
 				snapshots, err := os.ReadDir(opts.DumpDir)
-				if err != nil || len(snapshots) != len(postOptStages(opts)) || snapshots[0].Name() != tt.wantDump {
-					t.Errorf("snapshots = %v, %v, want %d starting with %s", snapshots, err, len(postOptStages(opts)), tt.wantDump)
+				if err != nil || len(snapshots) != len(postOptStages(opts)) || snapshots[0].Name() != first {
+					t.Errorf("snapshots = %v, %v, want %d starting with %s", snapshots, err, len(postOptStages(opts)), first)
 				}
 			}
 		})
