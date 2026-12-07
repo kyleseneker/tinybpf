@@ -100,11 +100,8 @@ func serializeGlobalEntry(b *strings.Builder, entry *TopLevelEntry) {
 	b.WriteString(entry.Raw)
 }
 
-// serializeDeclareEntry writes a declare entry, skipping if removed or regenerating if modified.
+// serializeDeclareEntry writes a declare entry, regenerating it if modified.
 func serializeDeclareEntry(b *strings.Builder, entry *TopLevelEntry) {
-	if entry.Declare != nil && entry.Declare.Removed {
-		return
-	}
 	if entry.Declare != nil && entry.Declare.Modified {
 		serializeDeclare(b, entry.Declare)
 		return

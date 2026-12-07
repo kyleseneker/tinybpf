@@ -136,20 +136,17 @@ func TestHasMemsetDecl(t *testing.T) {
 		want bool
 	}{
 		{
-			name: "in declares",
-			m:    &ir.Module{Declares: []*ir.Declare{{Name: memsetIntrinsicName}}},
-			want: true,
-		},
-		{
-			name: "in entries raw",
+			name: "declared",
 			m: &ir.Module{Entries: []ir.TopLevelEntry{
-				{Kind: ir.TopDeclare, Raw: "declare void @" + memsetIntrinsicName + "(ptr, i8, i64, i1)"},
+				{Kind: ir.TopDeclare, Raw: memsetDecl, Declare: &ir.Declare{Name: memsetIntrinsicName}},
 			}},
 			want: true,
 		},
 		{
-			name: "removed declare ignored",
-			m:    &ir.Module{Declares: []*ir.Declare{{Name: memsetIntrinsicName, Removed: true}}},
+			name: "declaration that was removed",
+			m: &ir.Module{Entries: []ir.TopLevelEntry{
+				{Kind: ir.TopDeclare, Raw: memsetDecl, Declare: &ir.Declare{Name: memsetIntrinsicName}, Removed: true},
+			}},
 			want: false,
 		},
 		{

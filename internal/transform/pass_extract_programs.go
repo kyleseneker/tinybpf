@@ -187,8 +187,7 @@ func collectSubprograms(m *ir.Module, programs map[string]bool) map[string]bool 
 // markRuntimeGlobalsRemoved flags runtime-internal globals for removal.
 func markRuntimeGlobalsRemoved(m *ir.Module) {
 	for _, g := range m.Globals {
-		if strings.HasPrefix(g.Name, "runtime.") || g.Name == ".string" ||
-			strings.HasPrefix(g.Name, "__bpf_core_") {
+		if strings.HasPrefix(g.Name, "runtime.") {
 			g.Modified = true
 			markGlobalRemoved(m, g)
 		}

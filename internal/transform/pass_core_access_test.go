@@ -7,23 +7,6 @@ import (
 	"github.com/kyleseneker/tinybpf/internal/ir"
 )
 
-func TestExtractDBG(t *testing.T) {
-	tests := []struct {
-		in, want string
-	}{
-		{", !dbg !10", "!dbg !10"},
-		{", !dbg !42, !other !5", "!dbg !42"},
-		{"no dbg here", ""},
-		{"", ""},
-		{"!dbg !0", "!dbg !0"},
-	}
-	for _, tt := range tests {
-		if got := extractDBG(tt.in); got != tt.want {
-			t.Errorf("extractDBG(%q) = %q, want %q", tt.in, got, tt.want)
-		}
-	}
-}
-
 func TestRewriteCoreGEPInst(t *testing.T) {
 	gep := func() *ir.Instruction {
 		return &ir.Instruction{

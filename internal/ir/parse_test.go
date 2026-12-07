@@ -273,8 +273,8 @@ func TestParseGlobalsAndDeclares(t *testing.T) {
 			input: cleanupIR,
 			check: func(t *testing.T, m *Module) {
 				t.Helper()
-				if len(m.Declares) != 2 {
-					t.Fatalf("Declares = %d, want 2", len(m.Declares))
+				if decls := declaresOf(m); len(decls) != 2 {
+					t.Fatalf("declares = %d, want 2", len(decls))
 				}
 				if len(m.AttrGroups) != 2 {
 					t.Fatalf("AttrGroups = %d, want 2", len(m.AttrGroups))
@@ -379,11 +379,12 @@ func TestParseTypesAndMeta(t *testing.T) {
 				if len(m.TypeDefs) != 1 {
 					t.Fatalf("TypeDefs = %d, want 1", len(m.TypeDefs))
 				}
-				if len(m.Declares) != 1 {
-					t.Fatalf("Declares = %d, want 1", len(m.Declares))
+				decls := declaresOf(m)
+				if len(decls) != 1 {
+					t.Fatalf("declares = %d, want 1", len(decls))
 				}
-				if m.Declares[0].Name != "main.bpfCoreFieldExists" {
-					t.Errorf("Declare name = %q", m.Declares[0].Name)
+				if decls[0].Name != "main.bpfCoreFieldExists" {
+					t.Errorf("Declare name = %q", decls[0].Name)
 				}
 			},
 		},
@@ -433,16 +434,6 @@ func TestParseEdgeCases(t *testing.T) {
 		wantErr bool
 		check   func(*testing.T, *Module)
 	}{
-		{
-			name:  "source_filename",
-			input: "source_filename = \"hello.go\"\n",
-			check: func(t *testing.T, m *Module) {
-				t.Helper()
-				if m.SourceFilename != "hello.go" {
-					t.Errorf("SourceFilename = %q", m.SourceFilename)
-				}
-			},
-		},
 		{
 			name:  "comment line",
 			input: "; this is a comment\n",
@@ -547,7 +538,7 @@ func TestParserParseHeader(t *testing.T) {
 		want     Module // the header fields the line sets
 		wantNone bool
 	}{
-		{name: "source file name", line: `source_filename = "main.go"`, wantKind: TopSourceFilename, want: Module{SourceFilename: "main.go"}},
+		{name: "source file name", line: `source_filename = "main.go"`, wantKind: TopSourceFilename, want: Module{}},
 		{name: "data layout", line: `target datalayout = "e-m:e"`, wantKind: TopDataLayout, want: Module{DataLayout: "e-m:e"}},
 		{name: "triple", line: `target triple = "bpf"`, wantKind: TopTriple, want: Module{Triple: "bpf"}},
 		{name: "module asm", line: `module asm ".section .comment"`, wantKind: TopModuleAsm},
@@ -569,9 +560,8 @@ func TestParserParseHeader(t *testing.T) {
 			if !reflect.DeepEqual(p.mod.Entries, want) {
 				t.Errorf("entries = %+v, want %+v", p.mod.Entries, want)
 			}
-			if p.mod.SourceFilename != tt.want.SourceFilename || p.mod.DataLayout != tt.want.DataLayout || p.mod.Triple != tt.want.Triple {
-				t.Errorf("header = %q, %q, %q, want %q, %q, %q", p.mod.SourceFilename, p.mod.DataLayout, p.mod.Triple,
-					tt.want.SourceFilename, tt.want.DataLayout, tt.want.Triple)
+			if p.mod.DataLayout != tt.want.DataLayout || p.mod.Triple != tt.want.Triple {
+				t.Errorf("header = %q, %q, want %q, %q", p.mod.DataLayout, p.mod.Triple, tt.want.DataLayout, tt.want.Triple)
 			}
 		})
 	}
@@ -1507,4 +1497,15 @@ func FuzzParse(f *testing.F) {
 		}
 		_ = Serialize(m)
 	})
+}
+
+// declaresOf returns the declarations among m's entries.
+func declaresOf(m *Module) []*Declare {
+	var decls []*Declare
+	for _, e := range m.Entries {
+		if e.Kind == TopDeclare {
+			decls = append(decls, e.Declare)
+		}
+	}
+	return decls
 }

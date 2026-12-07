@@ -7,13 +7,11 @@ import "strings"
 type Module struct {
 	Entries []TopLevelEntry
 
-	SourceFilename string
-	DataLayout     string
-	Triple         string
+	DataLayout string
+	Triple     string
 
 	TypeDefs      []*TypeDef
 	Globals       []*Global
-	Declares      []*Declare
 	Functions     []*Function
 	AttrGroups    []*AttrGroup
 	MetadataNodes []*MetadataNode
@@ -81,7 +79,6 @@ type Declare struct {
 	Params   string // raw parameter list text
 	Raw      string
 	Modified bool
-	Removed  bool
 }
 
 // Function represents a function definition with its body.

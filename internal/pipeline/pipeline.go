@@ -49,12 +49,11 @@ type Config struct {
 // Artifacts records the paths of intermediate and final build products.
 type Artifacts struct {
 	TempDir       string
-	LinkedBC      string
+	LinkedLL      string
 	TransformedLL string
 	OptimizedLL   string
 	CodegenObj    string
 	FinalObj      string
-	OutputObj     string
 	DumpIRDir     string
 }
 
@@ -132,12 +131,11 @@ func prepareRunContext(ctx context.Context, cfg Config) (*runContext, func(), er
 		store:   store,
 		artifacts: &Artifacts{
 			TempDir:       workDir,
-			LinkedBC:      filepath.Join(workDir, "01-linked.ll"),
+			LinkedLL:      filepath.Join(workDir, "01-linked.ll"),
 			TransformedLL: filepath.Join(workDir, "02-transformed.ll"),
 			OptimizedLL:   filepath.Join(workDir, "03-optimized.ll"),
 			CodegenObj:    filepath.Join(workDir, "04-codegen.o"),
 			FinalObj:      filepath.Join(workDir, "05-final.o"),
-			OutputObj:     cfg.Output,
 		},
 	}
 	return rc, cleanup, nil
@@ -150,9 +148,9 @@ func (rc *runContext) linkInputs() error {
 		return err
 	}
 
-	linkArgs := append(append([]string{}, inputs...), "-S", "-o", rc.artifacts.LinkedBC)
+	linkArgs := append(append([]string{}, inputs...), "-S", "-o", rc.artifacts.LinkedLL)
 	key := rc.toolKey("link", rc.tools.LLVMLink, linkArgs, inputs)
-	return rc.cachedStage("link", diag.StageLink, key, rc.artifacts.LinkedBC, func() error {
+	return rc.cachedStage("link", diag.StageLink, key, rc.artifacts.LinkedLL, func() error {
 		return runStage(rc.ctx, rc.cfg, diag.StageLink, rc.tools.LLVMLink, linkArgs,
 			"validate your IR files and ensure they are LLVM .ll/.bc modules")
 	})
@@ -178,7 +176,7 @@ func (rc *runContext) runTransformStage() error {
 	// A cached transform runs no passes, so it would write no snapshots.
 	var key string
 	if dumpDir == "" {
-		key = rc.stageKey("transform", []string{rc.artifacts.LinkedBC},
+		key = rc.stageKey("transform", []string{rc.artifacts.LinkedLL},
 			strings.Join(slices.Sorted(slices.Values(rc.cfg.Programs)), ","), cache.SortedSections(rc.cfg.Sections))
 	}
 	return rc.cachedStage("transform", diag.StageTransform, key, rc.artifacts.TransformedLL, func() error {
@@ -196,7 +194,7 @@ func (rc *runContext) transform(dumpDir string) error {
 		Stdout:   rc.cfg.Stdout,
 		DumpDir:  dumpDir,
 	}
-	if err := transform.Run(rc.ctx, rc.artifacts.LinkedBC, rc.artifacts.TransformedLL, transformOpts); err != nil {
+	if err := transform.Run(rc.ctx, rc.artifacts.LinkedLL, rc.artifacts.TransformedLL, transformOpts); err != nil {
 		if diag.IsStage(err, diag.StageTransform) {
 			return err
 		}
@@ -431,10 +429,6 @@ func validateRequiredFields(cfg *Config) error {
 				fmt.Errorf("program %q is placed in a section of the same name, which llc cannot emit", fn),
 				"use the section of the program's BPF type, such as kprobe/<function> or tracepoint/<category>/<event>")
 		}
-	}
-
-	if cfg.ProgramType == "" {
-		cfg.ProgramType = InferProgramType(cfg.Sections)
 	}
 
 	if err := ValidateProgramType(cfg.ProgramType, cfg.Sections); err != nil {

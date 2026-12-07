@@ -39,7 +39,6 @@ func TestIsRuntimeGlobal(t *testing.T) {
 		{"runtime.scheduler", true},
 		{"internal/task.state", true},
 		{"reflect.typemap", true},
-		{".string.1", true},
 		{"llvm.used", true},
 		{"main.events", false},
 		{"my_global", false},

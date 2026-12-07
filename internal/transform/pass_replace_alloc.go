@@ -154,11 +154,6 @@ func allocaName(j int) string {
 
 // hasMemsetDecl reports whether the module already declares llvm.memset.p0.i64.
 func hasMemsetDecl(m *ir.Module) bool {
-	for _, d := range m.Declares {
-		if d.Name == memsetIntrinsicName && !d.Removed {
-			return true
-		}
-	}
 	for _, e := range m.Entries {
 		if !e.Removed && strings.Contains(e.Raw, "@"+memsetIntrinsicName) {
 			return true
@@ -175,7 +170,6 @@ func insertMemsetDeclInModule(m *ir.Module) {
 		Params:  "ptr, i8, i64, i1",
 		Raw:     memsetDecl,
 	}
-	m.Declares = append(m.Declares, decl)
 
 	insertIdx := findFirstFuncEntry(m)
 	entry := ir.TopLevelEntry{Kind: ir.TopDeclare, Raw: memsetDecl, Declare: decl}

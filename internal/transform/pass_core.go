@@ -66,11 +66,6 @@ func findCoreTypeMetaFromAST(m *ir.Module) map[string]int {
 
 // addIntrinsicDeclToModule adds a declare for an LLVM intrinsic if one does not already exist.
 func addIntrinsicDeclToModule(m *ir.Module, name, decl string) {
-	for _, d := range m.Declares {
-		if !d.Removed && strings.Contains(d.Name, name) {
-			return
-		}
-	}
 	for _, e := range m.Entries {
 		if !e.Removed && strings.Contains(e.Raw, name) {
 			return
@@ -78,7 +73,6 @@ func addIntrinsicDeclToModule(m *ir.Module, name, decl string) {
 	}
 
 	newDecl := &ir.Declare{Name: name, Raw: decl}
-	m.Declares = append(m.Declares, newDecl)
 
 	insertIdx := findFirstFuncEntry(m)
 	entry := ir.TopLevelEntry{Kind: ir.TopDeclare, Raw: decl, Declare: newDecl}

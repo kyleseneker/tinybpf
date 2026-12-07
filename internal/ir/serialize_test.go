@@ -431,17 +431,6 @@ func TestSerializeDeclare(t *testing.T) {
 			want: `declare i64 @"github.com/kyleseneker/tinybpf/bpf.GetCurrentPidTgid"(ptr)`,
 		},
 		{
-			name: "removed declare produces nothing",
-			entry: TopLevelEntry{
-				Kind: TopDeclare,
-				Declare: &Declare{
-					Name:    "gone",
-					Removed: true,
-				},
-			},
-			want: "",
-		},
-		{
 			name: "unmodified uses raw",
 			entry: TopLevelEntry{
 				Kind: TopDeclare,

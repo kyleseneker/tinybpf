@@ -10,19 +10,6 @@ import (
 	"github.com/kyleseneker/tinybpf/internal/ir"
 )
 
-// extractDBG pulls a !dbg !N reference from trailing GEP text.
-func extractDBG(s string) string {
-	idx := strings.Index(s, "!dbg ")
-	if idx < 0 {
-		return ""
-	}
-	end := idx + 5
-	for end < len(s) && (s[end] == '!' || (s[end] >= '0' && s[end] <= '9')) {
-		end++
-	}
-	return s[idx:end]
-}
-
 // coreAccessContext holds what is needed to recognize bpfCore field accesses in a module.
 type coreAccessContext struct {
 	coreTypes map[string]bool          // IR struct types named bpfCore*

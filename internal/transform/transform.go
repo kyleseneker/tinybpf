@@ -75,15 +75,3 @@ func transformModule(ctx context.Context, m *ir.Module, opts Options) error {
 	}
 	return nil
 }
-
-// transformLines applies the full IR transformation pipeline to text lines.
-func transformLines(ctx context.Context, lines []string, opts Options) ([]string, error) {
-	module, err := ir.Parse(strings.Join(lines, "\n"))
-	if err != nil {
-		return nil, fmt.Errorf("parse IR: %w", err)
-	}
-	if err := transformModule(ctx, module, opts); err != nil {
-		return nil, err
-	}
-	return strings.Split(ir.Serialize(module), "\n"), nil
-}

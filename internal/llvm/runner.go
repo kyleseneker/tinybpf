@@ -33,7 +33,6 @@ var allowedToolBases = map[string]bool{
 	"llvm-objcopy": true,
 	"pahole":       true,
 	"tinygo":       true,
-	"ld.lld":       true,
 }
 
 // ValidateBinary checks that a resolved binary path refers to an allowed
@@ -123,11 +122,10 @@ type ToolOverrides struct {
 
 // FoundTool is a tool FindTools looked for.
 type FoundTool struct {
-	Name     string
-	Path     string // "" if it wasn't found or can't be used
-	Required bool
-	Note     string // what an optional tool is needed for
-	Err      error  // why it can't be used, with a hint; nil if it was found, or is optional and not installed
+	Name string
+	Path string // "" if it wasn't found or can't be used
+	Note string // what an optional tool is needed for, or "" for a required tool
+	Err  error  // why it can't be used, with a hint; nil if it was found, or is optional and not installed
 }
 
 // toolSpec describes a single tool to discover.
@@ -152,7 +150,7 @@ func FindTools(o ToolOverrides) []FoundTool {
 	}
 	found := make([]FoundTool, len(specs))
 	for i, s := range specs {
-		f := FoundTool{Name: s.name, Required: s.required, Note: s.note}
+		f := FoundTool{Name: s.name, Note: s.note}
 		var err error
 		if s.required {
 			f.Path, err = resolveRequired(firstNonEmpty(s.override, s.name))

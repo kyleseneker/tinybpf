@@ -165,7 +165,7 @@ jobs:
         run: |
           for dir in examples/*/; do
             echo "--- $dir ---"
-            (cd "$dir" && go build ./cmd/...)
+            (cd "$dir" && go build -o /dev/null ./cmd/...)
           done
 
       - name: Vet all examples
