@@ -1,41 +1,33 @@
 package transform
 
 import (
-	"io"
+	"slices"
 	"testing"
 )
 
-func TestBuildModuleStagesOrder(t *testing.T) {
-	tests := []struct {
-		idx  int
-		name string
-	}{
-		{0, "module-rewrite"},
-		{1, "struct-ops"},
-		{2, "prog-arrays"},
-		{3, "initializers"},
-		{4, "extract-programs"},
-		{5, "unsupported"},
-		{6, "panics"},
-		{7, "force-inline"},
-		{8, "replace-alloc"},
-		{9, "rewrite-helpers"},
-		{10, "core"},
-		{11, "address-arithmetic"},
-		{12, "sections"},
-		{13, "map-btf"},
-		{14, "closed-world"},
-		{15, "finalize"},
+func TestPreOptStages(t *testing.T) {
+	want := []string{
+		"module-rewrite", "struct-ops", "prog-arrays", "initializers", "extract-programs", "unsupported", "panics",
+		"force-inline", "replace-alloc", "rewrite-helpers", "core", "address-arithmetic", "sections", "map-btf",
+		"closed-world", "finalize",
 	}
+	if got := stageNames(preOptStages(Options{})); !slices.Equal(got, want) {
+		t.Errorf("preOptStages = %q, want %q", got, want)
+	}
+}
 
-	stages := buildModuleStages(Options{Stdout: io.Discard})
+func TestPostOptStages(t *testing.T) {
+	want := []string{"map-arguments", "relax-atomics", "unreachable", "source-paths"}
+	if got := stageNames(postOptStages(Options{})); !slices.Equal(got, want) {
+		t.Errorf("postOptStages = %q, want %q", got, want)
+	}
+}
 
-	if len(stages) != len(tests) {
-		t.Fatalf("expected %d stages, got %d", len(tests), len(stages))
+// stageNames returns the names of stages, in order.
+func stageNames(stages []moduleStage) []string {
+	names := make([]string, len(stages))
+	for i, s := range stages {
+		names[i] = s.name
 	}
-	for _, tt := range tests {
-		if stages[tt.idx].name != tt.name {
-			t.Errorf("stage %d: expected %q, got %q", tt.idx, tt.name, stages[tt.idx].name)
-		}
-	}
+	return names
 }

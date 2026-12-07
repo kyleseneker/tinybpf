@@ -31,7 +31,9 @@ graph TD
 | Finalize + BTF | `04-codegen.o` | `05-final.o` (with optional `.BTF` and kfunc augmentation, without DWARF) | No | `finalize` / `btf` |
 | ELF validate | `05-final.o` | output ELF, renamed into place | No | `elf-validate` |
 
-After opt, tinybpf's post-opt passes rewrite `03-optimized.ll` in place: they
+After opt, the transform's post-opt stages (`transform.RunPostOpt`: map-arguments,
+relax-atomics, unreachable, source-paths) rewrite `03-optimized.ll` in place,
+with `--dump-ir` snapshots numbered after the pre-opt stages': they
 fail the build at each helper that takes a map, such as `bpf_map_lookup_elem`,
 given a local variable, such as a copy of a map, or a variable outside `.maps`,
 which the verifier rejects, now that opt has inlined a map's methods so the

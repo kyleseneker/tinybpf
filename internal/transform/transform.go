@@ -21,57 +21,65 @@ type Options struct {
 	DumpDir  string
 }
 
-// Run reads a .ll file, applies all transformations, and writes the result.
+// Run transforms the IR in inputLL, the module TinyGo's IR was linked into, for opt, and writes it to outputLL.
 func Run(ctx context.Context, inputLL, outputLL string, opts Options) error {
-	data, err := os.ReadFile(inputLL)
+	return runFile(ctx, inputLL, outputLL, preOptStages(opts), 0, opts)
+}
+
+// RunPostOpt transforms the IR in inputLL, opt's output, for llc, and writes it to outputLL. Its --dump-ir snapshots
+// are numbered after Run's.
+func RunPostOpt(ctx context.Context, inputLL, outputLL string, opts Options) error {
+	return runFile(ctx, inputLL, outputLL, postOptStages(opts), len(preOptStages(opts)), opts)
+}
+
+// runFile runs stages on the IR in inputLL and writes the result to outputLL, numbering their snapshots after the
+// dumped snapshots an earlier run wrote.
+func runFile(ctx context.Context, inputLL, outputLL string, stages []moduleStage, dumped int, opts Options) error {
+	data, err := os.ReadFile(filepath.Clean(inputLL))
 	if err != nil {
 		return fmt.Errorf("read input: %w", err)
 	}
-	module, err := ir.Parse(string(data))
+	m, err := ir.Parse(string(data))
 	if err != nil {
 		return fmt.Errorf("parse IR: %w", err)
 	}
-	if err := transformModule(ctx, module, opts); err != nil {
+	if err := runStages(ctx, m, stages, dumped, opts); err != nil {
 		return err
 	}
-	return os.WriteFile(filepath.Clean(outputLL), []byte(ir.Serialize(module)), 0o600) //nolint:gosec // outputLL is a CLI-supplied build artifact path
+	return os.WriteFile(filepath.Clean(outputLL), []byte(ir.Serialize(m)), 0o600) //nolint:gosec // outputLL is a CLI-supplied build artifact path
 }
 
-// transformModule applies the full IR transformation pipeline to a parsed module.
-func transformModule(ctx context.Context, m *ir.Module, opts Options) error {
-	if opts.Stdout == nil {
-		opts.Stdout = io.Discard
-	}
-
-	dumpSeq := 0
-	dump := func(stage string) {
-		if opts.DumpDir == "" {
-			return
-		}
-		dumpSeq++
-		name := fmt.Sprintf("%02d-%s.ll", dumpSeq, stage)
-		path := filepath.Join(opts.DumpDir, name)
-		data := ir.Serialize(m)
-		if err := os.WriteFile(filepath.Clean(path), []byte(data), 0o600); err != nil { //nolint:gosec // path is under the configured dump-IR dir
-			if opts.Verbose {
-				fmt.Fprintf(opts.Stdout, "[dump-ir] failed to write %s: %v\n", path, err)
-			}
-			return
-		}
-		if opts.Verbose {
-			fmt.Fprintf(opts.Stdout, "[dump-ir] %s (%d lines)\n", name, len(strings.Split(data, "\n")))
-		}
-	}
-
-	stages := buildModuleStages(opts)
-	for _, s := range stages {
+// runStages runs stages on m in order, stopping at the first error or when ctx is done, and writes a snapshot of m
+// after each to opts.DumpDir when it is set, numbered after the dumped snapshots an earlier run wrote.
+func runStages(ctx context.Context, m *ir.Module, stages []moduleStage, dumped int, opts Options) error {
+	for i, s := range stages {
 		if err := s.fn(m); err != nil {
 			return err
 		}
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		dump(s.name)
+		if opts.DumpDir != "" {
+			dumpModule(m, filepath.Join(opts.DumpDir, fmt.Sprintf("%02d-%s.ll", dumped+i+1, s.name)), opts)
+		}
 	}
 	return nil
+}
+
+// dumpModule writes m to path, a --dump-ir snapshot, logging the write, or its failure, in verbose mode.
+func dumpModule(m *ir.Module, path string, opts Options) {
+	data := ir.Serialize(m)
+	if err := os.WriteFile(filepath.Clean(path), []byte(data), 0o600); err != nil { //nolint:gosec // path is under the configured dump-IR dir
+		fmt.Fprintf(opts.log(), "[dump-ir] failed to write %s: %v\n", path, err)
+		return
+	}
+	fmt.Fprintf(opts.log(), "[dump-ir] %s (%d lines)\n", filepath.Base(path), len(strings.Split(data, "\n")))
+}
+
+// log returns the writer for progress messages: Stdout in verbose mode, and otherwise none.
+func (o Options) log() io.Writer {
+	if o.Verbose && o.Stdout != nil {
+		return o.Stdout
+	}
+	return io.Discard
 }

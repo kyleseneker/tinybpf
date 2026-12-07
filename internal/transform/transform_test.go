@@ -69,7 +69,7 @@ func TestRun(t *testing.T) {
 // myFuncSections places the program my_func that most test inputs define.
 var myFuncSections = map[string]string{"my_func": "kprobe/sys_open"}
 
-func TestTransformLines(t *testing.T) {
+func TestRunStages(t *testing.T) {
 	tests := []struct {
 		name     string
 		input    string
@@ -620,59 +620,118 @@ entry:
 	}
 }
 
-func TestDump(t *testing.T) {
-	src := "target triple = \"x86_64-unknown-linux-gnu\"\ndefine i32 @my_func(ptr %ctx) {\nentry:\n  ret i32 0\n}\n"
+func TestRunPostOpt(t *testing.T) {
+	tests := []struct {
+		name     string
+		ir       string
+		dump     bool
+		want     string
+		wantErr  string
+		wantDump string // the first snapshot when dump is set
+	}{
+		{
+			name: "unreachable terminator",
+			ir:   "define i32 @prog() section \"xdp\" {\nentry:\n  unreachable\n}\n",
+			want: "ret i32 0",
+		},
+		{
+			name:     "snapshots numbered after the pre-opt stages'",
+			ir:       "define i32 @prog() section \"xdp\" {\nentry:\n  ret i32 0\n}\n",
+			dump:     true,
+			want:     "ret i32 0",
+			wantDump: "17-map-arguments.ll",
+		},
+		{
+			name: "helper given a variable",
+			ir: mapArgumentsGlobals + "define i32 @prog(ptr %key) section \"xdp\" {\nentry:\n" +
+				"  %0 = call ptr inttoptr (i64 1 to ptr)(ptr @total, ptr %key)\n  unreachable\n}\n",
+			wantErr: "bpf_map_lookup_elem is given variable total, not a map",
+		},
+		{
+			name: "source file named by its directory's absolute path",
+			ir: "define i32 @prog() section \"xdp\" !dbg !2 {\nentry:\n  ret i32 0\n}\n\n" +
+				"!0 = distinct !DICompileUnit(language: DW_LANG_C99, file: !1, emissionKind: FullDebug)\n" +
+				"!1 = !DIFile(filename: \"prog.go\", directory: \"/nonexistent/src/example.com/m/bpf\")\n" +
+				"!2 = distinct !DISubprogram(name: \"main.prog\", scope: !1, file: !1, unit: !0, spFlags: DISPFlagDefinition)\n",
+			want: `!DIFile(filename: "prog.go", directory: "example.com/m/bpf")`,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			path := filepath.Join(dir, "optimized.ll")
+			if err := os.WriteFile(path, []byte(tt.ir), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			var opts Options
+			if tt.dump {
+				opts.DumpDir = filepath.Join(dir, "dump-ir")
+				if err := os.Mkdir(opts.DumpDir, 0o700); err != nil {
+					t.Fatal(err)
+				}
+			}
+			err := RunPostOpt(context.Background(), path, path, opts)
+			if tt.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+					t.Fatalf("RunPostOpt() = %v, want %q", err, tt.wantErr)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			out, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(string(out), tt.want) {
+				t.Errorf("RunPostOpt() output lacks %q:\n%s", tt.want, out)
+			}
+			if tt.dump {
+				snapshots, err := os.ReadDir(opts.DumpDir)
+				if err != nil || len(snapshots) != len(postOptStages(opts)) || snapshots[0].Name() != tt.wantDump {
+					t.Errorf("snapshots = %v, %v, want %d starting with %s", snapshots, err, len(postOptStages(opts)), tt.wantDump)
+				}
+			}
+		})
+	}
+}
 
-	t.Run("no-op when dir empty", func(t *testing.T) {
-		// Running with no DumpDir should not error and produce no files.
-		lines := strings.Split(src, "\n")
-		if _, err := transformLines(context.Background(), lines, Options{Sections: myFuncSections}); err != nil {
-			t.Fatal(err)
-		}
-	})
+func TestDumpModule(t *testing.T) {
+	m, err := ir.Parse("define i32 @f() {\nentry:\n  ret i32 0\n}\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tests := []struct {
+		name    string
+		path    func(t *testing.T) string
+		verbose bool
+		wantLog string
+	}{
+		{name: "snapshot", path: snapshotPath, verbose: true, wantLog: "[dump-ir] 01-x.ll (5 lines)\n"},
+		{name: "snapshot without verbose", path: snapshotPath},
+		{name: "directory that does not exist", path: func(*testing.T) string { return testutil.BadPath("01-x.ll") },
+			verbose: true, wantLog: "[dump-ir] failed to write"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var log bytes.Buffer
+			path := tt.path(t)
+			dumpModule(m, path, Options{Verbose: tt.verbose, Stdout: &log})
+			if !strings.HasPrefix(log.String(), tt.wantLog) || tt.wantLog == "" && log.Len() > 0 {
+				t.Errorf("log = %q, want it to start with %q", log.String(), tt.wantLog)
+			}
+			if data, err := os.ReadFile(path); err == nil && string(data) != ir.Serialize(m) {
+				t.Errorf("snapshot = %q, want the module", data)
+			}
+		})
+	}
+}
 
-	t.Run("writes files", func(t *testing.T) {
-		dir := t.TempDir()
-		var buf bytes.Buffer
-		lines := strings.Split(src, "\n")
-		if _, err := transformLines(context.Background(), lines, Options{
-			DumpDir:  dir,
-			Verbose:  true,
-			Sections: myFuncSections,
-			Stdout:   &buf,
-		}); err != nil {
-			t.Fatal(err)
-		}
-		entries, err := os.ReadDir(dir)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if len(entries) == 0 {
-			t.Fatal("expected dump files, got none")
-		}
-		if !strings.Contains(entries[0].Name(), ".ll") {
-			t.Errorf("unexpected filename: %s", entries[0].Name())
-		}
-		if !strings.Contains(buf.String(), "[dump-ir]") {
-			t.Error("expected verbose output")
-		}
-	})
-
-	t.Run("bad dir logs error in verbose", func(t *testing.T) {
-		var buf bytes.Buffer
-		lines := strings.Split(src, "\n")
-		if _, err := transformLines(context.Background(), lines, Options{
-			DumpDir:  "/nonexistent/path/that/does/not/exist",
-			Verbose:  true,
-			Sections: myFuncSections,
-			Stdout:   &buf,
-		}); err != nil {
-			t.Fatal(err)
-		}
-		if !strings.Contains(buf.String(), "failed to write") {
-			t.Error("expected error log in verbose mode")
-		}
-	})
+// snapshotPath returns the path of a snapshot in a new directory.
+func snapshotPath(t *testing.T) string {
+	t.Helper()
+	return filepath.Join(t.TempDir(), "01-x.ll")
 }
 
 // transformLines runs the transform on lines of IR text, as Run does on a file.
@@ -681,7 +740,7 @@ func transformLines(ctx context.Context, lines []string, opts Options) ([]string
 	if err != nil {
 		return nil, fmt.Errorf("parse IR: %w", err)
 	}
-	if err := transformModule(ctx, module, opts); err != nil {
+	if err := runStages(ctx, module, preOptStages(opts), 0, opts); err != nil {
 		return nil, err
 	}
 	return strings.Split(ir.Serialize(module), "\n"), nil

@@ -15,23 +15,20 @@ import (
 
 // extractProgramsModule keeps the BPF programs and the user functions they reference, and removes the rest. The
 // programs are programNames, or the exported functions if it is empty, and the tail-call targets of bpf.ProgArrays.
-func extractProgramsModule(m *ir.Module, programNames, tailCallTargets []string, verbose bool, w io.Writer) error {
+func extractProgramsModule(m *ir.Module, programNames, tailCallTargets []string, w io.Writer) error {
 	programSet, err := buildProgramSet(m, programNames, tailCallTargets)
 	if err != nil {
 		return err
 	}
 	subprograms := collectSubprograms(m, programSet)
-	logProgramSelection(w, programNames, programSet, subprograms, verbose)
+	logProgramSelection(w, programNames, programSet, subprograms)
 	applyProgramSelection(m, programSet, subprograms)
 	markRuntimeGlobalsRemoved(m)
 	return nil
 }
 
-// logProgramSelection reports, in verbose mode, the kept programs and subprograms, and the programs it detected.
-func logProgramSelection(w io.Writer, programNames []string, programSet, subprograms map[string]bool, verbose bool) {
-	if !verbose {
-		return
-	}
+// logProgramSelection reports to w, the progress log, the kept programs and subprograms, and the programs it detected.
+func logProgramSelection(w io.Writer, programNames []string, programSet, subprograms map[string]bool) {
 	programs := slices.Sorted(maps.Keys(programSet))
 	if len(programNames) == 0 && len(programSet) > 1 {
 		fmt.Fprintf(w, "[transform] auto-detected %d programs: %v (use --program to select explicitly)\n",

@@ -30,7 +30,7 @@ func sourcePathsModule(m *ir.Module) {
 			file = filepath.Join(dir, name)
 		}
 		if embed[mn.ID] && mn.Fields["source"] == "" {
-			if data, err := os.ReadFile(filepath.Clean(file)); err == nil {
+			if data, err := os.ReadFile(filepath.Clean(file)); err == nil { //nolint:gosec // the build's own source file, which its line information names
 				mn.SetString("source", escapeLLVMString(string(data)))
 			}
 		}
@@ -136,7 +136,7 @@ func relSlash(base, dir string) string {
 // goModPath returns the module path the go.mod file at file declares, or "" if there is no such file or it declares
 // none.
 func goModPath(file string) string {
-	data, err := os.ReadFile(filepath.Clean(file))
+	data, err := os.ReadFile(filepath.Clean(file)) //nolint:gosec // the go.mod beside one of the build's source files
 	if err != nil {
 		return ""
 	}

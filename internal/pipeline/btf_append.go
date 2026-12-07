@@ -13,6 +13,9 @@ import (
 	"github.com/kyleseneker/tinybpf/diag"
 )
 
+// bugHint is the hint for an error that tinybpf, not the program, causes.
+const bugHint = "this is a tinybpf bug; please report it with the Go source"
+
 // btfMagic is the first field of a BTF header.
 const btfMagic = 0xeB9F
 
