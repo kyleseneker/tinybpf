@@ -113,7 +113,7 @@ func TestLowerProgArray(t *testing.T) {
 		params      string
 		wantType    string
 		wantInit    string
-		wantRenames []mapRename
+		wantRenames []symbolRename
 		wantErr     string
 	}{
 		{
@@ -123,7 +123,7 @@ func TestLowerProgArray(t *testing.T) {
 			params:      "ptr %context",
 			wantType:    "[2 x ptr]",
 			wantInit:    "[ptr null, ptr @parse]",
-			wantRenames: []mapRename{{oldRef: "@main.parse", newRef: "@parse"}},
+			wantRenames: []symbolRename{{oldRef: "@main.parse", newRef: "@parse"}},
 		},
 		{
 			name:     "only empty indexes",

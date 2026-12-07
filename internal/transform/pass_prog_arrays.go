@@ -25,7 +25,7 @@ func progArraysModule(m *ir.Module) ([]string, error) {
 		funcs[fn.Name] = fn
 	}
 	metaByID := metadataByID(m)
-	var renames []mapRename
+	var renames []symbolRename
 	var programs []string
 	var errs []error
 	for _, g := range m.Globals {
@@ -52,7 +52,7 @@ func progArraysModule(m *ir.Module) ([]string, error) {
 // one. globals and funcs hold the module's globals and functions by name. It returns the renames of the functions'
 // symbols, which drop the main. prefix.
 func lowerProgArray(g *ir.Global, globals map[string]*ir.Global, funcs map[string]*ir.Function,
-	metaByID map[int]*ir.MetadataNode) ([]mapRename, error) {
+	metaByID map[int]*ir.MetadataNode) ([]symbolRename, error) {
 	backing, n, err := sliceBacking(g, progArraysField, globals)
 	if err != nil || backing == nil {
 		return nil, err
@@ -66,7 +66,7 @@ func lowerProgArray(g *ir.Global, globals map[string]*ir.Global, funcs map[strin
 		return nil, fmt.Errorf("its Programs hold %d pointers, not the %d of %d functions", len(words), 2*n, n)
 	}
 	elems := make([]string, n)
-	var renames []mapRename
+	var renames []symbolRename
 	for i := range n {
 		ref := words[2*i+1]
 		if ref == "null" {
@@ -81,7 +81,7 @@ func lowerProgArray(g *ir.Global, globals map[string]*ir.Global, funcs map[strin
 		if err != nil {
 			return nil, fmt.Errorf("its Programs[%d]: %w", i, err)
 		}
-		renames = append(renames, mapRename{oldRef: ref, newRef: "@" + name})
+		renames = append(renames, symbolRename{oldRef: ref, newRef: "@" + name})
 		elems[i] = "ptr @" + name
 	}
 	backing.Type = fmt.Sprintf("[%d x ptr]", n)

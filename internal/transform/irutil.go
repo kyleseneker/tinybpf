@@ -129,64 +129,6 @@ func findSSADef(blocks []*ir.BasicBlock, ssaName string) *ir.Instruction {
 	return nil
 }
 
-// renameInFunction replaces all occurrences of old with new in a function's
-// define line and all instructions, handling both AST-modified and raw instructions.
-func renameInFunction(fn *ir.Function, old, new string) {
-	fn.Raw = replaceSymbol(fn.Raw, old, new)
-	for _, block := range fn.Blocks {
-		for _, inst := range block.Instructions {
-			renameInInstruction(inst, old, new)
-		}
-	}
-}
-
-// renameInInstruction replaces all occurrences of old with new in an instruction, in its Raw text and its parsed
-// fields alike, so a pass that reads the fields after a rename sees the new name whether or not the instruction was
-// modified.
-func renameInInstruction(inst *ir.Instruction, old, new string) {
-	if !strings.Contains(inst.Raw, old) && !inst.Modified {
-		return
-	}
-	inst.Raw = replaceSymbol(inst.Raw, old, new)
-	switch inst.Kind {
-	case ir.InstCall:
-		if inst.Call != nil {
-			inst.Call.Callee = replaceSymbol(inst.Call.Callee, old, new)
-			inst.Call.Args = replaceSymbol(inst.Call.Args, old, new)
-		}
-	case ir.InstGEP:
-		if inst.GEP != nil {
-			inst.GEP.Base = replaceSymbol(inst.GEP.Base, old, new)
-			for j, idx := range inst.GEP.Indices {
-				inst.GEP.Indices[j] = replaceSymbol(idx, old, new)
-			}
-		}
-	}
-}
-
-// replaceSymbol replaces each whole-symbol occurrence of old (e.g. "@main.x") in s, leaving longer symbols such as "@main.xy" alone.
-func replaceSymbol(s, old, new string) string {
-	var b strings.Builder
-	for {
-		i := strings.Index(s, old)
-		if i < 0 {
-			if b.Len() == 0 {
-				return s
-			}
-			b.WriteString(s)
-			return b.String()
-		}
-		end := i + len(old)
-		b.WriteString(s[:i])
-		if end < len(s) && (isIdentCharByte(s[end]) || s[end] == '$' || s[end] == '-') {
-			b.WriteString(old)
-		} else {
-			b.WriteString(new)
-		}
-		s = s[end:]
-	}
-}
-
 // findFirstFuncEntry returns the index of the first non-removed declare or function entry, or -1.
 func findFirstFuncEntry(m *ir.Module) int {
 	for i, e := range m.Entries {

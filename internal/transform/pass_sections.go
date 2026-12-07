@@ -59,7 +59,7 @@ func placeMapsModule(m *ir.Module) []error {
 // exportUserGlobalsModule gives main-package variables external linkage and unprefixed names so loaders can set them.
 func exportUserGlobalsModule(m *ir.Module) error {
 	metaByID := metadataByID(m)
-	var renames []mapRename
+	var renames []symbolRename
 	for _, g := range m.Globals {
 		if !isUserVariable(g) {
 			continue
@@ -67,7 +67,7 @@ func exportUserGlobalsModule(m *ir.Module) error {
 		name := strings.TrimPrefix(g.Name, "main.")
 		g.Linkage = strings.Replace(g.Linkage, "internal ", "", 1)
 		g.Modified = true
-		renames = append(renames, mapRename{oldRef: "@" + g.Name, newRef: "@" + name})
+		renames = append(renames, symbolRename{oldRef: "@" + g.Name, newRef: "@" + name})
 		gv, err := globalVarDI(g, metaByID)
 		if err != nil {
 			return fmt.Errorf("global %s: %w", g.Name, err)

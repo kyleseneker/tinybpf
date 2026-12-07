@@ -208,7 +208,7 @@ func kernelKfuncName(goName string) string {
 // convention: a Go function `bpfKfuncBpfTaskFromPid` maps to the kernel kfunc
 // `bpf_task_from_pid`.
 func stripKfuncPrefixModule(m *ir.Module) {
-	var renames []mapRename
+	var renames []symbolRename
 	for i := range m.Entries {
 		e := &m.Entries[i]
 		if e.Removed || e.Kind != ir.TopDeclare || e.Declare == nil {
@@ -219,7 +219,7 @@ func stripKfuncPrefixModule(m *ir.Module) {
 		}
 		oldName := e.Declare.Name
 		newName := kernelKfuncName(oldName)
-		renames = append(renames, mapRename{
+		renames = append(renames, symbolRename{
 			oldRef: "@" + oldName,
 			newRef: "@" + newName,
 		})
@@ -235,7 +235,7 @@ func stripKfuncPrefixModule(m *ir.Module) {
 }
 
 // applyKfuncRenames strips the trailing TinyGo context pointer from kfunc call arguments.
-func applyKfuncRenames(m *ir.Module, renames []mapRename) {
+func applyKfuncRenames(m *ir.Module, renames []symbolRename) {
 	for _, fn := range m.Functions {
 		if fn.Removed {
 			continue

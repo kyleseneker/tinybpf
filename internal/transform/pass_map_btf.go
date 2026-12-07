@@ -74,16 +74,11 @@ func stripMapPrefixModule(m *ir.Module) error {
 		"a map is named for its Go name in the object, as C names a map for its variable: rename one of them")
 }
 
-type mapRename struct {
-	oldRef string
-	newRef string
-}
-
 // collectMapRenames returns a rename to its Go name for each map global with a package prefix, and an error for each
 // whose Go name another map or a global, function, or declaration has.
-func collectMapRenames(m *ir.Module) ([]mapRename, []error) {
+func collectMapRenames(m *ir.Module) ([]symbolRename, []error) {
 	taken := symbolNames(m) // and each renamed map's new name, mapped to its old one
-	var renames []mapRename
+	var renames []symbolRename
 	var errs []error
 	for _, e := range m.Entries {
 		if e.Removed || e.Kind != ir.TopGlobal || e.Global == nil || e.Global.Section != ".maps" {
@@ -99,65 +94,9 @@ func collectMapRenames(m *ir.Module) ([]mapRename, []error) {
 			continue
 		}
 		taken[short] = name
-		renames = append(renames, mapRename{oldRef: "@" + ir.QuoteIdent(name), newRef: "@" + ir.QuoteIdent(short)})
+		renames = append(renames, symbolRename{oldRef: "@" + ir.QuoteIdent(name), newRef: "@" + ir.QuoteIdent(short)})
 	}
 	return renames, errs
-}
-
-// symbolNames returns the names of m's globals, functions, and declarations, each mapped to itself.
-func symbolNames(m *ir.Module) map[string]string {
-	names := make(map[string]string)
-	for _, e := range m.Entries {
-		switch {
-		case e.Removed:
-		case e.Kind == ir.TopGlobal && e.Global != nil:
-			names[e.Global.Name] = e.Global.Name
-		case e.Kind == ir.TopFunction && e.Function != nil && !e.Function.Removed:
-			names[e.Function.Name] = e.Function.Name
-		case e.Kind == ir.TopDeclare && e.Declare != nil && !e.Declare.Removed:
-			names[e.Declare.Name] = e.Declare.Name
-		}
-	}
-	return names
-}
-
-// goName returns the Go name of sym, the symbol of a package-level variable or function: count for main.count and for
-// example.com/pkg.count.
-func goName(sym string) string {
-	sym = sym[strings.LastIndexByte(sym, '/')+1:]
-	return sym[strings.IndexByte(sym, '.')+1:]
-}
-
-// applyRenames replaces all occurrences of old references with new ones across all entries.
-func applyRenames(m *ir.Module, renames []mapRename) {
-	for i := range m.Entries {
-		e := &m.Entries[i]
-		if e.Removed {
-			continue
-		}
-		for _, r := range renames {
-			e.Raw = replaceSymbol(e.Raw, r.oldRef, r.newRef)
-			if e.Kind == ir.TopGlobal && e.Global != nil {
-				// A modified global is written from its fields, so its initializer's references are renamed too.
-				e.Global.Initializer = replaceSymbol(e.Global.Initializer, r.oldRef, r.newRef)
-				if e.Global.Name == symbolName(r.oldRef) {
-					e.Global.Name = symbolName(r.newRef)
-				}
-			}
-		}
-		if e.Kind == ir.TopFunction && e.Function != nil {
-			applyRenamesToFunction(e.Function, renames)
-		}
-	}
-}
-
-// applyRenamesToFunction replaces old references with new ones in a function's instructions.
-func applyRenamesToFunction(fn *ir.Function, renames []mapRename) {
-	ir.EnsureBlocks(fn)
-	fn.Modified = true
-	for _, r := range renames {
-		renameInFunction(fn, r.oldRef, r.newRef)
-	}
 }
 
 // rewriteMapForBTFModule converts map definitions, bpfMapDef and MapDef globals and Map globals, to pointer-based BTF

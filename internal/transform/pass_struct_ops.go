@@ -62,7 +62,7 @@ func structOpsModule(m *ir.Module) error {
 			block.Instructions = kept
 		}
 	}
-	var renames []mapRename
+	var renames []symbolRename
 	for _, g := range opsVars {
 		r, err := lowerStructOpsFuncs(m, g, metaByID)
 		if err != nil {
@@ -84,7 +84,7 @@ var reContextRef = regexp.MustCompile(`%context\b`)
 // lowerStructOpsFuncs gives each function member of struct_ops variable g one pointer, to the function, as a C
 // struct_ops variable has, in place of TinyGo's closure context and function, and makes each function a struct_ops
 // program. It returns the renames of the functions' symbols, which drop the main. prefix.
-func lowerStructOpsFuncs(m *ir.Module, g *ir.Global, metaByID map[int]*ir.MetadataNode) ([]mapRename, error) {
+func lowerStructOpsFuncs(m *ir.Module, g *ir.Global, metaByID map[int]*ir.MetadataNode) ([]symbolRename, error) {
 	gv, err := globalVarDI(g, metaByID)
 	if err != nil || gv == nil {
 		return nil, err
@@ -109,7 +109,7 @@ func lowerStructOpsFuncs(m *ir.Module, g *ir.Global, metaByID map[int]*ir.Metada
 	}
 	next := findMaxMetaIDFromModule(m) + 1
 	types := make([]string, len(elems))
-	var renames []mapRename
+	var renames []symbolRename
 	for i, elem := range elems {
 		typ, val := splitTypedValue(elem)
 		types[i] = typ
@@ -149,9 +149,9 @@ func structMembers(comp *ir.MetadataNode, metaByID map[int]*ir.MetadataNode) []*
 func lowerFuncMember(
 	m *ir.Module, member *ir.MetadataNode, val string,
 	funcs map[string]*ir.Function, metaByID map[int]*ir.MetadataNode, next *int,
-) (string, *mapRename, error) {
+) (string, *symbolRename, error) {
 	elem, subroutine := "ptr null", ""
-	var rename *mapRename
+	var rename *symbolRename
 	if mat := reFuncValue.FindStringSubmatch(val); mat != nil {
 		fn := funcs[mat[1]]
 		if fn == nil {
@@ -161,7 +161,7 @@ func lowerFuncMember(
 		if err != nil {
 			return "", nil, err
 		}
-		rename = &mapRename{oldRef: mat[1], newRef: "@" + name}
+		rename = &symbolRename{oldRef: mat[1], newRef: "@" + name}
 		elem = "ptr @" + name
 		subroutine = subprogramType(fn, metaByID)
 	} else if val != "zeroinitializer" {
