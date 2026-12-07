@@ -156,8 +156,7 @@ func (rc *runContext) linkInputs() error {
 	})
 }
 
-// transformAndOptimize runs the IR transform pass, strips host paths, and
-// invokes the opt stage.
+// transformAndOptimize runs the transform, then opt and the transform's post-opt stages.
 func (rc *runContext) transformAndOptimize() error {
 	if err := rc.runTransformStage(); err != nil {
 		return err
@@ -184,8 +183,7 @@ func (rc *runContext) runTransformStage() error {
 	})
 }
 
-// transform applies the IR transform passes to the linked module, writing their snapshots to dumpDir when it is set,
-// and removes the work directory's path from the result.
+// transform applies the IR transform passes to the linked module, writing their snapshots to dumpDir when it is set.
 func (rc *runContext) transform(dumpDir string) error {
 	transformOpts := transform.Options{
 		Programs: rc.cfg.Programs,
@@ -200,10 +198,6 @@ func (rc *runContext) transform(dumpDir string) error {
 		}
 		return diag.Wrap(diag.StageTransform, err,
 			"check that the input IR was produced by TinyGo with -gc=none -scheduler=none -panic=trap -opt=0")
-	}
-
-	if err := stripHostPaths(rc.artifacts.TransformedLL, rc.workDir); err != nil {
-		return diag.Wrap(diag.StageOpt, fmt.Errorf("removing the work directory's path from the IR: %w", err), "")
 	}
 	return nil
 }
@@ -511,18 +505,6 @@ func makeWorkDir(baseDir string, keepTemp bool) (string, func(), error) {
 		return dir, nil, nil
 	}
 	return dir, func() { _ = os.RemoveAll(dir) }, nil
-}
-
-// stripHostPaths rewrites references to tempDir, an absolute path, in an LLVM IR text file to relative paths. A
-// reference is tempDir followed by a / or the end of a string, so a longer path that starts with it is left alone.
-func stripHostPaths(llPath, tempDir string) error {
-	llPath = filepath.Clean(llPath)
-	data, err := os.ReadFile(llPath)
-	if err != nil {
-		return err
-	}
-	cleaned := regexp.MustCompile(regexp.QuoteMeta(tempDir)+`([/"])`).ReplaceAll(data, []byte(".${1}"))
-	return os.WriteFile(llPath, cleaned, 0o600) //nolint:gosec // llPath is the just-read internal IR artifact
 }
 
 // buildLLCArgs constructs the argument list for llc BPF code generation.
