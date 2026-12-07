@@ -39,7 +39,7 @@ signal to move the pinned versions below forward.
 | `opt` | 22, 23 | Yes | Optimization pass pipeline |
 | `llc` | 22, 23 | Yes | BPF code generation |
 | `llvm-ar` | 22, 23 | For `.a` inputs | Expand archive inputs |
-| `llvm-objcopy` | 22, 23 | For `.o` inputs and kfunc BTF augmentation | Extract embedded bitcode; rewrite `.BTF` section |
+| `llvm-objcopy` | 22, 23 | For `.o` inputs | Extract embedded bitcode |
 | `pahole` | recent | For `--btf` without debug info | Generate `.BTF` when `llc` did not emit one |
 | `bpftool` | latest | Optional | Verifier debugging on Linux; required for the project's e2e and CI workflows, not for end users |
 

@@ -556,6 +556,14 @@ func TestPostOptScrub(t *testing.T) {
 				"  %0 = call ptr inttoptr (i64 1 to ptr)(ptr @total, ptr %key)\n  unreachable\n}\n",
 			wantErr: "bpf_map_lookup_elem is given variable total, not a map",
 		},
+		{
+			name: "source file named by its directory's absolute path",
+			ir: "define i32 @prog() section \"xdp\" !dbg !2 {\nentry:\n  ret i32 0\n}\n\n" +
+				"!0 = distinct !DICompileUnit(language: DW_LANG_C99, file: !1, emissionKind: FullDebug)\n" +
+				"!1 = !DIFile(filename: \"prog.go\", directory: \"/nonexistent/src/example.com/m/bpf\")\n" +
+				"!2 = distinct !DISubprogram(name: \"main.prog\", scope: !1, file: !1, unit: !0, spFlags: DISPFlagDefinition)\n",
+			want: `!DIFile(filename: "prog.go", directory: "example.com/m/bpf")`,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

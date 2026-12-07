@@ -28,6 +28,7 @@ All notable changes to tinybpf are documented in this file. Format follows [Keep
 - The default optimization profile unrolls bounded loops as clang -O2 does; `aggressive` is `default<O3>`
 - BTF names a type as package main's source does, as C names a struct: `stat` for `main.stat`
 - Relative paths in `tinybpf.json` are relative to its directory, not the working directory
+- Objects have no DWARF, which loaders ignore, and kfunc builds no longer need `llvm-objcopy`
 
 ### Fixed
 - CO-RE reads through `___` flavors of one layout are relocated against their own flavor
@@ -55,6 +56,7 @@ All notable changes to tinybpf are documented in this file. Format follows [Keep
 - `make setup` couldn't install TinyGo on macOS, or LLVM on Linux releases but Ubuntu 24.04, and never installed pahole
 - `make setup` added a `PATH` to `/etc/environment` that broke login sessions' `PATH`
 - `init` took names its project couldn't build with, and `generate` names its loader couldn't compile with
+- Objects held the building machine's paths, so the same source built elsewhere differed
 
 ## [0.10.0] - 2026-12-03
 

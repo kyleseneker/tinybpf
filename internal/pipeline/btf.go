@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"path/filepath"
 	"strings"
 
@@ -69,7 +68,7 @@ func (rc *runContext) injectKfuncBTF(obj string) error {
 	if err != nil || newBTF == nil {
 		return err
 	}
-	if err := replaceELFSection(rc.ctx, rc.cfg, rc.tools.Objcopy, obj, ".BTF", newBTF); err != nil {
+	if err := rewriteELFFile(obj, nil, map[string][]byte{".BTF": newBTF}); err != nil {
 		return diag.Wrap(diag.StageBTF, fmt.Errorf("writing the object's .BTF section: %w", err), "")
 	}
 	fmt.Fprintf(rc.verboseLog(), "[btf] injected %d kfunc FUNC entries from kernel BTF (%s)\n",
@@ -160,28 +159,4 @@ func readELFBTF(elfPath string) ([]byte, error) {
 		return nil, nil
 	}
 	return sec.Data()
-}
-
-// replaceELFSection rewrites the named section of the ELF at path using
-// llvm-objcopy --update-section. objcopyPath must point at llvm-objcopy; GNU
-// objcopy also supports --update-section but isn't guaranteed to be installed.
-func replaceELFSection(ctx context.Context, cfg Config, objcopyPath, elfPath, sectionName string, data []byte) error {
-	if objcopyPath == "" {
-		objcopyPath = "llvm-objcopy"
-	}
-	tmp, err := os.CreateTemp("", "tinybpf-btf-*.bin")
-	if err != nil {
-		return err
-	}
-	tmpPath := tmp.Name()
-	defer func() { _ = os.Remove(tmpPath) }()
-	if _, err := tmp.Write(data); err != nil {
-		_ = tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	_, err = llvm.Run(ctx, cfg.Timeout, objcopyPath, "--update-section", sectionName+"="+tmpPath, elfPath)
-	return err
 }

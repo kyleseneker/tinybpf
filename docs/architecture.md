@@ -28,7 +28,7 @@ graph TD
 | Transform | `01-linked.ll` | `02-transformed.ll` | Yes | `transform` |
 | Opt | `02-transformed.ll` | `03-optimized.ll` | Yes | `opt` |
 | Codegen | `03-optimized.ll` | `04-codegen.o` | Yes | `llc` |
-| Finalize + BTF | `04-codegen.o` | `05-final.o` (with optional `.BTF` and kfunc augmentation) | No | `finalize` / `btf` |
+| Finalize + BTF | `04-codegen.o` | `05-final.o` (with optional `.BTF` and kfunc augmentation, without DWARF) | No | `finalize` / `btf` |
 | ELF validate | `05-final.o` | output ELF, renamed into place | No | `elf-validate` |
 
 After opt, tinybpf's post-opt passes rewrite `03-optimized.ll` in place: they
@@ -40,11 +40,18 @@ the non-fetching atomic add that kernels before 5.12 accept; they end each
 panic path that the `panics` pass kept with a return of 0 from its program,
 failing the build if one is left in a subprogram opt did not inline; and they
 replace any other `unreachable` terminator and `@llvm.trap` call, which llc
-rejects, with a default return. The opt cache holds opt's output from before
-these passes, so they run on every build.
+rejects, with a default return. Last, they name each source file by its
+directory's import path, as `go build -trimpath` does
+(`github.com/x/y/bpf/prog.go`, `github.com/x/y@v1.2.3/...` from the module
+cache, `runtime/...`), so an object holds no path of the machine that built it,
+and embed the source of each file the line information names in its `DIFile`,
+from which llc copies each line's text into the object's BTF
+(`internal/transform/pass_source_paths.go`). The opt cache holds opt's output
+from before these passes, so they run on every build, and llc's cache key holds
+the source it reads.
 
 Finalize copies the codegen object to `05-final.o` in the work directory,
-edits its BTF in place, and validates it: cilium/ebpf's `LoadCollectionSpec`,
+edits its BTF in place, removes its DWARF, and validates it: cilium/ebpf's `LoadCollectionSpec`,
 which generated loaders load objects with, must read it, and `elfcheck` adds
 the kernel's BTF name rules and rejects variables holding addresses. Only an
 object that passes is
@@ -67,6 +74,15 @@ after the section's own, which keeps the type IDs and string offsets that
 BTF is read from `/sys/kernel/btf/vmlinux`; on hosts where it is unavailable
 (e.g. macOS), the step prints a warning and is skipped. See
 `internal/pipeline/btf.go` and `internal/pipeline/btf_append.go`.
+
+Last, finalize removes the object's DWARF sections with their relocations and
+symbols. DWARF is most of an object llc writes, and loaders ignore it: the BTF
+holds what they use of it, the types and the line information, which names
+each line's source file and holds its text, so the verifier's log and
+`llvm-objdump -S` show Go lines without the source. `pahole -J` reads the
+DWARF, so this comes after it. tinybpf rewrites the ELF itself, as it replaces
+`.BTF` for kfuncs (`internal/pipeline/elf_rewrite.go`), so neither needs
+`llvm-objcopy`.
 
 ### Cache keys
 

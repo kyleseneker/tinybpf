@@ -133,8 +133,7 @@ func TestKfuncBTFELFRoundTrip(t *testing.T) {
 	if err != nil || added != 1 {
 		t.Fatalf("appendKfuncBTF: added=%d err=%v", added, err)
 	}
-	cfg := Config{Timeout: 10 * time.Second}
-	if err := replaceELFSection(context.Background(), cfg, objcopy, obj, ".BTF", newBTF); err != nil {
+	if err := rewriteELFFile(obj, nil, map[string][]byte{".BTF": newBTF}); err != nil {
 		t.Fatalf("replace .BTF: %v", err)
 	}
 

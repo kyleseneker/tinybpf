@@ -63,6 +63,8 @@ llvm-objdump -d -S --no-show-raw-insn build/minimal.bpf.o
        8:	exit
 ```
 
+The object's BTF holds the text of each line, with its file named by import path, such as `github.com/x/y/bpf/prog.go`, so this needs neither the source nor the machine that built the object.
+
 The numbers on the left are the instruction numbers the verifier uses for the program's own instructions. For a loaded program, `bpftool prog dump xlated id <id> linum` shows the instructions the kernel runs with their Go file and line.
 
 ## Common rejections

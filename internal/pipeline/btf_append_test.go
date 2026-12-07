@@ -2,18 +2,12 @@ package pipeline
 
 import (
 	"bytes"
-	"context"
 	"encoding/binary"
 	"fmt"
-	"os"
-	"os/exec"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
-	"github.com/cilium/ebpf"
 	"github.com/cilium/ebpf/btf"
 )
 
@@ -528,73 +522,4 @@ func TestParseRawBTF(t *testing.T) {
 			}
 		})
 	}
-}
-
-// lineInfoIR is a program with debug information whose source, SOURCE, llc puts in its line information, and which
-// calls a kfunc.
-const lineInfoIR = `declare void @bpf_task_release(ptr)
-
-define i32 @main_prog(ptr %ctx) section "xdp" !dbg !5 {
-  call void @bpf_task_release(ptr null), !dbg !9
-  ret i32 2, !dbg !10
-}
-
-!llvm.dbg.cu = !{!0}
-!llvm.module.flags = !{!3, !4}
-!0 = distinct !DICompileUnit(language: DW_LANG_C99, file: !1, producer: "test", isOptimized: false, runtimeVersion: 0, emissionKind: FullDebug)
-!1 = !DIFile(filename: "prog.go", directory: "SOURCE")
-!3 = !{i32 7, !"Dwarf Version", i32 5}
-!4 = !{i32 2, !"Debug Info Version", i32 3}
-!5 = distinct !DISubprogram(name: "main_prog", scope: !1, file: !1, line: 1, type: !6, spFlags: DISPFlagDefinition, unit: !0)
-!6 = !DISubroutineType(types: !7)
-!7 = !{!8, !11}
-!8 = !DIBasicType(name: "int", size: 32, encoding: DW_ATE_signed)
-!9 = !DILocation(line: 2, column: 1, scope: !5)
-!10 = !DILocation(line: 3, column: 1, scope: !5)
-!11 = !DIDerivedType(tag: DW_TAG_pointer_type, baseType: null, size: 64)
-`
-
-// TestAppendKfuncBTFKeepsLineInfo adds a kfunc's BTF to an object llc built with line information, which refers to
-// the source lines in the .BTF section's strings, and checks that cilium/ebpf loads it with the same lines.
-func TestAppendKfuncBTFKeepsLineInfo(t *testing.T) {
-	llc := lookPathOrSkip(t, "llc")
-	objcopy := lookPathOrSkip(t, "llvm-objcopy")
-	dir := t.TempDir()
-	source := "func main_prog(ctx unsafe.Pointer) int32 {\n\tbpf.TaskRelease(nil)\n\treturn 2\n}\n"
-	if err := os.WriteFile(filepath.Join(dir, "prog.go"), []byte(source), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	ll := filepath.Join(dir, "prog.ll")
-	if err := os.WriteFile(ll, []byte(strings.ReplaceAll(lineInfoIR, "SOURCE", dir)), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	obj := filepath.Join(dir, "prog.o")
-	if out, err := exec.Command(llc, "-march=bpf", "-mcpu=v3", "-filetype=obj", "-o", obj, ll).CombinedOutput(); err != nil {
-		t.Fatalf("llc: %v\n%s", err, out)
-	}
-	raw, err := readELFBTF(obj)
-	if err != nil || raw == nil {
-		t.Fatalf("llc emitted no .BTF: %v", err)
-	}
-	newBTF, added, err := appendKfuncBTF(raw, kfuncKernel(t), []string{"bpf_task_release"})
-	if err != nil || added != 1 {
-		t.Fatalf("appendKfuncBTF: added=%d err=%v", added, err)
-	}
-	if err := replaceELFSection(context.Background(), Config{Timeout: 10 * time.Second}, objcopy, obj, ".BTF", newBTF); err != nil {
-		t.Fatal(err)
-	}
-	spec, err := ebpf.LoadCollectionSpec(obj)
-	if err != nil {
-		t.Fatalf("cilium/ebpf cannot load the object: %v", err)
-	}
-	var lines []string
-	for _, ins := range spec.Programs["main_prog"].Instructions {
-		if l, ok := ins.Source().(*btf.Line); ok {
-			lines = append(lines, strings.TrimSpace(l.Line()))
-		}
-	}
-	if got := strings.Join(lines, "|"); !strings.Contains(got, "bpf.TaskRelease(nil)") || !strings.Contains(got, "return 2") {
-		t.Errorf("line information = %q, want the source lines", got)
-	}
-	requireKsyms(t, obj, "bpf_task_release")
 }

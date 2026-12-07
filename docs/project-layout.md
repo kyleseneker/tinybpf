@@ -63,6 +63,7 @@ internal/
     progtype.go            BPF program type validation and section name mapping
     btf.go                 Kfunc BTF augmentation (resolves kfunc externs against kernel vmlinux BTF)
     btf_append.go          Appends the kfuncs' BTF to the object's, keeping the IDs and offsets .BTF.ext refers to
+    elf_rewrite.go         Removes and replaces ELF sections, renumbering the rest: DWARF stripping, kfunc .BTF
     abort_scrub.go         Post-opt passes on the optimized IR: TinyGo abort and trap paths, unused atomic adds
     pipelinetest/          The IR fixtures built into objects, for the tests of packages that read objects
 ```
@@ -106,6 +107,7 @@ internal/
     pass_func_btf.go       Function signatures in BTF: return types, and program names
     pass_kernel_structs.go Kernel structs of the bpf package, such as bpf_spin_lock, named as the verifier finds them in BTF
     pass_finalize.go       License injection, dead code removal, cleanup
+    pass_source_paths.go   Source files named by import path, as -trimpath does, with their source embedded for BTF
     pass_map_arguments.go  Helpers given something other than a map, such as a copy of one, checked after opt
     helpers.go             BPF helper name-to-ID mapping
     bpfhelpers_gen.go      Generated helper table (from kernel bpf.h)

@@ -325,8 +325,8 @@ var reSoftFloat = regexp.MustCompile(`built-in function '__(?:float\w*|fix\w*|\w
 var reMemCall = regexp.MustCompile(`built-in function 'mem(?:move|cpy|set)'`)
 
 // finalizeOutput assembles the object in the work directory, from the codegen object with BTF from pahole when --btf
-// asks for it and kfunc BTF, validates it, and only then installs it at the output path, so a failed build leaves the
-// output path as it was.
+// asks for it and kfunc BTF, and without DWARF, validates it, and only then installs it at the output path, so a
+// failed build leaves the output path as it was.
 func (rc *runContext) finalizeOutput() error {
 	final := rc.artifacts.FinalObj
 	if err := copyFile(rc.artifacts.CodegenObj, final); err != nil {
@@ -340,6 +340,10 @@ func (rc *runContext) finalizeOutput() error {
 	// kfunc BTF is needed with or without --btf; this is a no-op for objects without kfuncs.
 	if err := rc.injectKfuncBTF(final); err != nil {
 		return err
+	}
+	// pahole has read the DWARF, which loaders ignore: the BTF holds what they use of it.
+	if err := rewriteELFFile(final, isDWARF, nil); err != nil {
+		return diag.Wrap(diag.StageFinalize, fmt.Errorf("stripping DWARF from %s: %w", final, err), "")
 	}
 	if err := elfcheck.Validate(final); err != nil {
 		return err

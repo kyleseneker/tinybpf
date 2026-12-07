@@ -20,14 +20,20 @@ func finalizeModule(m *ir.Module, w io.Writer) {
 // PostOptScrub runs the post-opt passes on m: fail for a helper given something
 // other than a map, relax atomic adds whose results opt left unused, then end
 // each panic path with a return of 0 and replace any other unreachable
-// terminator with a default return. It is exported for use by package pipeline
-// after the opt stage.
+// terminator with a default return, and name source files by import path, with
+// the source of those the line information names. It is exported for use by
+// package pipeline after the opt stage, whose cache holds its output from
+// before them, so the source llc reads is the build's, not a cached build's.
 func PostOptScrub(m *ir.Module, w io.Writer) error {
 	if err := mapArgumentsModule(m); err != nil {
 		return err
 	}
 	relaxUnusedAtomicAddsModule(m)
-	return rewriteUnreachableModule(m, w)
+	if err := rewriteUnreachableModule(m, w); err != nil {
+		return err
+	}
+	sourcePathsModule(m)
+	return nil
 }
 
 // rewriteUnreachableModule ends each panic path, a call to panicCallee, with a

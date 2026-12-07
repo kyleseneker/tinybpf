@@ -147,7 +147,7 @@ func FindTools(o ToolOverrides) []FoundTool {
 		{o.Opt, "opt", "--opt", true, ""},
 		{o.LLC, "llc", "--llc", true, ""},
 		{o.LLVMAr, "llvm-ar", "--llvm-ar", false, "needed for .a inputs"},
-		{o.Objcopy, "llvm-objcopy", "--llvm-objcopy", false, "needed for .o inputs and kfunc calls"},
+		{o.Objcopy, "llvm-objcopy", "--llvm-objcopy", false, "needed for .o inputs"},
 		{o.Pahole, "pahole", "--pahole", false, "needed for --btf"},
 	}
 	found := make([]FoundTool, len(specs))
