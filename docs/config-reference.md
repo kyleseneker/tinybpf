@@ -38,6 +38,8 @@ tinybpf build --config path/to/tinybpf.json ./bpf
 
 All fields are optional.
 
+Relative paths are relative to the directory of `tinybpf.json`, not the working directory, so a build run from anywhere in the project writes the same file: `build.output`, `toolchain.llvm_dir`, and each tool path that has a `/`. A tool given by name alone, such as `"llc": "llc-22"`, is looked up on `PATH`.
+
 ## Build fields
 
 | Field | JSON key | Type | Default | Description |
@@ -120,14 +122,14 @@ function(sroa, early-cse<memssa>, instcombine<no-verify-fixpoint>,
 | llvm-ar | `llvm_ar` | string | | Path to `llvm-ar` |
 | llvm-objcopy | `llvm_objcopy` | string | | Path to `llvm-objcopy` |
 | pahole | `pahole` | string | | Path to `pahole` |
-| TinyGo | `tinygo` | string | | Path to `tinygo` (not prefixed by `llvm_dir`; provide the full path) |
+| TinyGo | `tinygo` | string | | Path to `tinygo` (not prefixed by `llvm_dir`) |
 
 ### Tool resolution
 
 For each LLVM tool, the resolution order is:
 
 1. Explicit tool field (e.g. `toolchain.llvm_link`)
-2. `toolchain.llvm_dir` + tool basename (e.g. `/usr/lib/llvm-22/bin/llvm-link`)
+2. `toolchain.llvm_dir` + tool basename (e.g. `/usr/lib/llvm-22/bin/llvm-link`); for `llvm-ar` and `llvm-objcopy`, which only some inputs need, only if `llvm_dir` has them
 3. `PATH` lookup
 
 `pahole` and TinyGo are not LLVM tools, so `llvm_dir` does not apply to them: `toolchain.pahole` > `pahole` on `PATH`, and `toolchain.tinygo` > `tinygo` on `PATH`.

@@ -3,14 +3,15 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
 
-func checkFullConfig(t *testing.T, cfg *Config) {
+func checkFullConfig(t *testing.T, dir string, cfg *Config) {
 	t.Helper()
-	if cfg.Build.Output != "build/probe.bpf.o" {
-		t.Errorf("output = %q, want %q", cfg.Build.Output, "build/probe.bpf.o")
+	if want := filepath.Join(dir, "build", "probe.bpf.o"); cfg.Build.Output != want {
+		t.Errorf("output = %q, want %q", cfg.Build.Output, want)
 	}
 	if cfg.Build.CPU != "v2" {
 		t.Errorf("cpu = %q, want %q", cfg.Build.CPU, "v2")
@@ -47,7 +48,7 @@ func TestLoad(t *testing.T) {
 		json    string
 		noFile  bool
 		wantErr string
-		check   func(t *testing.T, cfg *Config)
+		check   func(t *testing.T, dir string, cfg *Config)
 	}{
 		{
 			name: "full config",
@@ -71,7 +72,7 @@ func TestLoad(t *testing.T) {
 		{
 			name: "empty object",
 			json: `{}`,
-			check: func(t *testing.T, cfg *Config) {
+			check: func(t *testing.T, _ string, cfg *Config) {
 				t.Helper()
 				if cfg.Build.Output != "" {
 					t.Errorf("output should be empty, got %q", cfg.Build.Output)
@@ -84,13 +85,36 @@ func TestLoad(t *testing.T) {
 		{
 			name: "btf explicitly false",
 			json: `{"build": {"btf": false}}`,
-			check: func(t *testing.T, cfg *Config) {
+			check: func(t *testing.T, _ string, cfg *Config) {
 				t.Helper()
 				if cfg.Build.BTF == nil {
 					t.Fatal("btf should not be nil")
 				}
 				if *cfg.Build.BTF {
 					t.Error("btf should be false")
+				}
+			},
+		},
+		{
+			name: "relative paths are the config's directory's",
+			json: `{
+				"build": {"output": "out/probe.bpf.o"},
+				"toolchain": {
+					"llvm_dir": "llvm/bin",
+					"llc": "tools/llc",
+					"opt": "opt",
+					"tinygo": "./tinygo",
+					"pahole": "/usr/bin/pahole"
+				}
+			}`,
+			check: func(t *testing.T, dir string, cfg *Config) {
+				t.Helper()
+				got := []string{cfg.Build.Output, cfg.Toolchain.LLVMDir, cfg.Toolchain.LLC, cfg.Toolchain.Opt,
+					cfg.Toolchain.TinyGo, cfg.Toolchain.Pahole, cfg.Toolchain.LLVMLink}
+				want := []string{filepath.Join(dir, "out", "probe.bpf.o"), filepath.Join(dir, "llvm", "bin"),
+					filepath.Join(dir, "tools", "llc"), "opt", filepath.Join(dir, "tinygo"), "/usr/bin/pahole", ""}
+				if !slices.Equal(got, want) {
+					t.Errorf("paths = %q, want %q", got, want)
 				}
 			},
 		},
@@ -152,11 +176,12 @@ func TestLoad(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
 			var path string
 			if tt.noFile {
-				path = filepath.Join(t.TempDir(), "nonexistent", Filename)
+				path = filepath.Join(dir, "nonexistent", Filename)
 			} else {
-				path = filepath.Join(t.TempDir(), Filename)
+				path = filepath.Join(dir, Filename)
 				if err := os.WriteFile(path, []byte(tt.json), 0o600); err != nil {
 					t.Fatal(err)
 				}
@@ -172,7 +197,7 @@ func TestLoad(t *testing.T) {
 				t.Fatalf("unexpected error: %v", err)
 			}
 			if tt.check != nil {
-				tt.check(t, cfg)
+				tt.check(t, dir, cfg)
 			}
 		})
 	}

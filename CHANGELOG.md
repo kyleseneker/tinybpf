@@ -25,6 +25,7 @@ All notable changes to tinybpf are documented in this file. Format follows [Keep
 - A `bpfCore` field read through an inline conversion fails the build; read it through a typed variable
 - The default optimization profile unrolls bounded loops as clang -O2 does; `aggressive` is `default<O3>`
 - BTF names a type as package main's source does, as C names a struct: `stat` for `main.stat`
+- Relative paths in `tinybpf.json` are relative to its directory, not the working directory
 
 ### Fixed
 - CO-RE reads through `___` flavors of one layout are relocated against their own flavor
@@ -45,6 +46,11 @@ All notable changes to tinybpf are documented in this file. Format follows [Keep
 - `verify` and builds passed objects that loaders reject, such as maps without BTF
 - Generated loaders failed to load when `LoadWith` skipped a program a `bpf.ProgArray` holds
 - Objects that call kfuncs carried the kernel's types their parameters reach, hundreds of KB with clashing names
+- `--program` and `--section` each replaced half of `build.programs`
+- `--tmpdir` changed an existing directory's permissions
+- `llvm_dir` without `llvm-ar` or `llvm-objcopy` failed every build
+- `doctor` ignored `tinybpf.json` and `--pahole`
+- `init` took names its project couldn't build with, and `generate` names its loader couldn't compile with
 
 ## [0.10.0] - 2026-12-03
 

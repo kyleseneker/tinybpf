@@ -114,7 +114,7 @@ func TestRun(t *testing.T) {
 		{
 			name:    "name with path separator",
 			cfg:     func(dir string) Config { return Config{Dir: dir, Program: "foo/bar"} },
-			wantErr: "path separators",
+			wantErr: "is not a name of ASCII letters",
 		},
 		{
 			name:    "bad directory",
@@ -283,8 +283,25 @@ func TestValidateProgramName(t *testing.T) {
 		{name: "valid single char", input: "x"},
 		{name: "empty", input: "", wantErr: "program name is required"},
 		{name: "whitespace only", input: "   ", wantErr: "program name is required"},
-		{name: "forward slash", input: "foo/bar", wantErr: "path separators"},
-		{name: "backslash", input: `foo\bar`, wantErr: "path separators"},
+		{name: "upper case", input: "HandleExec"},
+		{name: "the GOOS it builds for", input: "probe_linux"},
+		{name: "a leading underscore, which Go leaves out", input: "_probe", wantErr: "gives bpf/_probe.go, a file Go leaves out"},
+		{name: "a test file's", input: "probe_test", wantErr: "a file Go leaves out of a build for Linux"},
+		{name: "another GOOS's", input: "probe_windows", wantErr: "a file Go leaves out of a build for Linux"},
+		{name: "one GOARCH's", input: "probe_arm64", wantErr: "a file Go leaves out of a build for Linux"},
+		{name: "forward slash", input: "foo/bar", wantErr: "is not a name of ASCII letters, digits, and underscores"},
+		{name: "backslash", input: `foo\bar`, wantErr: "is not a name of ASCII letters"},
+		{name: "a hyphen", input: "my-prog", wantErr: "is not a name of ASCII letters"},
+		{name: "a leading digit", input: "1st", wantErr: "is not a name of ASCII letters"},
+		{name: "non-ASCII", input: "\u00e9t\u00e9", wantErr: "is not a name of ASCII letters"},
+		{name: "the blank identifier", input: "_", wantErr: "a file Go leaves out"},
+		{name: "a keyword", input: "func", wantErr: "is one of Go's own"},
+		{name: "a predeclared type the program uses", input: "int32", wantErr: "is one of Go's own"},
+		{name: "the package's main", input: "main", wantErr: "is one the bpf package already has"},
+		{name: "the package's map", input: "events", wantErr: "is one the bpf package already has"},
+		{name: "an import", input: "bpf", wantErr: "is one the bpf package already has"},
+		{name: "the map's loader field", input: "Events", wantErr: "name collision"},
+		{name: "the Close method's name", input: "Close", wantErr: "its struct's Close method"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

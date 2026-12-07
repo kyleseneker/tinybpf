@@ -23,9 +23,8 @@ func runBuild(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 		return code
 	}
 
-	cfgTinyGo, cfgErr := loadProjectConfig(fs, configPath, &req)
-	if cfgErr != nil {
-		return cliErrorf(stderr, "%v", cfgErr)
+	if err := loadProjectConfig(fs, configPath, &req); err != nil {
+		return cliErrorf(stderr, "%v", err)
 	}
 
 	if fs.NArg() != 1 {
@@ -33,10 +32,6 @@ func runBuild(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 	}
 
 	req.Package = fs.Arg(0)
-
-	if req.Toolchain.TinyGo == "" && cfgTinyGo != "" {
-		req.Toolchain.TinyGo = cfgTinyGo
-	}
 
 	if len(programs) > 0 {
 		req.Programs = programs

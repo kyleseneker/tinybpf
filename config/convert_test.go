@@ -1,10 +1,13 @@
 package config
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/kyleseneker/tinybpf"
+	"github.com/kyleseneker/tinybpf/internal/llvm"
 )
 
 func checkFullRequest(t *testing.T, req tinybpf.Request) {
@@ -101,81 +104,72 @@ func TestToRequest(t *testing.T) {
 }
 
 func TestResolveToolchain(t *testing.T) {
+	all := []string{"llvm-link", "opt", "llc", "llvm-ar", "llvm-objcopy"}
 	tests := []struct {
-		name  string
-		tc    Toolchain
-		check func(t *testing.T, tools tinybpf.Toolchain)
+		name string
+		tc   Toolchain
+		has  []string // the tools a directory has, given as llvm_dir; nil for no llvm_dir
+		want func(dir string) tinybpf.Toolchain
 	}{
 		{
-			name: "llvm_dir fills all tools",
-			tc:   Toolchain{LLVMDir: "/opt/llvm/bin"},
-			check: func(t *testing.T, tools tinybpf.Toolchain) {
-				t.Helper()
-				if tools.LLVMLink != "/opt/llvm/bin/llvm-link" {
-					t.Errorf("llvm-link = %q", tools.LLVMLink)
-				}
-				if tools.Opt != "/opt/llvm/bin/opt" {
-					t.Errorf("opt = %q", tools.Opt)
-				}
-				if tools.LLC != "/opt/llvm/bin/llc" {
-					t.Errorf("llc = %q", tools.LLC)
-				}
-				if tools.Objcopy != "/opt/llvm/bin/llvm-objcopy" {
-					t.Errorf("llvm-objcopy = %q", tools.Objcopy)
-				}
+			name: "llvm_dir gives every LLVM tool it has, and not pahole",
+			has:  all,
+			want: func(dir string) tinybpf.Toolchain {
+				return tinybpf.Toolchain{ToolOverrides: llvm.ToolOverrides{
+					LLVMLink: filepath.Join(dir, "llvm-link"), Opt: filepath.Join(dir, "opt"), LLC: filepath.Join(dir, "llc"),
+					LLVMAr: filepath.Join(dir, "llvm-ar"), Objcopy: filepath.Join(dir, "llvm-objcopy"),
+				}}
 			},
 		},
 		{
-			name: "llvm_dir leaves pahole, which is not an LLVM tool, to PATH",
-			tc:   Toolchain{LLVMDir: "/opt/llvm/bin"},
-			check: func(t *testing.T, tools tinybpf.Toolchain) {
-				t.Helper()
-				if tools.Pahole != "" {
-					t.Errorf("pahole = %q, want empty", tools.Pahole)
-				}
+			name: "llvm_dir without llvm-ar or llvm-objcopy leaves them to PATH",
+			has:  []string{"llvm-link", "opt", "llc"},
+			want: func(dir string) tinybpf.Toolchain {
+				return tinybpf.Toolchain{ToolOverrides: llvm.ToolOverrides{
+					LLVMLink: filepath.Join(dir, "llvm-link"), Opt: filepath.Join(dir, "opt"), LLC: filepath.Join(dir, "llc"),
+				}}
 			},
 		},
 		{
-			name: "explicit pahole",
-			tc:   Toolchain{LLVMDir: "/opt/llvm/bin", Pahole: "/usr/local/bin/pahole"},
-			check: func(t *testing.T, tools tinybpf.Toolchain) {
-				t.Helper()
-				if tools.Pahole != "/usr/local/bin/pahole" {
-					t.Errorf("pahole = %q, want /usr/local/bin/pahole", tools.Pahole)
-				}
+			name: "llvm_dir gives the required tools it lacks, so the build fails naming it",
+			has:  []string{},
+			want: func(dir string) tinybpf.Toolchain {
+				return tinybpf.Toolchain{ToolOverrides: llvm.ToolOverrides{
+					LLVMLink: filepath.Join(dir, "llvm-link"), Opt: filepath.Join(dir, "opt"), LLC: filepath.Join(dir, "llc"),
+				}}
 			},
 		},
 		{
-			name: "per-tool override beats llvm_dir",
-			tc: Toolchain{
-				LLVMDir: "/opt/llvm/bin",
-				Opt:     "/custom/opt",
-			},
-			check: func(t *testing.T, tools tinybpf.Toolchain) {
-				t.Helper()
-				if tools.Opt != "/custom/opt" {
-					t.Errorf("opt = %q, want /custom/opt", tools.Opt)
-				}
-				if tools.LLC != "/opt/llvm/bin/llc" {
-					t.Errorf("llc = %q, want /opt/llvm/bin/llc", tools.LLC)
-				}
+			name: "per-tool settings over llvm_dir, optional ones too",
+			tc:   Toolchain{Opt: "/custom/opt", LLVMAr: "/custom/llvm-ar", Pahole: "/usr/local/bin/pahole", TinyGo: "/opt/tinygo"},
+			has:  []string{"llvm-link", "opt", "llc"},
+			want: func(dir string) tinybpf.Toolchain {
+				return tinybpf.Toolchain{ToolOverrides: llvm.ToolOverrides{
+					LLVMLink: filepath.Join(dir, "llvm-link"), Opt: "/custom/opt", LLC: filepath.Join(dir, "llc"),
+					LLVMAr: "/custom/llvm-ar", Pahole: "/usr/local/bin/pahole",
+				}, TinyGo: "/opt/tinygo"}
 			},
 		},
 		{
-			name: "empty toolchain returns empty overrides",
-			tc:   Toolchain{},
-			check: func(t *testing.T, tools tinybpf.Toolchain) {
-				t.Helper()
-				if tools.LLVMLink != "" || tools.Opt != "" || tools.LLC != "" {
-					t.Error("expected empty overrides")
-				}
-			},
+			name: "nothing set, nothing given",
+			want: func(string) tinybpf.Toolchain { return tinybpf.Toolchain{} },
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			tools := ResolveToolchain(tt.tc)
-			tt.check(t, tools)
+			tc, dir := tt.tc, ""
+			if tt.has != nil {
+				dir = t.TempDir()
+				for _, name := range tt.has {
+					if err := os.WriteFile(filepath.Join(dir, name), nil, 0o700); err != nil {
+						t.Fatal(err)
+					}
+				}
+				tc.LLVMDir = dir
+			}
+			if got, want := ResolveToolchain(tc), tt.want(dir); got != want {
+				t.Errorf("ResolveToolchain = %+v, want %+v", got, want)
+			}
 		})
 	}
 }

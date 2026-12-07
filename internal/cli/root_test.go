@@ -5,11 +5,15 @@ import (
 	"context"
 	"flag"
 	"io"
+	"os"
+	"path/filepath"
+	"reflect"
 	"runtime/debug"
 	"strings"
 	"testing"
 
 	"github.com/kyleseneker/tinybpf"
+	"github.com/kyleseneker/tinybpf/config"
 )
 
 func runCLI(t *testing.T, args ...string) (stdout, stderr string, code int) {
@@ -295,6 +299,95 @@ func TestRegisterBuildFlags(t *testing.T) {
 			}
 			if f.DefValue != tt.defValue {
 				t.Errorf("default: got %q, want %q", f.DefValue, tt.defValue)
+			}
+		})
+	}
+}
+
+func TestResolveConfigPath(t *testing.T) {
+	tests := []struct {
+		name     string
+		explicit string
+		config   string // where a tinybpf.json is, under the root
+		wd       string // the working directory, under the root
+		want     string
+	}{
+		{name: "an explicit path as given", explicit: "conf/tinybpf.json", config: ".", wd: ".", want: "conf/tinybpf.json"},
+		{name: "one in the working directory", config: ".", wd: ".", want: config.Filename},
+		{name: "one in a parent, relative to the working directory", config: ".", wd: "bpf/sub",
+			want: filepath.Join("..", "..", config.Filename)},
+		{name: "none", config: "elsewhere", wd: "bpf"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			root := t.TempDir()
+			for _, dir := range []string{tt.config, tt.wd} {
+				if err := os.MkdirAll(filepath.Join(root, dir), 0o750); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := os.WriteFile(filepath.Join(root, tt.config, config.Filename), []byte("{}"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			t.Chdir(filepath.Join(root, tt.wd))
+			got, err := resolveConfigPath(tt.explicit)
+			if err != nil || got != tt.want {
+				t.Errorf("resolveConfigPath(%q) = %q, %v, want %q", tt.explicit, got, err, tt.want)
+			}
+		})
+	}
+}
+
+func TestApplyBuildDefaults(t *testing.T) {
+	fileCfg := &config.Config{Build: config.Build{
+		Output:       "build/probe.bpf.o",
+		Programs:     map[string]string{"handle_exec": "tracepoint/sched/sched_process_exec", "handle_exit": "tracepoint/sched/sched_process_exit"},
+		CustomPasses: []string{"instcombine"},
+	}}
+	fileReq := config.ToRequest(fileCfg)
+	tests := []struct {
+		name string
+		set  []string
+		req  tinybpf.Request // the request the flags give
+		want tinybpf.Request
+	}{
+		{
+			name: "the config's settings, without flags",
+			req:  tinybpf.Request{Output: "bpf.o"},
+			want: tinybpf.Request{Output: "build/probe.bpf.o", Programs: fileReq.Programs, Sections: fileReq.Sections,
+				CustomPasses: []string{"instcombine"}},
+		},
+		{
+			name: "a flag's setting over the config's",
+			set:  []string{"output"},
+			req:  tinybpf.Request{Output: "x.o"},
+			want: tinybpf.Request{Output: "x.o", Programs: fileReq.Programs, Sections: fileReq.Sections,
+				CustomPasses: []string{"instcombine"}},
+		},
+		{
+			name: "--program replaces build.programs, sections too",
+			set:  []string{"program"},
+			req:  tinybpf.Request{Programs: []string{"handle_exec"}},
+			want: tinybpf.Request{Output: "build/probe.bpf.o", Programs: []string{"handle_exec"}, CustomPasses: []string{"instcombine"}},
+		},
+		{
+			name: "--section replaces build.programs, programs too",
+			set:  []string{"section"},
+			req:  tinybpf.Request{Sections: map[string]string{"handle_exec": "kprobe/do_execve"}},
+			want: tinybpf.Request{Output: "build/probe.bpf.o", Sections: map[string]string{"handle_exec": "kprobe/do_execve"},
+				CustomPasses: []string{"instcombine"}},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			set := make(map[string]bool)
+			for _, f := range tt.set {
+				set[f] = true
+			}
+			req := tt.req
+			applyBuildDefaults(set, &req, &fileReq, fileCfg)
+			if !reflect.DeepEqual(req, tt.want) {
+				t.Errorf("request = %+v, want %+v", req, tt.want)
 			}
 		})
 	}

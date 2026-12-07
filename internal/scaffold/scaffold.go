@@ -3,10 +3,16 @@ package scaffold
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
+	"go/build"
+	"go/token"
+	"go/types"
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/kyleseneker/tinybpf/config"
@@ -84,15 +90,42 @@ func writePlannedFiles(baseDir string, out io.Writer, files []plannedFile) error
 	return nil
 }
 
-// validateProgramName rejects empty names and names containing path separators.
+// reProgramName matches a name the kernel takes for a BPF program and Go for a function.
+var reProgramName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+
+// bpfPackageNames are the names the project's bpf package declares or imports besides the program's.
+var bpfPackageNames = []string{"main", "events", "unsafe", "bpf"}
+
+// validateProgramName returns an error for a name the project could not build or generate a loader for, as its
+// program's Go function, BPF program, source file, and loader field are named after it.
 func validateProgramName(name string) error {
-	if strings.TrimSpace(name) == "" {
-		return fmt.Errorf("program name is required")
+	switch {
+	case strings.TrimSpace(name) == "":
+		return errors.New("program name is required")
+	case !reProgramName.MatchString(name):
+		return fmt.Errorf("program name %q is not a name of ASCII letters, digits, and underscores", name)
+	case token.IsKeyword(name) || types.Universe.Lookup(name) != nil:
+		return fmt.Errorf("program name %q is one of Go's own", name)
+	case slices.Contains(bpfPackageNames, name):
+		return fmt.Errorf("program name %q is one the bpf package already has", name)
+	case strings.HasSuffix(name, "_test") || !buildsForLinux(name+".go"):
+		return fmt.Errorf("program name %q gives bpf/%s.go, a file Go leaves out of a build for Linux", name, name)
 	}
-	if strings.ContainsAny(name, `/\`) {
-		return fmt.Errorf("program name must not contain path separators")
+	return codegen.CheckNames(&codegen.Object{Programs: []string{name}, Maps: []string{"events"}})
+}
+
+// buildsForLinux reports whether Go builds a file of the given name for Linux on each architecture tinybpf builds
+// for: not one whose name starts with _ or ends in another GOOS or GOARCH, such as x_windows.go or x_386.go.
+func buildsForLinux(file string) bool {
+	for _, arch := range []string{"amd64", "arm64"} {
+		ctxt := build.Context{GOOS: "linux", GOARCH: arch, Compiler: "gc", OpenFile: func(string) (io.ReadCloser, error) {
+			return io.NopCloser(strings.NewReader("package main\n")), nil
+		}}
+		if ok, err := ctxt.MatchFile("bpf", file); err != nil || !ok {
+			return false
+		}
 	}
-	return nil
+	return true
 }
 
 // programGo returns the Go source template for the BPF program entry point.

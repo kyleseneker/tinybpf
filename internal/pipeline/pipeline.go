@@ -492,10 +492,8 @@ func makeWorkDir(baseDir string, keepTemp bool) (string, func(), error) {
 		if err != nil {
 			return "", nil, err
 		}
+		// A directory it creates is private; one the user has is left as it is, as it may be the project's own.
 		if err := os.MkdirAll(dir, 0o700); err != nil {
-			return "", nil, err
-		}
-		if err := os.Chmod(dir, 0o700); err != nil { //nolint:gosec
 			return "", nil, err
 		}
 		return dir, nil, nil

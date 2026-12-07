@@ -103,6 +103,7 @@ func TestRun(t *testing.T) {
 	tests := []struct {
 		name        string
 		tools       func(t *testing.T) llvm.ToolOverrides
+		tinygo      func(t *testing.T) string // the given tinygo; nil for PATH's
 		setupPath   func(t *testing.T)
 		nilWriters  bool
 		wantErr     bool
@@ -277,7 +278,48 @@ func TestRun(t *testing.T) {
 					"tinygo": "echo 'tinygo version 0.44.0'",
 				})
 			},
-			wantStdout: []string{"pahole:", "(not found)", "dwarves"},
+			wantStdout: []string{"pahole:", "(not found, needed for --btf)", "dwarves"},
+		},
+		{
+			name: "a given pahole, not PATH's",
+			tools: func(t *testing.T) llvm.ToolOverrides {
+				t.Helper()
+				tools := fakeToolOverrides(t, "echo 'LLVM version 22.1.4'")
+				tools.Pahole = filepath.Join(filepath.Dir(tools.LLVMLink), "pahole")
+				os.WriteFile(tools.Pahole, []byte("#!/bin/sh\necho v1.27\n"), 0o755)
+				return tools
+			},
+			setupPath:   func(t *testing.T) { t.Helper(); t.Setenv("PATH", t.TempDir()) },
+			wantStdout:  []string{"[OK]   pahole: v1.27"},
+			notInStdout: []string{"dwarves"},
+		},
+		{
+			name: "a given tinygo, not PATH's",
+			tools: func(t *testing.T) llvm.ToolOverrides {
+				t.Helper()
+				return fakeToolOverrides(t, "echo 'LLVM version 22.1.4'")
+			},
+			tinygo: func(t *testing.T) string {
+				t.Helper()
+				p := filepath.Join(t.TempDir(), "tinygo")
+				os.WriteFile(p, []byte("#!/bin/sh\necho 'tinygo version 0.45.0'\n"), 0o755)
+				return p
+			},
+			setupPath: func(t *testing.T) {
+				t.Helper()
+				addFakeToolsToPath(t, map[string]string{"tinygo": "echo 'tinygo version 0.44.0'"})
+			},
+			wantStdout:  []string{"[OK]   tinygo: tinygo version 0.45.0"},
+			notInStdout: []string{"0.44.0"},
+		},
+		{
+			name: "a given tinygo that isn't there",
+			tools: func(t *testing.T) llvm.ToolOverrides {
+				t.Helper()
+				return fakeToolOverrides(t, "echo 'LLVM version 22.1.4'")
+			},
+			tinygo:     func(t *testing.T) string { t.Helper(); return testutil.BadPath("tinygo") },
+			wantStdout: []string{"tinygo:", "(not found)", "tinygo not found at"},
 		},
 		{
 			name: "all checks passed",
@@ -308,6 +350,9 @@ func TestRun(t *testing.T) {
 				Stdout:  &stdout,
 				Stderr:  &stderr,
 				Timeout: 5 * time.Second,
+			}
+			if tt.tinygo != nil {
+				cfg.TinyGo = tt.tinygo(t)
 			}
 			if tt.nilWriters {
 				cfg.Stdout = nil

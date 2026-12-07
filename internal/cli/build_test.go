@@ -13,6 +13,7 @@ func TestRunBuild(t *testing.T) {
 	tests := []struct {
 		name     string
 		args     []string
+		config   string // a tinybpf.json for --config; "" for none
 		wantCode int
 		wantErr  string
 	}{
@@ -39,10 +40,25 @@ func TestRunBuild(t *testing.T) {
 			wantCode: 1,
 			wantErr:  "tinygo not found",
 		},
+		{
+			name:     "the project config's tinygo, in its directory",
+			args:     []string{"build", "./bpf"},
+			config:   `{"toolchain": {"tinygo": "bin/tinygo"}}`,
+			wantCode: 1,
+			wantErr:  filepath.Join("bin", "tinygo") + `": `,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			_, stderr, code := runCLI(t, tt.args...)
+			args := tt.args
+			if tt.config != "" {
+				path := filepath.Join(t.TempDir(), "tinybpf.json")
+				if err := os.WriteFile(path, []byte(tt.config), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				args = append([]string{args[0], "--config", path}, args[1:]...)
+			}
+			_, stderr, code := runCLI(t, args...)
 			if code != tt.wantCode {
 				t.Fatalf("exit code: got %d, want %d, stderr=%s", code, tt.wantCode, stderr)
 			}

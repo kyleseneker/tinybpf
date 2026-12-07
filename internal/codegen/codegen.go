@@ -218,7 +218,7 @@ func Generate(obj *Object, opts Options) ([]byte, error) {
 	if strings.ContainsAny(opts.EmbedPath, "\n\r") {
 		return nil, fmt.Errorf("embed path %q has a line break", opts.EmbedPath)
 	}
-	if err := checkNameCollisions(obj); err != nil {
+	if err := CheckNames(obj); err != nil {
 		return nil, err
 	}
 	data := loader{
@@ -366,14 +366,28 @@ func ExportedName(s string) string {
 	return b.String()
 }
 
-func checkNameCollisions(obj *Object) error {
+// CheckNames returns an error for a program, map, or variable whose loader field would not compile or could not be
+// set: one that is no exported Go identifier, the name of its struct's Close method, or another's field.
+func CheckNames(obj *Object) error {
 	seen := make(map[string]string)
-	for _, name := range slices.Concat(obj.Programs, obj.Maps, obj.Variables) {
-		exported := ExportedName(name)
-		if prev, ok := seen[exported]; ok {
-			return fmt.Errorf("name collision: %q and %q both map to %q", prev, name, exported)
+	for _, group := range []struct {
+		kind   string
+		names  []string
+		closer bool // whether the struct has a Close method
+	}{{"program", obj.Programs, true}, {"map", obj.Maps, true}, {"variable", obj.Variables, false}} {
+		for _, name := range group.names {
+			field := ExportedName(name)
+			switch {
+			case !token.IsIdentifier(field) || !token.IsExported(field):
+				return fmt.Errorf("%s %q gives the field %q, which is no exported Go identifier", group.kind, name, field)
+			case group.closer && field == "Close":
+				return fmt.Errorf("%s %q gives the field Close, which is its struct's Close method", group.kind, name)
+			}
+			if prev, ok := seen[field]; ok {
+				return fmt.Errorf("name collision: %q and %q both map to %q", prev, name, field)
+			}
+			seen[field] = name
 		}
-		seen[exported] = name
 	}
 	return nil
 }

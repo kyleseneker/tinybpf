@@ -400,6 +400,36 @@ func TestConfigureSpec(t *testing.T) {
 			},
 			wantErr: "name collision",
 		},
+		{
+			name:    "a program that would be the Close method",
+			pkg:     "test",
+			obj:     &Object{Programs: []string{"close"}},
+			wantErr: `program "close" gives the field Close, which is its struct's Close method`,
+		},
+		{
+			name:    "a map that would be the Close method",
+			pkg:     "test",
+			obj:     &Object{Maps: []string{"close"}},
+			wantErr: `map "close" gives the field Close`,
+		},
+		{
+			name:     "a variable named close, whose struct has no Close method",
+			pkg:      "test",
+			obj:      &Object{Variables: []string{"close"}},
+			contains: []string{"Close *ebpf.Variable `ebpf:\"close\"`"},
+		},
+		{
+			name:    "a name whose field is no Go identifier",
+			pkg:     "test",
+			obj:     &Object{Maps: []string{"_1st"}},
+			wantErr: `map "_1st" gives the field "1st", which is no exported Go identifier`,
+		},
+		{
+			name:    "a name whose field is not exported",
+			pkg:     "test",
+			obj:     &Object{Variables: []string{"été"}},
+			wantErr: "which is no exported Go identifier",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

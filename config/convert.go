@@ -2,6 +2,7 @@ package config
 
 import (
 	"maps"
+	"os"
 	"path/filepath"
 	"slices"
 
@@ -53,7 +54,9 @@ func ToRequest(cfg *Config) tinybpf.Request {
 }
 
 // ResolveToolchain builds a [tinybpf.Toolchain] from the config Toolchain, applying llvm_dir as a prefix for any LLVM
-// tool not explicitly set. pahole is not an LLVM tool, so llvm_dir does not apply to it.
+// tool not explicitly set. llvm-ar and llvm-objcopy, which only some inputs need, are llvm_dir's only if it has them,
+// and otherwise PATH's, so that an llvm_dir without them fails only a build that needs them. pahole is not an LLVM
+// tool, so llvm_dir does not apply to it.
 func ResolveToolchain(tc Toolchain) tinybpf.Toolchain {
 	resolve := func(explicit, name string) string {
 		if explicit != "" {
@@ -64,13 +67,22 @@ func ResolveToolchain(tc Toolchain) tinybpf.Toolchain {
 		}
 		return ""
 	}
+	optional := func(explicit, name string) string {
+		path := resolve(explicit, name)
+		if explicit == "" && path != "" {
+			if _, err := os.Stat(path); err != nil {
+				return ""
+			}
+		}
+		return path
+	}
 	return tinybpf.Toolchain{
 		ToolOverrides: llvm.ToolOverrides{
 			LLVMLink: resolve(tc.LLVMLink, "llvm-link"),
 			Opt:      resolve(tc.Opt, "opt"),
 			LLC:      resolve(tc.LLC, "llc"),
-			LLVMAr:   resolve(tc.LLVMAr, "llvm-ar"),
-			Objcopy:  resolve(tc.LLVMObjcopy, "llvm-objcopy"),
+			LLVMAr:   optional(tc.LLVMAr, "llvm-ar"),
+			Objcopy:  optional(tc.LLVMObjcopy, "llvm-objcopy"),
 			Pahole:   tc.Pahole,
 		},
 		TinyGo: tc.TinyGo,

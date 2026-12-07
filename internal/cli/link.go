@@ -39,7 +39,7 @@ func runLinkWith(ctx context.Context, args []string, stdout, stderr io.Writer, w
 		return code
 	}
 
-	if _, cfgErr := loadProjectConfig(fs, configPath, &req); cfgErr != nil {
+	if cfgErr := loadProjectConfig(fs, configPath, &req); cfgErr != nil {
 		return cliErrorf(stderr, "%v", cfgErr)
 	}
 

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"runtime/debug"
 	"strings"
 	"time"
@@ -193,27 +194,36 @@ func registerBuildFlags(fs *flag.FlagSet, req *tinybpf.Request, programs, sectio
 }
 
 // loadProjectConfig discovers and applies tinybpf.json settings that aren't overridden by CLI flags.
-// It returns the TinyGo path override from the config file, or "" if none.
-func loadProjectConfig(fs *flag.FlagSet, configPath string, req *tinybpf.Request) (tinygo string, err error) {
-	path, err := resolveConfigPath(configPath)
-	if err != nil {
-		return "", err
+func loadProjectConfig(fs *flag.FlagSet, configPath string, req *tinybpf.Request) error {
+	fileCfg, err := findProjectConfig(configPath)
+	if err != nil || fileCfg == nil {
+		return err
 	}
-	if path == "" {
-		return "", nil
-	}
-
-	fileCfg, err := config.Load(path)
-	if err != nil {
-		return "", err
-	}
-
 	set := flagsSet(fs)
 	fileReq := config.ToRequest(fileCfg)
 	applyBuildDefaults(set, req, &fileReq, fileCfg)
 	applyToolOverrides(set, &req.Toolchain, fileReq.Toolchain)
+	return nil
+}
 
-	return fileCfg.Toolchain.TinyGo, nil
+// loadProjectToolchain applies tinybpf.json's tool paths that aren't overridden by CLI flags.
+func loadProjectToolchain(fs *flag.FlagSet, configPath string, tc *tinybpf.Toolchain) error {
+	fileCfg, err := findProjectConfig(configPath)
+	if err != nil || fileCfg == nil {
+		return err
+	}
+	applyToolOverrides(flagsSet(fs), tc, config.ResolveToolchain(fileCfg.Toolchain))
+	return nil
+}
+
+// findProjectConfig loads the config at an explicit path or the auto-discovered tinybpf.json, or returns nil if
+// there is none.
+func findProjectConfig(configPath string) (*config.Config, error) {
+	path, err := resolveConfigPath(configPath)
+	if err != nil || path == "" {
+		return nil, err
+	}
+	return config.Load(path)
 }
 
 // resolveConfigPath returns an explicit path or auto-discovers tinybpf.json.
@@ -226,21 +236,28 @@ func resolveConfigPath(explicit string) (string, error) {
 		return "", nil
 	}
 	found, err := config.Find(wd)
-	if err != nil {
+	if err != nil || found == "" {
 		return "", nil
+	}
+	// Relative to the working directory, as the paths it gives, and the messages that name them, then are.
+	if rel, err := filepath.Rel(wd, found); err == nil {
+		return rel, nil
 	}
 	return found, nil
 }
 
 // applyBuildDefaults copies config-file build settings into the request
-// for any field not explicitly set via CLI flags.
+// for any field not explicitly set via CLI flags. build.programs maps programs to their sections, as --program and
+// --section do together, so either flag replaces all of it.
 func applyBuildDefaults(set map[string]bool, req *tinybpf.Request, fileReq *tinybpf.Request, fileCfg *config.Config) {
 	applyBuildScalars(set, req, fileReq, fileCfg)
-	if !set["program"] && len(fileReq.Programs) > 0 {
-		req.Programs = fileReq.Programs
-	}
-	if !set["section"] && len(fileReq.Sections) > 0 {
-		req.Sections = fileReq.Sections
+	if !set["program"] && !set["section"] {
+		if len(fileReq.Programs) > 0 {
+			req.Programs = fileReq.Programs
+		}
+		if len(fileReq.Sections) > 0 {
+			req.Sections = fileReq.Sections
+		}
 	}
 	if len(fileReq.CustomPasses) > 0 {
 		req.CustomPasses = fileReq.CustomPasses
@@ -312,6 +329,9 @@ func applyToolOverrides(set map[string]bool, dst *tinybpf.Toolchain, src tinybpf
 	}
 	if !set["pahole"] && src.Pahole != "" {
 		dst.Pahole = src.Pahole
+	}
+	if !set["tinygo"] && src.TinyGo != "" {
+		dst.TinyGo = src.TinyGo
 	}
 }
 

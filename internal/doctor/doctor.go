@@ -3,6 +3,7 @@
 package doctor
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"io"
@@ -20,6 +21,7 @@ const minLLVMMajor = 22
 // Config holds settings for the doctor check.
 type Config struct {
 	Tools   llvm.ToolOverrides
+	TinyGo  string // the tinygo to check; "" for PATH's
 	Stdout  io.Writer
 	Stderr  io.Writer
 	Timeout time.Duration
@@ -40,8 +42,7 @@ func Run(ctx context.Context, cfg Config) error {
 
 	var warnings []string
 
-	tinygoLine, w := checkExternalTool(ctx, cfg, "tinygo", "version",
-		"TinyGo is not installed; install from https://tinygo.org/getting-started/install/")
+	tinygoLine, w := checkTinyGo(ctx, cfg)
 	if w != "" {
 		warnings = append(warnings, w)
 	}
@@ -50,9 +51,8 @@ func Run(ctx context.Context, cfg Config) error {
 		warnings = append(warnings, w)
 	}
 
-	if _, w := checkExternalTool(ctx, cfg, "pahole", "--version",
-		"pahole is not installed; needed for --btf flag. Install dwarves package."); w != "" {
-		warnings = append(warnings, w)
+	if tools.Pahole == "" {
+		warnings = append(warnings, "pahole is not installed; needed for --btf flag. Install dwarves package.")
 	}
 
 	printSummary(cfg.Stdout, warnings)
@@ -93,17 +93,20 @@ func reportLLVMTools(ctx context.Context, cfg Config, tools llvm.Tools) int {
 	return llvmMajor
 }
 
-// checkExternalTool reports a tool's path and version and returns the version line or a not-found warning.
-func checkExternalTool(ctx context.Context, cfg Config, name, versionFlag, notFoundMsg string) (versionLine, warning string) {
-	label := name + ":"
-	path, _ := exec.LookPath(name)
-	if path == "" {
-		fmt.Fprintf(cfg.Stdout, "  %-14s (not found)\n", label)
-		return "", notFoundMsg
+// checkTinyGo reports the path and version of the TinyGo a build would use, cfg.TinyGo or PATH's, and returns the
+// version line or a not-found warning.
+func checkTinyGo(ctx context.Context, cfg Config) (versionLine, warning string) {
+	path, err := exec.LookPath(cmp.Or(cfg.TinyGo, "tinygo"))
+	if err != nil {
+		fmt.Fprintf(cfg.Stdout, "  %-14s (not found)\n", "tinygo:")
+		if cfg.TinyGo != "" {
+			return "", fmt.Sprintf("tinygo not found at %q", cfg.TinyGo)
+		}
+		return "", "TinyGo is not installed; install from https://tinygo.org/getting-started/install/"
 	}
-	fmt.Fprintf(cfg.Stdout, "  %-14s %s\n", label, path)
-	line := getToolVersion(ctx, cfg, path, name, versionFlag)
-	fmt.Fprintf(cfg.Stdout, "  [OK]   %s: %s\n", name, line)
+	fmt.Fprintf(cfg.Stdout, "  %-14s %s\n", "tinygo:", path)
+	line := getToolVersion(ctx, cfg, path, "tinygo", "version")
+	fmt.Fprintf(cfg.Stdout, "  [OK]   tinygo: %s\n", line)
 	return line, ""
 }
 

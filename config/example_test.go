@@ -48,7 +48,9 @@ func ExampleToRequest() {
 	}
 
 	req := config.ToRequest(cfg)
-	fmt.Println("output:", req.Output)
+	// The output, a relative path, is in the config file's directory.
+	output, _ := filepath.Rel(dir, req.Output)
+	fmt.Println("output:", output)
 	fmt.Println("programs:", req.Programs)
 
 	data, _ := json.Marshal(req.Sections)

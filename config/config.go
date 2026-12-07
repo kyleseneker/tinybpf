@@ -50,7 +50,9 @@ type Toolchain struct {
 	TinyGo      string `json:"tinygo"`
 }
 
-// Load reads and validates a tinybpf.json config file at the given path.
+// Load reads and validates a tinybpf.json config file at the given path. Its relative paths are taken from the
+// file's directory, not the working directory, as the project's own paths are: build.output, toolchain.llvm_dir,
+// and each tool path that has a slash. A tool given by name alone is still looked up on PATH.
 func Load(path string) (*Config, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -63,7 +65,30 @@ func Load(path string) (*Config, error) {
 	if err := validate(cfg, path); err != nil {
 		return nil, err
 	}
+	resolvePaths(cfg, filepath.Dir(path))
 	return cfg, nil
+}
+
+// resolvePaths makes cfg's relative paths relative to dir.
+func resolvePaths(cfg *Config, dir string) {
+	under := func(p string) string {
+		if p == "" || filepath.IsAbs(p) {
+			return p
+		}
+		return filepath.Join(dir, p)
+	}
+	tool := func(p string) string {
+		if !strings.ContainsAny(p, "/"+string(filepath.Separator)) {
+			return p
+		}
+		return under(p)
+	}
+	cfg.Build.Output = under(cfg.Build.Output)
+	tc := &cfg.Toolchain
+	tc.LLVMDir = under(tc.LLVMDir)
+	for _, p := range []*string{&tc.LLVMLink, &tc.Opt, &tc.LLC, &tc.LLVMAr, &tc.LLVMObjcopy, &tc.Pahole, &tc.TinyGo} {
+		*p = tool(*p)
+	}
 }
 
 // parse decodes one JSON object of known keys, so that a misspelled key fails rather than being ignored.

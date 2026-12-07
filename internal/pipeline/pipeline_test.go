@@ -703,6 +703,24 @@ func TestMakeWorkDir(t *testing.T) {
 			},
 		},
 		{
+			name: "an existing dir keeps its permissions",
+			setup: func(t *testing.T) (string, bool) {
+				t.Helper()
+				dir := t.TempDir()
+				if err := os.Chmod(dir, 0o755); err != nil {
+					t.Fatal(err)
+				}
+				return dir, false
+			},
+			check: func(t *testing.T, dir string, cleanup func()) {
+				t.Helper()
+				info, _ := os.Stat(dir)
+				if perm := info.Mode().Perm(); perm != 0o755 {
+					t.Fatalf("expected 0755, got %o", perm)
+				}
+			},
+		},
+		{
 			name:  "temp dir cleanup",
 			setup: func(t *testing.T) (string, bool) { t.Helper(); return "", false },
 			check: func(t *testing.T, dir string, cleanup func()) {

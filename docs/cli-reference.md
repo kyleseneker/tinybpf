@@ -72,7 +72,7 @@ Scaffold a new BPF project in the current directory.
 tinybpf init <name>
 ```
 
-**Positional argument:** Project name (e.g. `xdp_filter`).
+**Positional argument:** Project name (e.g. `xdp_filter`). The program's Go function, BPF program, source file, and loader field are named after it, so it must be ASCII letters, digits, and underscores, not starting with a digit; none of Go's keywords and predeclared names or the names the project already has (`main`, `events`, `Close`); and no file name Go leaves out of a build for Linux (`_probe`, `probe_test`, `probe_windows`, `probe_arm64`).
 
 Generates (in the current directory):
 
@@ -135,6 +135,8 @@ Generates a Go source file containing:
 - `LoadWithOptions(objectPath, configure, opts)`, which is `LoadWith` with cilium/ebpf's `*ebpf.CollectionOptions`, such as the verifier log level (each program's `VerifierLog` then holds its log) or the kernel's BTF for CO-RE on kernels without `/sys/kernel/btf/vmlinux`, as libbpf's `bpf_object_open_opts` provides
 - `Close()` methods for cleanup
 
+A program, map, or variable whose field would not compile fails the generation: one whose field isn't an exported Go identifier (`_1st` gives `1st`), the field `Close` of a program or map, whose struct has the `Close` method, and two whose fields are the same (`a_b` and `aB`).
+
 The generated code uses `cilium/ebpf` struct tags for type-safe loading. Attachment logic (e.g. `link.Kprobe`, `link.AttachXDP`) is not generated — write it yourself using the typed program references.
 
 ### Example
@@ -155,7 +157,7 @@ make generate
 
 ## doctor
 
-Check toolchain installation: discovers LLVM tools, TinyGo, and `pahole`, prints resolved paths and versions, and warns on issues.
+Check toolchain installation: discovers LLVM tools, TinyGo, and `pahole`, prints resolved paths and versions, and warns on issues. The tools are the ones a build in the working directory would use, so `tinybpf.json`'s toolchain settings apply.
 
 ```
 tinybpf doctor [flags]
@@ -164,6 +166,8 @@ tinybpf doctor [flags]
 | Flag | Default | Description |
 |------|---------|-------------|
 | `--timeout` | `10s` | Timeout for each version check |
+| `--config` | *(auto-discovered)* | Path to `tinybpf.json` project config |
+| `--tinygo` | *(PATH lookup)* | Path to `tinygo` binary |
 
 Also accepts [tool path overrides](#tool-path-overrides).
 
