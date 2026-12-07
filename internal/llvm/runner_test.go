@@ -514,6 +514,7 @@ func TestExecCommand(t *testing.T) {
 		name       string
 		script     string
 		cancel     bool
+		grace      time.Duration // how long a cancelled command has to exit after SIGTERM, if not 200ms
 		wantStdout string
 		wantStderr string
 		wantErr    bool
@@ -530,9 +531,12 @@ func TestExecCommand(t *testing.T) {
 			wantErr: true,
 		},
 		{
+			// The shell runs a trap only between commands, and wait, unlike sleep, returns for one; the grace leaves
+			// the trap time to run on a loaded machine.
 			name:       "cancelled: SIGTERM first",
-			script:     `trap 'echo term; exit 0' TERM; : > "$READY"; while :; do sleep 0.05; done`,
+			script:     `trap 'echo term; exit 0' TERM; : > "$READY"; while :; do sleep 0.05 & wait $!; done`,
 			cancel:     true,
+			grace:      time.Minute,
 			wantStdout: "term\n",
 			wantErr:    true,
 		},
@@ -544,9 +548,12 @@ func TestExecCommand(t *testing.T) {
 		},
 	}
 	defer func(grace time.Duration) { stopGrace = grace }(stopGrace)
-	stopGrace = 200 * time.Millisecond
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			stopGrace = 200 * time.Millisecond
+			if tt.grace != 0 {
+				stopGrace = tt.grace
+			}
 			ready := filepath.Join(t.TempDir(), "ready")
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
