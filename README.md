@@ -115,7 +115,8 @@ one TinyGo bundles (22): `llvm-link`, `opt`, `llc`, plus `llvm-ar` /
 [Support Matrix](docs/support-matrix.md). tinybpf finds the LLVM tools on your `PATH` or where Homebrew and
 apt.llvm.org install them.
 
-`go tool tinybpf doctor` checks the toolchain. From a clone of this repository, `make setup` installs it:
+`go tool tinybpf doctor` checks the toolchain. From a clone of this repository, `make setup` installs it, or the
+repository's [`.devcontainer`](docs/getting-started.md#container) and `Dockerfile` hold it:
 
 ```bash
 make setup    # install all dependencies

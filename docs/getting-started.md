@@ -25,6 +25,22 @@ make setup    # installs Go, TinyGo, LLVM, and tools: Homebrew on macOS; on Debi
 make doctor   # verify everything is working
 ```
 
+### Container
+
+The repository's `Dockerfile` holds the whole toolchain, Go, TinyGo, LLVM, and bpftool, with tinybpf. Its
+`.devcontainer` builds it for VS Code's Dev Containers and Codespaces: open the clone and reopen it in the container,
+and `tinybpf doctor` runs when it is created. The container is privileged and mounts tracefs, so on a Linux kernel,
+including Docker Desktop's, programs load and attach in it.
+
+Without the editor:
+
+```bash
+git clone https://github.com/kyleseneker/tinybpf.git
+docker build -t tinybpf tinybpf
+cd my_probe
+docker run --rm -v "$PWD:/work" tinybpf tinybpf build ./bpf
+```
+
 ### CLI only
 
 In a project, add tinybpf as a Go tool, as the [quick start](../README.md#quick-start) does. The CLI then has the

@@ -21,6 +21,7 @@ All notable changes to tinybpf are documented in this file. Format follows [Keep
 - The bootstrap example's event type is shared by its BPF program and user space
 - LLVM installed off `PATH`, by Homebrew or apt.llvm.org, is found without `llvm_dir`
 - `doctor` warns of a TinyGo other than 0.45 and of one that refuses the Go on `PATH`
+- A `Dockerfile` and `.devcontainer` with Go, TinyGo, LLVM, bpftool, and tinybpf
 
 ### Changed
 - Examples declare maps with keys and values as `bpf.Map`, as their C originals use `__type`

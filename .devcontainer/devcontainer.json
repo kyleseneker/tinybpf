@@ -1,0 +1,20 @@
+{
+  "name": "tinybpf",
+  "build": {
+    "dockerfile": "../Dockerfile",
+    "context": ".."
+  },
+  "runArgs": ["--privileged"],
+  "postCreateCommand": "tinybpf doctor",
+  "postStartCommand": "mountpoint -q /sys/kernel/tracing || mount -t tracefs tracefs /sys/kernel/tracing",
+  "customizations": {
+    "vscode": {
+      "extensions": ["golang.go"],
+      "settings": {
+        "gopls": {
+          "build.buildFlags": ["-tags=tinygo"]
+        }
+      }
+    }
+  }
+}

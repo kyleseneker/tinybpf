@@ -1,0 +1,10 @@
+.git
+.claude
+build
+dist
+docs/ROADMAP.md
+docs/ARCHITECTURE-REVIEW.md
+examples/*/build
+**/*.bpf.o
+/tinybpf
+*.out

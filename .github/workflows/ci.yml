@@ -1,6 +1,6 @@
 name: CI
 
-# Lint, tests, and example builds on every push and PR. The compatibility
+# Lint, tests, example builds, and the dev container image on every push and PR. The compatibility
 # matrix (multi-Go, multi-LLVM, arm64, macOS) is in compat.yml, and loading on
 # real kernels in e2e.yml, verifier.yml, and kernel-matrix.yml; they run on
 # every push to main and PR too.
@@ -208,3 +208,20 @@ jobs:
             echo "--- tidy $dir ---"
             (cd "$dir" && go mod tidy && git diff --exit-code go.mod go.sum)
           done
+
+  # The image the .devcontainer builds must build, with a toolchain doctor passes that builds an example.
+  container:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Build the image
+        run: docker build -t tinybpf .
+
+      - name: Check its toolchain
+        run: docker run --rm tinybpf tinybpf doctor
+
+      - name: Build an example in it
+        run: docker run --rm -v "$PWD:/src" -w /src/examples/minimal tinybpf tinybpf build --output /tmp/minimal.bpf.o ./bpf

@@ -178,6 +178,9 @@ scripts/
   check-doc-links.sh       Fail on broken relative Markdown links (used by CI)
 ```
 
+`Dockerfile` holds the toolchain and tinybpf, and `.devcontainer/devcontainer.json` builds it into a privileged dev
+container that mounts tracefs, so programs load in it.
+
 ## Key files for common tasks
 
 | Task | Start here |
