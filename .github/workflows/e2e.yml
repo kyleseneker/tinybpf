@@ -67,6 +67,9 @@ jobs:
       - name: scaffold smoke (a tinybpf init project builds, generates, and reports a known exec)
         run: sudo -E env "PATH=$PATH" ./scripts/scaffold-smoke.sh
 
+      - name: tutorial smoke (docs/tutorial.md's code counts a known program's execs, and its verifier rejection happens)
+        run: sudo -E env "PATH=$PATH" ./scripts/tutorial-smoke.sh
+
       - name: bootstrap smoke (pid, ppid, filename, exit code, and lifetime of known processes)
         run: sudo -E env "PATH=$PATH" TINYBPF_BIN="$PWD/tinybpf" ./examples/bootstrap/scripts/smoke.sh
 

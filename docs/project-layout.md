@@ -175,6 +175,7 @@ scripts/
   kernel-matrix.sh         Per-kernel validation of bootstrap, kprobe, fentry, profile, tc, sockfilter, and lsm (used by CI)
   verify-examples.sh       Build, validate, and verifier-load every example (used by compat and verifier CI)
   scaffold-smoke.sh        Build and run a tinybpf init project; it must report a known exec (used by E2E)
+  tutorial-smoke.sh        Build and run docs/tutorial.md's code; it must count a known program's execs (used by E2E)
   check-doc-links.sh       Fail on broken relative Markdown links (used by CI)
 ```
 

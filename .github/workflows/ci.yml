@@ -60,6 +60,7 @@ jobs:
           bash -n scripts/check-doc-links.sh
           bash -n scripts/verify-examples.sh
           bash -n scripts/scaffold-smoke.sh
+          bash -n scripts/tutorial-smoke.sh
 
       - name: Check documentation links
         run: bash scripts/check-doc-links.sh
