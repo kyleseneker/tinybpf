@@ -3,9 +3,7 @@ package elfcheck
 import (
 	"encoding/binary"
 	"errors"
-	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -211,36 +209,9 @@ func writeELF(t *testing.T, name string, data []byte) string {
 // skips the test without llc.
 func llcObject(t *testing.T, ir string) string {
 	t.Helper()
-	llc, err := exec.LookPath("llc")
-	if err != nil {
-		t.Skip("llc not on PATH")
-	}
-	dir := t.TempDir()
-	ll := filepath.Join(dir, "prog.ll")
 	prog := "define i32 @prog(ptr %ctx) section \"xdp\" {\n  %v = load i32, ptr @target, align 4\n  ret i32 %v\n}\n"
-	if err := os.WriteFile(ll, []byte(ir+"\n"+prog), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	obj := filepath.Join(dir, "prog.o")
-	if out, err := exec.Command(llc, "-march=bpf", "-filetype=obj", "-o", obj, ll).CombinedOutput(); err != nil {
-		t.Fatalf("llc: %v\n%s", err, out)
-	}
-	return obj
+	return testutil.LLCObject(t, ir+"\n"+prog)
 }
-
-// targetDebugInfo is debug information declaring @target at line 12 of prog.go, in DWARF version %d.
-const targetDebugInfo = `
-!llvm.dbg.cu = !{!0}
-!llvm.module.flags = !{!3, !4}
-!0 = distinct !DICompileUnit(language: DW_LANG_C99, file: !1, producer: "t", isOptimized: false, runtimeVersion: 0, emissionKind: FullDebug, globals: !2)
-!1 = !DIFile(filename: "prog.go", directory: "/src/bpf")
-!2 = !{!5}
-!3 = !{i32 7, !"Dwarf Version", i32 %d}
-!4 = !{i32 2, !"Debug Info Version", i32 3}
-!5 = !DIGlobalVariableExpression(var: !6, expr: !DIExpression())
-!6 = distinct !DIGlobalVariable(name: "target", scope: !0, file: !1, line: 12, type: !7, isLocal: false, isDefinition: true)
-!7 = !DIBasicType(name: "uint64", size: 64, encoding: DW_ATE_unsigned)
-`
 
 func nonELFFile(t *testing.T) string {
 	t.Helper()
@@ -336,9 +307,7 @@ func TestValidate(t *testing.T) {
 			name: "variable holding an address, with its line from DWARF 4",
 			path: func(t *testing.T) string {
 				t.Helper()
-				return llcObject(t, "@s = internal constant [4 x i8] c\"bash\", align 1\n"+
-					"@target = global { ptr, i64 } { ptr @s, i64 4 }, section \".data\", align 8, !dbg !5\n"+
-					fmt.Sprintf(targetDebugInfo, 4))
+				return testutil.LLCObject(t, testutil.AddressVariableIR(4))
 			},
 			wantErr: "which loaders do not relocate (prog.go:12)",
 		},
@@ -346,9 +315,7 @@ func TestValidate(t *testing.T) {
 			name: "variable holding an address, with its line from DWARF 5",
 			path: func(t *testing.T) string {
 				t.Helper()
-				return llcObject(t, "@s = internal constant [4 x i8] c\"bash\", align 1\n"+
-					"@target = global { ptr, i64 } { ptr @s, i64 4 }, section \".data\", align 8, !dbg !5\n"+
-					fmt.Sprintf(targetDebugInfo, 5))
+				return testutil.LLCObject(t, testutil.AddressVariableIR(5))
 			},
 			wantErr: "which loaders do not relocate (prog.go:12)",
 		},

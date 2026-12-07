@@ -13,6 +13,8 @@ import (
 
 	"github.com/cilium/ebpf"
 	"github.com/cilium/ebpf/btf"
+
+	"github.com/kyleseneker/tinybpf/internal/testutil"
 )
 
 // lineInfoIR is a program with debug information whose source, SOURCE, llc puts in its line information, and which
@@ -42,21 +44,12 @@ define i32 @main_prog(ptr %ctx) section "xdp" !dbg !5 {
 // debugObject builds lineInfoIR with llc into an object with DWARF, BTF, and line information, and returns its path.
 func debugObject(t *testing.T) string {
 	t.Helper()
-	llc := lookPathOrSkip(t, "llc")
 	dir := t.TempDir()
 	source := "func main_prog(ctx unsafe.Pointer) int32 {\n\tbpf.TaskRelease(nil)\n\treturn 2\n}\n"
 	if err := os.WriteFile(filepath.Join(dir, "prog.go"), []byte(source), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	ll := filepath.Join(dir, "prog.ll")
-	if err := os.WriteFile(ll, []byte(strings.ReplaceAll(lineInfoIR, "SOURCE", dir)), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	obj := filepath.Join(dir, "prog.o")
-	if out, err := exec.Command(llc, "-march=bpf", "-mcpu=v3", "-filetype=obj", "-o", obj, ll).CombinedOutput(); err != nil {
-		t.Fatalf("llc: %v\n%s", err, out)
-	}
-	return obj
+	return testutil.LLCObject(t, strings.ReplaceAll(lineInfoIR, "SOURCE", dir))
 }
 
 // elfLayout returns the names of an object's sections and of its symbols, a section symbol by its section's name.

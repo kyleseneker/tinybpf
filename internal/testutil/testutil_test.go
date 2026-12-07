@@ -2,9 +2,12 @@ package testutil
 
 import (
 	"bytes"
+	"debug/elf"
+	"encoding/binary"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"testing"
 
 	"github.com/cilium/ebpf"
@@ -107,6 +110,61 @@ func TestSampleIR(t *testing.T) {
 			ir := SampleIR(tt.fn)
 			if len(ir) == 0 {
 				t.Fatal("expected non-empty IR")
+			}
+		})
+	}
+}
+
+func TestLLCObject(t *testing.T) {
+	tests := []struct {
+		name    string
+		ir      string
+		program string
+		want    ebpf.ProgramType
+	}{
+		{name: "a program", ir: "define i32 @prog(ptr %ctx) section \"xdp\" {\n  ret i32 2\n}\n", program: "prog", want: ebpf.XDP},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			spec, err := ebpf.LoadCollectionSpec(LLCObject(t, tt.ir))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if p := spec.Programs[tt.program]; p == nil || p.Type != tt.want {
+				t.Fatalf("program %s = %+v, want type %v", tt.program, p, tt.want)
+			}
+		})
+	}
+}
+
+func TestAddressVariableIR(t *testing.T) {
+	tests := []struct {
+		dwarfVersion int
+	}{
+		{4},
+		{5},
+	}
+	for _, tt := range tests {
+		t.Run(strconv.Itoa(tt.dwarfVersion), func(t *testing.T) {
+			obj := LLCObject(t, AddressVariableIR(tt.dwarfVersion))
+			spec, err := ebpf.LoadCollectionSpec(obj)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if spec.Programs["prog"] == nil || spec.Variables["target"] == nil {
+				t.Fatalf("programs %v, variables %v, want prog and target", spec.Programs, spec.Variables)
+			}
+			f, err := elf.Open(obj)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer f.Close()
+			info, err := f.Section(".debug_info").Data()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := int(binary.LittleEndian.Uint16(info[4:6])); got != tt.dwarfVersion {
+				t.Fatalf(".debug_info version = %d, want %d", got, tt.dwarfVersion)
 			}
 		})
 	}

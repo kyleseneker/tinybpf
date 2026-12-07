@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -74,6 +75,49 @@ entry:
   ret i32 0
 }
 `, funcName)
+}
+
+// LLCObject compiles ir to a BPF object with llc, or skips the test without llc, and returns the object's path.
+func LLCObject(t *testing.T, ir string) string {
+	t.Helper()
+	llc, err := exec.LookPath("llc")
+	if err != nil {
+		t.Skip("llc not on PATH")
+	}
+	dir := t.TempDir()
+	ll := filepath.Join(dir, "prog.ll")
+	if err := os.WriteFile(ll, []byte(ir), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	obj := filepath.Join(dir, "prog.o")
+	if out, err := exec.Command(llc, "-march=bpf", "-mcpu=v3", "-filetype=obj", "-o", obj, ll).CombinedOutput(); err != nil {
+		t.Fatalf("llc: %v\n%s", err, out)
+	}
+	return obj
+}
+
+// AddressVariableIR returns IR with a program in section xdp that reads target, a variable in .data that holds an
+// address, as a Go string does, declared at line 12 of prog.go in debug information of DWARF version dwarfVersion.
+func AddressVariableIR(dwarfVersion int) string {
+	return fmt.Sprintf(`@s = internal constant [4 x i8] c"bash", align 1
+@target = global { ptr, i64 } { ptr @s, i64 4 }, section ".data", align 8, !dbg !5
+
+define i32 @prog(ptr %%ctx) section "xdp" {
+  %%v = load i32, ptr @target, align 4
+  ret i32 %%v
+}
+
+!llvm.dbg.cu = !{!0}
+!llvm.module.flags = !{!3, !4}
+!0 = distinct !DICompileUnit(language: DW_LANG_C99, file: !1, producer: "t", isOptimized: false, runtimeVersion: 0, emissionKind: FullDebug, globals: !2)
+!1 = !DIFile(filename: "prog.go", directory: "/src/bpf")
+!2 = !{!5}
+!3 = !{i32 7, !"Dwarf Version", i32 %d}
+!4 = !{i32 2, !"Debug Info Version", i32 3}
+!5 = !DIGlobalVariableExpression(var: !6, expr: !DIExpression())
+!6 = distinct !DIGlobalVariable(name: "target", scope: !0, file: !1, line: 12, type: !7, isLocal: false, isDefinition: true)
+!7 = !DIBasicType(name: "uint64", size: 64, encoding: DW_ATE_unsigned)
+`, dwarfVersion)
 }
 
 // BadPath returns a path that is guaranteed not to exist on any platform.

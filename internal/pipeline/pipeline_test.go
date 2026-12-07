@@ -1274,17 +1274,19 @@ func TestFinalizeOutput(t *testing.T) {
 	tests := []struct {
 		name     string
 		codegen  []byte
+		ir       string // compiled with llc for the codegen object, in place of codegen
 		old      []byte // the output path's contents before the build; nil for none
 		output   string // the output path, relative to the test's directory
-		wantErr  bool
+		wantErr  string // a substring of the error; empty for none
 		wantOut  []byte
 		wantMode fs.FileMode
 	}{
 		{name: "installed", codegen: testutil.MinimalBPFELF(), output: "prog.o", wantOut: testutil.MinimalBPFELF(), wantMode: 0o600},
 		{name: "replaces the old output, keeping its mode", codegen: testutil.MinimalBPFELF(), old: []byte("old"), output: "prog.o", wantOut: testutil.MinimalBPFELF(), wantMode: 0o644},
 		{name: "into a new directory", codegen: testutil.MinimalBPFELF(), output: "build/bpf/prog.o", wantOut: testutil.MinimalBPFELF(), wantMode: 0o600},
-		{name: "invalid object leaves the old output", codegen: []byte("not an ELF object"), old: []byte("old"), output: "prog.o", wantErr: true, wantOut: []byte("old"), wantMode: 0o644},
-		{name: "invalid object writes no output", codegen: []byte("not an ELF object"), output: "prog.o", wantErr: true},
+		{name: "invalid object leaves the old output", codegen: []byte("not an ELF object"), old: []byte("old"), output: "prog.o", wantErr: "bad magic number", wantOut: []byte("old"), wantMode: 0o644},
+		{name: "invalid object writes no output", codegen: []byte("not an ELF object"), output: "prog.o", wantErr: "bad magic number"},
+		{name: "invalid object names its variable's Go line from the DWARF it then drops", ir: testutil.AddressVariableIR(5), output: "prog.o", wantErr: "which loaders do not relocate (prog.go:12)"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -1303,11 +1305,19 @@ func TestFinalizeOutput(t *testing.T) {
 					FinalObj:   filepath.Join(work, "05-final.o"),
 				},
 			}
-			os.WriteFile(rc.artifacts.CodegenObj, tt.codegen, 0o600)
+			codegen := tt.codegen
+			if tt.ir != "" {
+				obj, err := os.ReadFile(testutil.LLCObject(t, tt.ir))
+				if err != nil {
+					t.Fatal(err)
+				}
+				codegen = obj
+			}
+			os.WriteFile(rc.artifacts.CodegenObj, codegen, 0o600)
 
 			err := rc.finalizeOutput()
-			if (err != nil) != tt.wantErr {
-				t.Fatalf("err = %v, want error %v", err, tt.wantErr)
+			if tt.wantErr == "" && err != nil || tt.wantErr != "" && (err == nil || !strings.Contains(err.Error(), tt.wantErr)) {
+				t.Fatalf("err = %v, want one containing %q", err, tt.wantErr)
 			}
 			got, readErr := os.ReadFile(output)
 			if tt.wantOut == nil {
