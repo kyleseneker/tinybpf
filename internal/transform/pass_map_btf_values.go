@@ -34,7 +34,7 @@ const (
 // valuesMap is a map whose BTF definition ends in values, as C declares with __array(values, ...): a bpf.ProgArray,
 // whose values are programs, or a bpf.MapOfMaps, whose values are maps.
 type valuesMap struct {
-	entryIdx int
+	g        *ir.Global
 	name     string
 	programs bool // a prog array, whose values are programs
 	fields   []mapFieldInfo
@@ -61,7 +61,7 @@ func collectValuesMaps(m *ir.Module, metaByID map[int]*ir.MetadataNode) ([]value
 	}
 	var maps []valuesMap
 	var errs []error
-	for i, e := range m.Entries {
+	for _, e := range m.Entries {
 		if e.Removed || e.Kind != ir.TopGlobal || e.Global == nil {
 			continue
 		}
@@ -70,7 +70,7 @@ func collectValuesMaps(m *ir.Module, metaByID map[int]*ir.MetadataNode) ([]value
 		switch g := e.Global; {
 		case g.Type == bpfPackageProgArray:
 			vm, err = readProgArray(g, globals)
-		case strings.HasPrefix(g.Type, bpfPackageMapOfMapsPrefix):
+		case isGenericInstance(g.Type, bpfPackageMapOfMapsPrefix):
 			vm, err = readMapOfMaps(g, globals, metaByID)
 		default:
 			continue
@@ -79,7 +79,7 @@ func collectValuesMaps(m *ir.Module, metaByID map[int]*ir.MetadataNode) ([]value
 			errs = append(errs, fmt.Errorf("map %q: %w", e.Global.Name, err))
 			continue
 		}
-		vm.entryIdx, vm.name = i, e.Global.Name
+		vm.g, vm.name = e.Global, e.Global.Name
 		maps = append(maps, vm)
 	}
 	return maps, errs
@@ -280,11 +280,10 @@ func emitValuesMap(m *ir.Module, next, intTypeID int, vm valuesMap, defs map[str
 		arrayID, ptrID, rangeID))
 	var structID int
 	structID, next = emitMapDefStruct(m, next, intTypeID, vm.fields, vm.values, vm.types, fmt.Sprintf("!%d", arrayID))
-	g := m.Entries[vm.entryIdx].Global
-	if err := repointMapVarType(g, metaByID, structID); err != nil {
+	if err := repointMapVarType(vm.g, metaByID, structID); err != nil {
 		return next, err
 	}
-	rewriteValuesMapGlobal(g, len(vm.fields)+len(vm.types), vm.refs)
+	rewriteMapGlobal(vm.g, len(vm.fields)+len(vm.types), vm.refs)
 	return next, nil
 }
 
@@ -319,24 +318,6 @@ func innerDefinition(vm valuesMap, defs map[string]mapDefinition) (mapDefinition
 		}
 	}
 	return unpinned, nil
-}
-
-// rewriteValuesMapGlobal replaces a map's type and initializer with n pointers, the members of its BTF map definition
-// before values, then refs, the program or map at each index, as C's initializer of values gives them.
-func rewriteValuesMapGlobal(g *ir.Global, n int, refs []string) {
-	members := strings.TrimSuffix(strings.Repeat("ptr, ", n), ", ")
-	g.Type, g.Initializer = "{ "+members+" }", "zeroinitializer"
-	if len(refs) > 0 {
-		array := fmt.Sprintf("[%d x ptr]", len(refs))
-		elems := make([]string, len(refs))
-		for i, r := range refs {
-			elems[i] = "ptr " + r
-		}
-		g.Type = "{ " + members + ", " + array + " }"
-		g.Initializer = "{ " + strings.TrimSuffix(strings.Repeat("ptr null, ", n), ", ") + ", " + array + " [" +
-			strings.Join(elems, ", ") + "] }"
-	}
-	g.Align, g.Modified = 8, true
 }
 
 // removeValuesBacking removes the arrays that held the values maps' programs and maps in the Go program, which nothing

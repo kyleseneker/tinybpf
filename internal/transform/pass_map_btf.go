@@ -30,17 +30,6 @@ var mapFields = []mapFieldInfo{
 	{"InnerMapFd", "inner_map_fd"},
 }
 
-// mapDefTypePattern matches a map definition type in IR: a program's bpfMapDef or the bpf package's MapDef.
-var mapDefTypePattern = `(?:%[\w.]*bpfMapDef|` + regexp.QuoteMeta(bpfPackageMapDef) + `)`
-
-// reMapGlobal matches map definition globals with inline initializers.
-var reMapGlobal = regexp.MustCompile(
-	`^@([\w.]+)\s*=\s*(global|internal global)\s+` + mapDefTypePattern + `\s*\{\s*(.*?)\}`)
-
-// reMapGlobalZero matches zeroinitializer map globals (all fields default to 0).
-var reMapGlobalZero = regexp.MustCompile(
-	`^@([\w.]+)\s*=\s*(global|internal global)\s+` + mapDefTypePattern + `\s+zeroinitializer`)
-
 // parseI32Initializer extracts integer values from an LLVM IR struct initializer.
 func parseI32Initializer(s string) []int {
 	parts := strings.Split(s, ",")
@@ -174,11 +163,7 @@ func applyRenamesToFunction(fn *ir.Function, renames []mapRename) {
 // rewriteMapForBTFModule converts map definitions, bpfMapDef and MapDef globals and Map globals, to pointer-based BTF
 // map definitions, one struct per map, as libbpf reads them.
 func rewriteMapForBTFModule(m *ir.Module) error {
-	fieldCount, err := detectMapFieldCount(m)
-	if err != nil {
-		return err
-	}
-	maps, err := collectMapDefs(m, fieldCount)
+	maps, err := collectMapDefs(m)
 	if err != nil {
 		return err
 	}
@@ -196,17 +181,15 @@ func rewriteMapForBTFModule(m *ir.Module) error {
 	appendMetaEntryToModule(m,
 		fmt.Sprintf("!%d = !DIBasicType(name: \"int\", size: 32, encoding: DW_ATE_signed)", intTypeID))
 
-	fields := mapFields[:fieldCount]
-	ptrFields := strings.TrimSuffix(strings.Repeat("ptr, ", fieldCount), ", ")
 	defs := make(map[string]mapDefinition, len(maps)+len(typed)) // each map's definition, by the map's name
 	for _, md := range maps {
 		var structID int
-		structID, nextID = emitMapDefStruct(m, nextID, intTypeID, fields, md.values, nil, "")
-		if err := repointMapVarType(m.Entries[md.entryIdx].Global, metaByID, structID); err != nil {
+		structID, nextID = emitMapDefStruct(m, nextID, intTypeID, md.fields, md.values, nil, "")
+		if err := repointMapVarType(md.g, metaByID, structID); err != nil {
 			errs = append(errs, fmt.Errorf("map %q: %w", md.name, err))
 		}
-		rewriteMapGlobalInModule(m, md.entryIdx, md.name, ptrFields)
-		defs[md.name] = mapDefinition{fields: fields, values: md.values}
+		rewriteMapGlobal(md.g, len(md.fields), nil)
+		defs[md.name] = mapDefinition{fields: md.fields, values: md.values}
 	}
 	for _, tm := range typed {
 		def := mapDefinition{fields: typedMapFields, values: tm.values, types: []mapTypeMember{
@@ -214,10 +197,10 @@ func rewriteMapForBTFModule(m *ir.Module) error {
 		}}
 		var structID int
 		structID, nextID = emitMapDefStruct(m, nextID, intTypeID, def.fields, def.values, def.types, "")
-		if err := repointMapVarType(m.Entries[tm.entryIdx].Global, metaByID, structID); err != nil {
+		if err := repointMapVarType(tm.g, metaByID, structID); err != nil {
 			errs = append(errs, fmt.Errorf("map %q: %w", tm.name, err))
 		}
-		rewriteTypedMapGlobal(&m.Entries[tm.entryIdx], len(typedMapFields)+2)
+		rewriteMapGlobal(tm.g, len(typedMapFields)+2, nil)
 		defs[tm.name] = def
 	}
 	for _, vm := range valuesMaps {
@@ -243,7 +226,7 @@ var typedMapFields = []mapFieldInfo{
 // typedMap is a bpf.Map global: its integer fields' values, and its key and value types, as references to the debug
 // types of pointers to them.
 type typedMap struct {
-	entryIdx   int
+	g          *ir.Global
 	name       string
 	values     []int
 	key, value string
@@ -255,32 +238,45 @@ type mapTypeMember struct {
 	cName, ref string
 }
 
-// reTypedMapGlobal matches a bpf.Map global, with its name and its initializer's fields, which are empty for a
-// zeroinitializer.
-var reTypedMapGlobal = regexp.MustCompile(`^@([\w.]+)\s*=\s*(?:global|internal global)\s+` +
-	regexp.QuoteMeta(bpfPackageMapPrefix) + `[^"]*"\s*(?:\{\s*(.*?)\}|zeroinitializer)`)
-
 // collectTypedMaps returns the module's bpf.Map globals, and an error for each it cannot read.
 func collectTypedMaps(m *ir.Module, metaByID map[int]*ir.MetadataNode) ([]typedMap, []error) {
 	var maps []typedMap
 	var errs []error
-	for i, e := range m.Entries {
-		if e.Removed || e.Kind != ir.TopGlobal || e.Global == nil {
+	for _, e := range m.Entries {
+		if e.Removed || e.Kind != ir.TopGlobal || e.Global == nil || !isGenericInstance(e.Global.Type, bpfPackageMapPrefix) {
 			continue
 		}
-		mat := reTypedMapGlobal.FindStringSubmatch(strings.TrimSpace(e.Raw))
-		if mat == nil {
+		g := e.Global
+		init, ok := initializerFields(g.Initializer)
+		if !ok {
+			errs = append(errs, fmt.Errorf("map %q: give each field a constant value: %s", g.Name, g.Initializer))
 			continue
 		}
-		tm, err := readTypedMap(e.Global, mat[2], metaByID)
+		tm, err := readTypedMap(g, init, metaByID)
 		if err != nil {
-			errs = append(errs, fmt.Errorf("map %q: %w", mat[1], err))
+			errs = append(errs, fmt.Errorf("map %q: %w", g.Name, err))
 			continue
 		}
-		tm.entryIdx, tm.name = i, mat[1]
+		tm.g, tm.name = g, g.Name
 		maps = append(maps, tm)
 	}
 	return maps, errs
+}
+
+// initializerFields returns the fields of init, a struct's initializer, as "i32 1, i32 4", or "" for a
+// zeroinitializer, and whether init is either.
+func initializerFields(init string) (string, bool) {
+	if init == "zeroinitializer" {
+		return "", true
+	}
+	inner, ok := strings.CutPrefix(init, "{")
+	if !ok {
+		return "", false
+	}
+	if inner, ok = strings.CutSuffix(inner, "}"); !ok {
+		return "", false
+	}
+	return strings.TrimSpace(inner), true
 }
 
 // readTypedMap reads a bpf.Map global's integer fields from init, its initializer's fields, and its key and value
@@ -327,13 +323,23 @@ func compositeMembers(ref string, metaByID map[int]*ir.MetadataNode) map[string]
 	return members
 }
 
-// rewriteTypedMapGlobal replaces a bpf.Map global's type and initializer with a zeroinitializer of n pointers, the
-// members of its BTF map definition.
-func rewriteTypedMapGlobal(e *ir.TopLevelEntry, n int) {
-	ptrs := "{ " + strings.TrimSuffix(strings.Repeat("ptr, ", n), ", ") + " }"
-	g := e.Global
-	g.Type, g.Initializer, g.Align, g.Modified = ptrs, "zeroinitializer", 8, true
-	e.Raw = reTypedMapGlobal.ReplaceAllString(strings.TrimSpace(e.Raw), "@"+g.Name+" = global "+ptrs+" zeroinitializer")
+// rewriteMapGlobal replaces a map's type and initializer with n pointers, the members of its BTF map definition before
+// any values, then refs, the program or map at each index of a map whose definition ends in values, as C's
+// initializer of values gives them.
+func rewriteMapGlobal(g *ir.Global, n int, refs []string) {
+	members := strings.TrimSuffix(strings.Repeat("ptr, ", n), ", ")
+	g.Type, g.Initializer = "{ "+members+" }", "zeroinitializer"
+	if len(refs) > 0 {
+		array := fmt.Sprintf("[%d x ptr]", len(refs))
+		elems := make([]string, len(refs))
+		for i, r := range refs {
+			elems[i] = "ptr " + r
+		}
+		g.Type = "{ " + members + ", " + array + " }"
+		g.Initializer = "{ " + strings.TrimSuffix(strings.Repeat("ptr null, ", n), ", ") + ", " + array + " [" +
+			strings.Join(elems, ", ") + "] }"
+	}
+	g.Align, g.Modified = 8, true
 }
 
 // emitMapDefStruct appends a libbpf-style map definition struct, with a member for each field, its value as the size of
@@ -427,51 +433,38 @@ func metadataByID(m *ir.Module) map[int]*ir.MetadataNode {
 	return byID
 }
 
-// detectMapFieldCount returns the field count from a bpfMapDef type, defaulting to 5.
-func detectMapFieldCount(m *ir.Module) (int, error) {
+// mapDef is a map declared by a map definition of integer fields alone, a bpf.MapDef or a program's bpfMapDef: its
+// global and name, and its fields' libbpf names and values.
+type mapDef struct {
+	g      *ir.Global
+	name   string
+	fields []mapFieldInfo
+	values []int
+}
+
+// collectMapDefs returns the module's globals whose type is a map definition of integer fields alone, each with the
+// values of the fields its own type has.
+func collectMapDefs(m *ir.Module) ([]mapDef, error) {
+	typeDefs := make(map[string]*ir.TypeDef, len(m.TypeDefs))
 	for _, td := range m.TypeDefs {
-		if isMapDefType(td.Name) {
-			fc := len(td.Fields)
-			if fc < 5 || fc > 7 {
-				return 0, fmt.Errorf("bpfMapDef type has %d fields (expected 5-7): %s", fc, td.Raw)
-			}
-			return fc, nil
-		}
+		typeDefs[td.Name] = td
 	}
-	return 5, nil
-}
-
-type astMapDef struct {
-	entryIdx int
-	name     string
-	values   []int
-}
-
-// collectMapDefs scans module entries for bpfMapDef globals and parses their initializers.
-func collectMapDefs(m *ir.Module, fieldCount int) ([]astMapDef, error) {
-	var maps []astMapDef
+	var maps []mapDef
 	var errs []error
-	for i, e := range m.Entries {
-		if e.Removed || e.Kind != ir.TopGlobal || e.Global == nil {
+	for _, e := range m.Entries {
+		if e.Removed || e.Kind != ir.TopGlobal || e.Global == nil || !isMapDefType(e.Global.Type) {
 			continue
 		}
-		trimmed := strings.TrimSpace(e.Raw)
-		if mat := reMapGlobal.FindStringSubmatch(trimmed); mat != nil {
-			vals := parseI32Initializer(mat[3])
-			if vals == nil {
-				errs = append(errs, fmt.Errorf("bpfMapDef global %q initializer could not be parsed: %s", mat[1], trimmed))
-				continue
-			}
-			if len(vals) != fieldCount {
-				errs = append(errs, fmt.Errorf("bpfMapDef global %q has %d fields but type has %d", mat[1], len(vals), fieldCount))
-				continue
-			}
-			maps = append(maps, astMapDef{entryIdx: i, name: mat[1], values: vals})
+		n := 0
+		if td := typeDefs[e.Global.Type]; td != nil {
+			n = len(td.Fields)
+		}
+		md, err := readMapDef(e.Global, n)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("map %q: %w", e.Global.Name, err))
 			continue
 		}
-		if mz := reMapGlobalZero.FindStringSubmatch(trimmed); mz != nil {
-			maps = append(maps, astMapDef{entryIdx: i, name: mz[1], values: make([]int, fieldCount)})
-		}
+		maps = append(maps, md)
 	}
 	if err := diag.WrapErrors(diag.StageTransform, "map-btf", errs,
 		"give each map's fields constant values, as in bpf.MapDef{Type: bpf.MapTypeHash, KeySize: 4, ValueSize: 8, MaxEntries: 1024}"); err != nil {
@@ -480,26 +473,24 @@ func collectMapDefs(m *ir.Module, fieldCount int) ([]astMapDef, error) {
 	return maps, nil
 }
 
-// rewriteMapGlobalInModule replaces a bpfMapDef global initializer with a zeroinitializer of pointer fields.
-func rewriteMapGlobalInModule(m *ir.Module, entryIdx int, name, ptrFields string) {
-	e := &m.Entries[entryIdx]
-	replacement := fmt.Sprintf("@%s = global { %s } zeroinitializer", name, ptrFields)
-
-	trimmed := strings.TrimSpace(e.Raw)
-	newGlobal := reMapGlobal.ReplaceAllStringFunc(trimmed, func(string) string { return replacement })
-	if newGlobal == trimmed {
-		newGlobal = reMapGlobalZero.ReplaceAllStringFunc(trimmed, func(string) string { return replacement })
+// readMapDef reads g, a global whose type is a map definition of n integer fields alone, the fields' values from its
+// initializer.
+func readMapDef(g *ir.Global, n int) (mapDef, error) {
+	if n < 5 || n > len(mapFields) {
+		return mapDef{}, fmt.Errorf("its type %s has %d fields, want 5 to %d", g.Type, n, len(mapFields))
 	}
-	newGlobal = strings.Replace(newGlobal, "align 4", "align 8", 1)
-	e.Raw = newGlobal
-
-	if e.Global != nil && e.Global.Modified {
-		e.Global.Type = "{ " + ptrFields + " }"
-		e.Global.Initializer = "zeroinitializer"
-		if e.Global.Align == 4 {
-			e.Global.Align = 8
-		}
+	values := make([]int, n)
+	init, ok := initializerFields(g.Initializer)
+	if ok && init != "" {
+		values = parseI32Initializer(init)
 	}
+	switch {
+	case !ok || values == nil:
+		return mapDef{}, fmt.Errorf("give each field a constant value: %s", g.Initializer)
+	case len(values) != n:
+		return mapDef{}, fmt.Errorf("initializer has %d fields, want %d: %s", len(values), n, g.Initializer)
+	}
+	return mapDef{g: g, name: g.Name, fields: mapFields[:n], values: values}, nil
 }
 
 // reStringConstant matches a TinyGo string constant: @"main$string.1" = internal unnamed_addr constant [N x i8] c"...".

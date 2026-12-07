@@ -157,31 +157,66 @@ func TestAssignProgramSectionsModule(t *testing.T) {
 	}
 }
 
-func TestAssignProgramSectionsMapGlobal(t *testing.T) {
-	g := &ir.Global{
-		Name:        "main.events",
-		Linkage:     "internal global",
-		Type:        "%main.bpfMapDef",
-		Initializer: "{ i32 27, i32 0 }",
-		Raw:         `@main.events = internal global %main.bpfMapDef { i32 27, i32 0 }, align 4`,
-	}
-	m := &ir.Module{
-		Globals: []*ir.Global{g},
-		Entries: []ir.TopLevelEntry{
-			{Kind: ir.TopGlobal, Global: g, Raw: g.Raw},
+func TestPlaceMapsModule(t *testing.T) {
+	const mapDef = `%"github.com/kyleseneker/tinybpf/bpf.MapDef" = type { i32, i32, i32, i32, i32, i32 }` + "\n"
+	tests := []struct {
+		name        string
+		global      string
+		wantSection string
+		wantLinkage string
+		wantErr     string
+	}{
+		{
+			name:        "map",
+			global:      `@main.events = internal global %"github.com/kyleseneker/tinybpf/bpf.MapDef" zeroinitializer, align 4`,
+			wantSection: ".maps",
+			wantLinkage: "global",
+		},
+		{
+			name:        "map in .maps",
+			global:      `@main.events = global %"github.com/kyleseneker/tinybpf/bpf.MapDef" zeroinitializer, section ".maps", align 4`,
+			wantSection: ".maps",
+			wantLinkage: "global",
+		},
+		{
+			name:        "variable of a type whose name only ends in bpfMapDef",
+			global:      "%main.MybpfMapDef = type { i32, i32, i32, i32, i32 }\n" + `@main.x = internal global %main.MybpfMapDef zeroinitializer, section ".data", align 4`,
+			wantSection: ".data",
+			wantLinkage: "internal global",
+		},
+		{
+			name:    "map in another section",
+			global:  `@main.x = global %"github.com/kyleseneker/tinybpf/bpf.MapDef" zeroinitializer, section ".data", align 4, !dbg !7`,
+			wantErr: "map main.x is in section .data, but a map goes in .maps (prog.go:12)",
+		},
+		{
+			name:    "variable in .maps that is not a map",
+			global:  `@main.x = global i32 0, section ".maps", align 4, !dbg !7`,
+			wantErr: "variable main.x is in section .maps, but is not a map (prog.go:12)",
 		},
 	}
-	if err := assignProgramSectionsModule(m, nil); err != nil {
-		t.Fatal(err)
-	}
-	if g.Section != ".maps" {
-		t.Errorf("Section = %q, want %q", g.Section, ".maps")
-	}
-	if g.Linkage != "global" {
-		t.Errorf("Linkage = %q, want %q", g.Linkage, "global")
-	}
-	if !g.Modified {
-		t.Error("Modified should be true")
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m, err := ir.Parse(mapDef + tt.global + "\n" + closedWorldMeta)
+			if err != nil {
+				t.Fatal(err)
+			}
+			errs := placeMapsModule(m)
+			if tt.wantErr != "" {
+				if len(errs) != 1 || errs[0].Error() != tt.wantErr {
+					t.Fatalf("placeMapsModule() = %v, want %q", errs, tt.wantErr)
+				}
+				return
+			}
+			if len(errs) != 0 {
+				t.Fatalf("placeMapsModule() = %v", errs)
+			}
+			g := m.Globals[0]
+			if g.Section != tt.wantSection || g.Linkage != tt.wantLinkage || g.Modified != (tt.wantSection == ".maps") {
+				t.Errorf("global = section %q, linkage %q, modified %v, want %q, %q", g.Section, g.Linkage, g.Modified,
+					tt.wantSection, tt.wantLinkage)
+			}
+		})
 	}
 }
 

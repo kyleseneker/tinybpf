@@ -59,6 +59,8 @@ All notable changes to tinybpf are documented in this file. Format follows [Keep
 - `make setup` added a `PATH` to `/etc/environment` that broke login sessions' `PATH`
 - `init` took names its project couldn't build with, and `generate` names its loader couldn't compile with
 - Objects held the building machine's paths, so the same source built elsewhere differed
+- A map that `//go:section` placed outside `.maps` built, as data
+- A module declaring maps with both `bpf.MapDef` and its own `bpfMapDef` failed to build
 
 ## [0.10.0] - 2026-12-03
 

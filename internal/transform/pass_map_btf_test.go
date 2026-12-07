@@ -415,73 +415,6 @@ func TestApplyRenames(t *testing.T) {
 	}
 }
 
-func TestDetectMapFieldCount(t *testing.T) {
-	tests := []struct {
-		name    string
-		types   []*ir.TypeDef
-		want    int
-		wantErr bool
-	}{
-		{
-			name:  "5-field map",
-			types: []*ir.TypeDef{{Name: "%main.bpfMapDef", Fields: []string{"i32", "i32", "i32", "i32", "i32"}}},
-			want:  5,
-		},
-		{
-			name:  "no bpfMapDef defaults to 5",
-			types: []*ir.TypeDef{{Name: "%main.otherType"}},
-			want:  5,
-		},
-		{
-			name:    "too few fields",
-			types:   []*ir.TypeDef{{Name: "%main.bpfMapDef", Fields: []string{"i32"}, Raw: "bad"}},
-			wantErr: true,
-		},
-		{
-			name: "ProgArray before a bpfMapDef",
-			types: []*ir.TypeDef{
-				{Name: `%"github.com/kyleseneker/tinybpf/bpf.ProgArray"`, Fields: []string{"i32", "i32", "{ ptr, i64, i64 }"}},
-				{Name: "%main.bpfMapDef", Fields: []string{"i32", "i32", "i32", "i32", "i32", "i32"}},
-			},
-			want: 6,
-		},
-		{
-			name: "MapOfMaps before a bpfMapDef",
-			types: []*ir.TypeDef{
-				{
-					Name:   `%"github.com/kyleseneker/tinybpf/bpf.MapOfMaps[uint32, main.bpfMapDef]"`,
-					Fields: []string{"i32", "i32", "i32", "i32", "%main.bpfMapDef", "{ ptr, i64, i64 }", "ptr"},
-				},
-				{Name: "%main.bpfMapDef", Fields: []string{"i32", "i32", "i32", "i32", "i32", "i32"}},
-			},
-			want: 6,
-		},
-		{
-			name:  "only a ProgArray defaults to 5",
-			types: []*ir.TypeDef{{Name: `%"github.com/kyleseneker/tinybpf/bpf.ProgArray"`, Fields: []string{"i32", "i32", "{ ptr, i64, i64 }"}}},
-			want:  5,
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			m := &ir.Module{TypeDefs: tt.types}
-			got, err := detectMapFieldCount(m)
-			if tt.wantErr {
-				if err == nil {
-					t.Fatal("expected error")
-				}
-				return
-			}
-			if err != nil {
-				t.Fatalf("unexpected error: %v", err)
-			}
-			if got != tt.want {
-				t.Errorf("detectMapFieldCount() = %d, want %d", got, tt.want)
-			}
-		})
-	}
-}
-
 func TestMapBTFPassModule(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -493,11 +426,13 @@ func TestMapBTFPassModule(t *testing.T) {
 			module: &ir.Module{},
 		},
 		{
-			name: "bpfMapDef type with too few fields",
+			name: "map whose bpfMapDef type has too few fields",
 			module: &ir.Module{
 				TypeDefs: []*ir.TypeDef{{Name: "%main.bpfMapDef", Fields: []string{"i32"}, Raw: "%main.bpfMapDef = type { i32 }"}},
+				Entries: []ir.TopLevelEntry{{Kind: ir.TopGlobal,
+					Global: &ir.Global{Name: "m", Type: "%main.bpfMapDef", Initializer: "zeroinitializer", Section: ".maps"}}},
 			},
-			wantErr: "bpfMapDef type has 1 fields",
+			wantErr: `map "m": its type %main.bpfMapDef has 1 fields, want 5 to 7`,
 		},
 		{
 			name: "maps of two packages with one Go name",
@@ -519,95 +454,163 @@ func TestMapBTFPassModule(t *testing.T) {
 }
 
 func TestCollectMapDefs(t *testing.T) {
+	const types = "%main.bpfMapDef = type { i32, i32, i32, i32, i32 }\n" +
+		`%"github.com/kyleseneker/tinybpf/bpf.MapDef" = type { i32, i32, i32, i32, i32, i32 }` + "\n" +
+		"%main.MybpfMapDef = type { i32, i32, i32, i32, i32 }\n" +
+		"%other.bpfMapDef = type { i32, i32 }\n"
 	tests := []struct {
-		name       string
-		entries    []ir.TopLevelEntry
-		fc         int
-		want       int
-		wantValues []int
-		wantErrs   int
+		name      string
+		globals   string
+		want      map[string][]int // each map's field values, by name
+		wantErrs  int
+		wantError string
 	}{
 		{
-			name: "zeroinitializer map",
-			entries: []ir.TopLevelEntry{
-				{Kind: ir.TopGlobal, Global: &ir.Global{Name: "events"},
-					Raw: `@events = global %main.bpfMapDef zeroinitializer, section ".maps"`},
-			},
-			fc:         5,
-			want:       1,
-			wantValues: []int{0, 0, 0, 0, 0},
+			name: "each map has its own type's fields",
+			globals: `@a = global %main.bpfMapDef { i32 1, i32 4, i32 8, i32 16, i32 0 }, section ".maps", align 4` + "\n" +
+				`@b = global %"github.com/kyleseneker/tinybpf/bpf.MapDef" { i32 2, i32 4, i32 8, i32 16, i32 0, i32 1 }, section ".maps", align 4`,
+			want: map[string][]int{"a": {1, 4, 8, 16, 0}, "b": {2, 4, 8, 16, 0, 1}},
 		},
 		{
-			name: "map with an initializer",
-			entries: []ir.TopLevelEntry{
-				{Kind: ir.TopGlobal, Global: &ir.Global{Name: "events"},
-					Raw: `@events = global %main.bpfMapDef { i32 27, i32 4, i32 8, i32 1024, i32 0 }, section ".maps", align 4`},
-			},
-			fc:         5,
-			want:       1,
-			wantValues: []int{27, 4, 8, 1024, 0},
+			name:    "type whose name only ends in bpfMapDef",
+			globals: `@config = global %main.MybpfMapDef { i32 1, i32 2, i32 3, i32 4, i32 5 }, section ".data", align 4`,
+			want:    map[string][]int{},
 		},
 		{
 			name:    "no maps",
-			entries: []ir.TopLevelEntry{},
-			fc:      5,
+			globals: `@x = global i32 0`,
+			want:    map[string][]int{},
 		},
 		{
 			name: "each malformed map is an error",
-			entries: []ir.TopLevelEntry{
-				{Kind: ir.TopGlobal, Global: &ir.Global{Name: "map_a"}, Raw: `@map_a = global %main.bpfMapDef { i32 1, i32 2 }, section ".maps"`},
-				{Kind: ir.TopGlobal, Global: &ir.Global{Name: "map_b"}, Raw: `@map_b = global %main.bpfMapDef { i32 1, i32 2, i32 3 }, section ".maps"`},
-			},
-			fc:       5,
-			wantErrs: 2,
+			globals: `@map_a = global %main.bpfMapDef { i32 1, i32 2 }, section ".maps"` + "\n" +
+				`@map_b = global %main.bpfMapDef { i32 1, i32 ptrtoint (ptr @x to i32), i32 3, i32 4, i32 5 }, section ".maps"` + "\n" +
+				`@x = global i32 0`,
+			wantErrs:  2,
+			wantError: `map "map_a": initializer has 2 fields, want 5`,
+		},
+		{
+			name:      "map whose type has too few fields",
+			globals:   `@m = global %other.bpfMapDef zeroinitializer, section ".maps"`,
+			wantErrs:  1,
+			wantError: `map "m": its type %other.bpfMapDef has 2 fields, want 5 to 7`,
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, err := collectMapDefs(&ir.Module{Entries: tt.entries}, tt.fc)
+			m, err := ir.Parse(types + tt.globals + "\n")
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := collectMapDefs(m)
 			if tt.wantErrs > 0 {
 				var merr *diag.Errors
-				if !errors.As(err, &merr) || len(merr.Errs) != tt.wantErrs {
-					t.Fatalf("collectMapDefs error = %v, want %d errors", err, tt.wantErrs)
+				if !errors.As(err, &merr) || len(merr.Errs) != tt.wantErrs || !strings.Contains(err.Error(), tt.wantError) {
+					t.Fatalf("collectMapDefs error = %v, want %d errors, one containing %q", err, tt.wantErrs, tt.wantError)
 				}
 				return
 			}
 			if err != nil {
 				t.Fatalf("unexpected error: %v", err)
 			}
-			if len(got) != tt.want {
-				t.Fatalf("collectMapDefs() = %d maps, want %d", len(got), tt.want)
+			values := make(map[string][]int, len(got))
+			for _, md := range got {
+				if md.g.Name != md.name || len(md.fields) != len(md.values) {
+					t.Errorf("map %s: global %s, %d fields, %d values", md.name, md.g.Name, len(md.fields), len(md.values))
+				}
+				values[md.name] = md.values
 			}
-			if tt.wantValues != nil && !slices.Equal(got[0].values, tt.wantValues) {
-				t.Errorf("values = %v, want %v", got[0].values, tt.wantValues)
+			if !reflect.DeepEqual(values, tt.want) {
+				t.Errorf("collectMapDefs() = %v, want %v", values, tt.want)
 			}
 		})
 	}
 }
 
-func TestRewriteMapGlobalInModule(t *testing.T) {
+func TestReadMapDef(t *testing.T) {
 	tests := []struct {
-		name string
-		raw  string
-		want string
+		name    string
+		init    string
+		n       int
+		want    []int
+		wantErr string
 	}{
-		{
-			name: "map with an initializer",
-			raw:  `@events = global %main.bpfMapDef { i32 27, i32 4, i32 8, i32 1024, i32 0 }, section ".maps", align 4`,
-			want: `@events = global { ptr, ptr, ptr, ptr, ptr } zeroinitializer, section ".maps", align 8`,
-		},
-		{
-			name: "zeroinitializer map",
-			raw:  `@events = global %main.bpfMapDef zeroinitializer, section ".maps", align 4`,
-			want: `@events = global { ptr, ptr, ptr, ptr, ptr } zeroinitializer, section ".maps", align 8`,
-		},
+		{name: "zeroinitializer", init: "zeroinitializer", n: 5, want: []int{0, 0, 0, 0, 0}},
+		{name: "initializer", init: "{ i32 27, i32 4, i32 8, i32 1024, i32 0 }", n: 5, want: []int{27, 4, 8, 1024, 0}},
+		{name: "seven fields", init: "{ i32 12, i32 4, i32 4, i32 8, i32 0, i32 0, i32 0 }", n: 7, want: []int{12, 4, 4, 8, 0, 0, 0}},
+		{name: "too few fields in the type", init: "zeroinitializer", n: 4, wantErr: "its type %T has 4 fields, want 5 to 7"},
+		{name: "too many fields in the type", init: "zeroinitializer", n: 8, wantErr: "its type %T has 8 fields, want 5 to 7"},
+		{name: "initializer of other fields", init: "{ i32 1, i32 2 }", n: 5, wantErr: "initializer has 2 fields, want 5"},
+		{name: "field that is not a constant", init: "{ i32 1, i32 ptrtoint (ptr @x to i32), i32 3, i32 4, i32 5 }", n: 5,
+			wantErr: "give each field a constant value"},
+		{name: "initializer that is not a struct's", init: "undef", n: 5, wantErr: "give each field a constant value: undef"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			m := &ir.Module{Entries: []ir.TopLevelEntry{{Kind: ir.TopGlobal, Global: &ir.Global{Name: "events"}, Raw: tt.raw}}}
-			rewriteMapGlobalInModule(m, 0, "events", "ptr, ptr, ptr, ptr, ptr")
-			if got := m.Entries[0].Raw; got != tt.want {
-				t.Errorf("rewritten global = %q, want %q", got, tt.want)
+			g := &ir.Global{Name: "m", Type: "%T", Initializer: tt.init}
+			got, err := readMapDef(g, tt.n)
+			if tt.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+					t.Fatalf("readMapDef error = %v, want one containing %q", err, tt.wantErr)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.g != g || got.name != "m" || len(got.fields) != tt.n || !slices.Equal(got.values, tt.want) {
+				t.Errorf("readMapDef = %+v, want m with %d fields, values %v", got, tt.n, tt.want)
+			}
+		})
+	}
+}
+
+func TestInitializerFields(t *testing.T) {
+	tests := []struct {
+		init   string
+		want   string
+		wantOK bool
+	}{
+		{"zeroinitializer", "", true},
+		{"{ i32 1, i32 4 }", "i32 1, i32 4", true},
+		{"{}", "", true},
+		{"42", "", false},
+		{"{ i32 1", "", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.init, func(t *testing.T) {
+			got, ok := initializerFields(tt.init)
+			if got != tt.want || ok != tt.wantOK {
+				t.Errorf("initializerFields(%q) = %q, %v, want %q, %v", tt.init, got, ok, tt.want, tt.wantOK)
+			}
+		})
+	}
+}
+
+func TestRewriteMapGlobal(t *testing.T) {
+	tests := []struct {
+		name     string
+		n        int
+		refs     []string
+		wantType string
+		wantInit string
+	}{
+		{
+			name:     "values",
+			n:        2,
+			refs:     []string{"null", "@in1"},
+			wantType: "{ ptr, ptr, [2 x ptr] }",
+			wantInit: "{ ptr null, ptr null, [2 x ptr] [ptr null, ptr @in1] }",
+		},
+		{name: "no values", n: 3, wantType: "{ ptr, ptr, ptr }", wantInit: "zeroinitializer"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			g := &ir.Global{Name: "outer", Type: "%T", Initializer: "{ i32 1 }", Align: 4}
+			rewriteMapGlobal(g, tt.n, tt.refs)
+			if g.Type != tt.wantType || g.Initializer != tt.wantInit || g.Align != 8 || !g.Modified {
+				t.Errorf("rewriteMapGlobal = %s %s, align %d, modified %v, want %s %s, align 8, modified",
+					g.Type, g.Initializer, g.Align, g.Modified, tt.wantType, tt.wantInit)
 			}
 		})
 	}

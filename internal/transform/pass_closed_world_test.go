@@ -217,7 +217,7 @@ func TestIsClaimedDeclaration(t *testing.T) {
 	}
 }
 
-func TestUnconsumedMaps(t *testing.T) {
+func TestMapHolders(t *testing.T) {
 	const mapType = `%"github.com/kyleseneker/tinybpf/bpf.Map[uint32, uint64]"`
 	tests := []struct {
 		name string
@@ -232,11 +232,6 @@ func TestUnconsumedMaps(t *testing.T) {
 			name: "map of programs",
 			ir: `@progs = global { ptr, ptr, ptr, ptr, [1 x ptr] } { ptr null, ptr null, ptr null, ptr null, ` +
 				`[1 x ptr] [ptr @f] }, section ".maps", align 8`,
-		},
-		{
-			name: "variable in .maps that is not a map",
-			ir:   `@x = global i32 0, section ".maps", align 4, !dbg !7`,
-			want: []string{"variable x is in section .maps, but is not a map (prog.go:12)"},
 		},
 		{
 			name: "array of maps",
@@ -261,11 +256,11 @@ func TestUnconsumedMaps(t *testing.T) {
 				t.Fatal(err)
 			}
 			var got []string
-			for _, e := range unconsumedMaps(m) {
+			for _, e := range mapHolders(m) {
 				got = append(got, e.Error())
 			}
 			if !slices.Equal(got, tt.want) {
-				t.Errorf("unconsumedMaps() = %q, want %q", got, tt.want)
+				t.Errorf("mapHolders() = %q, want %q", got, tt.want)
 			}
 		})
 	}
@@ -302,31 +297,6 @@ func TestHoldsMap(t *testing.T) {
 		t.Run(tt.t, func(t *testing.T) {
 			if got := holdsMap(tt.t, typeDefs, make(map[string]bool)); got != tt.want {
 				t.Errorf("holdsMap(%q) = %v, want %v", tt.t, got, tt.want)
-			}
-		})
-	}
-}
-
-func TestIsMapDefinitionType(t *testing.T) {
-	tests := []struct {
-		t    string
-		want bool
-	}{
-		{"{ ptr, ptr, ptr, ptr, ptr, ptr }", true},
-		{"{ ptr, ptr, ptr, ptr, [4 x ptr] }", true},
-		{"{ ptr }", true},
-		{"{ [4 x ptr] }", false},
-		{"{ ptr, [4 x ptr], ptr }", false},
-		{"{ ptr, i32 }", false},
-		{"{ ptr, [4 x i32] }", false},
-		{`%"github.com/kyleseneker/tinybpf/bpf.MapDef"`, false},
-		{"i32", false},
-		{"{}", false},
-	}
-	for _, tt := range tests {
-		t.Run(tt.t, func(t *testing.T) {
-			if got := isMapDefinitionType(tt.t); got != tt.want {
-				t.Errorf("isMapDefinitionType(%q) = %v, want %v", tt.t, got, tt.want)
 			}
 		})
 	}

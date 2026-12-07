@@ -133,8 +133,8 @@ func TestCollectValuesMaps(t *testing.T) {
 			var names, errTexts []string
 			for _, vm := range maps {
 				names = append(names, vm.name)
-				if m.Entries[vm.entryIdx].Global.Name != vm.name {
-					t.Errorf("%s: entry %d is %s", vm.name, vm.entryIdx, m.Entries[vm.entryIdx].Global.Name)
+				if vm.g.Name != vm.name {
+					t.Errorf("%s: global is %s", vm.name, vm.g.Name)
 				}
 			}
 			for _, err := range errs {
@@ -337,7 +337,7 @@ func TestReadMapOfMaps(t *testing.T) {
 				t.Fatal(err)
 			}
 			want := valuesMap{
-				entryIdx: vm.entryIdx, name: vm.name, fields: typedMapFields, values: tt.wantValues,
+				g: vm.g, name: vm.name, fields: typedMapFields, values: tt.wantValues,
 				types: []mapTypeMember{{cName: "key", ref: tt.wantKey}}, inner: tt.wantInner, refs: tt.wantRefs,
 				backing: globals[tt.wantBacking],
 			}
@@ -709,35 +709,6 @@ func TestInnerDefinition(t *testing.T) {
 			}
 			if !reflect.DeepEqual(got, tt.want) {
 				t.Errorf("innerDefinition = %+v, want %+v", got, tt.want)
-			}
-		})
-	}
-}
-
-func TestRewriteValuesMapGlobal(t *testing.T) {
-	tests := []struct {
-		name     string
-		n        int
-		refs     []string
-		wantType string
-		wantInit string
-	}{
-		{
-			name:     "values",
-			n:        2,
-			refs:     []string{"null", "@in1"},
-			wantType: "{ ptr, ptr, [2 x ptr] }",
-			wantInit: "{ ptr null, ptr null, [2 x ptr] [ptr null, ptr @in1] }",
-		},
-		{name: "no values", n: 3, wantType: "{ ptr, ptr, ptr }", wantInit: "zeroinitializer"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			g := &ir.Global{Name: "outer", Type: "%T", Initializer: "{ i32 1 }", Align: 4}
-			rewriteValuesMapGlobal(g, tt.n, tt.refs)
-			if g.Type != tt.wantType || g.Initializer != tt.wantInit || g.Align != 8 || !g.Modified {
-				t.Errorf("rewriteValuesMapGlobal = %s %s, align %d, modified %v, want %s %s, align 8, modified",
-					g.Type, g.Initializer, g.Align, g.Modified, tt.wantType, tt.wantInit)
 			}
 		})
 	}
