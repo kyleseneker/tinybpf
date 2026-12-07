@@ -7,6 +7,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"maps"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -17,7 +18,7 @@ import (
 )
 
 // Validate checks that the ELF at path is a BPF object that loaders can load: cilium/ebpf's LoadCollectionSpec, which
-// generated loaders load objects with, reads it, and it holds a program or a struct_ops map. It also checks what
+// generated loaders load objects with, reads it, gives each program a type, and finds a program or a struct_ops map. It also checks what
 // loaders leave to the kernel and to the programs: the kernel rejects BTF names that aren't C identifiers, and a
 // program would read the addresses in a variable without the relocations loaders don't apply.
 func Validate(path string) error {
@@ -45,9 +46,22 @@ func Validate(path string) error {
 	return validateSpec(spec)
 }
 
-// validateSpec checks that spec holds a program, or a struct_ops map, which an object of struct_ops maps alone, such
-// as a sched_ext scheduler with the kernel's default operations, holds instead.
+// validateSpec checks that each of spec's programs has a type, which cilium/ebpf gives a program by its section and
+// without which its loaders skip the program, and that spec holds a program, or a struct_ops map, which an object of
+// struct_ops maps alone, such as a sched_ext scheduler with the kernel's default operations, holds instead.
 func validateSpec(spec *ebpf.CollectionSpec) error {
+	var errs []error
+	for _, name := range slices.Sorted(maps.Keys(spec.Programs)) {
+		if p := spec.Programs[name]; p.Type == ebpf.UnspecifiedProgram {
+			errs = append(errs, fmt.Errorf("program %s is in section %s, which names no program type that loaders know, "+
+				"so they would skip it", name, p.SectionName))
+		}
+	}
+	if err := diag.WrapErrors(diag.StageValidate, "program types", errs,
+		"put a program in the section of its BPF program type, as libbpf names it, such as kprobe/<function>, "+
+			"tracepoint/<category>/<event>, or xdp"); err != nil {
+		return err
+	}
 	if len(spec.Programs) > 0 {
 		return nil
 	}

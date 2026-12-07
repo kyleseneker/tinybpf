@@ -339,6 +339,15 @@ func TestValidate(t *testing.T) {
 			},
 		},
 		{
+			name: "program in a section of no program type",
+			path: func(t *testing.T) string {
+				t.Helper()
+				return testutil.LLCObject(t, "define i32 @sleep(ptr %ctx) section \"tp.s/sched/sched_switch\" {\n  ret i32 0\n}\n")
+			},
+			wantErr:  "program sleep is in section tp.s/sched/sched_switch, which names no program type that loaders know",
+			wantHint: "tracepoint/<category>/<event>",
+		},
+		{
 			// A program array's relocations are no variable's, but loaders read a .maps section by its BTF.
 			name: "program array without BTF",
 			path: func(t *testing.T) string {
@@ -384,7 +393,9 @@ func TestValidateSpec(t *testing.T) {
 		spec    *ebpf.CollectionSpec
 		wantErr bool
 	}{
-		{"program", &ebpf.CollectionSpec{Programs: map[string]*ebpf.ProgramSpec{"handle": {}}}, false},
+		{"program", &ebpf.CollectionSpec{Programs: map[string]*ebpf.ProgramSpec{"handle": {Type: ebpf.XDP}}}, false},
+		{"program of no type", &ebpf.CollectionSpec{Programs: map[string]*ebpf.ProgramSpec{
+			"handle": {Type: ebpf.XDP}, "sleep": {SectionName: "tp.s/sched/sched_switch"}}}, true},
 		{"struct_ops map without programs",
 			&ebpf.CollectionSpec{Maps: map[string]*ebpf.MapSpec{"ops": {Type: ebpf.StructOpsMap}}}, false},
 		{"maps without programs", &ebpf.CollectionSpec{Maps: map[string]*ebpf.MapSpec{"counts": {Type: ebpf.Hash}}}, true},

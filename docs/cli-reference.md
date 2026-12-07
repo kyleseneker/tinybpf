@@ -99,7 +99,7 @@ tinybpf verify --input <file>
 |------|-------|---------|-------------|
 | `--input` | `-i` | *(required)* | Path to the BPF ELF object to validate |
 
-Checks (from `elfcheck`): ELF64 format and `EM_BPF` machine type; no variable holds an address, which loaders don't relocate; every name in `.BTF` passes the BTF name checks of every supported kernel; cilium/ebpf's `LoadCollectionSpec`, which generated loaders load objects with, reads the object; and it holds a program or a struct_ops map. So an object a loader or the kernel would reject at load fails here instead. `tinybpf build` runs the same checks on every object it writes.
+Checks (from `elfcheck`): ELF64 format and `EM_BPF` machine type; no variable holds an address, which loaders don't relocate; every name in `.BTF` passes the BTF name checks of every supported kernel; cilium/ebpf's `LoadCollectionSpec`, which generated loaders load objects with, reads the object and gives every program a type, without which loaders skip the program; and it holds a program or a struct_ops map. So an object a loader or the kernel would reject at load fails here instead. `tinybpf build` runs the same checks on every object it writes.
 
 ---
 
@@ -218,7 +218,7 @@ accepts `-h` / `--help`.
 | `--timeout` | | `30s` | Per-stage timeout |
 | `--dump-ir` | | `false` | Write the IR after each transform pass into `dump-ir/` in the intermediates directory, which is kept |
 | `--cache` | | `true` | Enable content-addressed build cache |
-| `--program-type` | | | Validate sections match a BPF program type, named as in libbpf's section names (e.g. `kprobe`, `xdp`, `cgroup_skb`) |
+| `--program-type` | | | Validate sections match a BPF program type, named as in libbpf's section names (e.g. `kprobe`, `xdp`, `tc`) |
 | `--keep-temp` | | `false` | Preserve intermediate files |
 | `--tmpdir` | | | Directory for intermediate files |
 

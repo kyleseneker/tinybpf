@@ -1,6 +1,40 @@
 package pipeline
 
-import "testing"
+import (
+	"fmt"
+	"maps"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/cilium/ebpf"
+
+	"github.com/kyleseneker/tinybpf/internal/testutil"
+)
+
+// TestKnownProgramTypes checks each program type tinybpf accepts against cilium/ebpf, which generated loaders load
+// objects with and which skips a program whose section names no type it knows: a program in the type's section, or in
+// a section below it for a type that takes a target, as kprobe/<function> does, must get a type.
+func TestKnownProgramTypes(t *testing.T) {
+	names := slices.Sorted(maps.Keys(knownProgramTypes))
+	var ir strings.Builder
+	for i, name := range names {
+		fmt.Fprintf(&ir, "define i32 @p%d(ptr %%ctx) section %q {\n  ret i32 0\n}\n", 2*i, name)
+		fmt.Fprintf(&ir, "define i32 @p%d(ptr %%ctx) section %q {\n  ret i32 0\n}\n", 2*i+1, name+"/x")
+	}
+	spec, err := ebpf.LoadCollectionSpec(testutil.LLCObject(t, ir.String()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, name := range names {
+		t.Run(name, func(t *testing.T) {
+			exact, below := spec.Programs[fmt.Sprintf("p%d", 2*i)], spec.Programs[fmt.Sprintf("p%d", 2*i+1)]
+			if exact.Type == ebpf.UnspecifiedProgram && below.Type == ebpf.UnspecifiedProgram {
+				t.Errorf("cilium/ebpf gives sections %s and %s/x no program type", name, name)
+			}
+		})
+	}
+}
 
 func TestInferProgramType(t *testing.T) {
 	tests := []struct {
@@ -104,7 +138,10 @@ func TestProgramTypeFromSection(t *testing.T) {
 		{"fentry/do_sys_openat2", "fentry"},
 		{"cgroup/connect4", "cgroup/connect4"},
 		{"classifier/ingress", "classifier"},
-		{"cgroup_skb/egress", "cgroup_skb"},
+		{"cgroup_skb/egress", "cgroup_skb/egress"},
+		{"netkit/primary", "netkit/primary"},
+		{"tp.s/sched/sched_switch", ""},
+		{"fentry.multi/do_*", ""},
 		{"cgroup/sock_create", "cgroup/sock_create"},
 		{"tp_btf/sched_switch", "tp_btf"},
 		{"raw_tp/sched_switch", "raw_tp"},
