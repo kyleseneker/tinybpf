@@ -579,6 +579,37 @@ entry:
 			contains: []string{`define i32 @parse(ptr %ctx) unnamed_addr #0 section "xdp"`, "[ptr null, ptr @parse]"},
 		},
 		{
+			name: "subprogram that can panic inlined",
+			input: `target triple = "x86_64-unknown-linux-gnu"
+
+define i32 @my_func(ptr %ctx) {
+entry:
+  %r = call i32 @main.helper(i32 1, ptr undef)
+  ret i32 %r
+}
+
+define internal i32 @main.helper(i32 %i, ptr %context) {
+entry:
+  %ok = icmp ult i32 %i, 4
+  br i1 %ok, label %in, label %out
+
+in:
+  ret i32 %i
+
+out:
+  call void @runtime.lookupPanic(ptr undef)
+  unreachable
+}
+
+declare void @runtime.lookupPanic(ptr)`,
+			opts: Options{Sections: myFuncSections},
+			contains: []string{
+				`define i32 @my_func(ptr %ctx) section "kprobe/sys_open" {`,
+				`define internal i32 @main.helper(i32 %i, ptr %context) alwaysinline section ".text" {`,
+				"out:\n  call void @tinybpf.panic()\n  unreachable",
+			},
+		},
+		{
 			name:  "struct_ops member typed as a pointer to its function's prototype, return type included",
 			input: strings.NewReplacer("FUNC", "@main.countRunning", "PARAMS", "ptr %context").Replace(structOpsFuncsIR),
 			contains: []string{

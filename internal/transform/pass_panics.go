@@ -1,12 +1,10 @@
 package transform
 
 import (
-	"fmt"
 	"regexp"
 	"strconv"
 	"strings"
 
-	"github.com/kyleseneker/tinybpf/diag"
 	"github.com/kyleseneker/tinybpf/internal/ir"
 )
 
@@ -18,58 +16,33 @@ const panicCallee = "tinybpf.panic"
 // panicDeclare declares panicCallee. cold tells opt the path is rarely taken.
 const panicDeclare = "declare void @tinybpf.panic() noreturn nounwind cold"
 
-// reDbgSuffix matches the debug location attached to an instruction.
-var reDbgSuffix = regexp.MustCompile(`, !dbg !\d+\s*$`)
-
 // panicsModule rewrites each panic path, a call to a TinyGo runtime panic function or to abort before unreachable,
 // to call panicCallee, which the post-opt pass turns into a return of 0 from the program: a panic, including an
-// index out of range or a division by zero, ends the program. It marks alwaysinline each subprogram that can panic,
-// so that opt inlines every panic path into a program, since a subprogram cannot end the program that called it.
+// index out of range or a division by zero, ends the program. force-inline, after it, inlines each subprogram that
+// can panic into the programs that call it, since a subprogram cannot end the program that called it.
 //
 // Nil checks are the exception. Their panic calls are removed and the unreachable left, so opt assumes the pointer
 // is not nil and deletes the check, as C has none: the verifier already rejects dereferencing a pointer it cannot
 // prove is not nil, such as a map lookup's result, and computing a field's address from a kernel pointer for
 // bpf_probe_read_kernel must not end the program, which could leave a reference such as a reserved ring buffer
 // record unreleased.
-func panicsModule(m *ir.Module) error {
-	noInline := noInlineAttrRefs(m)
-	metaByID := metadataByID(m)
-	var errs []error
+func panicsModule(m *ir.Module) {
 	total := 0
 	for _, fn := range m.Functions {
-		if fn.Removed {
-			continue
-		}
-		n, first := rewritePanicPaths(fn)
-		if n == 0 {
-			continue
-		}
-		total += n
-		if fn.Section != ".text" {
-			continue
-		}
-		if noInline[fn.AttrRef] || hasAttr(fn.Attrs, "noinline") {
-			errs = append(errs, fmt.Errorf("function %s can panic%s and is marked noinline", fn.Name,
-				atSource(metaByID, first)))
-			continue
-		}
-		if !hasAttr(fn.Attrs, "alwaysinline") {
-			fn.AddAttribute("alwaysinline")
+		if !fn.Removed {
+			total += rewritePanicPaths(fn)
 		}
 	}
 	if total > 0 {
 		addPanicDeclare(m)
 	}
-	return diag.WrapErrors(diag.StageTransform, "panics", errs,
-		"remove //go:noinline from the function: a panic ends the program, so a function that can panic is inlined "+
-			"into the programs that call it")
 }
 
-// rewritePanicPaths replaces fn's panic calls with calls to panicCallee, returning how many it replaced and the
-// first one's original text.
-func rewritePanicPaths(fn *ir.Function) (int, string) {
+// rewritePanicPaths replaces fn's panic calls with calls to panicCallee, at their debug locations, returning how many
+// it replaced.
+func rewritePanicPaths(fn *ir.Function) int {
 	ir.EnsureBlocks(fn)
-	count, first, modified := 0, "", false
+	count, modified := 0, false
 	for _, block := range fn.Blocks {
 		kept := block.Instructions[:0]
 		for i, inst := range block.Instructions {
@@ -78,14 +51,19 @@ func rewritePanicPaths(fn *ir.Function) (int, string) {
 				modified = true
 				continue
 			case isAbortCall(inst) || isRuntimePanicCall(block.Instructions, i):
-				if count == 0 {
-					first = inst.Raw
-				}
 				count++
-				inst = &ir.Instruction{
-					Kind: ir.InstOther,
-					Raw:  "  call void @" + panicCallee + "()" + reDbgSuffix.FindString(inst.Raw),
+				call := &ir.Instruction{
+					Kind:     ir.InstCall,
+					Call:     &ir.CallInst{RetType: "void", Callee: "@" + panicCallee},
+					Modified: true,
 				}
+				for _, ma := range inst.Metadata {
+					if ma.Key == "dbg" {
+						call.Metadata = []ir.MetaAttach{ma}
+					}
+				}
+				call.Raw = ir.SerializeInstruction(call)
+				inst = call
 			}
 			kept = append(kept, inst)
 		}
@@ -94,7 +72,7 @@ func rewritePanicPaths(fn *ir.Function) (int, string) {
 	if count > 0 || modified {
 		fn.Modified = true
 	}
-	return count, first
+	return count
 }
 
 // nilPanicCallee is the TinyGo runtime function a failed nil check calls.

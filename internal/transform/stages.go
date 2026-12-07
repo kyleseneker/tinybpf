@@ -29,7 +29,7 @@ func preOptStages(opts Options) []moduleStage {
 			return extractProgramsModule(m, opts.Programs, tailCallTargets, opts.log())
 		}},
 		{"unsupported", unsupportedModule},
-		{"panics", panicsModule},
+		{"panics", infallible(panicsModule)},
 		{"force-inline", forceInlineModule},
 		{"replace-alloc", replaceAllocModule},
 		{"rewrite-helpers", rewriteHelpersModule},

@@ -25,7 +25,7 @@ throw:
 PROG_PANIC
 }
 
-define internal i32 @main.helper(i32 %i, ptr %context) unnamed_addr HELPER_ATTRS section ".text" !dbg !20 {
+define internal i32 @main.helper(i32 %i, ptr %context) unnamed_addr #0 section ".text" !dbg !20 {
 entry:
   %ok = icmp ult i32 %i, 4
   br i1 %ok, label %in, label %out
@@ -39,7 +39,6 @@ HELPER_PANIC
 
 attributes #0 = { nounwind }
 attributes #1 = { noreturn }
-attributes #2 = { noinline nounwind }
 
 !1 = !DIFile(filename: "probe.go", directory: "/src")
 !10 = distinct !DISubprogram(name: "prog", scope: !1, file: !1, line: 3)
@@ -55,23 +54,17 @@ func TestPanicsModule(t *testing.T) {
 		name        string
 		progPanic   string
 		helperPanic string
-		helperAttrs string
 		want        []string
 		notWant     []string
-		wantErr     string
 	}{
 		{
 			name:        "explicit panic in a program and a bounds check in a subprogram",
 			progPanic:   "  call void @runtime._panic(ptr @t, ptr @v, ptr undef), !dbg !11\n  unreachable, !dbg !11",
 			helperPanic: "  call void @runtime.lookupPanic(ptr undef), !dbg !22\n  unreachable, !dbg !22",
-			helperAttrs: "#0",
 			want: []string{
 				"  call void @tinybpf.panic(), !dbg !11",
 				"  call void @tinybpf.panic(), !dbg !22",
 				panicDeclare,
-				// Only the subprogram is inlined; the program is where a panic returns.
-				`define internal i32 @main.helper(i32 %i, ptr %context) unnamed_addr #0 alwaysinline section ".text"`,
-				"define i32 @prog(ptr %ctx) #0 !dbg !10 {",
 				// A runtime call that is not on a panic path stays.
 				"@runtime.alloc(",
 			},
@@ -81,53 +74,32 @@ func TestPanicsModule(t *testing.T) {
 			name:        "nil check",
 			progPanic:   "  call void @runtime.nilPanic(ptr undef), !dbg !11\n    #dbg_value(ptr %ctx, !6, !DIExpression(), !11)\n  unreachable, !dbg !11",
 			helperPanic: "  call void @runtime.nilPanic(ptr undef)\n  unreachable",
-			helperAttrs: "#2",
-			// The call goes and the unreachable stays, so opt deletes the check; a subprogram with one, even marked
-			// noinline, is not inlined.
+			// The call goes and the unreachable stays, so opt deletes the check.
 			want:    []string{"throw:\n    #dbg_value(ptr %ctx, !6, !DIExpression(), !11)\n  unreachable, !dbg !11", "out:\n  unreachable"},
-			notWant: []string{"runtime.nilPanic", "tinybpf.panic", "alwaysinline"},
+			notWant: []string{"runtime.nilPanic", "tinybpf.panic"},
 		},
 		{
 			name:        "abort",
 			progPanic:   "  call void @abort()\n  unreachable",
 			helperPanic: ret,
-			helperAttrs: "#0",
 			want:        []string{"  call void @tinybpf.panic()\n  unreachable", panicDeclare},
-			notWant:     []string{"call void @abort()", "alwaysinline"},
+			notWant:     []string{"call void @abort()"},
 		},
 		{
 			name:        "no panics",
 			progPanic:   ret,
 			helperPanic: ret,
-			helperAttrs: "#0",
-			notWant:     []string{panicDeclare, "alwaysinline"},
-		},
-		{
-			name:        "subprogram marked noinline",
-			progPanic:   ret,
-			helperPanic: "  call void @runtime.lookupPanic(ptr undef), !dbg !22\n  unreachable, !dbg !22",
-			helperAttrs: "#2",
-			wantErr:     "function main.helper can panic at probe.go:14 and is marked noinline",
+			notWant:     []string{panicDeclare},
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			src := strings.NewReplacer("PROG_PANIC", tt.progPanic, "HELPER_PANIC", tt.helperPanic,
-				"HELPER_ATTRS", tt.helperAttrs).Replace(panicsIR)
+			src := strings.NewReplacer("PROG_PANIC", tt.progPanic, "HELPER_PANIC", tt.helperPanic).Replace(panicsIR)
 			m, err := ir.Parse(src)
 			if err != nil {
 				t.Fatal(err)
 			}
-			err = panicsModule(m)
-			if tt.wantErr != "" {
-				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
-					t.Fatalf("err = %v, want it to contain %q", err, tt.wantErr)
-				}
-				return
-			}
-			if err != nil {
-				t.Fatal(err)
-			}
+			panicsModule(m)
 			out := ir.Serialize(m)
 			for _, w := range tt.want {
 				if !strings.Contains(out, w) {
@@ -159,8 +131,7 @@ const inlinedMeta = `
 
 func TestAtSource(t *testing.T) {
 	// sourceLoc gives the same location without " at ".
-	m, err := ir.Parse(strings.NewReplacer("PROG_PANIC", "  ret i32 0", "HELPER_PANIC", "  ret i32 0",
-		"HELPER_ATTRS", "#0").Replace(panicsIR) + inlinedMeta)
+	m, err := ir.Parse(strings.NewReplacer("PROG_PANIC", "  ret i32 0", "HELPER_PANIC", "  ret i32 0").Replace(panicsIR) + inlinedMeta)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -191,8 +162,7 @@ func TestAtSource(t *testing.T) {
 }
 
 func TestLocSubprogram(t *testing.T) {
-	m, err := ir.Parse(strings.NewReplacer("PROG_PANIC", "  ret i32 0", "HELPER_PANIC", "  ret i32 0",
-		"HELPER_ATTRS", "#0").Replace(panicsIR) + inlinedMeta)
+	m, err := ir.Parse(strings.NewReplacer("PROG_PANIC", "  ret i32 0", "HELPER_PANIC", "  ret i32 0").Replace(panicsIR) + inlinedMeta)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -7,10 +7,19 @@ import (
 	"github.com/kyleseneker/tinybpf/internal/ir"
 )
 
+// forceInlineMeta locates line 14 of probe.go, in main.helper, at !22.
+const forceInlineMeta = `
+!1 = !DIFile(filename: "probe.go", directory: "/src")
+!20 = distinct !DISubprogram(name: "main.helper", scope: !1, file: !1, line: 12)
+!22 = !DILocation(line: 14, column: 9, scope: !20)
+`
+
 func TestForceInlineModule(t *testing.T) {
+	const panics = "  call void @tinybpf.panic(), !dbg !22\n  unreachable"
 	tests := []struct {
 		name       string
 		define     string
+		body       string // the entry block's instructions, unreachable if empty
 		attrs      string
 		wantInline bool
 		wantErr    string
@@ -47,7 +56,25 @@ func TestForceInlineModule(t *testing.T) {
 			name:    "marked noinline",
 			define:  "define internal %main.event @main.newEvent(ptr %m, ptr %context) #0 {",
 			attrs:   "noinline nounwind",
-			wantErr: "function main.newEvent returns an aggregate",
+			wantErr: "function main.newEvent returns an aggregate, which a BPF call cannot do, and is marked noinline",
+		},
+		{
+			name:       "subprogram that can panic",
+			define:     `define internal i32 @main.helper(i32 %i, ptr %context) #0 section ".text" {`,
+			body:       panics,
+			wantInline: true,
+		},
+		{
+			name:   "program that can panic, where the panic returns",
+			define: `define i32 @prog(ptr %ctx) #0 section "xdp" {`,
+			body:   panics,
+		},
+		{
+			name:    "subprogram that can panic, marked noinline",
+			define:  `define internal i32 @main.helper(i32 %i, ptr %context) #0 section ".text" {`,
+			body:    panics,
+			attrs:   "noinline nounwind",
+			wantErr: "function main.helper can panic at probe.go:14 and is marked noinline",
 		},
 	}
 	for _, tt := range tests {
@@ -56,7 +83,11 @@ func TestForceInlineModule(t *testing.T) {
 			if attrs == "" {
 				attrs = "nounwind"
 			}
-			src := tt.define + "\nentry:\n  unreachable\n}\n\nattributes #0 = { " + attrs + " }\n"
+			body := tt.body
+			if body == "" {
+				body = "  unreachable"
+			}
+			src := tt.define + "\nentry:\n" + body + "\n}\n\nattributes #0 = { " + attrs + " }\n" + forceInlineMeta
 			m, err := ir.Parse(src)
 			if err != nil {
 				t.Fatal(err)
