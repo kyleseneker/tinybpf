@@ -39,7 +39,7 @@ func isRuntimeFuncInModule(fn *ir.Function, metaByID map[int]*ir.MetadataNode) b
 
 // isRuntimeGlobal reports whether a global name belongs to the TinyGo runtime or standard library.
 func isRuntimeGlobal(name string) bool {
-	for _, prefix := range []string{"runtime.", "internal/", "reflect.", ".string", "llvm."} {
+	for _, prefix := range []string{"runtime.", "internal/", "reflect.", "llvm."} {
 		if strings.HasPrefix(name, prefix) {
 			return true
 		}

@@ -102,13 +102,12 @@ const nilPanicCallee = "runtime.nilPanic"
 
 // addPanicDeclare adds panicDeclare to m unless it is already declared.
 func addPanicDeclare(m *ir.Module) {
-	for _, d := range m.Declares {
-		if !d.Removed && d.Name == panicCallee {
+	for _, e := range m.Entries {
+		if !e.Removed && e.Kind == ir.TopDeclare && e.Declare != nil && e.Declare.Name == panicCallee {
 			return
 		}
 	}
 	decl := &ir.Declare{Name: panicCallee, RetType: "void", Raw: panicDeclare}
-	m.Declares = append(m.Declares, decl)
 	entry := ir.TopLevelEntry{Kind: ir.TopDeclare, Raw: panicDeclare, Declare: decl}
 	if at := findFirstFuncEntry(m); at >= 0 {
 		m.Entries = append(m.Entries[:at+1], m.Entries[at:]...)

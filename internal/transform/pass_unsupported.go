@@ -185,17 +185,14 @@ func definedSymbols(m *ir.Module) map[string]bool {
 			defined[fn.Name] = true
 		}
 	}
-	for _, d := range m.Declares {
-		if !d.Removed && !isRuntimeSymbol(d.Name) {
-			defined[d.Name] = true
-		}
-	}
 	for i := range m.Entries {
 		e := m.Entries[i]
 		switch {
 		case e.Removed:
 		case e.Kind == ir.TopGlobal && e.Global != nil:
 			defined[e.Global.Name] = true
+		case e.Kind == ir.TopDeclare && e.Declare != nil && !isRuntimeSymbol(e.Declare.Name):
+			defined[e.Declare.Name] = true
 		case e.Kind == ir.TopComment:
 			// The parser keeps a global with a quoted name, such as TinyGo's @"main$string", as a comment.
 			if mat := reGlobalDef.FindStringSubmatch(e.Raw); mat != nil {

@@ -304,9 +304,9 @@ func TestMarkRuntimeGlobalsRemoved(t *testing.T) {
 		wantRemoved []bool
 	}{
 		{
-			name:        "removes runtime, string, and core globals but keeps user globals",
-			globalNames: []string{"runtime.scheduler", ".string", "__bpf_core_foo", "my_global"},
-			wantRemoved: []bool{true, true, true, false},
+			name:        "removes runtime globals but keeps user globals",
+			globalNames: []string{"runtime.scheduler", "my_global"},
+			wantRemoved: []bool{true, false},
 		},
 	}
 	for _, tt := range tests {

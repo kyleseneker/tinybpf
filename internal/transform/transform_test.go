@@ -3,11 +3,13 @@ package transform
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/kyleseneker/tinybpf/internal/ir"
 	"github.com/kyleseneker/tinybpf/internal/testutil"
 )
 
@@ -671,4 +673,16 @@ func TestDump(t *testing.T) {
 			t.Error("expected error log in verbose mode")
 		}
 	})
+}
+
+// transformLines runs the transform on lines of IR text, as Run does on a file.
+func transformLines(ctx context.Context, lines []string, opts Options) ([]string, error) {
+	module, err := ir.Parse(strings.Join(lines, "\n"))
+	if err != nil {
+		return nil, fmt.Errorf("parse IR: %w", err)
+	}
+	if err := transformModule(ctx, module, opts); err != nil {
+		return nil, err
+	}
+	return strings.Split(ir.Serialize(module), "\n"), nil
 }

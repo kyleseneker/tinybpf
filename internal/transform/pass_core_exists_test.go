@@ -20,8 +20,14 @@ func TestAddCoreExistsIntrinsics(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			m := &ir.Module{Entries: []ir.TopLevelEntry{{Kind: ir.TopFunction}}}
 			addCoreExistsIntrinsics(m, tt.field)
-			if len(m.Declares) != tt.wantDecls {
-				t.Errorf("declares = %d, want %d", len(m.Declares), tt.wantDecls)
+			decls := 0
+			for _, e := range m.Entries {
+				if e.Kind == ir.TopDeclare {
+					decls++
+				}
+			}
+			if decls != tt.wantDecls {
+				t.Errorf("declares = %d, want %d", decls, tt.wantDecls)
 			}
 		})
 	}

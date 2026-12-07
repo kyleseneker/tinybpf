@@ -11,7 +11,7 @@ import (
 )
 
 // finalizeModule adds a GPL license if missing and removes unreferenced definitions.
-func finalizeModule(m *ir.Module, w io.Writer) {
+func finalizeModule(m *ir.Module) {
 	stripKfuncPrefixModule(m)
 	addLicenseModule(m)
 	cleanupModule(m)
@@ -317,10 +317,6 @@ func removeUnreferencedDeclares(m *ir.Module, identRefs map[string][]int) {
 	for i := range m.Entries {
 		e := &m.Entries[i]
 		if e.Removed {
-			continue
-		}
-		if e.Declare != nil && e.Declare.Removed {
-			e.Removed = true
 			continue
 		}
 		if e.Kind == ir.TopDeclare && e.Declare != nil {

@@ -265,9 +265,7 @@ BPF_OBJ   := $(BUILD_DIR)/` + programName + `.bpf.o
 
 build: $(BPF_OBJ)
 
-# The build directory is made in the recipe: as a prerequisite it would be the phony build target.
 $(BPF_OBJ): bpf/` + programName + `.go tinybpf.json
-	mkdir -p $(BUILD_DIR)
 	$(TINYBPF) build --verbose ./bpf
 
 generate: $(BPF_OBJ)

@@ -1,6 +1,7 @@
 package transform
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -48,56 +49,58 @@ func TestCorePassModule(t *testing.T) {
 }
 
 func TestAddIntrinsicDeclToModule(t *testing.T) {
-	t.Run("adds new decl", func(t *testing.T) {
-		m := &ir.Module{
-			Entries: []ir.TopLevelEntry{
+	const name = "llvm.bpf.preserve.field.info"
+	tests := []struct {
+		name    string
+		entries []ir.TopLevelEntry
+		want    []string // each entry's kind, with the declared name for a declaration
+	}{
+		{
+			name:    "declaration before the first function",
+			entries: []ir.TopLevelEntry{{Kind: ir.TopGlobal}, {Kind: ir.TopFunction}},
+			want:    []string{"global", "declare " + name, "function"},
+		},
+		{
+			name:    "declaration at the end of a module without functions",
+			entries: []ir.TopLevelEntry{{Kind: ir.TopGlobal}},
+			want:    []string{"global", "declare " + name},
+		},
+		{
+			name:    "declared already",
+			entries: []ir.TopLevelEntry{{Kind: ir.TopDeclare, Raw: fieldInfoIntrinsicDecl, Declare: &ir.Declare{Name: name}}},
+			want:    []string{"declare " + name},
+		},
+		{
+			name: "declaration that was removed",
+			entries: []ir.TopLevelEntry{
+				{Kind: ir.TopDeclare, Raw: fieldInfoIntrinsicDecl, Declare: &ir.Declare{Name: name}, Removed: true},
 				{Kind: ir.TopFunction},
 			},
-		}
-		addIntrinsicDeclToModule(m, "llvm.bpf.preserve.field.info", fieldInfoIntrinsicDecl)
-		if len(m.Declares) != 1 {
-			t.Fatalf("expected 1 declare, got %d", len(m.Declares))
-		}
-		if m.Declares[0].Name != "llvm.bpf.preserve.field.info" {
-			t.Errorf("name = %q", m.Declares[0].Name)
-		}
-	})
-
-	t.Run("skips when already exists in declares", func(t *testing.T) {
-		existing := &ir.Declare{Name: "llvm.bpf.preserve.field.info"}
-		m := &ir.Module{Declares: []*ir.Declare{existing}}
-		addIntrinsicDeclToModule(m, "llvm.bpf.preserve.field.info", fieldInfoIntrinsicDecl)
-		if len(m.Declares) != 1 {
-			t.Errorf("expected 1 declare (no dup), got %d", len(m.Declares))
-		}
-	})
-
-	t.Run("skips when already exists in entries", func(t *testing.T) {
-		m := &ir.Module{
-			Entries: []ir.TopLevelEntry{
-				{Kind: ir.TopDeclare, Raw: fieldInfoIntrinsicDecl},
-			},
-		}
-		addIntrinsicDeclToModule(m, "llvm.bpf.preserve.field.info", fieldInfoIntrinsicDecl)
-		if len(m.Declares) != 0 {
-			t.Errorf("expected 0 new declares, got %d", len(m.Declares))
-		}
-	})
-
-	t.Run("appends when no func entry", func(t *testing.T) {
-		m := &ir.Module{
-			Entries: []ir.TopLevelEntry{
-				{Kind: ir.TopGlobal},
-			},
-		}
-		addIntrinsicDeclToModule(m, "llvm.bpf.preserve.field.info", fieldInfoIntrinsicDecl)
-		if len(m.Entries) != 2 {
-			t.Fatalf("expected 2 entries, got %d", len(m.Entries))
-		}
-		if m.Entries[1].Kind != ir.TopDeclare {
-			t.Error("expected last entry to be declare")
-		}
-	})
+			want: []string{"removed", "declare " + name, "function"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m := &ir.Module{Entries: tt.entries}
+			addIntrinsicDeclToModule(m, name, fieldInfoIntrinsicDecl)
+			var got []string
+			for _, e := range m.Entries {
+				switch {
+				case e.Removed:
+					got = append(got, "removed")
+				case e.Kind == ir.TopDeclare:
+					got = append(got, "declare "+e.Declare.Name)
+				case e.Kind == ir.TopFunction:
+					got = append(got, "function")
+				case e.Kind == ir.TopGlobal:
+					got = append(got, "global")
+				}
+			}
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("entries = %q, want %q", got, tt.want)
+			}
+		})
+	}
 }
 
 func TestFindCoreTypeMetaFromAST(t *testing.T) {

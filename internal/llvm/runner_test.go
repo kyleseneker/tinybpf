@@ -39,7 +39,7 @@ func TestValidateBinary(t *testing.T) {
 		{"allowed llvm-link-18", "/usr/bin/llvm-link-18", false},
 		{"allowed pahole", "/usr/bin/pahole", false},
 		{"allowed tinygo", "/usr/bin/tinygo", false},
-		{"allowed ld.lld", "/usr/bin/ld.lld", false},
+		{"rejects a tool tinybpf does not run", "/usr/bin/ld.lld", true},
 		{"rejects shell semicolon", "/bin/sh;rm -rf /", true},
 		{"rejects shell pipe", "/bin/opt|cat", true},
 		{"rejects shell dollar", "/tmp/opt$HOME", true},
@@ -212,8 +212,8 @@ func TestFindTools(t *testing.T) {
 				case f.Path != "":
 					got[i], _ = filepath.Rel(root, f.Path)
 				}
-				if f.Name != all[i] || f.Required != (i < 3) || (i >= 3 && f.Note == "") {
-					t.Errorf("tool %d = %+v, want %s, required %v, with a note if optional", i, f, all[i], i < 3)
+				if f.Name != all[i] || (f.Note == "") != (i < 3) {
+					t.Errorf("tool %d = %+v, want %s, with a note if optional", i, f, all[i])
 				}
 			}
 			if !slices.Equal(got, tt.want) {

@@ -73,9 +73,7 @@ func (p *parser) parseModule() error {
 			p.advance()
 
 		case strings.HasPrefix(trimmed, "declare "):
-			d := parseDeclare(line, trimmed)
-			p.mod.Declares = append(p.mod.Declares, d)
-			p.mod.Entries = append(p.mod.Entries, TopLevelEntry{Kind: TopDeclare, Raw: line, Declare: d})
+			p.mod.Entries = append(p.mod.Entries, TopLevelEntry{Kind: TopDeclare, Raw: line, Declare: parseDeclare(line, trimmed)})
 			p.advance()
 
 		case strings.HasPrefix(trimmed, "define "):
@@ -110,7 +108,7 @@ func (p *parser) parseHeader(line, trimmed string) bool {
 	var kind TopLevelKind
 	switch {
 	case strings.HasPrefix(trimmed, "source_filename"):
-		kind, p.mod.SourceFilename = TopSourceFilename, extractQuoted(trimmed)
+		kind = TopSourceFilename
 	case strings.HasPrefix(trimmed, "target datalayout"):
 		kind, p.mod.DataLayout = TopDataLayout, extractQuoted(trimmed)
 	case strings.HasPrefix(trimmed, "target triple"):

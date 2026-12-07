@@ -48,7 +48,7 @@ func TestFullTransform(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			fixture := filepath.Join("..", "ir", "testdata", "tinygo_probe.ll")
 			if _, err := os.Stat(fixture); err != nil {
-				t.Skipf("fixture not found: %v", err)
+				t.Fatal(err)
 			}
 
 			data, err := os.ReadFile(fixture)
@@ -115,7 +115,7 @@ func TestFullTransformLLC(t *testing.T) {
 
 			fixture := filepath.Join("..", "ir", "testdata", "tinygo_probe.ll")
 			if _, err := os.Stat(fixture); err != nil {
-				t.Skipf("fixture not found: %v", err)
+				t.Fatal(err)
 			}
 
 			tmpDir := t.TempDir()
@@ -159,7 +159,7 @@ func TestAllOptProfilesProduceValidBPF(t *testing.T) {
 
 	fixture := filepath.Join("..", "ir", "testdata", "tinygo_probe.ll")
 	if _, err := os.Stat(fixture); err != nil {
-		t.Skipf("fixture not found: %v", err)
+		t.Fatal(err)
 	}
 
 	tmpDir := t.TempDir()
@@ -202,7 +202,7 @@ func BenchmarkTransformLines(b *testing.B) {
 	fixture := filepath.Join("..", "ir", "testdata", "tinygo_probe.ll")
 	data, err := os.ReadFile(fixture)
 	if err != nil {
-		b.Skipf("fixture not found: %v", err)
+		b.Fatal(err)
 	}
 	srcLines := strings.Split(string(data), "\n")
 	opts := Options{

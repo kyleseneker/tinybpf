@@ -32,7 +32,6 @@ func TestFinalizeModule(t *testing.T) {
 			orphanDecl := &ir.Declare{Name: tt.orphanDeclName, Raw: "declare void @" + tt.orphanDeclName + "()"}
 			m := &ir.Module{
 				Functions: []*ir.Function{fn},
-				Declares:  []*ir.Declare{orphanDecl},
 				Entries: []ir.TopLevelEntry{
 					{Kind: ir.TopDeclare, Declare: orphanDecl, Raw: orphanDecl.Raw},
 					{Kind: ir.TopBlank, Raw: ""},
@@ -40,7 +39,7 @@ func TestFinalizeModule(t *testing.T) {
 					{Kind: ir.TopBlank, Raw: ""},
 				},
 			}
-			finalizeModule(m, nil)
+			finalizeModule(m)
 			hasLicense := false
 			for _, g := range m.Globals {
 				if g.Section == "license" {
@@ -241,13 +240,6 @@ func TestRemoveUnreferencedDeclares(t *testing.T) {
 				{Kind: ir.TopFunction, Function: &ir.Function{Name: "f", Raw: "define i32 @f() { call void @used() }"}, Raw: "define i32 @f() { call void @used() }"},
 			},
 			wantRemoved: []bool{false, true, false},
-		},
-		{
-			name: "declare with Removed flag propagates to entry",
-			entries: []ir.TopLevelEntry{
-				{Kind: ir.TopDeclare, Declare: &ir.Declare{Name: "already_removed", Removed: true, Raw: "declare void @already_removed()"}, Raw: "declare void @already_removed()"},
-			},
-			wantRemoved: []bool{true},
 		},
 		{
 			name: "removes attr comment preceding unreferenced declare",
