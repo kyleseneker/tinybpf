@@ -8,46 +8,6 @@ import (
 	"github.com/kyleseneker/tinybpf/internal/ir"
 )
 
-func TestCorePassModule(t *testing.T) {
-	tests := []struct {
-		name    string
-		module  *ir.Module
-		wantErr bool
-	}{
-		{
-			name:    "empty module succeeds",
-			module:  &ir.Module{},
-			wantErr: false,
-		},
-		{
-			name: "unparsed bpfCore GEP propagates error",
-			module: func() *ir.Module {
-				fn := &ir.Function{
-					Name: "f",
-					BodyRaw: []string{
-						"entry:",
-						"  %0 = getelementptr %main.bpfCoreTaskStruct, ptr %p, i32 0",
-					},
-				}
-				return &ir.Module{
-					TypeDefs:  []*ir.TypeDef{{Name: "%main.bpfCoreTaskStruct", Fields: []string{"i32", "i64"}}},
-					Functions: []*ir.Function{fn},
-					Entries:   []ir.TopLevelEntry{{Kind: ir.TopFunction, Function: fn, Raw: "define i32 @f() {"}},
-				}
-			}(),
-			wantErr: true,
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			err := corePassModule(tt.module)
-			if (err != nil) != tt.wantErr {
-				t.Fatalf("corePassModule() error = %v, wantErr %v", err, tt.wantErr)
-			}
-		})
-	}
-}
-
 func TestAddIntrinsicDeclToModule(t *testing.T) {
 	const name = "llvm.bpf.preserve.field.info"
 	tests := []struct {

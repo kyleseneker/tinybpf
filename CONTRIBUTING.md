@@ -9,11 +9,12 @@ The contributor-facing project rules:
 - Run `make lint` before every `git push`.
 - Use one-line conventional commits (`type(scope): subject`); no body
   paragraphs and no `Co-Authored-By` trailer.
-- Transform passes are split into two error modes. Item-level passes
-  (`struct-ops`, `unsupported`, `panics`, `force-inline`, `replace-alloc`,
-  `rewrite-helpers`, `core`, `sections`, `map-btf`) are **collect-all**:
-  accumulate every problem in one traversal. Structural passes
-  (`module-rewrite`, `extract-programs`, `finalize`) are **fail-fast**.
+- A transform stage is declared in `internal/transform/stages.go` and is the
+  file `pass_<name>.go`, with a row in the stage tables of
+  [docs/architecture.md](docs/architecture.md), which a test checks. A stage
+  that checks each item on its own is **collect-all**, returning every
+  problem at once; one whose failure leaves a partly rewritten module is
+  **fail-fast**.
 - Errors say what is wrong in terms of the Go program, with its Go line
   where there is one; a hint says what to do, not what failed (put that in
   the error: `fmt.Errorf("creating the output directory: %w", err)`). An

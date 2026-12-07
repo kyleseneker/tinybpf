@@ -32,8 +32,6 @@ func moduleRewriteModule(m *ir.Module) error {
 		return err
 	}
 	stripAttributesModule(m)
-	systemScopeAtomicsModule(m)
-	lowerAtomicLoadsStoresModule(m)
 	return nil
 }
 
