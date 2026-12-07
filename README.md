@@ -112,7 +112,8 @@ converted from snake_case to PascalCase. For complete programs, see the [example
 You need Go 1.26+, the latest TinyGo (0.45), and an LLVM no older than the
 one TinyGo bundles (22): `llvm-link`, `opt`, `llc`, plus `llvm-ar` /
 `llvm-objcopy` for archive and object inputs, and `pahole` for `--btf`. The canonical version list lives in
-[Support Matrix](docs/support-matrix.md). The LLVM tools must be on your `PATH`.
+[Support Matrix](docs/support-matrix.md). tinybpf finds the LLVM tools on your `PATH` or where Homebrew and
+apt.llvm.org install them.
 
 `go tool tinybpf doctor` checks the toolchain. From a clone of this repository, `make setup` installs it:
 

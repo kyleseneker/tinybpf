@@ -21,7 +21,7 @@ bundles LLVM 22).
 ```bash
 git clone https://github.com/kyleseneker/tinybpf.git
 cd tinybpf
-make setup    # installs Go, TinyGo, LLVM, and tools for your OS
+make setup    # installs Go, TinyGo, LLVM, and tools: Homebrew on macOS; on Debian and Ubuntu, sudo make setup
 make doctor   # verify everything is working
 ```
 

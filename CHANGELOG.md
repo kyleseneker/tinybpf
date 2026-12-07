@@ -52,6 +52,8 @@ All notable changes to tinybpf are documented in this file. Format follows [Keep
 - `--tmpdir` changed an existing directory's permissions
 - `llvm_dir` without `llvm-ar` or `llvm-objcopy` failed every build
 - `doctor` ignored `tinybpf.json` and `--pahole`, and stopped at the first missing tool
+- `make setup` couldn't install TinyGo on macOS, or LLVM on Linux releases but Ubuntu 24.04, and never installed pahole
+- `make setup` added a `PATH` to `/etc/environment` that broke login sessions' `PATH`
 - `init` took names its project couldn't build with, and `generate` names its loader couldn't compile with
 
 ## [0.10.0] - 2026-12-03

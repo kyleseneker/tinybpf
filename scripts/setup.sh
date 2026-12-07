@@ -3,7 +3,7 @@
 #
 # Detects the OS and runs the appropriate setup:
 #   macOS  — Homebrew (Go, TinyGo, LLVM, golangci-lint, QEMU)
-#   Linux  — apt (Go, TinyGo, LLVM, bpftool); requires sudo
+#   Linux  — apt on Debian and Ubuntu (Go, TinyGo, LLVM, pahole, bpftool); requires sudo
 #
 # Usage: ./scripts/setup.sh          (macOS)
 #        sudo ./scripts/setup.sh     (Linux)
@@ -30,27 +30,20 @@ setup_macos() {
   echo "  $(go version)"
 
   echo "[2/5] TinyGo..."
-  brew list tinygo &>/dev/null || brew install tinygo
+  # TinyGo's formula is in its own tap, whose formulae Homebrew 7 loads only once they are trusted.
+  if ! brew list tinygo-org/tools/tinygo &>/dev/null; then
+    brew tap tinygo-org/tools
+    if brew trust --help &>/dev/null; then
+      brew trust --formula tinygo-org/tools/tinygo
+    fi
+    brew install tinygo-org/tools/tinygo
+  fi
   echo "  $(tinygo version)"
 
+  # Homebrew's llvm is keg-only, off PATH; tinybpf finds it there.
   echo "[3/5] LLVM..."
   brew list llvm &>/dev/null || brew install llvm
-  LLVM_PREFIX="$(brew --prefix llvm)"
-  export PATH="${LLVM_PREFIX}/bin:${PATH}"
-  echo "  $(llvm-link --version 2>&1 | head -1)"
-
-  # Ensure LLVM is on PATH in the user's shell.
-  SHELL_RC=""
-  case "${SHELL}" in
-    */zsh)  SHELL_RC="${HOME}/.zshrc" ;;
-    */bash) SHELL_RC="${HOME}/.bashrc" ;;
-  esac
-  if [[ -n "${SHELL_RC}" ]] && ! grep -q "llvm/bin" "${SHELL_RC}" 2>/dev/null; then
-    echo "" >> "${SHELL_RC}"
-    echo "# LLVM (required by tinybpf)" >> "${SHELL_RC}"
-    echo "export PATH=\"${LLVM_PREFIX}/bin:\$PATH\"" >> "${SHELL_RC}"
-    echo "  added LLVM to ${SHELL_RC}"
-  fi
+  echo "  $("$(brew --prefix llvm)/bin/llvm-link" --version 2>&1 | grep -m1 version)"
 
   echo "[4/5] Dev tools (golangci-lint)..."
   brew list golangci-lint &>/dev/null || brew install golangci-lint
@@ -94,7 +87,25 @@ setup_linux() {
   # Must be >= TinyGo's bundled LLVM major version. TinyGo 0.45.x ships LLVM 22.
   LLVM_VERSION="22"
 
+  # apt.llvm.org has a repository per Debian and Ubuntu release, named for its codename.
+  if ! command -v apt-get >/dev/null 2>&1 || [[ ! -r /etc/os-release ]]; then
+    echo "error: Linux setup supports Debian and Ubuntu; install the versions in docs/support-matrix.md" >&2
+    exit 1
+  fi
+  # shellcheck disable=SC1091
+  . /etc/os-release
+  if [[ -z "${VERSION_CODENAME:-}" ]]; then
+    echo "error: /etc/os-release names no release codename, which apt.llvm.org's repositories are named for" >&2
+    exit 1
+  fi
+  if [[ "${VERSION_CODENAME}" == "sid" ]]; then
+    LLVM_REPO="deb http://apt.llvm.org/unstable/ llvm-toolchain-${LLVM_VERSION} main"
+  else
+    LLVM_REPO="deb http://apt.llvm.org/${VERSION_CODENAME}/ llvm-toolchain-${VERSION_CODENAME}-${LLVM_VERSION} main"
+  fi
+
   echo "=== tinybpf setup (Linux) ==="
+  echo "distro: ${ID:-linux} ${VERSION_CODENAME}"
   echo "arch:   $ARCH_LABEL"
   echo "go:     $GO_VERSION"
   echo "tinygo: $TINYGO_VERSION"
@@ -104,33 +115,27 @@ setup_linux() {
   # --- System packages ---
   echo "[1/5] System packages..."
   apt-get update -qq
-  apt-get install -y -qq \
-    build-essential \
-    curl \
-    git \
-    wget \
-    linux-tools-common \
-    "linux-tools-$(uname -r)" \
-    linux-headers-"$(uname -r)" \
-    ca-certificates
+  apt-get install -y -qq build-essential curl git wget ca-certificates
+  # pahole generates BTF for --btf; Debian and Ubuntu name its package pahole, older releases dwarves.
+  apt-get install -y -qq pahole 2>/dev/null || apt-get install -y -qq dwarves
+  # bpftool is for verifier debugging and the e2e tests: Debian's bpftool, or Ubuntu's linux-tools for the running
+  # kernel, which a container's or a custom kernel lacks.
+  apt-get install -y -qq bpftool 2>/dev/null \
+    || apt-get install -y -qq linux-tools-common "linux-tools-$(uname -r)" 2>/dev/null \
+    || echo "  warning: no bpftool for kernel $(uname -r); install one to debug the verifier or run make e2e"
 
-  # Ubuntu 24.04's default repos stop at LLVM 18; add apt.llvm.org.
+  # Distributions' LLVM lags TinyGo's; apt.llvm.org has every release.
   if [[ ! -f /etc/apt/sources.list.d/llvm-${LLVM_VERSION}.list ]]; then
     echo "  adding apt.llvm.org for LLVM ${LLVM_VERSION}..."
     wget -qO- https://apt.llvm.org/llvm-snapshot.gpg.key \
       | tee /etc/apt/trusted.gpg.d/apt.llvm.org.asc > /dev/null
-    echo "deb http://apt.llvm.org/noble/ llvm-toolchain-noble-${LLVM_VERSION} main" \
-      > "/etc/apt/sources.list.d/llvm-${LLVM_VERSION}.list"
+    echo "${LLVM_REPO}" > "/etc/apt/sources.list.d/llvm-${LLVM_VERSION}.list"
     apt-get update -qq
   fi
-  apt-get install -y -qq "llvm-${LLVM_VERSION}" "lld-${LLVM_VERSION}"
+  apt-get install -y -qq "llvm-${LLVM_VERSION}"
 
-  # Put LLVM on PATH for this script and future shells.
-  LLVM_BIN="/usr/lib/llvm-${LLVM_VERSION}/bin"
-  if ! grep -q "$LLVM_BIN" /etc/environment 2>/dev/null; then
-    echo "PATH=\"${LLVM_BIN}:\$PATH\"" >> /etc/environment
-  fi
-  export PATH="${LLVM_BIN}:${PATH}"
+  # tinybpf finds LLVM in /usr/lib/llvm-N/bin; PATH has it for this script's checks.
+  export PATH="/usr/lib/llvm-${LLVM_VERSION}/bin:${PATH}"
 
   # --- Go ---
   echo "[2/5] Go ${GO_VERSION}..."
@@ -168,6 +173,7 @@ setup_linux() {
   echo "  llvm-link: $(llvm-link --version 2>&1 | head -1)"
   echo "  opt:       $(opt --version 2>&1 | head -1)"
   echo "  llc:       $(llc --version 2>&1 | head -1)"
+  echo "  pahole:    $(pahole --version 2>&1 | head -1)"
   echo "  bpftool:   $(bpftool version 2>&1 | head -1)"
 
   # --- Kernel BPF support ---

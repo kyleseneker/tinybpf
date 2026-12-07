@@ -15,15 +15,19 @@
 llvm-link --version
 ```
 
-On Ubuntu (which may default to an older LLVM), install a supported version from [apt.llvm.org](https://apt.llvm.org):
+On Debian or Ubuntu, whose LLVM may be older, install a supported version from [apt.llvm.org](https://apt.llvm.org), whose repositories are named for the release's codename:
 
 ```bash
+codename=$(. /etc/os-release && echo "$VERSION_CODENAME")
 wget -qO- https://apt.llvm.org/llvm-snapshot.gpg.key | sudo tee /etc/apt/trusted.gpg.d/apt.llvm.org.asc > /dev/null
-echo "deb http://apt.llvm.org/noble/ llvm-toolchain-noble-22 main" | sudo tee /etc/apt/sources.list.d/llvm-22.list
+echo "deb http://apt.llvm.org/$codename/ llvm-toolchain-$codename-22 main" | sudo tee /etc/apt/sources.list.d/llvm-22.list
 sudo apt-get update && sudo apt-get install -y llvm-22
+```
 
-# Point tinybpf to the versioned tools:
-tinybpf build --llvm-link llvm-link-22 --opt opt-22 --llc llc-22 ./bpf
+tinybpf finds `/usr/lib/llvm-22/bin` when the LLVM tools aren't on `PATH`. An older LLVM on `PATH` comes first, so point tinybpf at LLVM 22 in `tinybpf.json`:
+
+```json
+{"toolchain": {"llvm_dir": "/usr/lib/llvm-22/bin"}}
 ```
 
 On macOS with Homebrew:
@@ -32,7 +36,7 @@ On macOS with Homebrew:
 brew install llvm
 ```
 
-Then add the LLVM bin directory to your `PATH` (the `make setup` script does this automatically).
+tinybpf finds Homebrew's LLVM, which is keg-only and not on `PATH`.
 
 ### TinyGo rejects your Go version
 

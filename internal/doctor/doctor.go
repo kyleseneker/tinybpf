@@ -60,7 +60,7 @@ func Run(ctx context.Context, cfg Config) error {
 	}
 
 	if i := slices.IndexFunc(found, func(f llvm.FoundTool) bool { return f.Name == "pahole" }); found[i].Path == "" {
-		warnings = append(warnings, "pahole is not installed; needed for --btf flag. Install dwarves package.")
+		warnings = append(warnings, "pahole is not installed; needed for --btf. Install the pahole package (dwarves on older releases and Fedora).")
 	}
 
 	printSummary(cfg.Stdout, warnings, len(errs))
