@@ -61,6 +61,7 @@ All notable changes to tinybpf are documented in this file. Format follows [Keep
 - Objects held the building machine's paths, so the same source built elsewhere differed
 - A map that `//go:section` placed outside `.maps` built, as data
 - A module declaring maps with both `bpf.MapDef` and its own `bpfMapDef` failed to build
+- A variable named like a program, or with a name LLVM quotes such as `café`, failed in opt
 
 ## [0.10.0] - 2026-12-03
 

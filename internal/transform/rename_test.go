@@ -2,6 +2,7 @@ package transform
 
 import (
 	"maps"
+	"slices"
 	"strings"
 	"testing"
 
@@ -34,6 +35,60 @@ entry:
 		"prog": "prog"}
 	if got := symbolNames(m); !maps.Equal(got, want) {
 		t.Errorf("symbolNames() = %v, want %v", got, want)
+	}
+}
+
+func TestGoNameRenames(t *testing.T) {
+	m, err := ir.Parse(`@main.x = global i32 0
+@main.prog = global i32 0
+@"example.com/a.Counts" = global i32 0
+@"example.com/b.Counts" = global i32 0
+@"main.caf\C3\A9" = global i32 0
+@events = global i32 0
+
+define void @prog() {
+entry:
+  ret void
+}
+`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	globals := make(map[string]*ir.Global, len(m.Globals))
+	for _, g := range m.Globals {
+		globals[g.Name] = g
+	}
+	tests := []struct {
+		name        string
+		globals     []string
+		wantRenames []symbolRename
+		wantErrs    []string
+	}{
+		{name: "to its Go name", globals: []string{"main.x"}, wantRenames: []symbolRename{{"@main.x", "@x"}}},
+		{name: "name that needs quotes", globals: []string{`main.caf\C3\A9`},
+			wantRenames: []symbolRename{{`@"main.caf\C3\A9"`, `@"caf\C3\A9"`}}},
+		{name: "name without a package", globals: []string{"events"}},
+		{name: "Go name another symbol has", globals: []string{"main.prog"},
+			wantErrs: []string{"variable main.prog and prog would both be named prog in the object"}},
+		{name: "Go name another of the globals takes first", globals: []string{"example.com/a.Counts", "example.com/b.Counts"},
+			wantRenames: []symbolRename{{`@"example.com/a.Counts"`, "@Counts"}},
+			wantErrs:    []string{"variable example.com/b.Counts and example.com/a.Counts would both be named Counts in the object"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var gs []*ir.Global
+			for _, name := range tt.globals {
+				gs = append(gs, globals[name])
+			}
+			renames, errs := goNameRenames(m, gs, "variable")
+			var gotErrs []string
+			for _, err := range errs {
+				gotErrs = append(gotErrs, err.Error())
+			}
+			if !slices.Equal(renames, tt.wantRenames) || !slices.Equal(gotErrs, tt.wantErrs) {
+				t.Errorf("goNameRenames() = %v, %q, want %v, %q", renames, gotErrs, tt.wantRenames, tt.wantErrs)
+			}
+		})
 	}
 }
 

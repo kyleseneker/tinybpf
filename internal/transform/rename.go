@@ -1,6 +1,7 @@
 package transform
 
 import (
+	"fmt"
 	"strings"
 
 	"github.com/kyleseneker/tinybpf/internal/ir"
@@ -27,6 +28,28 @@ func symbolNames(m *ir.Module) map[string]string {
 		}
 	}
 	return names
+}
+
+// goNameRenames returns a rename of each of globals to its Go name, as C names a symbol for its variable: events for
+// main.events, and Counts for example.com/pkg.Counts. It returns an error, in place of a rename, for each whose Go name
+// another symbol of m has or another of globals takes first. kind names globals in errors, such as "map".
+func goNameRenames(m *ir.Module, globals []*ir.Global, kind string) ([]symbolRename, []error) {
+	taken := symbolNames(m) // and each renamed global's new name, mapped to its old one
+	var renames []symbolRename
+	var errs []error
+	for _, g := range globals {
+		short := goName(g.Name)
+		if short == g.Name || short == "" {
+			continue
+		}
+		if other, ok := taken[short]; ok {
+			errs = append(errs, fmt.Errorf("%s %s and %s would both be named %s in the object", kind, g.Name, other, short))
+			continue
+		}
+		taken[short] = g.Name
+		renames = append(renames, symbolRename{oldRef: "@" + ir.QuoteIdent(g.Name), newRef: "@" + ir.QuoteIdent(short)})
+	}
+	return renames, errs
 }
 
 // goName returns the Go name of sym, the symbol of a package-level variable or function: count for main.count and for

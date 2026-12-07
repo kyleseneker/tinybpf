@@ -75,28 +75,15 @@ func stripMapPrefixModule(m *ir.Module) error {
 }
 
 // collectMapRenames returns a rename to its Go name for each map global with a package prefix, and an error for each
-// whose Go name another map or a global, function, or declaration has.
+// whose Go name another symbol has.
 func collectMapRenames(m *ir.Module) ([]symbolRename, []error) {
-	taken := symbolNames(m) // and each renamed map's new name, mapped to its old one
-	var renames []symbolRename
-	var errs []error
+	var maps []*ir.Global
 	for _, e := range m.Entries {
-		if e.Removed || e.Kind != ir.TopGlobal || e.Global == nil || e.Global.Section != ".maps" {
-			continue
+		if !e.Removed && e.Kind == ir.TopGlobal && e.Global != nil && e.Global.Section == ".maps" {
+			maps = append(maps, e.Global)
 		}
-		name := e.Global.Name
-		short := goName(name)
-		if short == name || short == "" {
-			continue
-		}
-		if other, ok := taken[short]; ok {
-			errs = append(errs, fmt.Errorf("map %s and %s would both be named %s in the object", name, other, short))
-			continue
-		}
-		taken[short] = name
-		renames = append(renames, symbolRename{oldRef: "@" + ir.QuoteIdent(name), newRef: "@" + ir.QuoteIdent(short)})
 	}
-	return renames, errs
+	return goNameRenames(m, maps, "map")
 }
 
 // rewriteMapForBTFModule converts map definitions, bpfMapDef and MapDef globals and Map globals, to pointer-based BTF

@@ -56,18 +56,26 @@ func placeMapsModule(m *ir.Module) []error {
 	return errs
 }
 
-// exportUserGlobalsModule gives main-package variables external linkage and unprefixed names so loaders can set them.
+// exportUserGlobalsModule gives main-package variables external linkage and their Go names, so loaders can set them,
+// and fails for a variable whose Go name another symbol has.
 func exportUserGlobalsModule(m *ir.Module) error {
-	metaByID := metadataByID(m)
-	var renames []symbolRename
-	for _, g := range m.Globals {
-		if !isUserVariable(g) {
-			continue
+	var vars []*ir.Global
+	for _, e := range m.Entries {
+		if !e.Removed && e.Kind == ir.TopGlobal && e.Global != nil && isUserVariable(e.Global) {
+			vars = append(vars, e.Global)
 		}
-		name := strings.TrimPrefix(g.Name, "main.")
+	}
+	renames, errs := goNameRenames(m, vars, "variable")
+	if err := diag.WrapErrors(diag.StageTransform, "sections", errs,
+		"a variable is named for its Go name in the object, as C names a variable, so a loader can set it by name: "+
+			"rename one of them"); err != nil {
+		return err
+	}
+	metaByID := metadataByID(m)
+	for _, g := range vars {
+		name := goName(g.Name)
 		g.Linkage = strings.Replace(g.Linkage, "internal ", "", 1)
 		g.Modified = true
-		renames = append(renames, symbolRename{oldRef: "@" + g.Name, newRef: "@" + name})
 		gv, err := globalVarDI(g, metaByID)
 		if err != nil {
 			return fmt.Errorf("global %s: %w", g.Name, err)
