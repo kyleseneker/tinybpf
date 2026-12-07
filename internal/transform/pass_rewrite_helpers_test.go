@@ -2,6 +2,11 @@ package transform
 
 import (
 	"errors"
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"maps"
+	"slices"
 	"strings"
 	"testing"
 
@@ -254,6 +259,32 @@ func TestSignExtendResult(t *testing.T) {
 			}
 			if strings.Join(raws, "\n") != strings.Join(tt.want, "\n") {
 				t.Errorf("signExtendResult() = %q, want %q", raws, tt.want)
+			}
+		})
+	}
+}
+
+// TestIntResultHelpers checks that the bpf package declares each of intResultHelpers with an int64 result, the i64 that
+// signExtendResult sign-extends; a narrower result would leave a negative error positive on kernels before 6.4.
+func TestIntResultHelpers(t *testing.T) {
+	file, err := parser.ParseFile(token.NewFileSet(), "../../bpf/helpers.go", nil, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	results := make(map[string]string)
+	for _, decl := range file.Decls {
+		if fn, ok := decl.(*ast.FuncDecl); ok && fn.Type.Results != nil && len(fn.Type.Results.List) == 1 {
+			if id, ok := fn.Type.Results.List[0].Type.(*ast.Ident); ok {
+				results[fn.Name.Name] = id.Name
+			}
+		}
+	}
+	for _, id := range slices.Sorted(maps.Keys(intResultHelpers)) {
+		name := bpfHelperNames[id]
+		goName := strings.ToUpper(name[:1]) + snakeToCamel(name)[1:]
+		t.Run(name, func(t *testing.T) {
+			if got := results[goName]; got != "int64" {
+				t.Errorf("bpf.%s returns %q, want int64", goName, got)
 			}
 		})
 	}

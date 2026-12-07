@@ -1,10 +1,12 @@
 package transform
 
 import (
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/kyleseneker/tinybpf/bpf"
 	"github.com/kyleseneker/tinybpf/internal/ir"
 )
 
@@ -805,6 +807,84 @@ func TestAggregatePointerWords(t *testing.T) {
 			got, err := aggregatePointerWords(tt.val, tt.open, tt.closing)
 			if (err != nil) != tt.wantErr || !slices.Equal(got, tt.want) {
 				t.Errorf("aggregatePointerWords() = %q, %v, want %q, error %v", got, err, tt.want, tt.wantErr)
+			}
+		})
+	}
+}
+
+// goNames returns the Go field names of fields, as the transform reads them at their indexes in a struct.
+func goNames(fields []mapFieldInfo) map[int]string {
+	names := make(map[int]string, len(fields))
+	for i, f := range fields {
+		names[i] = f.goName
+	}
+	return names
+}
+
+// TestBPFPackageLayout checks the bpf package's types against the names and field indexes the transform reads them
+// by, so that a change to one of the types fails here, not in a build that reads the wrong field.
+func TestBPFPackageLayout(t *testing.T) {
+	withInner := goNames(typedMapFields)
+	withInner[mapOfMapsInnerField] = "Inner"
+	withInner[mapOfMapsValuesField] = "Values"
+	tests := []struct {
+		name   string
+		typ    reflect.Type
+		irName string         // the transform's IR name for the type, or the prefix of its instances'
+		fields map[int]string // the field at each index the transform reads
+		ints   int            // the leading uint32 fields, which the transform reads as i32
+		count  int            // the fields the transform requires
+	}{
+		{
+			name:   "MapDef",
+			typ:    reflect.TypeFor[bpf.MapDef](),
+			irName: bpfPackageMapDef,
+			fields: goNames(mapFields[:len(mapFields)-1]),
+			ints:   len(mapFields) - 1,
+			count:  len(mapFields) - 1,
+		},
+		{
+			name:   "Map",
+			typ:    reflect.TypeFor[bpf.Map[uint32, uint64]](),
+			irName: bpfPackageMapPrefix,
+			fields: goNames(typedMapFields),
+			ints:   len(typedMapFields),
+			count:  len(typedMapFields) + 2,
+		},
+		{
+			name:   "ProgArray",
+			typ:    reflect.TypeFor[bpf.ProgArray](),
+			irName: bpfPackageProgArray,
+			fields: map[int]string{0: "MaxEntries", 1: "Pinning", progArraysField: "Programs"},
+			ints:   2,
+			count:  progArraysField + 1,
+		},
+		{
+			name:   "MapOfMaps",
+			typ:    reflect.TypeFor[bpf.MapOfMaps[uint32, bpf.Map[uint32, uint64]]](),
+			irName: bpfPackageMapOfMapsPrefix,
+			fields: withInner,
+			ints:   len(typedMapFields),
+			count:  mapOfMapsFields,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if name := `%"` + tt.typ.PkgPath() + "." + tt.typ.Name() + `"`; !strings.HasPrefix(name, tt.irName) {
+				t.Errorf("IR name %s, want one starting %s", name, tt.irName)
+			}
+			if n := tt.typ.NumField(); n != tt.count {
+				t.Errorf("%d fields, want %d", n, tt.count)
+			}
+			for i, want := range tt.fields {
+				if i >= tt.typ.NumField() || tt.typ.Field(i).Name != want {
+					t.Errorf("field %d isn't %s", i, want)
+				}
+			}
+			for i := range tt.ints {
+				if f := tt.typ.Field(i); f.Type.Kind() != reflect.Uint32 {
+					t.Errorf("field %d, %s, is %s, want uint32", i, f.Name, f.Type)
+				}
 			}
 		})
 	}
