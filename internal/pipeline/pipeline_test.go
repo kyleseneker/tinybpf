@@ -791,38 +791,6 @@ func TestMakeWorkDir(t *testing.T) {
 	}
 }
 
-func TestStripHostPaths(t *testing.T) {
-	tests := []struct {
-		name    string
-		content string
-		want    string
-	}{
-		{"path in a string", `source_filename = "/w/t/input.ll"`, `source_filename = "./input.ll"`},
-		{"the directory itself", `!1 = !DIFile(filename: "x.go", directory: "/w/t")`, `!1 = !DIFile(filename: "x.go", directory: ".")`},
-		{"longer path that starts with it", `!1 = !DIFile(filename: "x.go", directory: "/w/tests")`, `!1 = !DIFile(filename: "x.go", directory: "/w/tests")`},
-		{"no reference", "define void @f() {\nentry:\n  ret void\n}", "define void @f() {\nentry:\n  ret void\n}"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			ll := filepath.Join(t.TempDir(), "test.ll")
-			if err := os.WriteFile(ll, []byte(tt.content), 0o600); err != nil {
-				t.Fatal(err)
-			}
-			if err := stripHostPaths(ll, "/w/t"); err != nil {
-				t.Fatal(err)
-			}
-			if got, _ := os.ReadFile(ll); string(got) != tt.want {
-				t.Errorf("stripHostPaths gave %q, want %q", got, tt.want)
-			}
-		})
-	}
-	t.Run("missing file", func(t *testing.T) {
-		if err := stripHostPaths(testutil.BadPath("input.ll"), "/tmp"); err == nil {
-			t.Fatal("expected error")
-		}
-	})
-}
-
 func TestLLCHint(t *testing.T) {
 	tests := []struct {
 		name, stderr, want string
@@ -1051,9 +1019,7 @@ func TestRunCache(t *testing.T) {
 	if err := os.WriteFile(env.Input, []byte(atomicIR), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	workDir := filepath.Join(env.Dir, "work")
-
-	run := func() string {
+	run := func(workDir string) string {
 		t.Helper()
 		cfg := env.cfg()
 		cfg.Cache = true
@@ -1066,17 +1032,19 @@ func TestRunCache(t *testing.T) {
 	}
 
 	stages := []string{"link", "transform", "opt", "codegen"}
-	first := run()
+	first := run(filepath.Join(env.Dir, "work1"))
 	for _, s := range stages {
 		if !strings.Contains(first, "[cache] miss stage="+s) {
 			t.Errorf("first run: expected miss for %s:\n%s", s, first)
 		}
 	}
 
-	second := run()
+	// Another work directory: no stage's key holds the work directory's path.
+	workDir := filepath.Join(env.Dir, "work2")
+	second := run(workDir)
 	for _, s := range stages {
 		if !strings.Contains(second, "[cache] hit stage="+s) {
-			t.Errorf("second run: expected hit for %s:\n%s", s, second)
+			t.Errorf("second run, in another work directory: expected hit for %s:\n%s", s, second)
 		}
 	}
 	if _, err := os.Stat(env.Output); err != nil {
@@ -1099,7 +1067,7 @@ func TestRunCache(t *testing.T) {
 	if err := os.WriteFile(env.Input, []byte(atomicIR+"\n; changed\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	third := run()
+	third := run(workDir)
 	if !strings.Contains(third, "[cache] miss stage=link") {
 		t.Errorf("changed input: expected link miss:\n%s", third)
 	}
