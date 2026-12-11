@@ -26,7 +26,7 @@ func stripKfuncPrefixModule(m *ir.Module) {
 	var renames []symbolRename
 	for i := range m.Entries {
 		e := &m.Entries[i]
-		if e.Removed || e.Kind != ir.TopDeclare || e.Declare == nil {
+		if e.Kind != ir.TopDeclare || e.Declare == nil {
 			continue
 		}
 		if !strings.HasPrefix(e.Declare.Name, "main.bpfKfunc") {

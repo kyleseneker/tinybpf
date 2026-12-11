@@ -145,13 +145,6 @@ func TestHasMemsetDecl(t *testing.T) {
 			want: true,
 		},
 		{
-			name: "declaration that was removed",
-			m: &ir.Module{Entries: []ir.TopLevelEntry{
-				{Kind: ir.TopDeclare, Raw: memsetDecl, Declare: &ir.Declare{Name: memsetIntrinsicName}, Removed: true},
-			}},
-			want: false,
-		},
-		{
 			name: "not present",
 			m:    &ir.Module{},
 			want: false,

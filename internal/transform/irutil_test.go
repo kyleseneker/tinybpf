@@ -104,14 +104,6 @@ func TestFindFirstFuncEntry(t *testing.T) {
 			want: 1,
 		},
 		{
-			name: "skip removed",
-			entries: []ir.TopLevelEntry{
-				{Kind: ir.TopDeclare, Removed: true},
-				{Kind: ir.TopFunction},
-			},
-			want: 1,
-		},
-		{
 			name:    "none found",
 			entries: []ir.TopLevelEntry{{Kind: ir.TopGlobal}},
 			want:    -1,

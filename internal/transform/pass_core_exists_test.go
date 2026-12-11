@@ -33,38 +33,6 @@ func TestAddCoreExistsIntrinsics(t *testing.T) {
 	}
 }
 
-func TestStripCoreExistsDecls(t *testing.T) {
-	tests := []struct {
-		name        string
-		declNames   []string
-		wantRemoved []bool
-	}{
-		{
-			name:        "strips core exists decls but keeps others",
-			declNames:   []string{"main.bpfCoreFieldExists", "main.bpfCoreTypeExists", "main.bpfGetCurrentPidTgid"},
-			wantRemoved: []bool{true, true, false},
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			var entries []ir.TopLevelEntry
-			for _, name := range tt.declNames {
-				entries = append(entries, ir.TopLevelEntry{
-					Kind:    ir.TopDeclare,
-					Declare: &ir.Declare{Name: name},
-				})
-			}
-			m := &ir.Module{Entries: entries}
-			stripCoreExistsDecls(m)
-			for i, want := range tt.wantRemoved {
-				if m.Entries[i].Removed != want {
-					t.Errorf("%s: Removed = %v, want %v", tt.declNames[i], m.Entries[i].Removed, want)
-				}
-			}
-		})
-	}
-}
-
 func TestRewriteCoreExistsInFunc(t *testing.T) {
 	tests := []struct {
 		name      string

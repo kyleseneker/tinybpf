@@ -18,7 +18,6 @@ func symbolNames(m *ir.Module) map[string]string {
 	names := make(map[string]string)
 	for _, e := range m.Entries {
 		switch {
-		case e.Removed:
 		case e.Kind == ir.TopGlobal && e.Global != nil:
 			names[e.Global.Name] = e.Global.Name
 		case e.Kind == ir.TopFunction && e.Function != nil:
@@ -63,9 +62,6 @@ func goName(sym string) string {
 func applyRenames(m *ir.Module, renames []symbolRename) {
 	for i := range m.Entries {
 		e := &m.Entries[i]
-		if e.Removed {
-			continue
-		}
 		for _, r := range renames {
 			oldRef, newRef := ir.Ref(r.old), ir.Ref(r.new)
 			e.Raw = replaceSymbol(e.Raw, oldRef, newRef)

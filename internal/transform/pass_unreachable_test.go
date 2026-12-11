@@ -76,25 +76,19 @@ func TestRewriteUnreachableModule(t *testing.T) {
 			if got := buf.String(); tt.wantDiag == "" && got != "" || !strings.Contains(got, tt.wantDiag) {
 				t.Errorf("diagnostic = %q, want %q", got, tt.wantDiag)
 			}
-			assertUnreachableRewritten(t, m, fn, tt.wantRet, tt.wantNoTrap)
+			assertUnreachableRewritten(t, fn, tt.wantRet, tt.wantNoTrap)
 		})
 	}
 }
 
-// assertUnreachableRewritten checks that fn holds wantRet and, if wantNoTrap, no llvm.trap call, and that m no
-// longer declares panicCallee.
-func assertUnreachableRewritten(t *testing.T, m *ir.Module, fn *ir.Function, wantRet string, wantNoTrap bool) {
+// assertUnreachableRewritten checks that fn holds wantRet and, if wantNoTrap, no llvm.trap call.
+func assertUnreachableRewritten(t *testing.T, fn *ir.Function, wantRet string, wantNoTrap bool) {
 	t.Helper()
 	if wantRet != "" && !blockContainsRaw(fn, wantRet) {
 		t.Errorf("expected instruction %q in function body", wantRet)
 	}
 	if wantNoTrap && blockContainsTrap(fn) {
 		t.Error("llvm.trap call survived")
-	}
-	for _, e := range m.Entries {
-		if e.Kind == ir.TopDeclare && !e.Removed && e.Declare.Name == panicCallee {
-			t.Error("the panic declaration survived")
-		}
 	}
 }
 

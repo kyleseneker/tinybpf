@@ -17,7 +17,7 @@ var reTrailingDbg = regexp.MustCompile(`, !dbg !\d+$`)
 func stripStringDebugInfoModule(m *ir.Module) {
 	for i := range m.Entries {
 		e := &m.Entries[i]
-		if !e.Removed && reStringConstant.MatchString(e.Raw) {
+		if reStringConstant.MatchString(e.Raw) {
 			e.Raw = reTrailingDbg.ReplaceAllString(e.Raw, "")
 		}
 	}

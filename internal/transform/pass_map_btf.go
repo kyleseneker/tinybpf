@@ -70,7 +70,7 @@ func stripMapPrefixModule(m *ir.Module) error {
 func collectMapRenames(m *ir.Module) ([]symbolRename, []error) {
 	var maps []*ir.Global
 	for _, e := range m.Entries {
-		if !e.Removed && e.Kind == ir.TopGlobal && e.Global != nil && e.Global.Section == ".maps" {
+		if e.Kind == ir.TopGlobal && e.Global != nil && e.Global.Section == ".maps" {
 			maps = append(maps, e.Global)
 		}
 	}
@@ -126,7 +126,6 @@ func rewriteMapForBTFModule(m *ir.Module) error {
 			errs = append(errs, fmt.Errorf("map %q: %w", vm.name, err))
 		}
 	}
-	removeValuesBacking(m, valuesMaps)
 
 	return diag.WrapErrors(diag.StageTransform, "map-btf", errs,
 		"a map needs the debug information TinyGo emits; build the IR with TinyGo, without -no-debug")
@@ -160,7 +159,7 @@ func collectTypedMaps(m *ir.Module, metaByID map[int]*ir.MetadataNode) ([]typedM
 	var maps []typedMap
 	var errs []error
 	for _, e := range m.Entries {
-		if e.Removed || e.Kind != ir.TopGlobal || e.Global == nil || !isGenericInstance(e.Global.Type, bpfPackageMapPrefix) {
+		if e.Kind != ir.TopGlobal || e.Global == nil || !isGenericInstance(e.Global.Type, bpfPackageMapPrefix) {
 			continue
 		}
 		g := e.Global
@@ -368,7 +367,7 @@ func collectMapDefs(m *ir.Module) ([]mapDef, error) {
 	var maps []mapDef
 	var errs []error
 	for _, e := range m.Entries {
-		if e.Removed || e.Kind != ir.TopGlobal || e.Global == nil || e.Global.Type != bpfPackageMapDef {
+		if e.Kind != ir.TopGlobal || e.Global == nil || e.Global.Type != bpfPackageMapDef {
 			continue
 		}
 		md, err := readMapDef(e.Global, n)

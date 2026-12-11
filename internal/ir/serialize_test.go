@@ -48,17 +48,6 @@ func TestSerialize(t *testing.T) {
 			want: "; hello",
 		},
 		{
-			name: "removed entry skipped",
-			mod: &Module{
-				Entries: []TopLevelEntry{
-					{Kind: TopComment, Raw: "; keep"},
-					{Kind: TopComment, Raw: "; skip", Removed: true},
-					{Kind: TopComment, Raw: "; also keep"},
-				},
-			},
-			want: "; keep\n; also keep",
-		},
-		{
 			name: "newline separators between entries",
 			mod: &Module{
 				Entries: []TopLevelEntry{

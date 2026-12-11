@@ -62,7 +62,7 @@ func collectValuesMaps(m *ir.Module, metaByID map[int]*ir.MetadataNode) ([]value
 	var maps []valuesMap
 	var errs []error
 	for _, e := range m.Entries {
-		if e.Removed || e.Kind != ir.TopGlobal || e.Global == nil {
+		if e.Kind != ir.TopGlobal || e.Global == nil {
 			continue
 		}
 		var vm valuesMap
@@ -318,20 +318,4 @@ func innerDefinition(vm valuesMap, defs map[string]mapDefinition) (mapDefinition
 		}
 	}
 	return unpinned, nil
-}
-
-// removeValuesBacking removes the arrays that held the values maps' programs and maps in the Go program, which nothing
-// refers to once the maps hold them.
-func removeValuesBacking(m *ir.Module, maps []valuesMap) {
-	refs := buildModuleIdentRefs(m)
-	for _, vm := range maps {
-		if vm.backing == nil {
-			continue
-		}
-		for i := range m.Entries {
-			if m.Entries[i].Global == vm.backing && !identReferencedElsewhere(refs, vm.backing.Name, i) {
-				m.Entries[i].Removed = true
-			}
-		}
-	}
 }

@@ -16,7 +16,7 @@ func assignDataSectionsModule(m *ir.Module) error {
 	for i := range m.Entries {
 		e := &m.Entries[i]
 		g := e.Global
-		if e.Removed || e.Kind != ir.TopGlobal || g == nil || isRuntimeGlobal(g.Name) || isMapType(g.Type) ||
+		if e.Kind != ir.TopGlobal || g == nil || isRuntimeGlobal(g.Name) || isMapType(g.Type) ||
 			isTinyGoData(g.Name) {
 			continue
 		}
