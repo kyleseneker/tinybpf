@@ -302,11 +302,12 @@ entry:
 
 !0 = !DICompositeType(tag: DW_TAG_structure_type, name: "main.bpfCoreTaskStruct", size: 64, elements: !1)
 !1 = !{}
-!10 = distinct !DISubprogram(name: "my_func", unit: !100, spFlags: DISPFlagDefinition)
+!10 = distinct !DISubprogram(name: "my_func", type: !16, unit: !100, spFlags: DISPFlagDefinition)
 !11 = !DILocalVariable(name: "task", scope: !10, type: !12)
 !12 = !DIDerivedType(tag: DW_TAG_pointer_type, baseType: !0, size: 64)
 !14 = !DILocation(line: 1, column: 5, scope: !10)
-!15 = !DILocation(line: 1, column: 10, scope: !10)` + debugUnit,
+!15 = !DILocation(line: 1, column: 10, scope: !10)
+!16 = !DISubroutineType(types: !{})` + debugUnit,
 			opts:     Options{Sections: myFuncSections},
 			contains: []string{"llvm.preserve.struct.access.index"},
 		},
@@ -331,12 +332,13 @@ declare i32 @main.bpfCoreFieldExists(ptr, ptr)
 !2 = !DIDerivedType(tag: DW_TAG_member, name: "Pid", baseType: !4, size: 32, offset: 0)
 !3 = !DIDerivedType(tag: DW_TAG_member, name: "Tgid", baseType: !4, size: 32, offset: 32)
 !4 = !DIBasicType(name: "int32", size: 32, encoding: DW_ATE_signed)
-!10 = distinct !DISubprogram(name: "my_func", unit: !100, spFlags: DISPFlagDefinition)
+!10 = distinct !DISubprogram(name: "my_func", type: !16, unit: !100, spFlags: DISPFlagDefinition)
 !11 = !DILocalVariable(name: "task", scope: !10, type: !12)
 !12 = !DIDerivedType(tag: DW_TAG_pointer_type, baseType: !13, size: 64)
 !13 = !DIDerivedType(tag: DW_TAG_typedef, name: "main.bpfCoreTaskStruct", baseType: !0)
 !14 = !DILocation(line: 1, column: 5, scope: !10)
-!15 = !DILocation(line: 1, column: 10, scope: !10)` + debugUnit,
+!15 = !DILocation(line: 1, column: 10, scope: !10)
+!16 = !DISubroutineType(types: !{})` + debugUnit,
 			opts: Options{Sections: myFuncSections},
 			contains: []string{
 				"call ptr @llvm.preserve.struct.access.index.p0.p0(ptr elementtype(%main.bpfCoreTaskStruct) %ctx, i32 1, i32 1)",
@@ -364,16 +366,17 @@ entry:
 
 declare i32 @"github.com/kyleseneker/tinybpf/bpf.coreTypeInfo"(i64, ptr)
 
-!10 = distinct !DISubprogram(name: "CoreTypeExists", unit: !100, retainedNodes: !17, spFlags: DISPFlagDefinition)
+!10 = distinct !DISubprogram(name: "CoreTypeExists", type: !18, unit: !100, retainedNodes: !17, spFlags: DISPFlagDefinition)
 !11 = !DILocalVariable(name: "t", scope: !10, type: !12)
 !12 = !DIDerivedType(tag: DW_TAG_pointer_type, baseType: !13, size: 64)
 !13 = !DIDerivedType(tag: DW_TAG_typedef, name: "main.bpfCoreTaskStruct", baseType: !14)
 !14 = !DICompositeType(tag: DW_TAG_structure_type, size: 64, elements: !16)
 !15 = !DILocation(line: 1, scope: !10)
 !16 = !{}
-!17 = !{!11}` + debugUnit,
+!17 = !{!11}
+!18 = !DISubroutineType(types: !{})` + debugUnit,
 			opts:     Options{Sections: myFuncSections},
-			contains: []string{"call i32 @llvm.bpf.preserve.type.info(i32 0, i64 0)", "!llvm.preserve.access.index !8", `name: "task_struct"`},
+			contains: []string{"call i32 @llvm.bpf.preserve.type.info(i32 0, i64 0)", "!llvm.preserve.access.index !11", `!11 = !DICompositeType(tag: DW_TAG_structure_type, name: "task_struct"`},
 			absent:   []string{"bpf.coreTypeInfo"},
 		},
 		{
