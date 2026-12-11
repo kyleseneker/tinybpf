@@ -67,7 +67,7 @@ func rewriteCoreAccessModule(m *ir.Module) error {
 		return nil
 	}
 
-	addIntrinsicDeclToModule(m, "llvm.preserve.struct.access.index", coreIntrinsicDecl)
+	m.AddDeclaration(coreIntrinsicDecl)
 	return nil
 }
 

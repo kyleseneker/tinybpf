@@ -131,34 +131,6 @@ func TestReplaceAllocMultiError(t *testing.T) {
 	}
 }
 
-func TestHasMemsetDecl(t *testing.T) {
-	tests := []struct {
-		name string
-		m    *ir.Module
-		want bool
-	}{
-		{
-			name: "declared",
-			m: &ir.Module{Entries: []ir.TopLevelEntry{
-				{Kind: ir.TopDeclare, Raw: memsetDecl, Declare: &ir.Declare{Name: memsetIntrinsicName}},
-			}},
-			want: true,
-		},
-		{
-			name: "not present",
-			m:    &ir.Module{},
-			want: false,
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			if got := hasMemsetDecl(tt.m); got != tt.want {
-				t.Errorf("hasMemsetDecl() = %v, want %v", got, tt.want)
-			}
-		})
-	}
-}
-
 // Verify memsetIntrinsicName is accessible from this test file (defined in irutil.go).
 func TestMemsetConstants(t *testing.T) {
 	if !strings.Contains(memsetDecl, memsetIntrinsicName) {

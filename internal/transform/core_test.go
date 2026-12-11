@@ -1,57 +1,11 @@
 package transform
 
 import (
-	"slices"
 	"strings"
 	"testing"
 
 	"github.com/kyleseneker/tinybpf/internal/ir"
 )
-
-func TestAddIntrinsicDeclToModule(t *testing.T) {
-	const name = "llvm.bpf.preserve.field.info"
-	tests := []struct {
-		name    string
-		entries []ir.TopLevelEntry
-		want    []string // each entry's kind, with the declared name for a declaration
-	}{
-		{
-			name:    "declaration before the first function",
-			entries: []ir.TopLevelEntry{{Kind: ir.TopGlobal}, {Kind: ir.TopFunction}},
-			want:    []string{"global", "declare " + name, "function"},
-		},
-		{
-			name:    "declaration at the end of a module without functions",
-			entries: []ir.TopLevelEntry{{Kind: ir.TopGlobal}},
-			want:    []string{"global", "declare " + name},
-		},
-		{
-			name:    "declared already",
-			entries: []ir.TopLevelEntry{{Kind: ir.TopDeclare, Raw: fieldInfoIntrinsicDecl, Declare: &ir.Declare{Name: name}}},
-			want:    []string{"declare " + name},
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			m := &ir.Module{Entries: tt.entries}
-			addIntrinsicDeclToModule(m, name, fieldInfoIntrinsicDecl)
-			var got []string
-			for _, e := range m.Entries {
-				switch e.Kind {
-				case ir.TopDeclare:
-					got = append(got, "declare "+e.Declare.Name)
-				case ir.TopFunction:
-					got = append(got, "function")
-				case ir.TopGlobal:
-					got = append(got, "global")
-				}
-			}
-			if !slices.Equal(got, tt.want) {
-				t.Errorf("entries = %q, want %q", got, tt.want)
-			}
-		})
-	}
-}
 
 func TestCoreTypeMeta(t *testing.T) {
 	m, err := ir.Parse(coreTypedefIR)

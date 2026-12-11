@@ -59,23 +59,3 @@ func typedefStruct(typedef *ir.MetadataNode, byID map[int]*ir.MetadataNode) *ir.
 	}
 	return comp
 }
-
-// addIntrinsicDeclToModule adds a declare for an LLVM intrinsic if one does not already exist.
-func addIntrinsicDeclToModule(m *ir.Module, name, decl string) {
-	for _, e := range m.Entries {
-		if strings.Contains(e.Raw, name) {
-			return
-		}
-	}
-
-	newDecl := &ir.Declare{Name: name}
-
-	insertIdx := findFirstFuncEntry(m)
-	entry := ir.TopLevelEntry{Kind: ir.TopDeclare, Raw: decl, Declare: newDecl}
-	if insertIdx >= 0 {
-		m.Entries = append(m.Entries[:insertIdx+1], m.Entries[insertIdx:]...)
-		m.Entries[insertIdx] = entry
-	} else {
-		m.Entries = append(m.Entries, entry)
-	}
-}

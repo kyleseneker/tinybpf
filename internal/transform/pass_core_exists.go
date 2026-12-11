@@ -54,7 +54,7 @@ func rewriteCoreExistsInFunc(fn *ir.Function, errs *[]error) (needField bool) {
 // addCoreExistsIntrinsics adds the LLVM intrinsic declaration that CO-RE exists rewrites need.
 func addCoreExistsIntrinsics(m *ir.Module, needField bool) {
 	if needField {
-		addIntrinsicDeclToModule(m, "llvm.bpf.preserve.field.info", fieldInfoIntrinsicDecl)
+		m.AddDeclaration(fieldInfoIntrinsicDecl)
 	}
 }
 

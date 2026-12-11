@@ -3,7 +3,6 @@ package transform
 import (
 	"fmt"
 	"regexp"
-	"slices"
 	"strconv"
 	"strings"
 
@@ -51,8 +50,8 @@ func replaceAllocModule(m *ir.Module) error {
 		return err
 	}
 
-	if needMemset && !hasMemsetDecl(m) {
-		insertMemsetDeclInModule(m)
+	if needMemset {
+		m.AddDeclaration(memsetDecl)
 	}
 	return nil
 }
@@ -143,33 +142,4 @@ func applyAllocReplacements(fn *ir.Function, sites []allocSite) {
 // allocaName returns the name of the alloca that replaces a function's j-th alloc call.
 func allocaName(j int) string {
 	return fmt.Sprintf("%%tinybpf.alloca.%d", j)
-}
-
-// hasMemsetDecl reports whether the module already declares llvm.memset.p0.i64.
-func hasMemsetDecl(m *ir.Module) bool {
-	for _, e := range m.Entries {
-		if strings.Contains(e.Raw, "@"+memsetIntrinsicName) {
-			return true
-		}
-	}
-	return false
-}
-
-// insertMemsetDeclInModule adds a declare for llvm.memset.p0.i64 if not already present.
-func insertMemsetDeclInModule(m *ir.Module) {
-	decl := &ir.Declare{
-		Name:    memsetIntrinsicName,
-		RetType: "void",
-		Params:  "ptr, i8, i64, i1",
-	}
-
-	insertIdx := findFirstFuncEntry(m)
-	entry := ir.TopLevelEntry{Kind: ir.TopDeclare, Raw: memsetDecl, Declare: decl}
-	blankEntry := ir.TopLevelEntry{Kind: ir.TopBlank, Raw: ""}
-
-	if insertIdx >= 0 {
-		m.Entries = slices.Insert(m.Entries, insertIdx, entry, blankEntry)
-	} else {
-		m.Entries = append(m.Entries, entry, blankEntry)
-	}
 }
