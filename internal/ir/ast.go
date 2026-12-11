@@ -144,14 +144,12 @@ type Function struct {
 	Name     string
 	RetType  string
 	Params   string
-	Attrs    string       // everything between ) and { on the define line (attrs, section, metadata)
-	AttrRef  string       // "#4" style attribute group reference
-	Section  string       // section name if present
-	Metadata []MetaAttach // !dbg !N on the define line
-	Blocks   []*BasicBlock
-	Raw      string // original define line
-	BodyRaw  []string
-	Modified bool
+	Attrs    string        // everything between ) and { on the define line (attrs, section, metadata)
+	AttrRef  string        // "#4" style attribute group reference
+	Section  string        // section name if present
+	Metadata []MetaAttach  // !dbg !N on the define line
+	Blocks   []*BasicBlock // the body, from which the function is written
+	Raw      string        // original define line
 }
 
 // BasicBlock represents a labeled block of instructions.

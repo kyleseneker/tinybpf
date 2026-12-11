@@ -87,7 +87,6 @@ func placeSubprograms(m *ir.Module, programSet map[string]bool) map[string]bool 
 		subprograms[fn.Name] = true
 		if fn.Section == "" {
 			fn.Section = ".text"
-			fn.Modified = true
 		}
 	}
 	return subprograms

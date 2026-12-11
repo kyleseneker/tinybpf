@@ -75,6 +75,5 @@ func rewriteFieldExistsInst(fn *ir.Function, inst *ir.Instruction) error {
 	inst.Call.Callee = "llvm.bpf.preserve.field.info.p0"
 	inst.Call.Args = fmt.Sprintf("ptr %s, i64 %d", ref, bpfFieldExists)
 	inst.Modified = true
-	fn.Modified = true
 	return nil
 }

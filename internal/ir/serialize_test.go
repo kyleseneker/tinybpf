@@ -12,8 +12,7 @@ func makeInstModule(inst *Instruction) *Module {
 		Entries: []TopLevelEntry{{
 			Kind: TopFunction,
 			Function: &Function{
-				Raw:      "define void @wrapper() {",
-				Modified: true,
+				Raw: "define void @wrapper() {",
 				Blocks: []*BasicBlock{{
 					Label:        "entry",
 					Instructions: []*Instruction{inst},
@@ -146,12 +145,12 @@ func TestEstimateSize(t *testing.T) {
 					{
 						Raw: "define void @f() {",
 						Function: &Function{
-							BodyRaw: []string{"entry:", "  ret void", "}"},
+							Blocks: []*BasicBlock{{Label: "entry", Instructions: []*Instruction{{Raw: "  ret void"}}}},
 						},
 					},
 				},
 			},
-			want: 39,
+			want: 30,
 		},
 	}
 	for _, tt := range tests {
@@ -450,19 +449,19 @@ func TestSerializeDeclare(t *testing.T) {
 	}
 }
 
-func TestSerializeFunction(t *testing.T) {
+func TestSerializeFunctionEntry(t *testing.T) {
 	tests := []struct {
 		name  string
 		entry TopLevelEntry
 		want  string
 	}{
 		{
-			name: "unmodified uses raw and body",
+			name: "define line and blocks",
 			entry: TopLevelEntry{
 				Kind: TopFunction,
 				Function: &Function{
-					Raw:     "define void @f() {",
-					BodyRaw: []string{"entry:", "  ret void", "}"},
+					Raw:    "define void @f() {",
+					Blocks: []*BasicBlock{{Label: "entry", Instructions: []*Instruction{{Raw: "  ret void"}}}},
 				},
 			},
 			want: "define void @f() {\nentry:\n  ret void\n}",
@@ -542,7 +541,7 @@ func TestFunctionDefLine(t *testing.T) {
 	}
 }
 
-func TestSerializeFunctionModified(t *testing.T) {
+func TestSerializeFunction(t *testing.T) {
 	tests := []struct {
 		name string
 		fn   *Function
@@ -551,8 +550,7 @@ func TestSerializeFunctionModified(t *testing.T) {
 		{
 			name: "single block with label",
 			fn: &Function{
-				Raw:      "define void @f() {",
-				Modified: true,
+				Raw: "define void @f() {",
 				Blocks: []*BasicBlock{{
 					Label: "entry",
 					Instructions: []*Instruction{
@@ -565,8 +563,7 @@ func TestSerializeFunctionModified(t *testing.T) {
 		{
 			name: "block without label",
 			fn: &Function{
-				Raw:      "define void @f() {",
-				Modified: true,
+				Raw: "define void @f() {",
 				Blocks: []*BasicBlock{{
 					Label: "",
 					Instructions: []*Instruction{
@@ -579,8 +576,7 @@ func TestSerializeFunctionModified(t *testing.T) {
 		{
 			name: "multiple blocks",
 			fn: &Function{
-				Raw:      "define i32 @f(i1 %cond) {",
-				Modified: true,
+				Raw: "define i32 @f(i1 %cond) {",
 				Blocks: []*BasicBlock{
 					{
 						Label: "entry",
@@ -610,8 +606,7 @@ func TestSerializeFunctionModified(t *testing.T) {
 		{
 			name: "mixed modified and unmodified instructions",
 			fn: &Function{
-				Raw:      "define void @f() {",
-				Modified: true,
+				Raw: "define void @f() {",
 				Blocks: []*BasicBlock{{
 					Label: "entry",
 					Instructions: []*Instruction{
@@ -629,8 +624,7 @@ func TestSerializeFunctionModified(t *testing.T) {
 		{
 			name: "no blocks",
 			fn: &Function{
-				Raw:      "define void @empty() {",
-				Modified: true,
+				Raw: "define void @empty() {",
 			},
 			want: "define void @empty() {\n}",
 		},
@@ -1247,6 +1241,30 @@ func TestRoundTrip(t *testing.T) {
 				input = string(data)
 			}
 			testRoundTrip(t, tt.name, input)
+		})
+	}
+}
+
+func TestEntryText(t *testing.T) {
+	m, err := Parse("@x = global i32 0\n\ndefine i32 @f() {\nentry:\n  ret i32 0\n}\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.Globals[0].Initializer, m.Globals[0].Modified = "1", true
+	tests := []struct {
+		name string
+		i    int
+		want string
+	}{
+		{"global written from its fields", 0, "@x = global i32 1"},
+		{"blank line", 1, ""},
+		{"function", 2, "define i32 @f() {\nentry:\n  ret i32 0\n}"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := m.EntryText(tt.i); got != tt.want {
+				t.Errorf("EntryText(%d) = %q, want %q", tt.i, got, tt.want)
+			}
 		})
 	}
 }

@@ -28,11 +28,10 @@ const addressArithmeticMeta = `
 
 func TestAddressArithmeticModule(t *testing.T) {
 	tests := []struct {
-		name         string
-		fn           string
-		want         []string
-		notWant      []string
-		wantModified bool
+		name    string
+		fn      string
+		want    []string
+		notWant []string
 	}{
 		{
 			name: "bounds check and load of a packet byte",
@@ -65,8 +64,7 @@ out:
 				// The difference of two addresses is no address.
 				"  %len = sub i64 %end, %data\n",
 			},
-			notWant:      []string{"inttoptr i64 %3", "icmp ugt i64"},
-			wantModified: true,
+			notWant: []string{"inttoptr i64 %3", "icmp ugt i64"},
 		},
 		{
 			name: "address carried around a loop",
@@ -95,7 +93,6 @@ done:
 				"  %more = icmp ult ptr %ptr.next, %ptr.end\n",
 				"  %m = add i32 %n, 1\n",
 			},
-			wantModified: true,
 		},
 		{
 			name: "field of a pointer converted to a uintptr",
@@ -111,8 +108,7 @@ entry:
 				"  %ptr.field = getelementptr i8, ptr %s, i64 4\n",
 				"  %fp = getelementptr i8, ptr %ptr.field, i64 0\n",
 			},
-			notWant:      []string{"%ptr.base"},
-			wantModified: true,
+			notWant: []string{"%ptr.base"},
 		},
 		{
 			name: "constant subtracted from an address",
@@ -123,8 +119,7 @@ entry:
   %v = load i8, ptr %p, align 1
   ret i8 %v
 }`,
-			want:         []string{"  %ptr.a = getelementptr i8, ptr %ptr.data, i64 -8\n"},
-			wantModified: true,
+			want: []string{"  %ptr.a = getelementptr i8, ptr %ptr.data, i64 -8\n"},
 		},
 		{
 			name: "comparisons of integers, and of an address with a constant",
@@ -136,8 +131,7 @@ entry:
   %both = and i1 %small, %high
   ret i1 %both
 }`,
-			want:         []string{"  %small = icmp ult i64 %i, %n\n", "  %high = icmp ugt i64 %data, 4096\n"},
-			wantModified: true,
+			want: []string{"  %small = icmp ult i64 %i, %n\n", "  %high = icmp ugt i64 %data, 4096\n"},
 		},
 		{
 			name: "no addresses",
@@ -161,9 +155,6 @@ entry:
 			}
 			if err := addressArithmeticModule(m); err != nil {
 				t.Fatal(err)
-			}
-			if got := m.Functions[0].Modified; got != tt.wantModified {
-				t.Errorf("Modified = %v, want %v", got, tt.wantModified)
 			}
 			out := ir.Serialize(m)
 			for _, w := range tt.want {

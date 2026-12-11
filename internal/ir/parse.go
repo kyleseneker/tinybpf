@@ -403,7 +403,6 @@ func (p *parser) parseFunctionBody(fn *Function, depth int) {
 	var curBlock *BasicBlock
 	for !p.atEnd() && depth > 0 {
 		bline := p.advance()
-		fn.BodyRaw = append(fn.BodyRaw, bline)
 		btrimmed := strings.TrimSpace(bline)
 
 		depth += strings.Count(btrimmed, "{") - strings.Count(btrimmed, "}")

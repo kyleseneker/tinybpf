@@ -23,7 +23,6 @@ func addressArithmeticModule(m *ir.Module) error {
 			continue
 		}
 		rewriteAddresses(fn, insts, addrs)
-		fn.Modified = true
 	}
 	return nil
 }

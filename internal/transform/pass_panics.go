@@ -39,13 +39,12 @@ func panicsModule(m *ir.Module) {
 // rewritePanicPaths replaces fn's panic calls with calls to panicCallee, at their debug locations, returning how many
 // it replaced.
 func rewritePanicPaths(fn *ir.Function) int {
-	count, modified := 0, false
+	count := 0
 	for _, block := range fn.Blocks {
 		kept := block.Instructions[:0]
 		for i, inst := range block.Instructions {
 			switch {
 			case isRuntimePanicCall(block.Instructions, i) && inst.CalleeName() == nilPanicCallee:
-				modified = true
 				continue
 			case inst.CalleeName() == "abort" || isRuntimePanicCall(block.Instructions, i):
 				count++
@@ -65,9 +64,6 @@ func rewritePanicPaths(fn *ir.Function) int {
 			kept = append(kept, inst)
 		}
 		block.Instructions = kept
-	}
-	if count > 0 || modified {
-		fn.Modified = true
 	}
 	return count
 }

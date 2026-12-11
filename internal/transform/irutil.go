@@ -107,36 +107,6 @@ func findSSADef(blocks []*ir.BasicBlock, ssaName string) *ir.Instruction {
 	return nil
 }
 
-// entryTextLines returns the raw text lines that should be scanned for references in the given entry.
-func entryTextLines(e ir.TopLevelEntry) []string {
-	if e.Kind == ir.TopFunction && e.Function != nil {
-		fn := e.Function
-		if fn.Modified && len(fn.Blocks) > 0 {
-			lines := make([]string, 0, 1+len(fn.Blocks)*4)
-			lines = append(lines, fn.Raw)
-			for _, block := range fn.Blocks {
-				for _, inst := range block.Instructions {
-					if inst.Modified {
-						lines = append(lines, ir.SerializeInstruction(inst))
-					} else {
-						lines = append(lines, inst.Raw)
-					}
-				}
-			}
-			return lines
-		}
-		lines := make([]string, 0, 1+len(fn.BodyRaw))
-		lines = append(lines, fn.Raw)
-		lines = append(lines, fn.BodyRaw...)
-		return lines
-	}
-	if e.Kind == ir.TopGlobal && e.Global != nil && e.Global.Modified {
-		// A modified global is written from its fields, which its raw text may no longer match.
-		return []string{ir.SerializeGlobal(e.Global)}
-	}
-	return []string{e.Raw}
-}
-
 // resolveMetaRefs follows a metadata elements reference to collect the contained member IDs.
 func resolveMetaRefs(elementsRef string, metaByID map[int]*ir.MetadataNode) []int {
 	elemID := parseMetaID(elementsRef)
@@ -315,11 +285,9 @@ func isZeroInitializer(init string) bool {
 // buildModuleIdentRefs returns, for the name of each global and function, the indices of m's entries that refer to it.
 func buildModuleIdentRefs(m *ir.Module) map[string][]int {
 	refs := make(map[string][]int)
-	for i, e := range m.Entries {
-		for _, line := range entryTextLines(e) {
-			for _, name := range ir.GlobalRefs(line) {
-				refs[name] = append(refs[name], i)
-			}
+	for i := range m.Entries {
+		for _, name := range ir.GlobalRefs(m.EntryText(i)) {
+			refs[name] = append(refs[name], i)
 		}
 	}
 	return refs

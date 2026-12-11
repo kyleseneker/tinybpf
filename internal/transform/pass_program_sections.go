@@ -32,7 +32,6 @@ func assignProgramSection(fn *ir.Function, sec string) error {
 		return fmt.Errorf("program %s has no section", fn.Name)
 	case fn.Section == "":
 		fn.Section = sec
-		fn.Modified = true
 	case sec != "" && sec != fn.Section:
 		return fmt.Errorf("program %s is in section %s, so it cannot be mapped to %s", fn.Name, fn.Section, sec)
 	}

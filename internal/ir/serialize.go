@@ -20,14 +20,23 @@ func Serialize(m *Module) string {
 	return b.String()
 }
 
+// EntryText returns the text of m's i-th entry, as Serialize writes it.
+func (m *Module) EntryText(i int) string {
+	var b strings.Builder
+	serializeEntry(&b, m, &m.Entries[i])
+	return b.String()
+}
+
 // estimateSize returns a rough byte count for pre-allocating the output buffer.
 func estimateSize(m *Module) int {
 	n := 0
 	for _, e := range m.Entries {
 		n += len(e.Raw) + 1
 		if e.Function != nil {
-			for _, r := range e.Function.BodyRaw {
-				n += len(r) + 1
+			for _, block := range e.Function.Blocks {
+				for _, inst := range block.Instructions {
+					n += len(inst.Raw) + 1
+				}
 			}
 		}
 	}
@@ -154,17 +163,24 @@ func serializeDeclare(b *strings.Builder, d *Declare) {
 	fmt.Fprintf(b, "declare %s %s(%s)", d.RetType, Ref(d.Name), d.Params)
 }
 
-// serializeFunction writes a function definition, dispatching to the modified path if needed.
+// serializeFunction writes a function definition: its define line, then its blocks.
 func serializeFunction(b *strings.Builder, fn *Function) {
-	if fn.Modified {
-		serializeFunctionModified(b, fn)
-		return
+	b.WriteString(functionDefLine(fn))
+	for _, block := range fn.Blocks {
+		if block.Label != "" {
+			b.WriteByte('\n')
+			fmt.Fprintf(b, "%s:", block.Label)
+		}
+		for _, inst := range block.Instructions {
+			b.WriteByte('\n')
+			if inst.Modified {
+				serializeInstruction(b, inst)
+			} else {
+				b.WriteString(inst.Raw)
+			}
+		}
 	}
-	b.WriteString(fn.Raw)
-	for _, bline := range fn.BodyRaw {
-		b.WriteByte('\n')
-		b.WriteString(bline)
-	}
+	b.WriteString("\n}")
 }
 
 // functionDefLine returns the define header line for fn, injecting fn.Section when it is not
@@ -243,26 +259,6 @@ func paramListEnd(raw string) int {
 		}
 	}
 	return -1
-}
-
-// serializeFunctionModified regenerates a function body from its parsed blocks and instructions.
-func serializeFunctionModified(b *strings.Builder, fn *Function) {
-	b.WriteString(functionDefLine(fn))
-	for _, block := range fn.Blocks {
-		if block.Label != "" {
-			b.WriteByte('\n')
-			fmt.Fprintf(b, "%s:", block.Label)
-		}
-		for _, inst := range block.Instructions {
-			b.WriteByte('\n')
-			if inst.Modified {
-				serializeInstruction(b, inst)
-			} else {
-				b.WriteString(inst.Raw)
-			}
-		}
-	}
-	b.WriteString("\n}")
 }
 
 // SerializeInstruction returns the text representation of a modified instruction.
