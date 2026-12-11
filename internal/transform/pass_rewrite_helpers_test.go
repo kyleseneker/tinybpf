@@ -209,8 +209,8 @@ func TestRewriteHelperInst(t *testing.T) {
 		wantErr    string
 	}{
 		{"helper", "%0 = call i64 @main.bpfMapUpdateElem(ptr null, ptr null, ptr null, i64 0, ptr undef)", nil, 2, "inttoptr (i64 2 to ptr)", ""},
-		{"function with a body", "%0 = call i64 @main.bpfWrapper(ptr undef)", map[string]bool{"main.bpfWrapper": true}, 0, "@main.bpfWrapper", ""},
-		{"unknown helper", "%0 = call i64 @main.bpfMapUpdateElm(ptr undef)", nil, 0, "@main.bpfMapUpdateElm", "did you mean"},
+		{"function with a body", "%0 = call i64 @main.bpfWrapper(ptr undef)", map[string]bool{"main.bpfWrapper": true}, 0, "main.bpfWrapper", ""},
+		{"unknown helper", "%0 = call i64 @main.bpfMapUpdateElm(ptr undef)", nil, 0, "main.bpfMapUpdateElm", "did you mean"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -219,8 +219,9 @@ func TestRewriteHelperInst(t *testing.T) {
 			if (err != nil) != (tt.wantErr != "") || (err != nil && !strings.Contains(err.Error(), tt.wantErr)) {
 				t.Fatalf("rewriteHelperInst() error = %v, want one containing %q", err, tt.wantErr)
 			}
-			if id != tt.wantID || inst.Call.Callee != tt.wantCallee {
-				t.Errorf("rewriteHelperInst() = %d, callee %q; want %d, callee %q", id, inst.Call.Callee, tt.wantID, tt.wantCallee)
+			if id != tt.wantID || inst.Call.Callee != tt.wantCallee || inst.Call.Indirect != (tt.wantID != 0) {
+				t.Errorf("rewriteHelperInst() = %d, callee %q, indirect %v; want %d, callee %q", id, inst.Call.Callee,
+					inst.Call.Indirect, tt.wantID, tt.wantCallee)
 			}
 		})
 	}

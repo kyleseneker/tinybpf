@@ -147,15 +147,6 @@ func entryTextLines(e ir.TopLevelEntry) []string {
 	return []string{e.Raw}
 }
 
-// unquotedCallee returns the name of the function inst calls, without its @ or quotes, or "" if inst does not call a
-// function directly.
-func unquotedCallee(inst *ir.Instruction) string {
-	if inst.Kind != ir.InstCall || inst.Call == nil {
-		return ""
-	}
-	return ir.RefName(inst.Call.Callee)
-}
-
 // resolveMetaRefs follows a metadata elements reference to collect the contained member IDs.
 func resolveMetaRefs(elementsRef string, metaByID map[int]*ir.MetadataNode) []int {
 	elemID := parseMetaID(elementsRef)

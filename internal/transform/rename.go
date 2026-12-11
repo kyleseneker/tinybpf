@@ -87,25 +87,25 @@ func applyRenames(m *ir.Module, renames []symbolRename) {
 func applyRenamesToFunction(fn *ir.Function, renames []symbolRename) {
 	fn.Modified = true
 	for _, r := range renames {
-		renameInFunction(fn, ir.Ref(r.old), ir.Ref(r.new))
+		renameInFunction(fn, r)
 	}
 }
 
-// renameInFunction replaces all occurrences of old with new in a function's
-// define line and all instructions, handling both AST-modified and raw instructions.
-func renameInFunction(fn *ir.Function, old, new string) {
-	fn.Raw = replaceSymbol(fn.Raw, old, new)
+// renameInFunction applies r to a function's define line and all its instructions, handling both AST-modified and
+// raw instructions.
+func renameInFunction(fn *ir.Function, r symbolRename) {
+	fn.Raw = replaceSymbol(fn.Raw, ir.Ref(r.old), ir.Ref(r.new))
 	for _, block := range fn.Blocks {
 		for _, inst := range block.Instructions {
-			renameInInstruction(inst, old, new)
+			renameInInstruction(inst, r)
 		}
 	}
 }
 
-// renameInInstruction replaces all occurrences of old with new in an instruction, in its Raw text and its parsed
-// fields alike, so a pass that reads the fields after a rename sees the new name whether or not the instruction was
-// modified.
-func renameInInstruction(inst *ir.Instruction, old, new string) {
+// renameInInstruction applies r to an instruction, to its Raw text and its parsed fields alike, so a pass that reads
+// the fields after a rename sees the new name whether or not the instruction was modified.
+func renameInInstruction(inst *ir.Instruction, r symbolRename) {
+	old, new := ir.Ref(r.old), ir.Ref(r.new)
 	if !strings.Contains(inst.Raw, old) && !inst.Modified {
 		return
 	}
@@ -113,7 +113,9 @@ func renameInInstruction(inst *ir.Instruction, old, new string) {
 	switch inst.Kind {
 	case ir.InstCall:
 		if inst.Call != nil {
-			inst.Call.Callee = replaceSymbol(inst.Call.Callee, old, new)
+			if inst.CalleeName() == r.old {
+				inst.Call.Callee = r.new
+			}
 			inst.Call.Args = replaceSymbol(inst.Call.Args, old, new)
 		}
 	case ir.InstGEP:

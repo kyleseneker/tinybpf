@@ -109,6 +109,11 @@ func TestUnclaimedCalls(t *testing.T) {
 			ir:   "define i32 @probe(ptr %ctx) {\nentry:\n  %0 = call i64 inttoptr (i64 14 to ptr)()\n  ret i32 0\n}\n",
 		},
 		{
+			name: "call through a value, with a variable for an argument",
+			ir: "@main.x = internal global i32 0, align 4\n\n" +
+				"define i32 @probe(ptr %ctx, ptr %fp) {\nentry:\n  %0 = call i32 %fp(ptr @main.x)\n  ret i32 %0\n}\n",
+		},
+		{
 			name: "LLVM intrinsic, panic, and kfunc",
 			ir: "declare void @llvm.memset.p0.i64(ptr, i8, i64, i1)\ndeclare void @tinybpf.panic()\n" +
 				"declare ptr @main.bpfKfuncBpfTaskFromPid(i32, ptr)\n\n" +

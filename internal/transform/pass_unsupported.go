@@ -205,11 +205,11 @@ func unsupportedUse(insts []*ir.Instruction, i int, defined map[string]bool) (c 
 	text := strings.TrimSpace(inst.Raw)
 	switch {
 	case text == "" || strings.HasPrefix(text, ";") || strings.HasPrefix(text, "#dbg_") ||
-		unquotedCallee(inst) == "abort" || isRuntimePanicCall(insts, i):
+		inst.CalleeName() == "abort" || isRuntimePanicCall(insts, i):
 		return goConstruct{}, false, false
 	case strings.HasPrefix(inst.SSAName, "%defer.next"):
 		return deferConstruct, false, true
-	case unquotedCallee(inst) == "runtime.alloc":
+	case inst.CalleeName() == "runtime.alloc":
 		if isDecimal(strings.TrimPrefix(firstCommaArg(inst.Call.Args), "i64 ")) {
 			return goConstruct{}, false, false
 		}

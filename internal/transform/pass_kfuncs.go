@@ -55,7 +55,7 @@ func applyKfuncRenames(m *ir.Module, renames []symbolRename) {
 					continue
 				}
 				for _, r := range renames {
-					if unquotedCallee(inst) == r.new {
+					if inst.CalleeName() == r.new {
 						inst.Call.Args = stripTrailingUndef(inst.Call.Args)
 						inst.Modified = true
 					}

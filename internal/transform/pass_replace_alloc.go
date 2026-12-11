@@ -80,7 +80,7 @@ func tryParseAllocSite(inst *ir.Instruction, bi, ii int) (*allocSite, error) {
 		return fmt.Errorf("line references @runtime.alloc but does not match expected call pattern: %s",
 			strings.TrimSpace(inst.Raw))
 	}
-	if inst.Kind != ir.InstCall || inst.Call == nil || inst.Call.Callee != "@runtime.alloc" {
+	if inst.CalleeName() != "runtime.alloc" {
 		return nil, nil
 	}
 	firstArg := firstCommaArg(inst.Call.Args)
@@ -129,7 +129,7 @@ func applyAllocReplacements(fn *ir.Function, sites []allocSite) {
 				Raw:     fmt.Sprintf("  %s = getelementptr inbounds i8, ptr %s, i64 0", a.varName, allocaName(j)),
 			}
 			inst.SSAName = ""
-			inst.Call.Callee = ir.Ref(memsetIntrinsicName)
+			inst.Call.Callee = memsetIntrinsicName
 			inst.Call.RetType = "void"
 			inst.Call.Args = fmt.Sprintf("ptr align %d %s, i8 0, i64 %s, i1 false", a.align, allocaName(j), a.size)
 			inst.Modified = true

@@ -127,10 +127,20 @@ type Instruction struct {
 
 // CallInst holds parsed fields for a call instruction.
 type CallInst struct {
-	RetType string // return type, e.g. "i64", "ptr", "void"
-	Callee  string // e.g. "@main.bpfGetCurrentPidTgid", "inttoptr (i64 35 to ptr)"
-	Args    string // raw argument list text
-	Tail    string // calling convention, attributes before the callee
+	RetType  string // return type, e.g. "i64", "ptr", "void"
+	Callee   string // the called function's name, e.g. "main.bpfGetCurrentPidTgid", or the called value if Indirect
+	Indirect bool   // the call is through a value, such as %fp or inttoptr (i64 35 to ptr), not to a function by name
+	Args     string // raw argument list text
+	Tail     string // calling convention, attributes before the callee
+}
+
+// CalleeName returns the name of the function inst calls directly, such as "main.bpfGetCurrentPidTgid", or "" if inst
+// is not a direct call.
+func (inst *Instruction) CalleeName() string {
+	if inst.Kind != InstCall || inst.Call == nil || inst.Call.Indirect {
+		return ""
+	}
+	return inst.Call.Callee
 }
 
 // GEPInst holds parsed fields for a getelementptr instruction.

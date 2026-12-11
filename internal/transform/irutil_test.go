@@ -286,31 +286,6 @@ define i32 @located(ptr %ctx) !dbg !2 {
 	}
 }
 
-func TestUnquotedCallee(t *testing.T) {
-	tests := []struct {
-		name string
-		body string
-		want string
-	}{
-		{"direct", "  call void @main.f()", "main.f"},
-		{"quoted", "  call void @\"example.com/pkg.f\"(ptr undef)", "example.com/pkg.f"},
-		{"indirect", "  call void %fp()", ""},
-		{"helper by number", "  %0 = call i64 inttoptr (i64 14 to ptr)()", ""},
-		{"not a call", "  %0 = load i32, ptr @main.x, align 4", ""},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			m, err := ir.Parse("define void @g(ptr %fp) {\nentry:\n" + tt.body + "\n  ret void\n}\n")
-			if err != nil {
-				t.Fatal(err)
-			}
-			if got := unquotedCallee(m.Functions[0].Blocks[0].Instructions[0]); got != tt.want {
-				t.Errorf("unquotedCallee() = %q, want %q", got, tt.want)
-			}
-		})
-	}
-}
-
 func TestResolveMetaRefs(t *testing.T) {
 	tests := []struct {
 		name        string

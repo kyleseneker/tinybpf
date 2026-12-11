@@ -33,10 +33,8 @@ func rewriteCoreExistsModule(m *ir.Module) error {
 func rewriteCoreExistsInFunc(fn *ir.Function, errs *[]error) (needField bool) {
 	for _, block := range fn.Blocks {
 		for _, inst := range block.Instructions {
-			if inst.Kind == ir.InstCall && inst.Call != nil &&
-				strings.HasPrefix(inst.Call.Callee, "@main.bpfCore") &&
-				strings.HasSuffix(inst.Call.Callee, "Exists") {
-				switch strings.TrimPrefix(inst.Call.Callee, "@main.") {
+			if name := inst.CalleeName(); strings.HasPrefix(name, "main.bpfCore") && strings.HasSuffix(name, "Exists") {
+				switch strings.TrimPrefix(name, "main.") {
 				case "bpfCoreFieldExists":
 					if err := rewriteFieldExistsInst(fn, inst); err != nil {
 						*errs = append(*errs, err)
@@ -71,11 +69,11 @@ func rewriteFieldExistsInst(fn *ir.Function, inst *ir.Instruction) error {
 	if ref != "" {
 		def = findSSADef(fn.Blocks, ref)
 	}
-	if def == nil || def.Kind != ir.InstCall || def.Call == nil || def.Call.Callee != coreIntrinsicName {
+	if def == nil || def.CalleeName() != coreIntrinsicName {
 		return fmt.Errorf("bpfCoreFieldExists needs the address of a field of a bpfCore struct read through a typed "+
 			"pointer variable, such as bpfCoreFieldExists(unsafe.Pointer(&task.Tgid)): %s", strings.TrimSpace(inst.Raw))
 	}
-	inst.Call.Callee = "@llvm.bpf.preserve.field.info.p0"
+	inst.Call.Callee = "llvm.bpf.preserve.field.info.p0"
 	inst.Call.Args = fmt.Sprintf("ptr %s, i64 %d", ref, bpfFieldExists)
 	inst.Modified = true
 	fn.Modified = true

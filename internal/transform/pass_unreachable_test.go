@@ -112,7 +112,7 @@ func blockContainsRaw(fn *ir.Function, want string) bool {
 func blockContainsTrap(fn *ir.Function) bool {
 	for _, block := range fn.Blocks {
 		for _, inst := range block.Instructions {
-			if unquotedCallee(inst) == "llvm.trap" {
+			if inst.CalleeName() == "llvm.trap" {
 				return true
 			}
 		}
