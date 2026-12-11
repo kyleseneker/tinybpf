@@ -7,10 +7,10 @@ import (
 	"github.com/kyleseneker/tinybpf/internal/ir"
 )
 
-// symbolRename renames a symbol: each reference oldRef, such as @main.events, becomes newRef.
+// symbolRename renames the global or function named old, such as main.events, to new.
 type symbolRename struct {
-	oldRef string
-	newRef string
+	old string
+	new string
 }
 
 // symbolNames returns the names of m's globals, functions, and declarations, each mapped to itself.
@@ -47,7 +47,7 @@ func goNameRenames(m *ir.Module, globals []*ir.Global, kind string) ([]symbolRen
 			continue
 		}
 		taken[short] = g.Name
-		renames = append(renames, symbolRename{oldRef: "@" + ir.QuoteIdent(g.Name), newRef: "@" + ir.QuoteIdent(short)})
+		renames = append(renames, symbolRename{old: g.Name, new: short})
 	}
 	return renames, errs
 }
@@ -67,12 +67,13 @@ func applyRenames(m *ir.Module, renames []symbolRename) {
 			continue
 		}
 		for _, r := range renames {
-			e.Raw = replaceSymbol(e.Raw, r.oldRef, r.newRef)
+			oldRef, newRef := ir.Ref(r.old), ir.Ref(r.new)
+			e.Raw = replaceSymbol(e.Raw, oldRef, newRef)
 			if e.Kind == ir.TopGlobal && e.Global != nil {
 				// A modified global is written from its fields, so its initializer's references are renamed too.
-				e.Global.Initializer = replaceSymbol(e.Global.Initializer, r.oldRef, r.newRef)
-				if e.Global.Name == symbolName(r.oldRef) {
-					e.Global.Name = symbolName(r.newRef)
+				e.Global.Initializer = replaceSymbol(e.Global.Initializer, oldRef, newRef)
+				if e.Global.Name == r.old {
+					e.Global.Name = r.new
 				}
 			}
 		}
@@ -86,7 +87,7 @@ func applyRenames(m *ir.Module, renames []symbolRename) {
 func applyRenamesToFunction(fn *ir.Function, renames []symbolRename) {
 	fn.Modified = true
 	for _, r := range renames {
-		renameInFunction(fn, r.oldRef, r.newRef)
+		renameInFunction(fn, ir.Ref(r.old), ir.Ref(r.new))
 	}
 }
 
@@ -139,7 +140,7 @@ func replaceSymbol(s, old, new string) string {
 		}
 		end := i + len(old)
 		b.WriteString(s[:i])
-		if end < len(s) && (isIdentCharByte(s[end]) || s[end] == '$' || s[end] == '-') {
+		if end < len(s) && ir.IsIdentChar(s[end]) {
 			b.WriteString(old)
 		} else {
 			b.WriteString(new)

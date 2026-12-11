@@ -44,7 +44,7 @@ func rewriteHelpersModule(m *ir.Module) error {
 // package. The bpf package's unexported functions without a body, such as coreTypeInfo, are markers other passes
 // replace.
 func helperName(callee string, defined map[string]bool) (string, bool) {
-	name := strings.Trim(strings.TrimPrefix(callee, "@"), `"`)
+	name := ir.RefName(callee)
 	if defined[name] {
 		return "", false
 	}

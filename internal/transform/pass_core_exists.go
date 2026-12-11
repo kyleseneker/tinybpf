@@ -2,15 +2,11 @@ package transform
 
 import (
 	"fmt"
-	"regexp"
 	"strings"
 
 	"github.com/kyleseneker/tinybpf/diag"
 	"github.com/kyleseneker/tinybpf/internal/ir"
 )
-
-// reSSAValue extracts an SSA value token such as "%4" from IR operands.
-var reSSAValue = regexp.MustCompile(`(%[\w.]+)`)
 
 // rewriteCoreExistsModule converts bpfCoreFieldExists calls to BPF CO-RE
 // intrinsics.
@@ -70,17 +66,17 @@ func addCoreExistsIntrinsics(m *ir.Module, needField bool) {
 // argument fails, since the relocation would not know which field it asks about.
 func rewriteFieldExistsInst(fn *ir.Function, inst *ir.Instruction) error {
 	args := stripTrailingUndef(inst.Call.Args)
-	mat := reSSAValue.FindStringSubmatch(firstCommaArg(args))
+	ref := reLocalRef.FindString(firstCommaArg(args))
 	var def *ir.Instruction
-	if mat != nil {
-		def = findSSADef(fn.Blocks, mat[1])
+	if ref != "" {
+		def = findSSADef(fn.Blocks, ref)
 	}
 	if def == nil || def.Kind != ir.InstCall || def.Call == nil || def.Call.Callee != coreIntrinsicName {
 		return fmt.Errorf("bpfCoreFieldExists needs the address of a field of a bpfCore struct read through a typed "+
 			"pointer variable, such as bpfCoreFieldExists(unsafe.Pointer(&task.Tgid)): %s", strings.TrimSpace(inst.Raw))
 	}
 	inst.Call.Callee = "@llvm.bpf.preserve.field.info.p0"
-	inst.Call.Args = fmt.Sprintf("ptr %s, i64 %d", mat[1], bpfFieldExists)
+	inst.Call.Args = fmt.Sprintf("ptr %s, i64 %d", ref, bpfFieldExists)
 	inst.Modified = true
 	fn.Modified = true
 	return nil

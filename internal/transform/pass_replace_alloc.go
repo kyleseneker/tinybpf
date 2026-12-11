@@ -129,7 +129,7 @@ func applyAllocReplacements(fn *ir.Function, sites []allocSite) {
 				Raw:     fmt.Sprintf("  %s = getelementptr inbounds i8, ptr %s, i64 0", a.varName, allocaName(j)),
 			}
 			inst.SSAName = ""
-			inst.Call.Callee = "@" + memsetIntrinsicName
+			inst.Call.Callee = ir.Ref(memsetIntrinsicName)
 			inst.Call.RetType = "void"
 			inst.Call.Args = fmt.Sprintf("ptr align %d %s, i8 0, i64 %s, i1 false", a.align, allocaName(j), a.size)
 			inst.Modified = true

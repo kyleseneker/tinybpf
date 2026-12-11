@@ -51,7 +51,7 @@ func rewritePanicPaths(fn *ir.Function) int {
 				count++
 				call := &ir.Instruction{
 					Kind:     ir.InstCall,
-					Call:     &ir.CallInst{RetType: "void", Callee: "@" + panicCallee},
+					Call:     &ir.CallInst{RetType: "void", Callee: ir.Ref(panicCallee)},
 					Modified: true,
 				}
 				for _, ma := range inst.Metadata {

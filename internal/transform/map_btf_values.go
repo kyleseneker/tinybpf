@@ -299,7 +299,7 @@ func innerDefinition(vm valuesMap, defs map[string]mapDefinition) (mapDefinition
 		if r == "null" {
 			continue
 		}
-		def, ok := defs[symbolName(r)]
+		def, ok := defs[ir.RefName(r)]
 		if !ok {
 			return mapDefinition{}, fmt.Errorf("its Values[%d], %s, is not a map", i, r)
 		}
@@ -329,7 +329,7 @@ func removeValuesBacking(m *ir.Module, maps []valuesMap) {
 			continue
 		}
 		for i := range m.Entries {
-			if m.Entries[i].Global == vm.backing && !identReferencedElsewhere(refs, "@"+vm.backing.Name, i) {
+			if m.Entries[i].Global == vm.backing && !identReferencedElsewhere(refs, vm.backing.Name, i) {
 				m.Entries[i].Removed = true
 			}
 		}

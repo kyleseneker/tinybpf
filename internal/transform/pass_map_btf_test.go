@@ -49,7 +49,7 @@ func TestParseI32Initializer(t *testing.T) {
 func TestCollectMapRenames(t *testing.T) {
 	mapEntry := func(name string) ir.TopLevelEntry {
 		return ir.TopLevelEntry{Kind: ir.TopGlobal, Global: &ir.Global{Name: name, Section: ".maps"},
-			Raw: "@" + ir.QuoteIdent(name) + ` = global %"github.com/kyleseneker/tinybpf/bpf.MapDef" section ".maps"`}
+			Raw: ir.Ref(name) + ` = global %"github.com/kyleseneker/tinybpf/bpf.MapDef" section ".maps"`}
 	}
 	tests := []struct {
 		name    string
@@ -60,7 +60,7 @@ func TestCollectMapRenames(t *testing.T) {
 		{
 			name:    "map global with prefix",
 			entries: []ir.TopLevelEntry{mapEntry("main.events")},
-			want:    []symbolRename{{oldRef: "@main.events", newRef: "@events"}},
+			want:    []symbolRename{{old: "main.events", new: "events"}},
 		},
 		{
 			name:    "no dot in name",
@@ -79,12 +79,12 @@ func TestCollectMapRenames(t *testing.T) {
 		{
 			name:    "map of another package",
 			entries: []ir.TopLevelEntry{mapEntry("example.com/sub/counts.Counts")},
-			want:    []symbolRename{{oldRef: `@"example.com/sub/counts.Counts"`, newRef: "@Counts"}},
+			want:    []symbolRename{{old: "example.com/sub/counts.Counts", new: "Counts"}},
 		},
 		{
 			name:    "maps of two packages with one Go name",
 			entries: []ir.TopLevelEntry{mapEntry("example.com/a.Counts"), mapEntry("example.com/b.Counts")},
-			want:    []symbolRename{{oldRef: `@"example.com/a.Counts"`, newRef: "@Counts"}},
+			want:    []symbolRename{{old: "example.com/a.Counts", new: "Counts"}},
 			wantErr: []string{"map example.com/b.Counts and example.com/a.Counts would both be named Counts in the object"},
 		},
 		{

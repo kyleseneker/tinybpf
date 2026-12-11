@@ -210,10 +210,10 @@ func TestExtractSSAAssign(t *testing.T) {
 			wantAfter: "add i32 1, 2",
 		},
 		{
-			name:      "percent with equals but name has hyphen",
+			name:      "name with a hyphen, which LLVM's lexer reads",
 			trimmed:   "%foo-bar = add i32 1, 2",
-			wantName:  "",
-			wantAfter: "",
+			wantName:  "%foo-bar",
+			wantAfter: "add i32 1, 2",
 		},
 	}
 
@@ -244,7 +244,7 @@ func TestIsValidSSAName(t *testing.T) {
 		{name: "empty", s: "", want: false},
 		{name: "no percent", s: "foo", want: false},
 		{name: "invalid char", s: "%foo!", want: false},
-		{name: "hyphen invalid", s: "%foo-bar", want: false},
+		{name: "hyphen and dollar, which LLVM's lexer reads", s: "%foo-bar$1", want: true},
 	}
 
 	for _, tt := range tests {

@@ -49,8 +49,8 @@ func unclaimedCalls(m *ir.Module) []error {
 	for _, fn := range m.Functions {
 		for _, block := range fn.Blocks {
 			for _, inst := range block.Instructions {
-				name, ok := calleeName(inst)
-				if !ok || defined[name] || reported[name] || isClaimedDeclaration(name) {
+				name := unquotedCallee(inst)
+				if name == "" || defined[name] || reported[name] || isClaimedDeclaration(name) {
 					continue
 				}
 				reported[name] = true
@@ -60,18 +60,6 @@ func unclaimedCalls(m *ir.Module) []error {
 		}
 	}
 	return errs
-}
-
-// calleeName returns the name of the function inst calls directly, or false if inst is not a direct call.
-func calleeName(inst *ir.Instruction) (string, bool) {
-	if inst.Kind != ir.InstCall || inst.Call == nil || !strings.HasPrefix(inst.Call.Callee, "@") {
-		return "", false
-	}
-	mat := reGlobalRef.FindStringSubmatch(inst.Call.Callee)
-	if mat == nil {
-		return "", false
-	}
-	return mat[1] + mat[2], true
 }
 
 // isClaimedDeclaration reports whether a call to the declaration named name is one llc and the loader know: an LLVM
