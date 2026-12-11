@@ -15,7 +15,7 @@ import (
 const structOpsSection = ".struct_ops.link"
 
 // structOpsCallee is the function a program's main calls to declare a struct_ops map.
-var structOpsCallee = ir.QuoteIdent(bpfPackage + ".StructOps")
+const structOpsCallee = bpfPackage + ".StructOps"
 
 // structOpsModule places each variable whose address is passed to bpf.StructOps in the .struct_ops.link section,
 // and removes the calls. TinyGo emits a package-level variable only if code takes its address, which no BPF program
@@ -24,7 +24,7 @@ var structOpsCallee = ir.QuoteIdent(bpfPackage + ".StructOps")
 func structOpsModule(m *ir.Module) error {
 	globals := make(map[string]*ir.Global, len(m.Globals))
 	for _, g := range m.Globals {
-		globals["@"+ir.QuoteIdent(g.Name)] = g
+		globals[g.Name] = g
 	}
 	metaByID := metadataByID(m)
 	var errs []error
@@ -33,14 +33,14 @@ func structOpsModule(m *ir.Module) error {
 		for _, block := range fn.Blocks {
 			kept := block.Instructions[:0]
 			for _, inst := range block.Instructions {
-				if inst.Kind != ir.InstCall || inst.Call == nil || inst.Call.Callee != "@"+structOpsCallee {
+				if inst.Kind != ir.InstCall || inst.Call == nil || unquotedCallee(inst) != structOpsCallee {
 					kept = append(kept, inst)
 					continue
 				}
 				fn.Modified = true
 				var g *ir.Global
 				if fields := strings.Fields(firstCommaArg(inst.Call.Args)); len(fields) == 2 && fields[0] == "ptr" {
-					g = globals[fields[1]]
+					g = globals[ir.RefName(fields[1])]
 				}
 				if g == nil {
 					errs = append(errs, fmt.Errorf("%s: bpf.StructOps takes the address of a package-level variable, got %q",
@@ -101,7 +101,7 @@ func lowerStructOpsFuncs(m *ir.Module, g *ir.Global, metaByID map[int]*ir.Metada
 
 	funcs := make(map[string]*ir.Function, len(m.Functions))
 	for _, fn := range m.Functions {
-		funcs["@"+ir.QuoteIdent(fn.Name)] = fn
+		funcs[fn.Name] = fn
 	}
 	next := maxMetaID(m) + 1
 	types := make([]string, len(elems))
@@ -149,7 +149,8 @@ func lowerFuncMember(
 	elem, subroutine := "ptr null", ""
 	var rename *symbolRename
 	if mat := reFuncValue.FindStringSubmatch(val); mat != nil {
-		fn := funcs[mat[1]]
+		old := ir.RefName(mat[1])
+		fn := funcs[old]
 		if fn == nil {
 			return "", nil, fmt.Errorf("member %s: %s is not a function defined in the program", member.Fields["name"], mat[1])
 		}
@@ -157,8 +158,8 @@ func lowerFuncMember(
 		if err != nil {
 			return "", nil, err
 		}
-		rename = &symbolRename{oldRef: mat[1], newRef: "@" + name}
-		elem = "ptr @" + name
+		rename = &symbolRename{old: old, new: name}
+		elem = "ptr " + ir.Ref(name)
 		subroutine = subprogramType(fn, metaByID)
 	} else if val != "zeroinitializer" {
 		return "", nil, fmt.Errorf("member %s: %q is not a package-level function", member.Fields["name"], val)

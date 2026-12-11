@@ -90,12 +90,6 @@ func parseMetaID(s string) int {
 	return n
 }
 
-// isIdentCharByte reports whether c is valid in an LLVM identifier.
-func isIdentCharByte(c byte) bool {
-	return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
-		(c >= '0' && c <= '9') || c == '_' || c == '.'
-}
-
 // firstCommaArg returns the first comma-delimited argument, trimmed.
 func firstCommaArg(args string) string {
 	return strings.TrimSpace(strings.SplitN(args, ",", 2)[0])
@@ -153,12 +147,13 @@ func entryTextLines(e ir.TopLevelEntry) []string {
 	return []string{e.Raw}
 }
 
-// unquotedCallee returns the name of the function inst calls, without its @ or quotes, or "" if inst is not a call.
+// unquotedCallee returns the name of the function inst calls, without its @ or quotes, or "" if inst does not call a
+// function directly.
 func unquotedCallee(inst *ir.Instruction) string {
-	if inst.Call == nil {
+	if inst.Kind != ir.InstCall || inst.Call == nil {
 		return ""
 	}
-	return strings.Trim(strings.TrimPrefix(inst.Call.Callee, "@"), `"`)
+	return ir.RefName(inst.Call.Callee)
 }
 
 // resolveMetaRefs follows a metadata elements reference to collect the contained member IDs.
@@ -222,12 +217,6 @@ func appendMetaEntry(m *ir.Module, raw string) {
 	m.Entries = append(m.Entries, ir.TopLevelEntry{Kind: ir.TopMetadata, Raw: raw})
 }
 
-// symbolName returns the name of the symbol ref refers to, such as main$alloc for @"main$alloc", without its sigil and
-// quotes.
-func symbolName(ref string) string {
-	return strings.Trim(strings.TrimPrefix(strings.TrimSpace(ref), "@"), `"`)
-}
-
 // sliceBacking returns the global that backs the slice in field i of g's struct initializer, and the slice's length,
 // or nil and 0 for a nil slice. globals holds the module's globals by name.
 func sliceBacking(g *ir.Global, i int, globals map[string]*ir.Global) (*ir.Global, int, error) {
@@ -258,7 +247,7 @@ func sliceBacking(g *ir.Global, i int, globals map[string]*ir.Global) (*ir.Globa
 	if n == 0 {
 		return nil, 0, nil
 	}
-	backing := globals[symbolName(ref)]
+	backing := globals[ir.RefName(ref)]
 	if backing == nil {
 		return nil, 0, fmt.Errorf("field %d's elements, %s, are not a global", i, ref)
 	}
@@ -342,7 +331,7 @@ func isZeroInitializer(init string) bool {
 	return zeroInitializers[strings.TrimSpace(init)]
 }
 
-// buildModuleIdentRefs scans all entries and builds a map of @-identifier to entry indices.
+// buildModuleIdentRefs returns, for the name of each global and function, the indices of m's entries that refer to it.
 func buildModuleIdentRefs(m *ir.Module) map[string][]int {
 	refs := make(map[string][]int)
 	for i, e := range m.Entries {
@@ -350,27 +339,8 @@ func buildModuleIdentRefs(m *ir.Module) map[string][]int {
 			continue
 		}
 		for _, line := range entryTextLines(e) {
-			for pos := 0; pos < len(line); pos++ {
-				if line[pos] != '@' {
-					continue
-				}
-				if pos+1 < len(line) && line[pos+1] == '"' {
-					if end := strings.IndexByte(line[pos+2:], '"'); end >= 0 {
-						ident := "@" + line[pos+2:pos+2+end]
-						refs[ident] = append(refs[ident], i)
-						pos += end + 2
-					}
-					continue
-				}
-				j := pos + 1
-				for j < len(line) && isIdentCharByte(line[j]) {
-					j++
-				}
-				if j > pos+1 {
-					ident := line[pos:j]
-					refs[ident] = append(refs[ident], i)
-					pos = j - 1
-				}
+			for _, name := range ir.GlobalRefs(line) {
+				refs[name] = append(refs[name], i)
 			}
 		}
 	}
@@ -401,8 +371,8 @@ func subprogram(fn *ir.Function, metaByID map[int]*ir.MetadataNode) *ir.Metadata
 	return nil
 }
 
-// reGlobalRef matches an @-reference to a global symbol, quoted or bare.
-var reGlobalRef = regexp.MustCompile(`@(?:"([^"]+)"|([-a-zA-Z$._][-a-zA-Z$._0-9]*))`)
+// reLocalRef matches a reference to a local value, such as %0 or %"x y", quoted or bare.
+var reLocalRef = regexp.MustCompile(`%(?:"[^"]*"|[-a-zA-Z$._0-9]+)`)
 
 // identReferencedElsewhere reports whether name appears in any entry other than defIdx.
 func identReferencedElsewhere(refs map[string][]int, name string, defIdx int) bool {

@@ -308,7 +308,7 @@ func findTypeEnd(s string) int {
 	}
 	types := []string{"i8", "i16", "i32", "i64", "i128", "ptr", "void", "float", "double"}
 	for _, t := range types {
-		if strings.HasPrefix(s, t) && (len(s) == len(t) || !isIdentChar(s[len(t)])) {
+		if strings.HasPrefix(s, t) && (len(s) == len(t) || !IsIdentChar(s[len(t)])) {
 			return len(t)
 		}
 	}
@@ -382,7 +382,7 @@ func (p *parser) parseFunction() (*Function, error) {
 		fn.Name = trimmed[nameStart+1 : nameStart+1+closeQuote]
 		nameEnd = nameStart + closeQuote + 2
 	} else {
-		for nameEnd < len(trimmed) && isIdentChar(trimmed[nameEnd]) {
+		for nameEnd < len(trimmed) && IsIdentChar(trimmed[nameEnd]) {
 			nameEnd++
 		}
 		fn.Name = trimmed[nameStart:nameEnd]
@@ -546,7 +546,7 @@ func extractMetaAttachments(line string) []MetaAttach {
 func tryParseMetaAttach(line string, absIdx int) (MetaAttach, int, bool) {
 	keyStart := absIdx + 1
 	keyEnd := keyStart
-	for keyEnd < len(line) && (isIdentChar(line[keyEnd]) || line[keyEnd] == '.') {
+	for keyEnd < len(line) && (IsIdentChar(line[keyEnd]) || line[keyEnd] == '.') {
 		keyEnd++
 	}
 	if keyEnd >= len(line) || keyEnd == keyStart {
@@ -675,48 +675,6 @@ func isLabel(trimmed string) bool {
 		}
 	}
 	return true
-}
-
-// isIdentChar reports whether c is a valid LLVM identifier character.
-func isIdentChar(c byte) bool {
-	return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
-		(c >= '0' && c <= '9') || c == '_' || c == '.'
-}
-
-// identEnd returns the end of the identifier at s[start], just after its @ or % sigil. A quoted name, such as
-// @"github.com/kyleseneker/tinybpf/bpf.MapLookupElem", ends after its closing quote. It returns start if there is
-// no identifier.
-func identEnd(s string, start int) int {
-	if start < len(s) && s[start] == '"' {
-		if end := strings.IndexByte(s[start+1:], '"'); end >= 0 {
-			return start + end + 2
-		}
-		return start
-	}
-	end := start
-	for end < len(s) && isIdentChar(s[end]) {
-		end++
-	}
-	return end
-}
-
-// unquoteIdent strips the quotes from a quoted identifier name.
-func unquoteIdent(s string) string {
-	if len(s) >= 2 && s[0] == '"' && s[len(s)-1] == '"' {
-		return s[1 : len(s)-1]
-	}
-	return s
-}
-
-// QuoteIdent returns name as it must appear after an @ or % sigil: bare when every character may appear in a bare
-// identifier, and quoted otherwise.
-func QuoteIdent(name string) string {
-	for i := range len(name) {
-		if !isIdentChar(name[i]) {
-			return `"` + name + `"`
-		}
-	}
-	return name
 }
 
 // extractMetadataID returns the numeric ID from "!N = ..." or -1 if the line is not a numbered metadata definition.

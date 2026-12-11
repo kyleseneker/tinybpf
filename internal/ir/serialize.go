@@ -132,7 +132,7 @@ func SerializeGlobal(g *Global) string {
 
 // serializeGlobal writes a modified global definition.
 func serializeGlobal(b *strings.Builder, g *Global) {
-	fmt.Fprintf(b, "@%s = %s", QuoteIdent(g.Name), g.Linkage)
+	fmt.Fprintf(b, "%s = %s", Ref(g.Name), g.Linkage)
 	if g.Type != "" {
 		b.WriteByte(' ')
 		b.WriteString(g.Type)
@@ -154,7 +154,7 @@ func serializeGlobal(b *strings.Builder, g *Global) {
 
 // serializeDeclare writes a modified function declaration.
 func serializeDeclare(b *strings.Builder, d *Declare) {
-	fmt.Fprintf(b, "declare %s @%s(%s)", d.RetType, QuoteIdent(d.Name), d.Params)
+	fmt.Fprintf(b, "declare %s %s(%s)", d.RetType, Ref(d.Name), d.Params)
 }
 
 // serializeFunction writes a function definition, dispatching to the modified path if needed.

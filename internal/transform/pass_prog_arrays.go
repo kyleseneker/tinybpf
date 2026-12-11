@@ -37,7 +37,7 @@ func progArraysModule(m *ir.Module) ([]string, error) {
 		}
 		renames = append(renames, r...)
 		for _, rn := range r {
-			programs = append(programs, symbolName(rn.newRef))
+			programs = append(programs, rn.new)
 		}
 	}
 	applyRenames(m, renames)
@@ -71,7 +71,8 @@ func lowerProgArray(g *ir.Global, globals map[string]*ir.Global, funcs map[strin
 			elems[i] = "ptr null"
 			continue
 		}
-		fn := funcs[symbolName(ref)]
+		old := ir.RefName(ref)
+		fn := funcs[old]
 		if fn == nil {
 			return nil, fmt.Errorf("its Programs[%d], %s, is not a function defined in the program", i, ref)
 		}
@@ -79,8 +80,8 @@ func lowerProgArray(g *ir.Global, globals map[string]*ir.Global, funcs map[strin
 		if err != nil {
 			return nil, fmt.Errorf("its Programs[%d]: %w", i, err)
 		}
-		renames = append(renames, symbolRename{oldRef: ref, newRef: "@" + name})
-		elems[i] = "ptr @" + name
+		renames = append(renames, symbolRename{old: old, new: name})
+		elems[i] = "ptr " + ir.Ref(name)
 	}
 	backing.Type = fmt.Sprintf("[%d x ptr]", n)
 	backing.Initializer = "[" + strings.Join(elems, ", ") + "]"

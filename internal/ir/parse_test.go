@@ -1436,38 +1436,6 @@ func TestIsLabel(t *testing.T) {
 	}
 }
 
-func TestIsIdentChar(t *testing.T) {
-	tests := []struct {
-		name string
-		c    byte
-		want bool
-	}{
-		{"lowercase a", 'a', true},
-		{"lowercase z", 'z', true},
-		{"uppercase A", 'A', true},
-		{"uppercase Z", 'Z', true},
-		{"digit 0", '0', true},
-		{"digit 9", '9', true},
-		{"underscore", '_', true},
-		{"dot", '.', true},
-		{"space", ' ', false},
-		{"at sign", '@', false},
-		{"hash", '#', false},
-		{"comma", ',', false},
-		{"paren", '(', false},
-		{"dash", '-', false},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got := isIdentChar(tt.c)
-			if got != tt.want {
-				t.Errorf("isIdentChar(%q) = %v, want %v", string(tt.c), got, tt.want)
-			}
-		})
-	}
-}
-
 func TestExtractMetadataID(t *testing.T) {
 	tests := []struct {
 		name string

@@ -2,7 +2,6 @@ package transform
 
 import (
 	"fmt"
-	"regexp"
 	"strings"
 
 	"github.com/kyleseneker/tinybpf/diag"
@@ -80,7 +79,7 @@ func callees(fn *ir.Function) []string {
 	seen := make(map[string]bool)
 	for _, block := range fn.Blocks {
 		for _, inst := range block.Instructions {
-			if name, ok := calleeName(inst); ok && !seen[name] {
+			if name := unquotedCallee(inst); name != "" && !seen[name] {
 				seen[name] = true
 				names = append(names, name)
 			}
@@ -96,8 +95,8 @@ func storedGlobal(fn *ir.Function, inst *ir.Instruction) string {
 	for range 64 {
 		switch {
 		case strings.HasPrefix(ptr, "@"), strings.HasPrefix(ptr, "getelementptr"):
-			if mat := reGlobalRef.FindStringSubmatch(ptr); mat != nil {
-				return mat[1] + mat[2]
+			if refs := ir.GlobalRefs(ptr); len(refs) > 0 {
+				return refs[0]
 			}
 			return ""
 		case strings.HasPrefix(ptr, "%"):
@@ -112,9 +111,6 @@ func storedGlobal(fn *ir.Function, inst *ir.Instruction) string {
 	}
 	return ""
 }
-
-// reLocalRef matches a local value's name at the start of an operand, quoted or bare.
-var reLocalRef = regexp.MustCompile(`^%(?:"[^"]*"|[-a-zA-Z$._0-9]+)`)
 
 // storePointer returns the pointer operand of the store instruction text raw, such as "@main.x" or "%3", or "" if raw
 // is not a store.

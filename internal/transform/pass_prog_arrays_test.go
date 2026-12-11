@@ -122,7 +122,7 @@ func TestLowerProgArray(t *testing.T) {
 			params:      "ptr %context",
 			wantType:    "[2 x ptr]",
 			wantInit:    "[ptr null, ptr @parse]",
-			wantRenames: []symbolRename{{oldRef: "@main.parse", newRef: "@parse"}},
+			wantRenames: []symbolRename{{old: "main.parse", new: "parse"}},
 		},
 		{
 			name:     "only empty indexes",

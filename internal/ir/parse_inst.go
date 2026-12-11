@@ -65,7 +65,7 @@ func isValidSSAName(name string) bool {
 		return false
 	}
 	for i := 1; i < len(name); i++ {
-		if !isIdentChar(name[i]) {
+		if !IsIdentChar(name[i]) {
 			return false
 		}
 	}

@@ -23,7 +23,7 @@ func assignDataSectionsModule(m *ir.Module) error {
 		switch {
 		case g.Initializer == "":
 			// A declaration: the loader would have to provide the value, from BTF that tinybpf does not emit.
-			if identReferencedElsewhere(refs, "@"+g.Name, i) {
+			if identReferencedElsewhere(refs, g.Name, i) {
 				errs = append(errs, fmt.Errorf("variable %s is extern (//go:extern), which is not supported", g.Name))
 			}
 		case g.Section == "":

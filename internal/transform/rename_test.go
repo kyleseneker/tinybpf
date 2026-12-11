@@ -56,14 +56,14 @@ entry:
 		wantRenames []symbolRename
 		wantErrs    []string
 	}{
-		{name: "to its Go name", globals: []string{"main.x"}, wantRenames: []symbolRename{{"@main.x", "@x"}}},
+		{name: "to its Go name", globals: []string{"main.x"}, wantRenames: []symbolRename{{"main.x", "x"}}},
 		{name: "name that needs quotes", globals: []string{`main.caf\C3\A9`},
-			wantRenames: []symbolRename{{`@"main.caf\C3\A9"`, `@"caf\C3\A9"`}}},
+			wantRenames: []symbolRename{{`main.caf\C3\A9`, `caf\C3\A9`}}},
 		{name: "name without a package", globals: []string{"events"}},
 		{name: "Go name another symbol has", globals: []string{"main.prog"},
 			wantErrs: []string{"variable main.prog and prog would both be named prog in the object"}},
 		{name: "Go name another of the globals takes first", globals: []string{"example.com/a.Counts", "example.com/b.Counts"},
-			wantRenames: []symbolRename{{`@"example.com/a.Counts"`, "@Counts"}},
+			wantRenames: []symbolRename{{"example.com/a.Counts", "Counts"}},
 			wantErrs:    []string{"variable example.com/b.Counts and example.com/a.Counts would both be named Counts in the object"}},
 	}
 	for _, tt := range tests {
@@ -122,7 +122,7 @@ func TestApplyRenames(t *testing.T) {
 			global:      `@main.events = global i32 0`,
 			funcRaw:     "define i32 @f(ptr @main.events) {",
 			body:        "  store ptr @main.events, ptr %0",
-			renames:     []symbolRename{{oldRef: "@main.events", newRef: "@events"}},
+			renames:     []symbolRename{{old: "main.events", new: "events"}},
 			wantInEntry: "@events",
 			wantInit:    "0",
 			wantName:    "events",
@@ -134,7 +134,7 @@ func TestApplyRenames(t *testing.T) {
 			modified:    true,
 			funcRaw:     "define i32 @f() {",
 			body:        "  ret i32 0",
-			renames:     []symbolRename{{oldRef: "@main.inner", newRef: "@inner"}},
+			renames:     []symbolRename{{old: "main.inner", new: "inner"}},
 			wantInEntry: "ptr @inner]",
 			wantInit:    "[ptr null, ptr @inner]",
 			wantName:    "main$alloc",
@@ -145,7 +145,7 @@ func TestApplyRenames(t *testing.T) {
 			global:      `@"example.com/sub/counts.Counts" = global i32 0, section ".maps"`,
 			funcRaw:     "define i32 @f() {",
 			body:        `  %0 = load i32, ptr @"example.com/sub/counts.Counts", align 4`,
-			renames:     []symbolRename{{oldRef: `@"example.com/sub/counts.Counts"`, newRef: "@Counts"}},
+			renames:     []symbolRename{{old: "example.com/sub/counts.Counts", new: "Counts"}},
 			wantInEntry: "@Counts = global",
 			wantInit:    "0",
 			wantName:    "Counts",

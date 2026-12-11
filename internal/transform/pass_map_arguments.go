@@ -85,8 +85,8 @@ func operandValue(arg string) string {
 	if last := fields[len(fields)-1]; !strings.HasSuffix(last, ")") {
 		return last
 	}
-	if ref := reGlobalRef.FindString(arg); ref != "" {
-		return ref
+	if refs := ir.GlobalRefs(arg); len(refs) > 0 {
+		return ir.Ref(refs[0])
 	}
 	return fields[len(fields)-1]
 }
@@ -100,7 +100,7 @@ func notMap(v string, defs map[string]*ir.Instruction, globals map[string]*ir.Gl
 	case v == "null":
 		return "nil"
 	case strings.HasPrefix(v, "@"):
-		if g := globals[symbolName(v)]; g != nil && g.Section != ".maps" {
+		if g := globals[ir.RefName(v)]; g != nil && g.Section != ".maps" {
 			return "variable " + g.Name
 		}
 		return ""

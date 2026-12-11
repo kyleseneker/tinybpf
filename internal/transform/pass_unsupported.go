@@ -3,7 +3,6 @@ package transform
 import (
 	"errors"
 	"fmt"
-	"regexp"
 	"slices"
 	"strings"
 
@@ -187,18 +186,10 @@ func definedSymbols(m *ir.Module) map[string]bool {
 			defined[e.Global.Name] = true
 		case e.Kind == ir.TopDeclare && e.Declare != nil && !isRuntimeSymbol(e.Declare.Name):
 			defined[e.Declare.Name] = true
-		case e.Kind == ir.TopComment:
-			// The parser keeps a global with a quoted name, such as TinyGo's @"main$string", as a comment.
-			if mat := reGlobalDef.FindStringSubmatch(e.Raw); mat != nil {
-				defined[mat[1]+mat[2]] = true
-			}
 		}
 	}
 	return defined
 }
-
-// reGlobalDef matches the definition of a global at the start of a line, with a quoted or bare name.
-var reGlobalDef = regexp.MustCompile(`^\s*@(?:"([^"]+)"|([-a-zA-Z$._][-a-zA-Z$._0-9]*))\s*=`)
 
 // isRuntimeSymbol reports whether name is a symbol of TinyGo's runtime or of the standard library's internal packages.
 func isRuntimeSymbol(name string) bool {
@@ -224,8 +215,7 @@ func unsupportedUse(insts []*ir.Instruction, i int, defined map[string]bool) (c 
 		}
 		return runtimeSizedAlloc, false, true
 	}
-	for _, mat := range reGlobalRef.FindAllStringSubmatch(text, -1) {
-		sym := mat[1] + mat[2]
+	for _, sym := range ir.GlobalRefs(text) {
 		if strings.HasPrefix(sym, "reflect/types.") || !defined[sym] && !strings.HasPrefix(sym, "llvm.") {
 			c := constructOf(sym)
 			return c, c == deferConstruct, true
@@ -310,8 +300,8 @@ func newCallGraph(m *ir.Module) *callGraph {
 	for _, fn := range m.Functions {
 		for _, block := range fn.Blocks {
 			for _, inst := range block.Instructions {
-				for _, mat := range reGlobalRef.FindAllStringSubmatch(inst.Raw, -1) {
-					if name := mat[1] + mat[2]; funcs[name] && name != fn.Name {
+				for _, name := range ir.GlobalRefs(inst.Raw) {
+					if funcs[name] && name != fn.Name {
 						g.callers[name] = append(g.callers[name], callSite{caller: fn, inst: inst})
 					}
 				}

@@ -71,31 +71,6 @@ func TestParseMetaID(t *testing.T) {
 	}
 }
 
-func TestIsIdentCharByte(t *testing.T) {
-	tests := []struct {
-		c    byte
-		want bool
-	}{
-		{'a', true},
-		{'z', true},
-		{'A', true},
-		{'Z', true},
-		{'0', true},
-		{'9', true},
-		{'_', true},
-		{'.', true},
-		{' ', false},
-		{'@', false},
-		{'%', false},
-		{'-', false},
-	}
-	for _, tt := range tests {
-		if got := isIdentCharByte(tt.c); got != tt.want {
-			t.Errorf("isIdentCharByte(%q) = %v, want %v", tt.c, got, tt.want)
-		}
-	}
-}
-
 func TestFirstCommaArg(t *testing.T) {
 	tests := []struct {
 		args string
@@ -314,16 +289,22 @@ define i32 @located(ptr %ctx) !dbg !2 {
 func TestUnquotedCallee(t *testing.T) {
 	tests := []struct {
 		name string
-		inst *ir.Instruction
+		body string
 		want string
 	}{
-		{"bare name", &ir.Instruction{Kind: ir.InstCall, Call: &ir.CallInst{Callee: "@abort"}}, "abort"},
-		{"quoted name", &ir.Instruction{Kind: ir.InstCall, Call: &ir.CallInst{Callee: `@"github.com/x/bpf.f"`}}, "github.com/x/bpf.f"},
-		{"not a call", &ir.Instruction{Kind: ir.InstOther}, ""},
+		{"direct", "  call void @main.f()", "main.f"},
+		{"quoted", "  call void @\"example.com/pkg.f\"(ptr undef)", "example.com/pkg.f"},
+		{"indirect", "  call void %fp()", ""},
+		{"helper by number", "  %0 = call i64 inttoptr (i64 14 to ptr)()", ""},
+		{"not a call", "  %0 = load i32, ptr @main.x, align 4", ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := unquotedCallee(tt.inst); got != tt.want {
+			m, err := ir.Parse("define void @g(ptr %fp) {\nentry:\n" + tt.body + "\n  ret void\n}\n")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := unquotedCallee(m.Functions[0].Blocks[0].Instructions[0]); got != tt.want {
 				t.Errorf("unquotedCallee() = %q, want %q", got, tt.want)
 			}
 		})
@@ -484,23 +465,6 @@ func TestIsGenericInstance(t *testing.T) {
 		t.Run(tt.t, func(t *testing.T) {
 			if got := isGenericInstance(tt.t, tt.prefix); got != tt.want {
 				t.Errorf("isGenericInstance(%q, %q) = %v, want %v", tt.t, tt.prefix, got, tt.want)
-			}
-		})
-	}
-}
-
-func TestSymbolName(t *testing.T) {
-	tests := []struct {
-		ref, want string
-	}{
-		{"@main.parse", "main.parse"},
-		{`@"main$alloc.1"`, "main$alloc.1"},
-		{" @counts ", "counts"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.ref, func(t *testing.T) {
-			if got := symbolName(tt.ref); got != tt.want {
-				t.Errorf("symbolName(%q) = %q, want %q", tt.ref, got, tt.want)
 			}
 		})
 	}
@@ -711,7 +675,7 @@ func TestBuildModuleIdentRefs(t *testing.T) {
 					BodyRaw: []string{"  %0 = load i32, ptr @my_global"},
 				}},
 			},
-			wantRefs: map[string]int{"@my_global": 2, "@my_func": 1},
+			wantRefs: map[string]int{"my_global": 2, "my_func": 1},
 		},
 	}
 	for _, tt := range tests {

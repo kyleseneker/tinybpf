@@ -34,10 +34,7 @@ func stripKfuncPrefixModule(m *ir.Module) {
 		}
 		oldName := e.Declare.Name
 		newName := kernelKfuncName(oldName)
-		renames = append(renames, symbolRename{
-			oldRef: "@" + oldName,
-			newRef: "@" + newName,
-		})
+		renames = append(renames, symbolRename{old: oldName, new: newName})
 		e.Declare.Name = newName
 		e.Declare.Params = stripContextParam(e.Declare.Params)
 		e.Declare.Modified = true
@@ -58,7 +55,7 @@ func applyKfuncRenames(m *ir.Module, renames []symbolRename) {
 					continue
 				}
 				for _, r := range renames {
-					if inst.Call.Callee == r.newRef {
+					if unquotedCallee(inst) == r.new {
 						inst.Call.Args = stripTrailingUndef(inst.Call.Args)
 						inst.Modified = true
 					}
