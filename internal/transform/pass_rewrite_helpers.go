@@ -10,10 +10,7 @@ import (
 
 // rewriteHelpersModule replaces Go-style BPF helper calls with inttoptr-based kernel helper calls.
 func rewriteHelpersModule(m *ir.Module) error {
-	defined := make(map[string]bool, len(m.Functions))
-	for _, fn := range m.Functions {
-		defined[fn.Name] = true
-	}
+	defined := m.FunctionsByName()
 	var errs []error
 	for _, fn := range m.Functions {
 		extended := 0
@@ -43,8 +40,8 @@ func rewriteHelpersModule(m *ir.Module) error {
 // without a body named bpfXxx in package main, other than a CO-RE intrinsic or kfunc, or an exported one in the bpf
 // package. The bpf package's unexported functions without a body, such as coreTypeInfo, are markers other passes
 // replace.
-func helperName(name string, defined map[string]bool) (string, bool) {
-	if defined[name] {
+func helperName(name string, defined map[string]*ir.Function) (string, bool) {
+	if defined[name] != nil {
 		return "", false
 	}
 	if rest, ok := strings.CutPrefix(name, bpfPackage+"."); ok {
@@ -62,7 +59,7 @@ func helperName(name string, defined map[string]bool) (string, bool) {
 
 // rewriteHelperInst rewrites a call of a BPF helper declaration into an inttoptr-based kernel helper call, and returns
 // the helper's ID, or 0 when inst does not call a helper.
-func rewriteHelperInst(inst *ir.Instruction, fn *ir.Function, defined map[string]bool) (int64, error) {
+func rewriteHelperInst(inst *ir.Instruction, fn *ir.Function, defined map[string]*ir.Function) (int64, error) {
 	funcName, ok := helperName(inst.CalleeName(), defined)
 	if !ok {
 		return 0, nil

@@ -151,10 +151,7 @@ func TestExtractProgramsModule(t *testing.T) {
 // and none of removed.
 func requireFunctions(t *testing.T, m *ir.Module, programs, subprograms, removed []string) {
 	t.Helper()
-	defined := map[string]*ir.Function{}
-	for _, fn := range m.Functions {
-		defined[fn.Name] = fn
-	}
+	defined := m.FunctionsByName()
 	for _, name := range programs {
 		if fn := defined[name]; fn == nil || fn.Section != "" {
 			t.Errorf("program %s: want kept, with no section yet, got %+v", name, fn)

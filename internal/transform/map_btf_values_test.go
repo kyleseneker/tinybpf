@@ -94,10 +94,7 @@ func parseValuesMaps(t *testing.T, inits map[string]string) (*ir.Module, map[str
 	if err != nil {
 		t.Fatal(err)
 	}
-	globals := map[string]*ir.Global{}
-	for _, g := range m.Globals {
-		globals[g.Name] = g
-	}
+	globals := m.GlobalsByName()
 	for name, init := range inits {
 		globals[name].Initializer, globals[name].Modified = init, true
 	}

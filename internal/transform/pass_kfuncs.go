@@ -3,6 +3,7 @@ package transform
 import (
 	"strings"
 
+	"github.com/kyleseneker/tinybpf/diag"
 	"github.com/kyleseneker/tinybpf/internal/ir"
 )
 
@@ -22,7 +23,7 @@ func kernelKfuncName(goName string) string {
 // not take and a kfunc of five parameters has no register for. The naming
 // convention: a Go function `bpfKfuncBpfTaskFromPid` maps to the kernel kfunc
 // `bpf_task_from_pid`.
-func stripKfuncPrefixModule(m *ir.Module) {
+func stripKfuncPrefixModule(m *ir.Module) error {
 	var renames []symbolRename
 	for i := range m.Entries {
 		e := &m.Entries[i]
@@ -32,18 +33,14 @@ func stripKfuncPrefixModule(m *ir.Module) {
 		if !strings.HasPrefix(e.Declare.Name, "main.bpfKfunc") {
 			continue
 		}
-		oldName := e.Declare.Name
-		newName := kernelKfuncName(oldName)
-		renames = append(renames, symbolRename{old: oldName, new: newName})
-		e.Declare.Name = newName
+		renames = append(renames, symbolRename{old: e.Declare.Name, new: kernelKfuncName(e.Declare.Name)})
 		e.Declare.Params = stripContextParam(e.Declare.Params)
 		e.Declare.Modified = true
 	}
-	if len(renames) == 0 {
-		return
-	}
-	applyRenames(m, renames)
+	errs := applyRenames(m, renames, "kfunc")
 	applyKfuncRenames(m, renames)
+	return diag.WrapErrors(diag.StageTransform, "kfuncs", errs,
+		"a kfunc is named for the kernel function it calls in the object: rename the other symbol")
 }
 
 // applyKfuncRenames strips the trailing TinyGo context pointer from kfunc call arguments.

@@ -18,10 +18,7 @@ const initializersHint = "TinyGo computes a package's variables at build time on
 // variable they set at its Go line. TinyGo leaves there the initializers it could not run at build time, and
 // extract-programs removes runtime.initAll, so the variables would read zero.
 func initializersModule(m *ir.Module) error {
-	byName := make(map[string]*ir.Function, len(m.Functions))
-	for _, fn := range m.Functions {
-		byName[fn.Name] = fn
-	}
+	byName := m.FunctionsByName()
 	initAll := byName["runtime.initAll"]
 	if initAll == nil {
 		return nil

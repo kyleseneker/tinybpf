@@ -7,7 +7,7 @@ import (
 	"github.com/kyleseneker/tinybpf/internal/ir"
 )
 
-// symbolRename renames the global or function named old, such as main.events, to new.
+// symbolRename renames the global, function, or declaration named old, such as main.events, to new.
 type symbolRename struct {
 	old string
 	new string
@@ -30,25 +30,15 @@ func symbolNames(m *ir.Module) map[string]string {
 }
 
 // goNameRenames returns a rename of each of globals to its Go name, as C names a symbol for its variable: events for
-// main.events, and Counts for example.com/pkg.Counts. It returns an error, in place of a rename, for each whose Go name
-// another symbol of m has or another of globals takes first. kind names globals in errors, such as "map".
-func goNameRenames(m *ir.Module, globals []*ir.Global, kind string) ([]symbolRename, []error) {
-	taken := symbolNames(m) // and each renamed global's new name, mapped to its old one
+// main.events, and Counts for example.com/pkg.Counts.
+func goNameRenames(globals []*ir.Global) []symbolRename {
 	var renames []symbolRename
-	var errs []error
 	for _, g := range globals {
-		short := goName(g.Name)
-		if short == g.Name || short == "" {
-			continue
+		if short := goName(g.Name); short != "" {
+			renames = append(renames, symbolRename{old: g.Name, new: short})
 		}
-		if other, ok := taken[short]; ok {
-			errs = append(errs, fmt.Errorf("%s %s and %s would both be named %s in the object", kind, g.Name, other, short))
-			continue
-		}
-		taken[short] = g.Name
-		renames = append(renames, symbolRename{old: g.Name, new: short})
 	}
-	return renames, errs
+	return renames
 }
 
 // goName returns the Go name of sym, the symbol of a package-level variable or function: count for main.count and for
@@ -58,25 +48,53 @@ func goName(sym string) string {
 	return sym[strings.IndexByte(sym, '.')+1:]
 }
 
-// applyRenames replaces all occurrences of old references with new ones across all entries.
-func applyRenames(m *ir.Module, renames []symbolRename) {
+// applyRenames renames symbols of m, each one's definition and references, and returns an error, in place of a
+// rename, for each that checkRenames rejects. kind names the renamed symbols in errors, such as "map".
+func applyRenames(m *ir.Module, renames []symbolRename, kind string) []error {
+	applied, errs := checkRenames(m, renames, kind)
 	for i := range m.Entries {
 		e := &m.Entries[i]
-		for _, r := range renames {
+		for _, r := range applied {
 			oldRef, newRef := ir.Ref(r.old), ir.Ref(r.new)
 			e.Raw = replaceSymbol(e.Raw, oldRef, newRef)
-			if e.Kind == ir.TopGlobal && e.Global != nil {
+			switch {
+			case e.Kind == ir.TopGlobal && e.Global != nil:
 				// A modified global is written from its fields, so its initializer's references are renamed too.
 				e.Global.Initializer = replaceSymbol(e.Global.Initializer, oldRef, newRef)
 				if e.Global.Name == r.old {
 					e.Global.Name = r.new
 				}
+			case e.Kind == ir.TopFunction && e.Function != nil && e.Function.Name == r.old:
+				e.Function.Name = r.new
+			case e.Kind == ir.TopDeclare && e.Declare != nil && e.Declare.Name == r.old:
+				e.Declare.Name = r.new
 			}
 		}
 		if e.Kind == ir.TopFunction && e.Function != nil {
-			applyRenamesToFunction(e.Function, renames)
+			applyRenamesToFunction(e.Function, applied)
 		}
 	}
+	return errs
+}
+
+// checkRenames returns the renames that change a symbol's name, each once, and an error for each whose new name
+// another symbol of m has or an earlier rename takes. kind names the renamed symbols in errors, such as "map".
+func checkRenames(m *ir.Module, renames []symbolRename, kind string) ([]symbolRename, []error) {
+	taken := symbolNames(m) // and each renamed symbol's new name, mapped to its old one
+	var checked []symbolRename
+	var errs []error
+	for _, r := range renames {
+		other, ok := taken[r.new]
+		switch {
+		case r.new == r.old || ok && other == r.old:
+		case ok:
+			errs = append(errs, fmt.Errorf("%s %s and %s would both be named %s in the object", kind, r.old, other, r.new))
+		default:
+			taken[r.new] = r.old
+			checked = append(checked, r)
+		}
+	}
+	return checked, errs
 }
 
 // applyRenamesToFunction replaces old references with new ones in a function's instructions.

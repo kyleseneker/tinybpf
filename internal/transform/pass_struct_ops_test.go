@@ -337,8 +337,10 @@ func TestMakeProgram(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if fn := m.Functions[0]; got != tt.wantName || fn.Name != tt.wantName || !fn.Modified {
-				t.Errorf("makeProgram = %q, function %q modified %v, want %q", got, fn.Name, fn.Modified, tt.wantName)
+			// The function keeps its name, which the caller's renames change, with its references.
+			if fn := m.Functions[0]; got != tt.wantName || fn.Name != "main.parse" || !fn.Modified {
+				t.Errorf("makeProgram = %q, function %q modified %v, want %q, main.parse", got, fn.Name, fn.Modified,
+					tt.wantName)
 			}
 			requireText(t, ir.Serialize(m), tt.want, []string{"section"})
 		})

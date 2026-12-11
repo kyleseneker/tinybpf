@@ -46,25 +46,18 @@ entry:
 	if err != nil {
 		t.Fatal(err)
 	}
-	globals := make(map[string]*ir.Global, len(m.Globals))
-	for _, g := range m.Globals {
-		globals[g.Name] = g
-	}
+	globals := m.GlobalsByName()
 	tests := []struct {
 		name        string
 		globals     []string
 		wantRenames []symbolRename
-		wantErrs    []string
 	}{
 		{name: "to its Go name", globals: []string{"main.x"}, wantRenames: []symbolRename{{"main.x", "x"}}},
 		{name: "name that needs quotes", globals: []string{`main.caf\C3\A9`},
 			wantRenames: []symbolRename{{`main.caf\C3\A9`, `caf\C3\A9`}}},
-		{name: "name without a package", globals: []string{"events"}},
-		{name: "Go name another symbol has", globals: []string{"main.prog"},
-			wantErrs: []string{"variable main.prog and prog would both be named prog in the object"}},
-		{name: "Go name another of the globals takes first", globals: []string{"example.com/a.Counts", "example.com/b.Counts"},
-			wantRenames: []symbolRename{{"example.com/a.Counts", "Counts"}},
-			wantErrs:    []string{"variable example.com/b.Counts and example.com/a.Counts would both be named Counts in the object"}},
+		{name: "name without a package", globals: []string{"events"}, wantRenames: []symbolRename{{"events", "events"}}},
+		{name: "two globals with one Go name", globals: []string{"example.com/a.Counts", "example.com/b.Counts"},
+			wantRenames: []symbolRename{{"example.com/a.Counts", "Counts"}, {"example.com/b.Counts", "Counts"}}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -72,13 +65,8 @@ entry:
 			for _, name := range tt.globals {
 				gs = append(gs, globals[name])
 			}
-			renames, errs := goNameRenames(m, gs, "variable")
-			var gotErrs []string
-			for _, err := range errs {
-				gotErrs = append(gotErrs, err.Error())
-			}
-			if !slices.Equal(renames, tt.wantRenames) || !slices.Equal(gotErrs, tt.wantErrs) {
-				t.Errorf("goNameRenames() = %v, %q, want %v, %q", renames, gotErrs, tt.wantRenames, tt.wantErrs)
+			if renames := goNameRenames(gs); !slices.Equal(renames, tt.wantRenames) {
+				t.Errorf("goNameRenames() = %v, want %v", renames, tt.wantRenames)
 			}
 		})
 	}
@@ -115,6 +103,7 @@ func TestApplyRenames(t *testing.T) {
 		wantInEntry string
 		wantInit    string
 		wantName    string
+		wantFunc    string
 		wantAbsent  string
 	}{
 		{
@@ -151,6 +140,18 @@ func TestApplyRenames(t *testing.T) {
 			wantName:    "Counts",
 			wantAbsent:  "example.com/sub/counts.Counts",
 		},
+		{
+			name:        "renames a function and its calls, once for a rename given twice",
+			global:      `@main.x = global i32 0`,
+			funcRaw:     "define i32 @main.parse(ptr %ctx) {",
+			body:        "  %0 = call i32 @main.parse(ptr %ctx)\n  ret i32 %0",
+			renames:     []symbolRename{{old: "main.parse", new: "parse"}, {old: "main.parse", new: "parse"}},
+			wantInEntry: "@main.x",
+			wantInit:    "0",
+			wantName:    "main.x",
+			wantFunc:    "parse",
+			wantAbsent:  "@main.parse",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -160,7 +161,12 @@ func TestApplyRenames(t *testing.T) {
 			}
 			g := m.Globals[0]
 			g.Modified = tt.modified
-			applyRenames(m, tt.renames)
+			if errs := applyRenames(m, tt.renames, "variable"); errs != nil {
+				t.Fatalf("applyRenames() = %v", errs)
+			}
+			if fn := m.Functions[0]; tt.wantFunc != "" && fn.Name != tt.wantFunc {
+				t.Errorf("function %s, want %s", fn.Name, tt.wantFunc)
+			}
 
 			if !strings.Contains(m.Entries[0].Raw, tt.wantInEntry) {
 				t.Errorf("entry %q does not contain %q", m.Entries[0].Raw, tt.wantInEntry)
@@ -168,8 +174,54 @@ func TestApplyRenames(t *testing.T) {
 			if g.Initializer != tt.wantInit || g.Name != tt.wantName {
 				t.Errorf("global %s = %q, want %s = %q", g.Name, g.Initializer, tt.wantName, tt.wantInit)
 			}
-			if out := ir.Serialize(m); strings.Contains(out, tt.wantAbsent) {
+			if out := ir.Serialize(m); tt.wantAbsent != "" && strings.Contains(out, tt.wantAbsent) {
 				t.Errorf("module still contains %q:\n%s", tt.wantAbsent, out)
+			}
+		})
+	}
+}
+
+func TestCheckRenames(t *testing.T) {
+	m, err := ir.Parse(`@main.prog = global i32 0
+@"example.com/a.Counts" = global i32 0
+
+declare void @main.decl()
+
+define void @prog() {
+entry:
+  ret void
+}
+`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tests := []struct {
+		name     string
+		renames  []symbolRename
+		want     []symbolRename
+		wantErrs []string
+	}{
+		{name: "to a free name", renames: []symbolRename{{"main.decl", "decl"}}, want: []symbolRename{{"main.decl", "decl"}}},
+		{name: "given twice", renames: []symbolRename{{"main.decl", "decl"}, {"main.decl", "decl"}},
+			want: []symbolRename{{"main.decl", "decl"}}},
+		{name: "to the name it has", renames: []symbolRename{{"prog", "prog"}}},
+		{name: "to a name another symbol has", renames: []symbolRename{{"main.prog", "prog"}},
+			wantErrs: []string{"variable main.prog and prog would both be named prog in the object"}},
+		{name: "to a name an earlier rename takes",
+			renames: []symbolRename{{"example.com/a.Counts", "Counts"}, {"example.com/b.Counts", "Counts"}},
+			want:    []symbolRename{{"example.com/a.Counts", "Counts"}},
+			wantErrs: []string{"variable example.com/b.Counts and example.com/a.Counts would both be named Counts in the " +
+				"object"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, errs := checkRenames(m, tt.renames, "variable")
+			var gotErrs []string
+			for _, err := range errs {
+				gotErrs = append(gotErrs, err.Error())
+			}
+			if !slices.Equal(got, tt.want) || !slices.Equal(gotErrs, tt.wantErrs) {
+				t.Errorf("checkRenames() = %v, %q, want %v, %q", got, gotErrs, tt.want, tt.wantErrs)
 			}
 		})
 	}

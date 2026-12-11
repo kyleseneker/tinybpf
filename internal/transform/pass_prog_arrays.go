@@ -16,14 +16,8 @@ const progArraysField = 2
 // pass emits as the map's values. It returns the programs, which extract-programs, the pass after it, keeps whatever
 // programs the build names, since the array refers to them.
 func progArraysModule(m *ir.Module) ([]string, error) {
-	globals := make(map[string]*ir.Global, len(m.Globals))
-	for _, g := range m.Globals {
-		globals[g.Name] = g
-	}
-	funcs := make(map[string]*ir.Function, len(m.Functions))
-	for _, fn := range m.Functions {
-		funcs[fn.Name] = fn
-	}
+	globals := m.GlobalsByName()
+	funcs := m.FunctionsByName()
 	var renames []symbolRename
 	var programs []string
 	var errs []error
@@ -40,7 +34,7 @@ func progArraysModule(m *ir.Module) ([]string, error) {
 			programs = append(programs, rn.new)
 		}
 	}
-	applyRenames(m, renames)
+	errs = append(errs, applyRenames(m, renames, "program")...)
 	return programs, diag.WrapErrors(diag.StageTransform, "prog-arrays", errs,
 		"give a bpf.ProgArray's Programs functions of package main that take the program's context and are not "+
 			"exported, as in Programs: []bpf.Program{0: parse_packet}")

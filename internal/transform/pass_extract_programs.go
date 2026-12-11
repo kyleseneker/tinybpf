@@ -127,13 +127,10 @@ func buildProgramSet(m *ir.Module, programNames, tailCallTargets []string) (map[
 		}
 		return programSet, nil
 	}
-	defined := make(map[string]bool, len(m.Functions))
-	for _, fn := range m.Functions {
-		defined[fn.Name] = true
-	}
+	defined := m.FunctionsByName()
 	var errs []error
 	for _, n := range programNames {
-		if !defined[n] {
+		if defined[n] == nil {
 			errs = append(errs, fmt.Errorf("program %s is not a function of the package; %s", n, exportedList(exported)))
 		}
 		programSet[n] = true

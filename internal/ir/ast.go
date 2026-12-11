@@ -21,6 +21,33 @@ type Module struct {
 	NamedMetadata []*NamedMetadata
 }
 
+// GlobalsByName returns m's globals by name.
+func (m *Module) GlobalsByName() map[string]*Global {
+	byName := make(map[string]*Global, len(m.Globals))
+	for _, g := range m.Globals {
+		byName[g.Name] = g
+	}
+	return byName
+}
+
+// FunctionsByName returns m's function definitions by name.
+func (m *Module) FunctionsByName() map[string]*Function {
+	byName := make(map[string]*Function, len(m.Functions))
+	for _, fn := range m.Functions {
+		byName[fn.Name] = fn
+	}
+	return byName
+}
+
+// TypeDefsByName returns m's named struct types by name, such as %main.event, as types refer to them.
+func (m *Module) TypeDefsByName() map[string]*TypeDef {
+	byName := make(map[string]*TypeDef, len(m.TypeDefs))
+	for _, td := range m.TypeDefs {
+		byName[td.Name] = td
+	}
+	return byName
+}
+
 // TopLevelKind identifies the kind of a top-level module entry.
 type TopLevelKind int
 

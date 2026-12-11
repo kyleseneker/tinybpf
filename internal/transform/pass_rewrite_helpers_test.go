@@ -203,13 +203,13 @@ func TestRewriteHelperInst(t *testing.T) {
 	tests := []struct {
 		name       string
 		call       string
-		defined    map[string]bool
+		defined    map[string]*ir.Function
 		wantID     int64
 		wantCallee string
 		wantErr    string
 	}{
 		{"helper", "%0 = call i64 @main.bpfMapUpdateElem(ptr null, ptr null, ptr null, i64 0, ptr undef)", nil, 2, "inttoptr (i64 2 to ptr)", ""},
-		{"function with a body", "%0 = call i64 @main.bpfWrapper(ptr undef)", map[string]bool{"main.bpfWrapper": true}, 0, "main.bpfWrapper", ""},
+		{"function with a body", "%0 = call i64 @main.bpfWrapper(ptr undef)", map[string]*ir.Function{"main.bpfWrapper": {}}, 0, "main.bpfWrapper", ""},
 		{"unknown helper", "%0 = call i64 @main.bpfMapUpdateElm(ptr undef)", nil, 0, "main.bpfMapUpdateElm", "did you mean"},
 	}
 	for _, tt := range tests {

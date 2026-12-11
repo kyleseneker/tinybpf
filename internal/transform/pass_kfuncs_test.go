@@ -13,6 +13,7 @@ func TestStripKfuncPrefixModule(t *testing.T) {
 		ir         string
 		want       []string
 		wantAbsent []string
+		wantErr    string
 	}{
 		{
 			name: "renames a kfunc and strips the context argument",
@@ -49,6 +50,15 @@ func TestStripKfuncPrefixModule(t *testing.T) {
 				"  ret i32 0\n}\n",
 			want: []string{"declare ptr @main.bpfMapLookupElem(ptr, ptr)", "call ptr @main.bpfMapLookupElem(ptr %p, ptr undef)"},
 		},
+		{
+			name: "kfunc with the name of another symbol",
+			ir: "declare ptr @main.bpfKfuncBpfTaskFromPid(i32, ptr)\n\n" +
+				"define ptr @bpf_task_from_pid(i32 %pid) {\nentry:\n  ret ptr null\n}\n\n" +
+				"define i32 @prog(ptr %ctx) {\nentry:\n" +
+				"  %0 = call ptr @main.bpfKfuncBpfTaskFromPid(i32 42, ptr undef)\n  ret i32 0\n}\n",
+			wantErr: "kfunc main.bpfKfuncBpfTaskFromPid and bpf_task_from_pid would both be named bpf_task_from_pid in " +
+				"the object",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -56,7 +66,10 @@ func TestStripKfuncPrefixModule(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			stripKfuncPrefixModule(m)
+			if err := stripKfuncPrefixModule(m); (err != nil) != (tt.wantErr != "") ||
+				err != nil && !strings.Contains(err.Error(), tt.wantErr) {
+				t.Fatalf("stripKfuncPrefixModule() error = %v, want one containing %q", err, tt.wantErr)
+			}
 			out := ir.Serialize(m)
 			for _, want := range tt.want {
 				if !strings.Contains(out, want) {

@@ -291,16 +291,13 @@ type callSite struct {
 
 // newCallGraph returns the call graph of m's functions that are not removed.
 func newCallGraph(m *ir.Module) *callGraph {
-	funcs := make(map[string]bool, len(m.Functions))
-	for _, fn := range m.Functions {
-		funcs[fn.Name] = true
-	}
+	funcs := m.FunctionsByName()
 	g := &callGraph{callers: make(map[string][]callSite)}
 	for _, fn := range m.Functions {
 		for _, block := range fn.Blocks {
 			for _, inst := range block.Instructions {
 				for _, name := range ir.GlobalRefs(inst.Raw) {
-					if funcs[name] && name != fn.Name {
+					if funcs[name] != nil && name != fn.Name {
 						g.callers[name] = append(g.callers[name], callSite{caller: fn, inst: inst})
 					}
 				}
