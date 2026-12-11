@@ -38,7 +38,6 @@ func relaxUnusedAtomicAdds(fn *ir.Function) {
 		if used[inst.SSAName] {
 			continue
 		}
-		inst.Raw = reSeqCstAtomicAdd.ReplaceAllString(inst.Raw, "$1 monotonic$2")
-		inst.Modified = true
+		inst.SetText(reSeqCstAtomicAdd.ReplaceAllString(inst.Raw, "$1 monotonic$2"))
 	}
 }

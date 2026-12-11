@@ -48,18 +48,13 @@ func rewritePanicPaths(fn *ir.Function) int {
 				continue
 			case inst.CalleeName() == "abort" || isRuntimePanicCall(block.Instructions, i):
 				count++
-				call := &ir.Instruction{
-					Kind:     ir.InstCall,
-					Call:     &ir.CallInst{RetType: "void", Callee: panicCallee},
-					Modified: true,
-				}
+				dbg := ""
 				for _, ma := range inst.Metadata {
 					if ma.Key == "dbg" {
-						call.Metadata = []ir.MetaAttach{ma}
+						dbg = ", !dbg " + ma.Value
 					}
 				}
-				call.Raw = ir.SerializeInstruction(call)
-				inst = call
+				inst = ir.ParseInstruction("  call void " + ir.Ref(panicCallee) + "()" + dbg)
 			}
 			kept = append(kept, inst)
 		}
