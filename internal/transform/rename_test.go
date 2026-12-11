@@ -19,17 +19,9 @@ define void @prog() {
 entry:
   ret void
 }
-
-define internal void @main.gone() {
-entry:
-  ret void
-}
 `)
 	if err != nil {
 		t.Fatal(err)
-	}
-	for _, fn := range m.Functions {
-		fn.Removed = fn.Name == "main.gone"
 	}
 	want := map[string]string{"main.x": "main.x", "example.com/pkg.y": "example.com/pkg.y", "main.decl": "main.decl",
 		"prog": "prog"}

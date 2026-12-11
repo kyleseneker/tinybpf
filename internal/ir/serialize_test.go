@@ -479,17 +479,6 @@ func TestSerializeFunction(t *testing.T) {
 			want: "define void @f() {\nentry:\n  ret void\n}",
 		},
 		{
-			name: "removed function produces nothing",
-			entry: TopLevelEntry{
-				Kind: TopFunction,
-				Function: &Function{
-					Raw:     "define void @f() {",
-					Removed: true,
-				},
-			},
-			want: "",
-		},
-		{
 			name: "nil function uses entry raw",
 			entry: TopLevelEntry{
 				Kind: TopFunction,

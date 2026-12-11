@@ -41,17 +41,12 @@ func closedWorldModule(m *ir.Module) error {
 func unclaimedCalls(m *ir.Module) []error {
 	defined := make(map[string]bool, len(m.Functions))
 	for _, fn := range m.Functions {
-		if !fn.Removed {
-			defined[fn.Name] = true
-		}
+		defined[fn.Name] = true
 	}
 	metaByID := metadataByID(m)
 	var errs []error
 	reported := make(map[string]bool)
 	for _, fn := range m.Functions {
-		if fn.Removed {
-			continue
-		}
 		ir.EnsureBlocks(fn)
 		for _, block := range fn.Blocks {
 			for _, inst := range block.Instructions {

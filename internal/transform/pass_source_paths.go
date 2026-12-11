@@ -74,9 +74,6 @@ func lineInfoFiles(m *ir.Module, metaByID map[int]*ir.MetadataNode) map[int]bool
 		}
 	}
 	for _, fn := range m.Functions {
-		if fn.Removed {
-			continue
-		}
 		for _, a := range fn.Metadata {
 			if a.Key == "dbg" {
 				visit(parseMetaID(a.Value))

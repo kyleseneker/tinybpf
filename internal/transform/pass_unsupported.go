@@ -86,9 +86,6 @@ func unsupportedModule(m *ir.Module) error {
 	var graph *callGraph
 	var reports []unsupportedReport
 	for _, fn := range m.Functions {
-		if fn.Removed {
-			continue
-		}
 		ir.EnsureBlocks(fn)
 		for _, block := range fn.Blocks {
 			for i := range block.Instructions {
@@ -181,9 +178,7 @@ func instLoc(metaByID map[int]*ir.MetadataNode, insts []*ir.Instruction, i int) 
 func definedSymbols(m *ir.Module) map[string]bool {
 	defined := make(map[string]bool)
 	for _, fn := range m.Functions {
-		if !fn.Removed {
-			defined[fn.Name] = true
-		}
+		defined[fn.Name] = true
 	}
 	for i := range m.Entries {
 		e := m.Entries[i]
@@ -310,15 +305,10 @@ type callSite struct {
 func newCallGraph(m *ir.Module) *callGraph {
 	funcs := make(map[string]bool, len(m.Functions))
 	for _, fn := range m.Functions {
-		if !fn.Removed {
-			funcs[fn.Name] = true
-		}
+		funcs[fn.Name] = true
 	}
 	g := &callGraph{callers: make(map[string][]callSite)}
 	for _, fn := range m.Functions {
-		if fn.Removed {
-			continue
-		}
 		ir.EnsureBlocks(fn)
 		for _, block := range fn.Blocks {
 			for _, inst := range block.Instructions {

@@ -34,12 +34,9 @@ func findCoreTypeMetaFromAST(m *ir.Module) map[string]int {
 		case mn.Kind == "DICompositeType" && mn.Fields["tag"] == "DW_TAG_structure_type":
 			meta["%"+name] = mn.ID
 		case mn.Kind == "DIDerivedType" && mn.Fields["tag"] == "DW_TAG_typedef":
-			comp := byID[parseMetaID(mn.Fields["baseType"])]
-			if comp == nil || comp.Kind != "DICompositeType" {
+			comp := typedefStruct(mn, byID)
+			if comp == nil {
 				continue
-			}
-			if comp.Fields["name"] == "" {
-				comp.SetString("name", name)
 			}
 			if _, ok := meta["%"+name]; !ok {
 				meta["%"+name] = comp.ID
@@ -47,6 +44,20 @@ func findCoreTypeMetaFromAST(m *ir.Module) map[string]int {
 		}
 	}
 	return meta
+}
+
+// typedefStruct returns the struct or union that typedef, a DIDerivedType typedef, names, or nil if it names none.
+// TinyGo describes a named Go struct as a typedef of an unnamed struct, so it gives an unnamed struct typedef's name,
+// by which CO-RE and struct_ops find the kernel's struct.
+func typedefStruct(typedef *ir.MetadataNode, byID map[int]*ir.MetadataNode) *ir.MetadataNode {
+	comp := byID[parseMetaID(typedef.Fields["baseType"])]
+	if comp == nil || comp.Kind != "DICompositeType" {
+		return nil
+	}
+	if comp.Fields["name"] == "" {
+		comp.SetString("name", typedef.Fields["name"])
+	}
+	return comp
 }
 
 // addIntrinsicDeclToModule adds a declare for an LLVM intrinsic if one does not already exist.

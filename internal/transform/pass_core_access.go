@@ -43,9 +43,6 @@ func rewriteCoreAccessModule(m *ir.Module) error {
 	var errs []error
 	modified := false
 	for _, fn := range m.Functions {
-		if fn.Removed {
-			continue
-		}
 		ir.EnsureBlocks(fn)
 		accesses, accessErrs := coreAccesses(fn, newCorePointers(fn, ctx), ctx)
 		errs = append(errs, accessErrs...)

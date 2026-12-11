@@ -29,9 +29,7 @@ const panicDeclare = "declare void @tinybpf.panic() noreturn nounwind cold"
 func panicsModule(m *ir.Module) {
 	total := 0
 	for _, fn := range m.Functions {
-		if !fn.Removed {
-			total += rewritePanicPaths(fn)
-		}
+		total += rewritePanicPaths(fn)
 	}
 	if total > 0 {
 		addPanicDeclare(m)

@@ -20,9 +20,6 @@ func rewriteUnreachableModule(m *ir.Module, w io.Writer) error {
 	var errs []error
 	total, panics := 0, 0
 	for _, fn := range m.Functions {
-		if fn.Removed {
-			continue
-		}
 		n, p, first := rewriteUnreachableInFunction(fn)
 		total += n
 		panics += p

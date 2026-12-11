@@ -1,7 +1,10 @@
 // Package ir provides a lightweight AST and round-trip parser for the subset of LLVM IR that TinyGo emits.
 package ir
 
-import "strings"
+import (
+	"slices"
+	"strings"
+)
 
 // Module is the top-level AST for a parsed .ll file.
 type Module struct {
@@ -94,7 +97,6 @@ type Function struct {
 	Raw      string // original define line
 	BodyRaw  []string
 	Modified bool
-	Removed  bool
 }
 
 // BasicBlock represents a labeled block of instructions.
@@ -242,6 +244,27 @@ func (fn *Function) AddAttribute(attr string) {
 	}
 	fn.Raw = strings.TrimRight(fn.Raw[:at], " \t") + " " + attr + " " + strings.TrimLeft(fn.Raw[at:], " \t")
 	fn.Attrs = strings.TrimSpace(fn.Attrs + " " + attr)
+}
+
+// linkages are the linkage types an LLVM function definition can have.
+var linkages = []string{
+	"private", "internal", "available_externally", "linkonce", "weak", "common", "appending", "extern_weak",
+	"linkonce_odr", "weak_odr", "external",
+}
+
+// SetLinkage gives fn the linkage named, or LLVM's default, external, if it is "".
+func (fn *Function) SetLinkage(linkage string) {
+	rest, ok := strings.CutPrefix(fn.Raw, "define ")
+	if !ok {
+		return
+	}
+	if word, after, ok := strings.Cut(rest, " "); ok && slices.Contains(linkages, word) {
+		rest = after
+	}
+	if linkage != "" {
+		rest = linkage + " " + rest
+	}
+	fn.Raw = "define " + rest
 }
 
 // EnsureBlocks populates fn.Blocks from fn.BodyRaw when Blocks is empty.

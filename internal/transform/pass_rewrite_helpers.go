@@ -16,9 +16,6 @@ func rewriteHelpersModule(m *ir.Module) error {
 	}
 	var errs []error
 	for _, fn := range m.Functions {
-		if fn.Removed {
-			continue
-		}
 		ir.EnsureBlocks(fn)
 		extended := 0
 		for _, block := range fn.Blocks {

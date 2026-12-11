@@ -44,7 +44,7 @@ func sanitizeBTFNamesModule(m *ir.Module) {
 func nameProgramSubprograms(m *ir.Module) {
 	byID := metadataByID(m)
 	for _, fn := range m.Functions {
-		if fn.Removed || fn.Section == "" || fn.Section == ".text" {
+		if fn.Section == "" || fn.Section == ".text" {
 			continue
 		}
 		if sp := subprogram(fn, byID); sp != nil && sp.Fields["name"] != fn.Name {

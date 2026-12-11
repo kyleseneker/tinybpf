@@ -12,9 +12,6 @@ import (
 // The non-fetching add is what clang emits for __sync_fetch_and_add at v1 and v2, and at every version before LLVM 20.
 func relaxUnusedAtomicAddsModule(m *ir.Module) {
 	for _, fn := range m.Functions {
-		if fn.Removed {
-			continue
-		}
 		relaxUnusedAtomicAdds(fn)
 	}
 }

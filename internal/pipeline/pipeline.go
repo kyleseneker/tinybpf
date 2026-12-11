@@ -191,6 +191,7 @@ func (rc *runContext) transform(dumpDir string) error {
 		Verbose:  rc.cfg.Verbose,
 		Stdout:   rc.cfg.Stdout,
 		DumpDir:  dumpDir,
+		Opt:      rc.transformOpt,
 	}
 	if err := transform.Run(rc.ctx, rc.artifacts.LinkedLL, rc.artifacts.TransformedLL, transformOpts); err != nil {
 		if diag.IsStage(err, diag.StageTransform) || rc.ctx.Err() != nil {
@@ -200,6 +201,21 @@ func (rc *runContext) transform(dumpDir string) error {
 			"check that the input IR was produced by TinyGo with -gc=none -scheduler=none -panic=trap -opt=0")
 	}
 	return nil
+}
+
+// transformOpt runs opt with args on the module text ir, for the transform's stages that run LLVM's passes, and returns
+// the text of the module it writes. An error is tinybpf's: those stages run fixed passes on the IR the transform made.
+func (rc *runContext) transformOpt(ir string, args ...string) (string, error) {
+	in, out := filepath.Join(rc.workDir, "transform-opt-in.ll"), filepath.Join(rc.workDir, "transform-opt-out.ll")
+	if err := os.WriteFile(in, []byte(ir), 0o600); err != nil {
+		return "", err
+	}
+	if err := runStage(rc.ctx, rc.cfg, diag.StageTransform, rc.tools.Opt, append(args, "-S", in, "-o", out),
+		bugHint); err != nil {
+		return "", err
+	}
+	data, err := os.ReadFile(out)
+	return string(data), err
 }
 
 // finalizeAndValidate runs code generation, then assembles, validates, and installs the output.

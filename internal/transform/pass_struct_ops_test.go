@@ -25,7 +25,7 @@ entry:
 !0 = !DIGlobalVariableExpression(var: !1, expr: !DIExpression())
 !1 = distinct !DIGlobalVariable(name: "main.minimalSched", linkageName: "main.minimalSched", scope: !9, file: !9, type: TYPE, isLocal: false, isDefinition: true)
 !2 = !DIDerivedType(tag: DW_TAG_typedef, name: "main.bpfCoreSchedExtOps", baseType: !3)
-!3 = !DICompositeType(tag: DW_TAG_structure_type, name: "main.bpfCoreSchedExtOps", size: 1024, elements: !{})
+!3 = !DICompositeType(tag: DW_TAG_structure_type, size: 1024, elements: !{})
 !4 = !DIBasicType(name: "uint64", size: 64, encoding: DW_ATE_unsigned)
 !9 = !DIFile(filename: "x.go", directory: "/")
 `
@@ -37,14 +37,18 @@ func TestStructOpsModule(t *testing.T) {
 		typ         string
 		wantSection string
 		wantVarType string
+		wantStruct  string // the struct's debug info
 		wantErr     string
 	}{
 		{
+			// The struct takes the typedef's name, which the variable no longer reaches it through.
 			name:        "typedef of a struct",
 			arg:         "ptr @main.minimalSched",
 			typ:         "!2",
 			wantSection: structOpsSection,
 			wantVarType: "!3",
+			wantStruct: `!3 = !DICompositeType(tag: DW_TAG_structure_type, size: 1024, elements: !{}, ` +
+				`name: "main.bpfCoreSchedExtOps")`,
 		},
 		{
 			name:        "struct",
@@ -52,6 +56,7 @@ func TestStructOpsModule(t *testing.T) {
 			typ:         "!3",
 			wantSection: structOpsSection,
 			wantVarType: "!3",
+			wantStruct:  "!3 = !DICompositeType(tag: DW_TAG_structure_type, size: 1024, elements: !{})\n",
 		},
 		{
 			name:    "not a package-level variable",
@@ -101,13 +106,8 @@ func TestStructOpsModule(t *testing.T) {
 			if !hasStructOps(m) {
 				t.Error("hasStructOps = false, want true")
 			}
-			out := ir.Serialize(m)
-			if strings.Contains(out, "call void @\"github.com/kyleseneker/tinybpf/bpf.StructOps\"") {
-				t.Errorf("the bpf.StructOps call remains:\n%s", out)
-			}
-			if !strings.Contains(out, "type: "+tt.wantVarType+",") {
-				t.Errorf("variable type is not %s:\n%s", tt.wantVarType, out)
-			}
+			requireText(t, ir.Serialize(m), []string{"type: " + tt.wantVarType + ",", tt.wantStruct},
+				[]string{`call void @"github.com/kyleseneker/tinybpf/bpf.StructOps"`})
 		})
 	}
 }
@@ -173,9 +173,9 @@ attributes #0 = { nounwind }
 !14 = !DICompositeType(tag: DW_TAG_array_type, baseType: !16, size: 64, align: 8, elements: !{})
 !15 = !DIDerivedType(tag: DW_TAG_pointer_type, name: "unsafe.Pointer", baseType: null, size: 64, align: 64)
 !16 = !DIBasicType(name: "uint8", size: 8, encoding: DW_ATE_unsigned)
-!20 = distinct !DISubprogram(name: "main.countRunning", linkageName: "main.countRunning", scope: !9, file: !9, type: !21, spFlags: DISPFlagDefinition)
+!20 = distinct !DISubprogram(name: "main.countRunning", linkageName: "main.countRunning", scope: !9, file: !9, type: !21, unit: !100, spFlags: DISPFlagDefinition)
 !21 = !DISubroutineType(types: !{})
-`
+` + debugUnit
 
 func TestStructOpsModuleFunctions(t *testing.T) {
 	tests := []struct {
@@ -195,11 +195,11 @@ func TestStructOpsModuleFunctions(t *testing.T) {
 				`call void @main.helper(ptr undef)`,
 				// The members laid out with one pointer each: name moves from bit 256 to 128, the struct to 192 bits.
 				`!3 = !DICompositeType(tag: DW_TAG_structure_type, name: "main.bpfCoreSchedExtOps", size: 192,`,
-				`!6 = !DIDerivedType(tag: DW_TAG_member, name: "Enqueue", baseType: !24, size: 64, align: 64, offset: 64)`,
+				`!6 = !DIDerivedType(tag: DW_TAG_member, name: "Enqueue", baseType: !105, size: 64, align: 64, offset: 64)`,
 				`!7 = !DIDerivedType(tag: DW_TAG_member, name: "Name", baseType: !14, size: 64, align: 8, offset: 128)`,
-				`!22 = !DIDerivedType(tag: DW_TAG_pointer_type, baseType: !21, size: 64, align: 64)`,
-				`!23 = !DISubroutineType(types: !{null})`,
-				`!24 = !DIDerivedType(tag: DW_TAG_pointer_type, baseType: !23, size: 64, align: 64)`,
+				`!103 = !DIDerivedType(tag: DW_TAG_pointer_type, baseType: !21, size: 64, align: 64)`,
+				`!104 = !DISubroutineType(types: !{null})`,
+				`!105 = !DIDerivedType(tag: DW_TAG_pointer_type, baseType: !104, size: 64, align: 64)`,
 			},
 		},
 		{

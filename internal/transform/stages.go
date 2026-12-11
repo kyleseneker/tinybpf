@@ -26,7 +26,7 @@ func preOptStages(opts Options) []moduleStage {
 		}},
 		{"initializers", initializersModule},
 		{"extract-programs", func(m *ir.Module) error {
-			return extractProgramsModule(m, opts.Programs, tailCallTargets, opts.log())
+			return extractProgramsModule(m, opts, tailCallTargets)
 		}},
 		{"unsupported", unsupportedModule},
 		{"panics", infallible(panicsModule)},
@@ -51,7 +51,7 @@ func preOptStages(opts Options) []moduleStage {
 		{"closed-world", closedWorldModule},
 		{"kfuncs", infallible(stripKfuncPrefixModule)},
 		{"license", infallible(addLicenseModule)},
-		{"cleanup", infallible(cleanupModule)},
+		{"cleanup", func(m *ir.Module) error { return cleanupModule(m, opts.Opt) }},
 	}
 }
 

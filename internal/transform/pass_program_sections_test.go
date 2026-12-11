@@ -58,23 +58,12 @@ func TestAssignProgramSectionsModule(t *testing.T) {
 			fn:          &ir.Function{Name: "main.helper", Section: ".text", Raw: `define internal i32 @main.helper(ptr %context) section ".text" {`},
 			wantSection: ".text",
 		},
-		{
-			name:     "program left out by Programs",
-			fn:       &ir.Function{Name: "tc_prog", Removed: true, Raw: "define i32 @tc_prog(ptr %ctx) {"},
-			sections: map[string]string{"tc_prog": "tc"},
-		},
-		{
-			name:     "section for a function the module lacks",
-			fn:       &ir.Function{Name: "xdp_prog", Removed: true, Raw: "define i32 @xdp_prog(ptr %ctx) {"},
-			sections: map[string]string{"xdp_porg": "xdp"},
-			wantErr:  "section xdp is mapped to xdp_porg, which is not a function of the program's package",
-		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			m := &ir.Module{
 				Functions: []*ir.Function{tt.fn},
-				Entries:   []ir.TopLevelEntry{{Kind: ir.TopFunction, Function: tt.fn, Removed: tt.fn.Removed}},
+				Entries:   []ir.TopLevelEntry{{Kind: ir.TopFunction, Function: tt.fn}},
 			}
 			err := assignProgramSectionsModule(m, tt.sections)
 			if tt.wantErr == "" && err != nil || tt.wantErr != "" && (err == nil || !strings.Contains(err.Error(), tt.wantErr)) {

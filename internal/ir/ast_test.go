@@ -231,6 +231,37 @@ func TestFunctionParamList(t *testing.T) {
 	}
 }
 
+func TestFunctionSetLinkage(t *testing.T) {
+	tests := []struct {
+		name    string
+		define  string
+		linkage string
+		want    string
+	}{
+		{"internal to external", "define internal i32 @f(ptr %a) #0 {", "", "define i32 @f(ptr %a) #0 {"},
+		{"private to external", "define private i32 @f(ptr %a) {", "", "define i32 @f(ptr %a) {"},
+		{"external to available_externally", "define void @f() {", "available_externally", "define available_externally void @f() {"},
+		{
+			"internal to available_externally", `define internal void @"runtime.f"() unnamed_addr {`, "available_externally",
+			`define available_externally void @"runtime.f"() unnamed_addr {`,
+		},
+		{"return type named like no linkage", "define i64 @f() {", "", "define i64 @f() {"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m, err := Parse(tt.define + "\nentry:\n  ret void\n}\n")
+			if err != nil {
+				t.Fatal(err)
+			}
+			fn := m.Functions[0]
+			fn.SetLinkage(tt.linkage)
+			if fn.Raw != tt.want {
+				t.Errorf("SetLinkage(%q) = %q, want %q", tt.linkage, fn.Raw, tt.want)
+			}
+		})
+	}
+}
+
 func TestFunctionAddAttribute(t *testing.T) {
 	tests := []struct {
 		name   string

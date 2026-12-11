@@ -109,12 +109,9 @@ func serializeDeclareEntry(b *strings.Builder, entry *TopLevelEntry) {
 	b.WriteString(entry.Raw)
 }
 
-// serializeFunctionEntry writes a function entry, skipping if removed or serializing the parsed form.
+// serializeFunctionEntry writes a function entry, serializing the parsed form.
 func serializeFunctionEntry(b *strings.Builder, entry *TopLevelEntry) {
 	if entry.Function != nil {
-		if entry.Function.Removed {
-			return
-		}
 		serializeFunction(b, entry.Function)
 		return
 	}

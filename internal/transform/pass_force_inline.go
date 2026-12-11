@@ -19,9 +19,6 @@ func forceInlineModule(m *ir.Module) error {
 	metaByID := metadataByID(m)
 	var errs []error
 	for _, fn := range m.Functions {
-		if fn.Removed {
-			continue
-		}
 		reason := mustInline(fn, metaByID)
 		if reason == "" {
 			continue
