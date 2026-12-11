@@ -2,18 +2,15 @@ package transform
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/kyleseneker/tinybpf/internal/ir"
 )
 
 // subprogram returns the DISubprogram of fn, a function of m, or nil without debug info.
 func subprogram(m *ir.Module, fn *ir.Function) *ir.MetadataNode {
-	for _, ma := range fn.Metadata {
-		if ma.Key == "dbg" {
-			if sp := m.Meta(ma.Value); sp != nil && sp.Kind == "DISubprogram" {
-				return sp
-			}
-		}
+	if sp := m.Meta(fn.Metadata.Get("dbg")); sp != nil && sp.Kind == "DISubprogram" {
+		return sp
 	}
 	return nil
 }
@@ -24,13 +21,7 @@ func globalVar(m *ir.Module, g *ir.Global) (*ir.MetadataNode, error) {
 	if g == nil {
 		return nil, nil
 	}
-	dbg := ""
-	for _, ma := range g.Metadata {
-		if ma.Key == "dbg" {
-			dbg = ma.Value
-			break
-		}
-	}
+	dbg := g.Metadata.Get("dbg")
 	if dbg == "" {
 		return nil, nil
 	}
@@ -43,6 +34,113 @@ func globalVar(m *ir.Module, g *ir.Global) (*ir.MetadataNode, error) {
 		return nil, fmt.Errorf("%s var %q is not a DIGlobalVariable", dbg, gve.Fields["var"])
 	}
 	return gv, nil
+}
+
+// location returns the DILocation attached to inst, an instruction of m, or nil.
+func location(m *ir.Module, inst *ir.Instruction) *ir.MetadataNode {
+	if loc := m.Meta(inst.Metadata.Get("dbg")); loc != nil && loc.Kind == "DILocation" {
+		return loc
+	}
+	return nil
+}
+
+// dbgAttachment returns inst's debug location as an attachment to append to an instruction, such as ", !dbg !5", or
+// "" if it has none.
+func dbgAttachment(inst *ir.Instruction) string {
+	if dbg := inst.Metadata.Get("dbg"); dbg != "" {
+		return ", !dbg " + dbg
+	}
+	return ""
+}
+
+// scopes returns the scopes of m that enclose loc, a DILocation, innermost first: its lexical blocks, then their
+// DISubprogram.
+func scopes(m *ir.Module, loc *ir.MetadataNode) []*ir.MetadataNode {
+	var chain []*ir.MetadataNode
+	seen := make(map[*ir.MetadataNode]bool)
+	for s := m.Meta(loc.Fields["scope"]); s != nil && !seen[s]; s = m.Meta(s.Fields["scope"]) {
+		seen[s] = true
+		chain = append(chain, s)
+		if s.Kind == "DISubprogram" {
+			break
+		}
+	}
+	return chain
+}
+
+// locSubprogram returns the DISubprogram that encloses loc, a DILocation of m, or nil.
+func locSubprogram(m *ir.Module, loc *ir.MetadataNode) *ir.MetadataNode {
+	if chain := scopes(m, loc); len(chain) > 0 && chain[len(chain)-1].Kind == "DISubprogram" {
+		return chain[len(chain)-1]
+	}
+	return nil
+}
+
+// atSource returns " at <file>:<line>" for the debug location of inst, an instruction of m, or "" if it has none that
+// resolves to a file.
+func atSource(m *ir.Module, inst *ir.Instruction) string {
+	if loc := sourceLoc(m, inst); loc != "" {
+		return " at " + loc
+	}
+	return ""
+}
+
+// sourceLoc returns "<file>:<line>" for the debug location of inst, an instruction of m, or "" if it has none that
+// resolves to a file: the file of the innermost scope that has one. Code opt inlined from the bpf package, such as a
+// map's Lookup, is located where it was inlined, in the program's code.
+func sourceLoc(m *ir.Module, inst *ir.Instruction) string {
+	loc := location(m, inst)
+	seen := make(map[*ir.MetadataNode]bool)
+	for loc != nil && !seen[loc] && loc.Fields["inlinedAt"] != "" && isBPFPackageFunc(locSubprogram(m, loc)) {
+		seen[loc] = true
+		loc = m.Meta(loc.Fields["inlinedAt"])
+	}
+	if loc == nil || loc.Kind != "DILocation" {
+		return ""
+	}
+	for _, s := range scopes(m, loc) {
+		if f := fileOf(m, s); f != nil {
+			return fileLine(f, loc.Fields["line"])
+		}
+	}
+	return ""
+}
+
+// globalLoc returns the file and line where g, a Go variable of m, is declared, such as "prog.go:12", from its debug
+// information, or "" without it.
+func globalLoc(m *ir.Module, g *ir.Global) string {
+	gv, err := globalVar(m, g)
+	if err != nil || gv == nil || gv.Fields["line"] == "" {
+		return ""
+	}
+	return fileLine(fileOf(m, gv), gv.Fields["line"])
+}
+
+// fileOf returns the DIFile of n, a scope or variable of m, or nil if it names none.
+func fileOf(m *ir.Module, n *ir.MetadataNode) *ir.MetadataNode {
+	if f := m.Meta(n.Fields["file"]); f != nil && f.Kind == "DIFile" {
+		return f
+	}
+	return nil
+}
+
+// fileLine returns "<file>:<line>" for line of file, a DIFile, with the file's name decoded from LLVM's escapes, or ""
+// if file names none.
+func fileLine(file *ir.MetadataNode, line string) string {
+	if file == nil || file.Fields["filename"] == "" {
+		return ""
+	}
+	return unescapeLLVMString(file.Fields["filename"]) + ":" + line
+}
+
+// isBPFPackageFunc reports whether sp, a DISubprogram, is a function or method of the bpf package, by its Go name or
+// the name map-btf makes a BTF identifier of.
+func isBPFPackageFunc(sp *ir.MetadataNode) bool {
+	if sp == nil {
+		return false
+	}
+	name := sp.Fields["name"] + " " + sp.Fields["linkageName"]
+	return strings.Contains(name, bpfPackage+".") || strings.Contains(name, btfIdentifier(bpfPackage)+"_")
 }
 
 // elements returns the elements of comp, a composite type of m: a struct's members, or an array's subranges.

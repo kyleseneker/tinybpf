@@ -166,7 +166,7 @@ func (p *corePointers) derive(inst *ir.Instruction, ctx *coreAccessContext) (str
 // baseOf returns the debug type in m that the base of inst, a GEP, points to as the source reads it, or nil if the
 // source reads it through neither a variable nor a typed field or element.
 func (p *corePointers) baseOf(m *ir.Module, inst *ir.Instruction) *ir.MetadataNode {
-	if line, col := lineColumn(instLocation(m, inst)); col > 0 {
+	if line, col := lineColumn(location(m, inst)); col > 0 {
 		if t, ok := p.selected[selectorUse{inst.GEP.Base, line, col}]; ok {
 			return t
 		}
@@ -185,16 +185,6 @@ func gepElementType(m *ir.Module, gep *ir.GEPInst, base *ir.MetadataNode) *ir.Me
 		return nil
 	}
 	return m.Meta(arr.Fields["baseType"])
-}
-
-// instLocation returns the debug location attached to inst, an instruction of m, or nil.
-func instLocation(m *ir.Module, inst *ir.Instruction) *ir.MetadataNode {
-	for _, ma := range inst.Metadata {
-		if ma.Key == "dbg" {
-			return m.Meta(ma.Value)
-		}
-	}
-	return nil
 }
 
 // lineColumn returns a debug location's line and column, or zeros if loc is not a location.
@@ -299,7 +289,7 @@ func coreStructAccess(inst *ir.Instruction, fields []string, pointee *ir.Metadat
 	if ctx.coreTypes[irType] {
 		example = goTypeName(irType)
 	}
-	where := atSource(ctx.m, inst.Raw)
+	where := atSource(ctx.m, inst)
 	err := fmt.Errorf("field access%s reads a kernel struct through neither a variable nor a struct field of its "+
 		"type, so its type is unknown; hold the pointer in a typed variable, as in t := (*%s)(ptr) then t.Field",
 		where, example)

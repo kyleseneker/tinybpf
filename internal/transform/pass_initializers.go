@@ -40,7 +40,7 @@ func initializersModule(m *ir.Module) error {
 				}
 				named[g] = true
 				errs = append(errs, fmt.Errorf("setting %s when the program starts is not supported in BPF programs%s",
-					goVarName(g), inParens(sourceLoc(m, inst.Raw))))
+					goVarName(g), inParens(sourceLoc(m, inst))))
 			}
 		}
 	}

@@ -1,7 +1,6 @@
 package transform
 
 import (
-	"regexp"
 	"strconv"
 	"strings"
 
@@ -48,13 +47,7 @@ func rewritePanicPaths(fn *ir.Function) int {
 				continue
 			case inst.CalleeName() == "abort" || isRuntimePanicCall(block.Instructions, i):
 				count++
-				dbg := ""
-				for _, ma := range inst.Metadata {
-					if ma.Key == "dbg" {
-						dbg = ", !dbg " + ma.Value
-					}
-				}
-				inst = ir.ParseInstruction("  call void " + ir.Ref(panicCallee) + "()" + dbg)
+				inst = ir.ParseInstruction("  call void " + ir.Ref(panicCallee) + "()" + dbgAttachment(inst))
 			}
 			kept = append(kept, inst)
 		}
@@ -94,78 +87,6 @@ func noInlineAttrRefs(m *ir.Module) map[string]bool {
 		}
 	}
 	return refs
-}
-
-// reDbgRef matches the debug location reference attached to an instruction.
-var reDbgRef = regexp.MustCompile(`!dbg (!\d+)`)
-
-// atSource returns " at <file>:<line>" for the debug location attached to the text of inst, an instruction of m, or ""
-// if it has none that resolves to a file.
-func atSource(m *ir.Module, inst string) string {
-	if loc := sourceLoc(m, inst); loc != "" {
-		return " at " + loc
-	}
-	return ""
-}
-
-// sourceLoc returns "<file>:<line>" for the debug location attached to the text of inst, an instruction of m, or "" if
-// it has none that resolves to a file. Code opt inlined from the bpf package, such as a map's Lookup, is located where
-// it was inlined, in the program's code.
-func sourceLoc(m *ir.Module, inst string) string {
-	mat := reDbgRef.FindStringSubmatch(inst)
-	if mat == nil {
-		return ""
-	}
-	loc := m.Meta(mat[1])
-	for range 16 {
-		if loc == nil || loc.Kind != "DILocation" {
-			return ""
-		}
-		at := loc.Fields["inlinedAt"]
-		if at == "" || !isBPFPackageFunc(locSubprogram(m, loc)) {
-			break
-		}
-		loc = m.Meta(at)
-	}
-	scope := loc.Fields["scope"]
-	for range 16 {
-		node := m.Meta(scope)
-		if node == nil {
-			return ""
-		}
-		if file := node.Fields["file"]; file != "" && node.Kind != "DIFile" {
-			f := m.Meta(file)
-			if f == nil || f.Fields["filename"] == "" {
-				return ""
-			}
-			return f.Fields["filename"] + ":" + loc.Fields["line"]
-		}
-		scope = node.Fields["scope"]
-	}
-	return ""
-}
-
-// locSubprogram returns the DISubprogram that encloses loc, a DILocation of m, or nil.
-func locSubprogram(m *ir.Module, loc *ir.MetadataNode) *ir.MetadataNode {
-	scope := loc.Fields["scope"]
-	for range 16 {
-		node := m.Meta(scope)
-		if node == nil || node.Kind == "DISubprogram" {
-			return node
-		}
-		scope = node.Fields["scope"]
-	}
-	return nil
-}
-
-// isBPFPackageFunc reports whether sp, a DISubprogram, is a function or method of the bpf package, by its Go name or
-// the name map-btf makes a BTF identifier of.
-func isBPFPackageFunc(sp *ir.MetadataNode) bool {
-	if sp == nil {
-		return false
-	}
-	name := sp.Fields["name"] + " " + sp.Fields["linkageName"]
-	return strings.Contains(name, bpfPackage+".") || strings.Contains(name, btfIdentifier(bpfPackage)+"_")
 }
 
 // atoiOrZero returns s as an int, or 0 if it is not a decimal number.

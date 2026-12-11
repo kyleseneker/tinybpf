@@ -18,8 +18,8 @@ func kernelStructsModule(m *ir.Module) {
 		if !ok || mn.Kind != "DIDerivedType" || mn.Fields["tag"] != "DW_TAG_typedef" {
 			continue
 		}
-		comp := m.Meta(mn.Fields["baseType"])
-		if comp == nil || comp.Kind != "DICompositeType" {
+		comp := typedefStruct(m, mn)
+		if comp == nil {
 			continue
 		}
 		mn.SetString("name", kernelName)

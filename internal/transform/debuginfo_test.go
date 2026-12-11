@@ -1,6 +1,7 @@
 package transform
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -165,6 +166,265 @@ func TestResolveTypedefs(t *testing.T) {
 			}
 			if gotID != tt.wantID {
 				t.Errorf("resolveTypedefs(%s) = !%d, want !%d", tt.node, gotID, tt.wantID)
+			}
+		})
+	}
+}
+
+func TestLocation(t *testing.T) {
+	m := mustParse(t, "!1 = distinct !DISubprogram(name: \"main.f\")\n!2 = !DILocation(line: 3, column: 4, scope: !1)\n")
+	tests := []struct {
+		inst   string
+		wantID int // 0 for none
+	}{
+		{"  ret i32 0, !dbg !2", 2},
+		{"  ret i32 0, !dbg !1", 0},
+		{"  ret i32 0, !dbg !9", 0},
+		{"  ret i32 0", 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.inst, func(t *testing.T) {
+			gotID := 0
+			if got := location(m, ir.ParseInstruction(tt.inst)); got != nil {
+				gotID = got.ID
+			}
+			if gotID != tt.wantID {
+				t.Errorf("location(%q) = !%d, want !%d", tt.inst, gotID, tt.wantID)
+			}
+		})
+	}
+}
+
+func TestDbgAttachment(t *testing.T) {
+	tests := []struct {
+		inst, want string
+	}{
+		{"  ret i32 0, !dbg !2", ", !dbg !2"},
+		{"  %0 = call ptr @llvm.preserve.struct.access.index.p0.p0(ptr %p, i32 0, i32 0), !dbg !5, !llvm.preserve.access.index !7", ", !dbg !5"},
+		{"  ret i32 0", ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.inst, func(t *testing.T) {
+			if got := dbgAttachment(ir.ParseInstruction(tt.inst)); got != tt.want {
+				t.Errorf("dbgAttachment(%q) = %q, want %q", tt.inst, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestScopes(t *testing.T) {
+	m := mustParse(t, `!1 = distinct !DISubprogram(name: "main.f", scope: !9)
+!2 = distinct !DILexicalBlock(scope: !1, line: 2)
+!3 = !DILexicalBlockFile(scope: !2, discriminator: 1)
+!4 = !DILocation(line: 3, scope: !3)
+!5 = !DILocation(line: 3, scope: !1)
+!6 = !DILocation(line: 3, scope: !8)
+!7 = !DILexicalBlock(scope: !10, line: 1)
+!10 = !DILexicalBlock(scope: !7, line: 1)
+!11 = !DILocation(line: 3, scope: !7)
+!9 = !DIFile(filename: "f.go", directory: "")
+`)
+	tests := []struct {
+		name string
+		loc  string
+		want []int
+	}{
+		{"lexical blocks, then their subprogram", "!4", []int{3, 2, 1}},
+		{"a subprogram", "!5", []int{1}},
+		{"a missing scope", "!6", nil},
+		{"a cycle", "!11", []int{7, 10}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var got []int
+			for _, s := range scopes(m, m.Meta(tt.loc)) {
+				got = append(got, s.ID)
+			}
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("scopes(%s) = %v, want %v", tt.loc, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestFileOf(t *testing.T) {
+	m := mustParse(t, `!1 = !DIFile(filename: "f.go", directory: "")
+!2 = distinct !DISubprogram(name: "main.f", file: !1)
+!3 = distinct !DISubprogram(name: "main.g")
+!4 = distinct !DISubprogram(name: "main.h", file: !2)
+!5 = distinct !DIGlobalVariable(name: "main.x", file: !1, line: 3)
+`)
+	tests := []struct {
+		name   string
+		node   string
+		wantID int // 0 for none
+	}{
+		{"a subprogram", "!2", 1},
+		{"a variable", "!5", 1},
+		{"no file", "!3", 0},
+		{"a file that is not a DIFile", "!4", 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			gotID := 0
+			if got := fileOf(m, m.Meta(tt.node)); got != nil {
+				gotID = got.ID
+			}
+			if gotID != tt.wantID {
+				t.Errorf("fileOf(%s) = !%d, want !%d", tt.node, gotID, tt.wantID)
+			}
+		})
+	}
+}
+
+func TestFileLine(t *testing.T) {
+	tests := []struct {
+		name string
+		file *ir.MetadataNode
+		want string
+	}{
+		{"a file", &ir.MetadataNode{Kind: "DIFile", Fields: map[string]string{"filename": "prog.go"}}, "prog.go:12"},
+		{"a file whose name LLVM escapes", &ir.MetadataNode{Kind: "DIFile", Fields: map[string]string{"filename": `pr\C3\B3g ram.go`}},
+			"pr\u00f3g ram.go:12"},
+		{"a file without a name", &ir.MetadataNode{Kind: "DIFile", Fields: map[string]string{}}, ""},
+		{"no file", nil, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := fileLine(tt.file, "12"); got != tt.want {
+				t.Errorf("fileLine() = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+// mustParse parses src, failing the test if it cannot.
+func mustParse(t *testing.T, src string) *ir.Module {
+	t.Helper()
+	m, err := ir.Parse(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return m
+}
+
+func TestAtSource(t *testing.T) {
+	m := mustParse(t, strings.NewReplacer("PROG_PANIC", "  ret i32 0", "HELPER_PANIC", "  ret i32 0").Replace(panicsIR)+
+		inlinedMeta)
+	tests := []struct {
+		inst, want string
+	}{
+		{"  call void @f(), !dbg !11", " at probe.go:7"},
+		{"  call void @f()", ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.inst, func(t *testing.T) {
+			if got := atSource(m, ir.ParseInstruction(tt.inst)); got != tt.want {
+				t.Errorf("atSource(%q) = %q, want %q", tt.inst, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestSourceLoc(t *testing.T) {
+	m, err := ir.Parse(strings.NewReplacer("PROG_PANIC", "  ret i32 0", "HELPER_PANIC", "  ret i32 0").Replace(panicsIR) + inlinedMeta)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tests := []struct {
+		name, inst, want string
+	}{
+		{"subprogram scope", "  call void @f(), !dbg !11", "probe.go:7"},
+		{"lexical block scope", "  call void @f(), !dbg !22", "probe.go:14"},
+		{"no location", "  call void @f()", ""},
+		{"not a location", "  call void @f(), !dbg !10", ""},
+		{"missing node", "  call void @f(), !dbg !99", ""},
+		{"inlined from the bpf package", "  call void @f(), !dbg !33", "probe.go:7"},
+		{"inlined from the bpf package, through the bpf package", "  call void @f(), !dbg !36", "probe.go:7"},
+		{"inlined from the bpf package at a missing node", "  call void @f(), !dbg !35", ""},
+		{"inlined from package main", "  call void @f(), !dbg !43", "probe.go:5"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := sourceLoc(m, ir.ParseInstruction(tt.inst)); got != tt.want {
+				t.Errorf("sourceLoc(%q) = %q, want %q", tt.inst, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestLocSubprogram(t *testing.T) {
+	m, err := ir.Parse(strings.NewReplacer("PROG_PANIC", "  ret i32 0", "HELPER_PANIC", "  ret i32 0").Replace(panicsIR) + inlinedMeta)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tests := []struct {
+		name string
+		loc  int
+		want int // the subprogram's ID, or 0 for none
+	}{
+		{"subprogram scope", 11, 10},
+		{"lexical block scope", 22, 20},
+		{"lexical block of an inlined function", 33, 31},
+		{"missing scope", 99, 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			loc := m.Meta(fmt.Sprintf("!%d", tt.loc))
+			if loc == nil {
+				loc = &ir.MetadataNode{Kind: "DILocation", Fields: map[string]string{"scope": "!98"}}
+			}
+			gotID := 0
+			if got := locSubprogram(m, loc); got != nil {
+				gotID = got.ID
+			}
+			if gotID != tt.want {
+				t.Errorf("locSubprogram(!%d) = !%d, want !%d", tt.loc, gotID, tt.want)
+			}
+		})
+	}
+}
+
+func TestIsBPFPackageFunc(t *testing.T) {
+	tests := []struct {
+		name string
+		sp   *ir.MetadataNode
+		want bool
+	}{
+		{"Go name", &ir.MetadataNode{Fields: map[string]string{"name": "(*github.com/kyleseneker/tinybpf/bpf.Map[K, V]).Lookup"}}, true},
+		{"BTF identifier", &ir.MetadataNode{Fields: map[string]string{"name": "__github_com_kyleseneker_tinybpf_bpf_Map_uint32__uint64___Lookup"}}, true},
+		{"linkage name", &ir.MetadataNode{Fields: map[string]string{"name": "Lookup", "linkageName": "github.com/kyleseneker/tinybpf/bpf.MapLookupElem"}}, true},
+		{"package main", &ir.MetadataNode{Fields: map[string]string{"name": "main.bump"}}, false},
+		{"package with the bpf package's path as a prefix", &ir.MetadataNode{Fields: map[string]string{"name": "github.com/kyleseneker/tinybpf/bpfx.F"}}, false},
+		{"none", nil, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := isBPFPackageFunc(tt.sp); got != tt.want {
+				t.Errorf("isBPFPackageFunc() = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestGlobalLoc(t *testing.T) {
+	tests := []struct {
+		name string
+		ir   string
+		want string
+	}{
+		{"with debug information", "@x = global i32 0, align 4, !dbg !7", "prog.go:12"},
+		{"without debug information", "@x = global i32 0, align 4", ""},
+		{"debug attachment that is not a variable's", "@x = global i32 0, align 4, !dbg !5", ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m, err := ir.Parse(tt.ir + "\n" + closedWorldMeta)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := globalLoc(m, m.Globals[0]); got != tt.want {
+				t.Errorf("globalLoc() = %q, want %q", got, tt.want)
 			}
 		})
 	}

@@ -261,26 +261,3 @@ func TestHoldsMap(t *testing.T) {
 		})
 	}
 }
-
-func TestGlobalLoc(t *testing.T) {
-	tests := []struct {
-		name string
-		ir   string
-		want string
-	}{
-		{"with debug information", "@x = global i32 0, align 4, !dbg !7", "prog.go:12"},
-		{"without debug information", "@x = global i32 0, align 4", ""},
-		{"debug attachment that is not a variable's", "@x = global i32 0, align 4, !dbg !5", ""},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			m, err := ir.Parse(tt.ir + "\n" + closedWorldMeta)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if got := globalLoc(m, m.Globals[0]); got != tt.want {
-				t.Errorf("globalLoc() = %q, want %q", got, tt.want)
-			}
-		})
-	}
-}

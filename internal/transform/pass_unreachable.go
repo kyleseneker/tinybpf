@@ -44,16 +44,17 @@ func rewriteUnreachableModule(m *ir.Module, w io.Writer) error {
 // rewriteUnreachableInFunction removes panicCallee and @llvm.trap calls and
 // replaces unreachable instructions with default ret instructions in fn's
 // blocks. It returns the number of rewrites, how many were panic paths, and the
-// first panic call's text.
-func rewriteUnreachableInFunction(fn *ir.Function) (int, int, string) {
-	count, panics, first := 0, 0, ""
+// first panic call.
+func rewriteUnreachableInFunction(fn *ir.Function) (int, int, *ir.Instruction) {
+	count, panics := 0, 0
+	var first *ir.Instruction
 	retStmt := defaultRetForType(fn.RetType)
 	for _, block := range fn.Blocks {
 		kept := block.Instructions[:0]
 		for _, inst := range block.Instructions {
 			if inst.CalleeName() == panicCallee {
 				if panics == 0 {
-					first = inst.Raw
+					first = inst
 				}
 				panics++
 				continue

@@ -24,6 +24,11 @@ func TestStripStringDebugInfoModule(t *testing.T) {
 			want: `@"main$string.1" = internal unnamed_addr constant [3 x i8] c"x\0A\00", align 1`,
 		},
 		{
+			name: "variable whose name ends as a string constant's keeps its debug info",
+			in:   `@"main.$string" = global i64 0, align 8, !dbg !5`,
+			want: `@"main.$string" = global i64 0, align 8, !dbg !5`,
+		},
+		{
 			name: "variable keeps its debug info",
 			in:   `@main.count = global i64 0, section ".bss", align 8, !dbg !5`,
 			want: `@main.count = global i64 0, section ".bss", align 8, !dbg !5`,
