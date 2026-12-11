@@ -9,19 +9,17 @@ import (
 
 func TestAssignProgramSectionsModule(t *testing.T) {
 	tests := []struct {
-		name         string
-		fn           *ir.Function
-		sections     map[string]string
-		wantSection  string
-		wantModified bool
-		wantErr      string
+		name        string
+		fn          *ir.Function
+		sections    map[string]string
+		wantSection string
+		wantErr     string
 	}{
 		{
-			name:         "section from map",
-			fn:           &ir.Function{Name: "kprobe_connect", Raw: "define i32 @kprobe_connect(ptr %ctx) #0 {"},
-			sections:     map[string]string{"kprobe_connect": "kprobe/sys_connect"},
-			wantSection:  "kprobe/sys_connect",
-			wantModified: true,
+			name:        "section from map",
+			fn:          &ir.Function{Name: "kprobe_connect", Raw: "define i32 @kprobe_connect(ptr %ctx) #0 {"},
+			sections:    map[string]string{"kprobe_connect": "kprobe/sys_connect"},
+			wantSection: "kprobe/sys_connect",
 		},
 		{
 			name:    "program without a section",
@@ -71,9 +69,6 @@ func TestAssignProgramSectionsModule(t *testing.T) {
 			}
 			if tt.fn.Section != tt.wantSection {
 				t.Errorf("Section = %q, want %q", tt.fn.Section, tt.wantSection)
-			}
-			if tt.fn.Modified != tt.wantModified {
-				t.Errorf("Modified = %v, want %v", tt.fn.Modified, tt.wantModified)
 			}
 		})
 	}

@@ -37,7 +37,6 @@ func rewriteCoreTypeInfoModule(m *ir.Module) error {
 					errs = append(errs, err)
 					continue
 				}
-				fn.Modified = true
 				seq++
 			}
 		}

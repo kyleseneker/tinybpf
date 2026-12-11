@@ -99,7 +99,6 @@ func checkRenames(m *ir.Module, renames []symbolRename, kind string) ([]symbolRe
 
 // applyRenamesToFunction replaces old references with new ones in a function's instructions.
 func applyRenamesToFunction(fn *ir.Function, renames []symbolRename) {
-	fn.Modified = true
 	for _, r := range renames {
 		renameInFunction(fn, r)
 	}

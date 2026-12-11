@@ -34,7 +34,6 @@ func structOpsModule(m *ir.Module) error {
 					kept = append(kept, inst)
 					continue
 				}
-				fn.Modified = true
 				var g *ir.Global
 				if fields := strings.Fields(firstCommaArg(inst.Call.Args)); len(fields) == 2 && fields[0] == "ptr" {
 					g = globals[ir.RefName(fields[1])]
@@ -233,7 +232,6 @@ func makeProgram(fn *ir.Function) (string, error) {
 	if len(fn.ParamList()) != 1 {
 		return "", fmt.Errorf("%s takes %d arguments; a program takes its context", fn.Name, len(fn.ParamList()))
 	}
-	fn.Modified = true
 	return name, nil
 }
 

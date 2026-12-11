@@ -73,9 +73,6 @@ func rewriteUnreachableInFunction(fn *ir.Function) (int, int, string) {
 		}
 		block.Instructions = kept
 	}
-	if count > 0 || panics > 0 {
-		fn.Modified = true
-	}
 	return count, panics, first
 }
 

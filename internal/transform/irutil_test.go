@@ -88,55 +88,6 @@ func TestFirstCommaArg(t *testing.T) {
 	}
 }
 
-func TestEntryTextLines(t *testing.T) {
-	tests := []struct {
-		name  string
-		entry ir.TopLevelEntry
-		want  []string
-	}{
-		{
-			name:  "non-function returns Raw",
-			entry: ir.TopLevelEntry{Kind: ir.TopGlobal, Raw: "@x = global i32 0"},
-			want:  []string{"@x = global i32 0"},
-		},
-		{
-			name: "function returns header plus body",
-			entry: ir.TopLevelEntry{
-				Kind: ir.TopFunction,
-				Function: &ir.Function{
-					Raw:     "define i32 @f() {",
-					BodyRaw: []string{"entry:", "  ret i32 0"},
-				},
-			},
-			want: []string{"define i32 @f() {", "entry:", "  ret i32 0"},
-		},
-		{
-			name: "modified global returns its fields, which its raw text no longer matches",
-			entry: ir.TopLevelEntry{Kind: ir.TopGlobal, Raw: "@x = global { ptr, i64, i64 } { ptr @a, i64 1, i64 1 }",
-				Global: &ir.Global{Name: "x", Linkage: "global", Type: "{ ptr }", Initializer: "zeroinitializer", Modified: true}},
-			want: []string{"@x = global { ptr } zeroinitializer"},
-		},
-		{
-			name:  "function kind with nil Function returns Raw",
-			entry: ir.TopLevelEntry{Kind: ir.TopFunction, Raw: "define void @g() {}"},
-			want:  []string{"define void @g() {}"},
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got := entryTextLines(tt.entry)
-			if len(got) != len(tt.want) {
-				t.Fatalf("entryTextLines() returned %d lines, want %d", len(got), len(tt.want))
-			}
-			for i := range got {
-				if got[i] != tt.want[i] {
-					t.Errorf("line %d = %q, want %q", i, got[i], tt.want[i])
-				}
-			}
-		})
-	}
-}
-
 func TestFindSSADef(t *testing.T) {
 	blocks := []*ir.BasicBlock{
 		{
@@ -602,8 +553,10 @@ func TestBuildModuleIdentRefs(t *testing.T) {
 			entries: []ir.TopLevelEntry{
 				{Kind: ir.TopGlobal, Raw: `@my_global = global i32 42`},
 				{Kind: ir.TopFunction, Function: &ir.Function{
-					Raw:     `define i32 @my_func(ptr %ctx) {`,
-					BodyRaw: []string{"  %0 = load i32, ptr @my_global"},
+					Raw: `define i32 @my_func(ptr %ctx) {`,
+					Blocks: []*ir.BasicBlock{{Label: "entry", Instructions: []*ir.Instruction{
+						{Raw: "  %0 = load i32, ptr @my_global"},
+					}}},
 				}},
 			},
 			wantRefs: map[string]int{"my_global": 2, "my_func": 1},

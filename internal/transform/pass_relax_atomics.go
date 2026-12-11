@@ -40,6 +40,5 @@ func relaxUnusedAtomicAdds(fn *ir.Function) {
 		}
 		inst.Raw = reSeqCstAtomicAdd.ReplaceAllString(inst.Raw, "$1 monotonic$2")
 		inst.Modified = true
-		fn.Modified = true
 	}
 }

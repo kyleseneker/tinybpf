@@ -30,7 +30,6 @@ func systemScopeAtomicsModule(m *ir.Module) {
 				if strings.Contains(inst.Raw, singleThreadScope) {
 					inst.Raw = strings.ReplaceAll(inst.Raw, singleThreadScope, "")
 					inst.Modified = true
-					fn.Modified = true
 				}
 			}
 		}
@@ -55,7 +54,6 @@ func lowerAtomicLoadsStoresModule(m *ir.Module) {
 				if lowered := reAtomicLoadStore.ReplaceAllString(inst.Raw, "${1}volatile ${2}${3}"); lowered != inst.Raw {
 					inst.Raw = lowered
 					inst.Modified = true
-					fn.Modified = true
 				}
 			}
 		}

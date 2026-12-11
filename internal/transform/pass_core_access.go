@@ -401,6 +401,5 @@ func rewriteCoreGEPInst(inst *ir.Instruction, fn *ir.Function, accesses map[stri
 		Key: "llvm.preserve.access.index", Value: fmt.Sprintf("!%d", metaID),
 	})
 	inst.Modified = true
-	fn.Modified = true
 	return true, nil
 }

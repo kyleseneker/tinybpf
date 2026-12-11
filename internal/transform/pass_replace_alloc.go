@@ -100,7 +100,6 @@ func tryParseAllocSite(inst *ir.Instruction, bi, ii int) (*allocSite, error) {
 // GEP of it defines the call's own name where the call was, since LLVM requires unnamed values, such as %5, to be
 // numbered in the order they are defined; opt folds the GEP away.
 func applyAllocReplacements(fn *ir.Function, sites []allocSite) {
-	fn.Modified = true
 	at := make(map[[2]int]int, len(sites))
 	allocas := make([]*ir.Instruction, len(sites))
 	for j, a := range sites {

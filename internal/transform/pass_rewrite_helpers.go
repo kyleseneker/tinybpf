@@ -72,7 +72,6 @@ func rewriteHelperInst(inst *ir.Instruction, fn *ir.Function, defined map[string
 	inst.Call.Callee, inst.Call.Indirect = fmt.Sprintf("inttoptr (i64 %d to ptr)", helperID), true
 	inst.Call.Args = args
 	inst.Modified = true
-	fn.Modified = true
 	return helperID, nil
 }
 
