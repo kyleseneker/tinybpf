@@ -256,129 +256,130 @@ func TestIsValidSSAName(t *testing.T) {
 	}
 }
 
-func TestContainsCallKeyword(t *testing.T) {
-	tests := []struct {
-		name string
-		s    string
-		want bool
-	}{
-		{
-			name: "call followed by space",
-			s:    "call void @foo()",
-			want: true,
-		},
-		{
-			name: "tail call",
-			s:    "tail call i64 @bar()",
-			want: true,
-		},
-		{
-			name: "no call keyword",
-			s:    "ret i32 0",
-			want: false,
-		},
-		{
-			name: "recall without space",
-			s:    "recall",
-			want: false,
-		},
-		{
-			name: "call at start with leading whitespace",
-			s:    "  call void @foo()",
-			want: true,
-		},
-		{
-			name: "empty string",
-			s:    "",
-			want: false,
-		},
-		{
-			name: "only call no space after",
-			s:    "call",
-			want: false,
-		},
-		{
-			name: "call with space in middle of string",
-			s:    "musttail call fastcc void @f()",
-			want: true,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got := containsCallKeyword(tt.s)
-			if got != tt.want {
-				t.Errorf("containsCallKeyword(%q) = %v, want %v", tt.s, got, tt.want)
-			}
-		})
-	}
-}
-
 func TestTryParseCall(t *testing.T) {
 	tests := []struct {
-		name       string
-		work       string
-		wantNil    bool
-		wantCallee string
-		wantRet    string
-		wantArgs   string
-		wantTail   string
+		name         string
+		work         string
+		wantNil      bool
+		wantCallee   string
+		wantIndirect bool
+		wantRet      string
+		wantArgs     string
+		wantTail     string
 	}{
 		{
-			name:       "simple @callee with args",
+			name:       "function with args",
 			work:       "call i64 @main.bpfGetCurrentPidTgid(ptr undef)",
-			wantCallee: "@main.bpfGetCurrentPidTgid",
+			wantCallee: "main.bpfGetCurrentPidTgid",
 			wantRet:    "i64",
 			wantArgs:   "ptr undef",
-			wantTail:   "",
 		},
 		{
-			name:       "quoted callee",
+			name:       "quoted function",
 			work:       `call i64 @"github.com/kyleseneker/tinybpf/bpf.GetCurrentPidTgid"(ptr undef)`,
-			wantCallee: `@"github.com/kyleseneker/tinybpf/bpf.GetCurrentPidTgid"`,
+			wantCallee: "github.com/kyleseneker/tinybpf/bpf.GetCurrentPidTgid",
 			wantRet:    "i64",
 			wantArgs:   "ptr undef",
+		},
+		{
+			name:       "quoted function with parentheses in its name",
+			work:       `call void @"f(x)"(i32 1)`,
+			wantCallee: "f(x)",
+			wantRet:    "void",
+			wantArgs:   "i32 1",
 		},
 		{
 			name:       "tail call",
 			work:       "tail call void @llvm.memset.p0.i64(ptr null, i8 0, i64 16, i1 false)",
-			wantCallee: "@llvm.memset.p0.i64",
+			wantCallee: "llvm.memset.p0.i64",
 			wantRet:    "void",
 			wantArgs:   "ptr null, i8 0, i64 16, i1 false",
 			wantTail:   "tail",
 		},
 		{
-			name:       "inttoptr callee",
-			work:       "call ptr inttoptr (i64 35 to ptr)()",
-			wantCallee: "inttoptr (i64 35 to ptr)",
-			wantRet:    "ptr",
-			wantArgs:   "",
-			wantTail:   "",
+			name:       "musttail call with a calling convention",
+			work:       "musttail call fastcc void @f()",
+			wantCallee: "f",
+			wantRet:    "fastcc void",
+			wantTail:   "musttail",
 		},
 		{
-			name:    "missing @ and inttoptr",
+			name:       "return attribute with parentheses",
+			work:       "call noundef dereferenceable(8) ptr @f(i64 1)",
+			wantCallee: "f",
+			wantRet:    "noundef dereferenceable(8) ptr",
+			wantArgs:   "i64 1",
+		},
+		{
+			name:       "function type",
+			work:       "call i32 (ptr, ...) @printf(ptr @fmt, i32 1)",
+			wantCallee: "printf",
+			wantRet:    "i32 (ptr, ...)",
+			wantArgs:   "ptr @fmt, i32 1",
+		},
+		{
+			name:       "nested parens in args",
+			work:       "call ptr @foo(ptr inttoptr (i64 10 to ptr))",
+			wantCallee: "foo",
+			wantRet:    "ptr",
+			wantArgs:   "ptr inttoptr (i64 10 to ptr)",
+		},
+		{
+			name:       "metadata string with a parenthesis in args",
+			work:       `call void @llvm.dbg.label(metadata !"a)b")`,
+			wantCallee: "llvm.dbg.label",
+			wantRet:    "void",
+			wantArgs:   `metadata !"a)b"`,
+		},
+		{
+			name:       "empty args",
+			work:       "call void @bar()",
+			wantCallee: "bar",
+			wantRet:    "void",
+		},
+		{
+			name:         "inttoptr callee",
+			work:         "call ptr inttoptr (i64 35 to ptr)()",
+			wantCallee:   "inttoptr (i64 35 to ptr)",
+			wantIndirect: true,
+			wantRet:      "ptr",
+		},
+		{
+			name:         "inttoptr callee with args",
+			work:         "call i64 inttoptr (i64 1 to ptr)(ptr @main.events, i32 42)",
+			wantCallee:   "inttoptr (i64 1 to ptr)",
+			wantIndirect: true,
+			wantRet:      "i64",
+			wantArgs:     "ptr @main.events, i32 42",
+		},
+		{
+			name:         "local callee with a global argument",
+			work:         "call i64 %fp(ptr @main.x)",
+			wantCallee:   "%fp",
+			wantIndirect: true,
+			wantRet:      "i64",
+			wantArgs:     "ptr @main.x",
+		},
+		{
+			name:         "numbered local callee",
+			work:         "call void %0()",
+			wantCallee:   "%0",
+			wantIndirect: true,
+			wantRet:      "void",
+		},
+		{
+			name:    "undef callee",
 			work:    "call void undef()",
 			wantNil: true,
 		},
 		{
-			name:       "no open paren after callee",
-			work:       "call i32 @no_paren",
-			wantCallee: "@no_paren",
-			wantRet:    "i32",
-			wantArgs:   "",
-			wantTail:   "",
+			name:    "no args",
+			work:    "call i32 @no_paren",
+			wantNil: true,
 		},
 		{
-			name:       "missing close paren",
-			work:       "call i32 @foo(i32 42",
-			wantCallee: "@foo",
-			wantRet:    "i32",
-			wantArgs:   "i32 42",
-			wantTail:   "",
-		},
-		{
-			name:    "no call keyword at all",
-			work:    "ret i32 0",
+			name:    "missing close paren",
+			work:    "call i32 @foo(i32 42",
 			wantNil: true,
 		},
 		{
@@ -387,28 +388,14 @@ func TestTryParseCall(t *testing.T) {
 			wantNil: true,
 		},
 		{
-			name:       "callee with nested parens in args",
-			work:       "call ptr @foo(ptr inttoptr (i64 10 to ptr))",
-			wantCallee: "@foo",
-			wantRet:    "ptr",
-			wantArgs:   "ptr inttoptr (i64 10 to ptr)",
-			wantTail:   "",
+			name:    "no call keyword",
+			work:    "ret i32 0",
+			wantNil: true,
 		},
 		{
-			name:       "empty args",
-			work:       "call void @bar()",
-			wantCallee: "@bar",
-			wantRet:    "void",
-			wantArgs:   "",
-			wantTail:   "",
-		},
-		{
-			name:       "inttoptr before @ sign",
-			work:       "call ptr inttoptr (i64 1 to ptr)(i32 42)",
-			wantCallee: "inttoptr (i64 1 to ptr)",
-			wantRet:    "ptr",
-			wantArgs:   "i32 42",
-			wantTail:   "",
+			name:    "call in a quoted name",
+			work:    `load ptr, ptr @"call me", align 8`,
+			wantNil: true,
 		},
 	}
 
@@ -424,8 +411,8 @@ func TestTryParseCall(t *testing.T) {
 			if ci == nil {
 				t.Fatal("unexpected nil result")
 			}
-			if ci.Callee != tt.wantCallee {
-				t.Errorf("Callee = %q, want %q", ci.Callee, tt.wantCallee)
+			if ci.Callee != tt.wantCallee || ci.Indirect != tt.wantIndirect {
+				t.Errorf("Callee, Indirect = %q, %v, want %q, %v", ci.Callee, ci.Indirect, tt.wantCallee, tt.wantIndirect)
 			}
 			if ci.RetType != tt.wantRet {
 				t.Errorf("RetType = %q, want %q", ci.RetType, tt.wantRet)

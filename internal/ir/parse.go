@@ -373,20 +373,11 @@ func (p *parser) parseFunction() (*Function, error) {
 	}
 	fn.RetType = extractDefineRetType(trimmed)
 	nameStart := atIdx + 1
-	nameEnd := nameStart
-	if nameStart < len(trimmed) && trimmed[nameStart] == '"' {
-		closeQuote := strings.IndexByte(trimmed[nameStart+1:], '"')
-		if closeQuote < 0 {
-			return nil, fmt.Errorf("line %d: unterminated quoted function name: %s", p.pos, trimmed)
-		}
-		fn.Name = trimmed[nameStart+1 : nameStart+1+closeQuote]
-		nameEnd = nameStart + closeQuote + 2
-	} else {
-		for nameEnd < len(trimmed) && IsIdentChar(trimmed[nameEnd]) {
-			nameEnd++
-		}
-		fn.Name = trimmed[nameStart:nameEnd]
+	nameEnd := identEnd(trimmed, nameStart)
+	if nameEnd == nameStart {
+		return nil, fmt.Errorf("line %d: define without function name: %s", p.pos, trimmed)
 	}
+	fn.Name = unquoteIdent(trimmed[nameStart:nameEnd])
 
 	if nameEnd < len(trimmed) && trimmed[nameEnd] == '(' {
 		parenEnd := findCloseParen(trimmed, nameEnd)
@@ -642,11 +633,18 @@ func balancedEnd(s string, i int, stop byte) int {
 	return len(s)
 }
 
-// findCloseParen returns the index of the closing ')' matching s[openIdx], or -1.
+// findCloseParen returns the index of the closing ')' matching s[openIdx], or -1. A parenthesis in a quoted name or
+// string, such as @"f(x)", is not one.
 func findCloseParen(s string, openIdx int) int {
 	depth := 0
 	for i := openIdx; i < len(s); i++ {
 		switch s[i] {
+		case '"':
+			end := strings.IndexByte(s[i+1:], '"')
+			if end < 0 {
+				return -1
+			}
+			i += end + 1
 		case '(':
 			depth++
 		case ')':

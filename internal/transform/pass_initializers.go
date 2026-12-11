@@ -79,7 +79,7 @@ func callees(fn *ir.Function) []string {
 	seen := make(map[string]bool)
 	for _, block := range fn.Blocks {
 		for _, inst := range block.Instructions {
-			if name := unquotedCallee(inst); name != "" && !seen[name] {
+			if name := inst.CalleeName(); name != "" && !seen[name] {
 				seen[name] = true
 				names = append(names, name)
 			}

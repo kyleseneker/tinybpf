@@ -19,7 +19,7 @@ func parseInstruction(line, trimmed string) *Instruction {
 	}
 
 	switch {
-	case containsCallKeyword(work):
+	case strings.Contains(work, "call "):
 		if ci := tryParseCall(work); ci != nil {
 			inst.Kind = InstCall
 			inst.Call = ci
@@ -72,60 +72,83 @@ func isValidSSAName(name string) bool {
 	return true
 }
 
-// containsCallKeyword reports whether s contains a "call " keyword.
-func containsCallKeyword(s string) bool {
-	return strings.Contains(s, "call ")
+// tryParseCall parses work, an instruction after its result's name, as a call, as LLVM's grammar has one:
+// [tail | musttail | notail] call [flags] [cconv] [return attributes] <type> <callee>(<args>) [function attributes],
+// in which the callee is a function, such as @main.f, or a value, such as %fp or inttoptr (i64 35 to ptr). It returns
+// nil if work is not such a call.
+func tryParseCall(work string) *CallInst {
+	tail, afterCall, ok := strings.Cut(work, "call ")
+	if !ok || tail != "" && tail != "tail " && tail != "musttail " && tail != "notail " {
+		return nil
+	}
+	ci := &CallInst{Tail: strings.TrimSpace(tail)}
+	calleeStart, argsStart := callOperands(afterCall)
+	if argsStart < 0 {
+		return nil
+	}
+	ci.RetType = strings.TrimSpace(afterCall[:calleeStart])
+	callee := strings.TrimSpace(afterCall[calleeStart:argsStart])
+	if callee[0] == '@' {
+		ci.Callee = unquoteIdent(callee[1:])
+	} else {
+		ci.Callee, ci.Indirect = callee, true
+	}
+	argsEnd := findCloseParen(afterCall, argsStart)
+	if argsEnd < 0 {
+		return nil
+	}
+	ci.Args = afterCall[argsStart+1 : argsEnd]
+	return ci
 }
 
-// tryParseCall attempts to parse a call instruction, returning nil on failure.
-func tryParseCall(work string) *CallInst {
-	callIdx := strings.Index(work, "call ")
-	if callIdx < 0 {
-		return nil
-	}
-
-	ci := &CallInst{}
-	ci.Tail = strings.TrimSpace(work[:callIdx])
-
-	afterCall := work[callIdx+5:]
-
-	atIdx := strings.IndexByte(afterCall, '@')
-	intIdx := strings.Index(afterCall, "inttoptr")
-	if atIdx < 0 && intIdx < 0 {
-		return nil
-	}
-
-	var calleeStart int
-	switch {
-	case intIdx >= 0 && (atIdx < 0 || intIdx < atIdx):
-		ci.RetType = strings.TrimSpace(afterCall[:intIdx])
-		parenEnd := findCloseParen(afterCall, intIdx)
-		if parenEnd < 0 {
-			return nil
+// callOperands returns where the callee and the parenthesis of the arguments start in s, a call after its call
+// keyword, or -1, -1 if s has no callee. The arguments' parenthesis is the first, outside others, that follows the
+// callee: a function or local name, or the parenthesis of a constant expression, such as inttoptr (i64 35 to ptr). A
+// parenthesis that follows anything else belongs to an attribute, such as dereferenceable(8), or a function type.
+func callOperands(s string) (int, int) {
+	for i := 0; i < len(s); i++ {
+		switch s[i] {
+		case '"':
+			if end := strings.IndexByte(s[i+1:], '"'); end >= 0 {
+				i += end + 1
+			}
+		case '(':
+			if start := nameBefore(s, i); start >= 0 {
+				return start, i
+			}
+			end := findCloseParen(s, i)
+			if end < 0 {
+				return -1, -1
+			}
+			if end+1 < len(s) && s[end+1] == '(' {
+				word := strings.TrimRight(s[:i], " ")
+				start := len(word)
+				for start > 0 && IsIdentChar(word[start-1]) {
+					start--
+				}
+				return start, end + 1
+			}
+			i = end
 		}
-		ci.Callee = strings.TrimSpace(afterCall[intIdx : parenEnd+1])
-		calleeStart = parenEnd + 1
-	case atIdx >= 0:
-		ci.RetType = strings.TrimSpace(afterCall[:atIdx])
-		nameEnd := identEnd(afterCall, atIdx+1)
-		ci.Callee = afterCall[atIdx:nameEnd]
-		calleeStart = nameEnd
-	default:
-		return nil
 	}
+	return -1, -1
+}
 
-	rest := afterCall[calleeStart:]
-	openParen := strings.IndexByte(rest, '(')
-	if openParen < 0 {
-		return ci
+// nameBefore returns the start of the function or local name, such as @main.f, @"main$1", or %fp, that ends just
+// before s[end], or -1 if none does.
+func nameBefore(s string, end int) int {
+	start := end
+	if start > 0 && s[start-1] == '"' {
+		start = strings.LastIndexByte(s[:start-1], '"')
+	} else {
+		for start > 0 && IsIdentChar(s[start-1]) {
+			start--
+		}
 	}
-	closeParen := findCloseParen(rest, openParen)
-	if closeParen < 0 {
-		ci.Args = rest[openParen+1:]
-		return ci
+	if start > 0 && start < end && (s[start-1] == '@' || s[start-1] == '%') {
+		return start - 1
 	}
-	ci.Args = rest[openParen+1 : closeParen]
-	return ci
+	return -1
 }
 
 // tryParseGEP attempts to parse a getelementptr instruction, returning nil on failure.

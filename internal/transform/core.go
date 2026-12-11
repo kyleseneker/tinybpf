@@ -9,7 +9,7 @@ import (
 
 const (
 	coreIntrinsicDecl      = "declare ptr @llvm.preserve.struct.access.index.p0.p0(ptr, i32 immarg, i32 immarg)"
-	coreIntrinsicName      = "@llvm.preserve.struct.access.index.p0.p0"
+	coreIntrinsicName      = "llvm.preserve.struct.access.index.p0.p0"
 	fieldInfoIntrinsicDecl = "declare i32 @llvm.bpf.preserve.field.info.p0(ptr, i64 immarg)"
 	typeInfoIntrinsicDecl  = "declare i32 @llvm.bpf.preserve.type.info(i32, i64 immarg)"
 	bpfFieldExists         = 2

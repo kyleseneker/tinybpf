@@ -54,14 +54,14 @@ func rewriteUnreachableInFunction(fn *ir.Function) (int, int, string) {
 	for _, block := range fn.Blocks {
 		kept := block.Instructions[:0]
 		for _, inst := range block.Instructions {
-			if unquotedCallee(inst) == panicCallee {
+			if inst.CalleeName() == panicCallee {
 				if panics == 0 {
 					first = inst.Raw
 				}
 				panics++
 				continue
 			}
-			if unquotedCallee(inst) == "llvm.trap" {
+			if inst.CalleeName() == "llvm.trap" {
 				count++
 				continue
 			}

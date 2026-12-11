@@ -43,8 +43,7 @@ func rewriteHelpersModule(m *ir.Module) error {
 // without a body named bpfXxx in package main, other than a CO-RE intrinsic or kfunc, or an exported one in the bpf
 // package. The bpf package's unexported functions without a body, such as coreTypeInfo, are markers other passes
 // replace.
-func helperName(callee string, defined map[string]bool) (string, bool) {
-	name := ir.RefName(callee)
+func helperName(name string, defined map[string]bool) (string, bool) {
 	if defined[name] {
 		return "", false
 	}
@@ -64,7 +63,7 @@ func helperName(callee string, defined map[string]bool) (string, bool) {
 // rewriteHelperInst rewrites a call of a BPF helper declaration into an inttoptr-based kernel helper call, and returns
 // the helper's ID, or 0 when inst does not call a helper.
 func rewriteHelperInst(inst *ir.Instruction, fn *ir.Function, defined map[string]bool) (int64, error) {
-	funcName, ok := helperName(inst.Call.Callee, defined)
+	funcName, ok := helperName(inst.CalleeName(), defined)
 	if !ok {
 		return 0, nil
 	}
@@ -73,7 +72,7 @@ func rewriteHelperInst(inst *ir.Instruction, fn *ir.Function, defined map[string
 		return 0, unknownHelperErr(funcName)
 	}
 	args := stripTrailingUndef(inst.Call.Args)
-	inst.Call.Callee = fmt.Sprintf("inttoptr (i64 %d to ptr)", helperID)
+	inst.Call.Callee, inst.Call.Indirect = fmt.Sprintf("inttoptr (i64 %d to ptr)", helperID), true
 	inst.Call.Args = args
 	inst.Modified = true
 	fn.Modified = true

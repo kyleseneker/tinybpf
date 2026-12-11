@@ -13,7 +13,7 @@ import (
 const coreTypeInfoName = bpfPackage + ".coreTypeInfo"
 
 // typeInfoIntrinsic is the LLVM intrinsic llc turns into a CO-RE type relocation.
-const typeInfoIntrinsic = "@llvm.bpf.preserve.type.info"
+const typeInfoIntrinsic = "llvm.bpf.preserve.type.info"
 
 // rewriteCoreTypeInfoModule replaces each call to bpf.coreTypeInfo, which an instance of a generic bpf package
 // function such as CoreTypeExists[T] makes, with llvm.bpf.preserve.type.info for T's debug type, as clang does for
@@ -26,7 +26,7 @@ func rewriteCoreTypeInfoModule(m *ir.Module) error {
 	for _, fn := range m.Functions {
 		for _, block := range fn.Blocks {
 			for _, inst := range block.Instructions {
-				if inst.Kind != ir.InstCall || inst.Call == nil || unquotedCallee(inst) != coreTypeInfoName {
+				if inst.Kind != ir.InstCall || inst.Call == nil || inst.CalleeName() != coreTypeInfoName {
 					continue
 				}
 				comp, err := coreTypeInfoTarget(fn, typeMeta, byID)
@@ -43,7 +43,7 @@ func rewriteCoreTypeInfoModule(m *ir.Module) error {
 		}
 	}
 	if seq > 0 {
-		addIntrinsicDeclToModule(m, "llvm.bpf.preserve.type.info", typeInfoIntrinsicDecl)
+		addIntrinsicDeclToModule(m, typeInfoIntrinsic, typeInfoIntrinsicDecl)
 	}
 	return diag.WrapErrors(diag.StageTransform, "core-type-info", errs,
 		"pass a bpfCore struct type, such as bpf.CoreTypeExists[bpfCoreTaskStruct]()")

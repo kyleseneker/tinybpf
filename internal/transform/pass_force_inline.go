@@ -47,7 +47,7 @@ func mustInline(fn *ir.Function, metaByID map[int]*ir.MetadataNode) string {
 	}
 	for _, block := range fn.Blocks {
 		for _, inst := range block.Instructions {
-			if unquotedCallee(inst) == panicCallee {
+			if inst.CalleeName() == panicCallee {
 				return "can panic" + atSource(metaByID, inst.Raw)
 			}
 		}

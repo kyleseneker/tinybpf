@@ -49,7 +49,7 @@ func unclaimedCalls(m *ir.Module) []error {
 	for _, fn := range m.Functions {
 		for _, block := range fn.Blocks {
 			for _, inst := range block.Instructions {
-				name := unquotedCallee(inst)
+				name := inst.CalleeName()
 				if name == "" || defined[name] || reported[name] || isClaimedDeclaration(name) {
 					continue
 				}

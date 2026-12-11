@@ -629,7 +629,7 @@ func TestSerializeFunctionModified(t *testing.T) {
 						{
 							Kind:     InstCall,
 							Modified: true,
-							Call:     &CallInst{RetType: "void", Callee: "@foo", Args: ""},
+							Call:     &CallInst{RetType: "void", Callee: "foo", Args: ""},
 						},
 						{Raw: "  ret void"},
 					},
@@ -682,7 +682,7 @@ func TestSerializeInstruction(t *testing.T) {
 			inst: &Instruction{
 				Kind:     InstCall,
 				Modified: true,
-				Call:     &CallInst{RetType: "void", Callee: "@nop", Args: ""},
+				Call:     &CallInst{RetType: "void", Callee: "nop", Args: ""},
 			},
 			wantLine: "  call void @nop()",
 		},
@@ -733,7 +733,7 @@ func TestSerializeCallInst(t *testing.T) {
 			inst: &Instruction{
 				Kind:     InstCall,
 				Modified: true,
-				Call:     &CallInst{RetType: "void", Callee: "@foo", Args: ""},
+				Call:     &CallInst{RetType: "void", Callee: "foo", Args: ""},
 			},
 			wantLine: "  call void @foo()",
 		},
@@ -743,7 +743,7 @@ func TestSerializeCallInst(t *testing.T) {
 				Kind:     InstCall,
 				Modified: true,
 				SSAName:  "%0",
-				Call:     &CallInst{RetType: "i32", Callee: "@bar", Args: "i32 1"},
+				Call:     &CallInst{RetType: "i32", Callee: "bar", Args: "i32 1"},
 			},
 			wantLine: "  %0 = call i32 @bar(i32 1)",
 		},
@@ -752,7 +752,7 @@ func TestSerializeCallInst(t *testing.T) {
 			inst: &Instruction{
 				Kind:     InstCall,
 				Modified: true,
-				Call:     &CallInst{RetType: "void", Callee: "@baz", Args: "", Tail: "tail"},
+				Call:     &CallInst{RetType: "void", Callee: "baz", Args: "", Tail: "tail"},
 			},
 			wantLine: "  tail call void @baz()",
 		},
@@ -762,7 +762,7 @@ func TestSerializeCallInst(t *testing.T) {
 				Kind:     InstCall,
 				Modified: true,
 				SSAName:  "%1",
-				Call:     &CallInst{RetType: "i64", Callee: "@qux", Args: "ptr %p", Tail: "musttail"},
+				Call:     &CallInst{RetType: "i64", Callee: "qux", Args: "ptr %p", Tail: "musttail"},
 			},
 			wantLine: "  %1 = musttail call i64 @qux(ptr %p)",
 		},
@@ -771,10 +771,28 @@ func TestSerializeCallInst(t *testing.T) {
 			inst: &Instruction{
 				Kind:     InstCall,
 				Modified: true,
-				Call:     &CallInst{RetType: "void", Callee: "@foo", Args: ""},
+				Call:     &CallInst{RetType: "void", Callee: "foo", Args: ""},
 				Metadata: []MetaAttach{{Key: "dbg", Value: "!3"}},
 			},
 			wantLine: "  call void @foo(), !dbg !3",
+		},
+		{
+			name: "quoted name",
+			inst: &Instruction{
+				Kind:     InstCall,
+				Modified: true,
+				Call:     &CallInst{RetType: "void", Callee: "main$1"},
+			},
+			wantLine: `  call void @"main$1"()`,
+		},
+		{
+			name: "indirect",
+			inst: &Instruction{
+				Kind:     InstCall,
+				Modified: true,
+				Call:     &CallInst{RetType: "i64", Callee: "inttoptr (i64 1 to ptr)", Indirect: true, Args: "ptr %p"},
+			},
+			wantLine: "  call i64 inttoptr (i64 1 to ptr)(ptr %p)",
 		},
 	}
 	for _, tt := range tests {
@@ -1168,7 +1186,7 @@ func TestSerializeMetaAttachments(t *testing.T) {
 			inst := &Instruction{
 				Kind:     InstCall,
 				Modified: true,
-				Call:     &CallInst{RetType: "void", Callee: "@target", Args: ""},
+				Call:     &CallInst{RetType: "void", Callee: "target", Args: ""},
 				Metadata: tt.meta,
 			}
 			got := Serialize(makeInstModule(inst))

@@ -44,14 +44,14 @@ func rewritePanicPaths(fn *ir.Function) int {
 		kept := block.Instructions[:0]
 		for i, inst := range block.Instructions {
 			switch {
-			case isRuntimePanicCall(block.Instructions, i) && unquotedCallee(inst) == nilPanicCallee:
+			case isRuntimePanicCall(block.Instructions, i) && inst.CalleeName() == nilPanicCallee:
 				modified = true
 				continue
-			case unquotedCallee(inst) == "abort" || isRuntimePanicCall(block.Instructions, i):
+			case inst.CalleeName() == "abort" || isRuntimePanicCall(block.Instructions, i):
 				count++
 				call := &ir.Instruction{
 					Kind:     ir.InstCall,
-					Call:     &ir.CallInst{RetType: "void", Callee: ir.Ref(panicCallee)},
+					Call:     &ir.CallInst{RetType: "void", Callee: panicCallee},
 					Modified: true,
 				}
 				for _, ma := range inst.Metadata {
@@ -98,7 +98,7 @@ func isRuntimePanicCall(insts []*ir.Instruction, i int) bool {
 	if inst.Kind != ir.InstCall || inst.Call == nil {
 		return false
 	}
-	if !strings.HasPrefix(unquotedCallee(inst), "runtime.") {
+	if !strings.HasPrefix(inst.CalleeName(), "runtime.") {
 		return false
 	}
 	for _, next := range insts[i+1:] {
