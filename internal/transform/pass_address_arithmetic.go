@@ -17,7 +17,6 @@ import (
 // pointer can read only from comparing that pointer plus a constant to the packet's end, then rejects the load.
 func addressArithmeticModule(m *ir.Module) error {
 	for _, fn := range m.Functions {
-		ir.EnsureBlocks(fn)
 		insts := addrInsts(fn)
 		addrs := addressValues(insts)
 		if len(addrs) == 0 {

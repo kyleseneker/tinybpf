@@ -27,7 +27,7 @@ func assignDataSectionsModule(m *ir.Module) error {
 				errs = append(errs, fmt.Errorf("variable %s is extern (//go:extern), which is not supported", g.Name))
 			}
 		case g.Section == "":
-			if section := classifyGlobalSectionFromAST(g); section != "" {
+			if section := dataSection(g); section != "" {
 				g.Section = section
 				g.Modified = true
 			}
@@ -68,10 +68,10 @@ func checkVariableSection(g *ir.Global) error {
 	}
 }
 
-// classifyGlobalSectionFromAST returns the ELF section name for a global based on its linkage and initializer, as
+// dataSection returns the ELF section name for a global based on its linkage and initializer, as
 // llc places globals without a section: constants in .rodata, then zero-initialized globals, such as TinyGo's
 // `global i32 0` for a Go variable without a value, in .bss, and the rest in .data.
-func classifyGlobalSectionFromAST(g *ir.Global) string {
+func dataSection(g *ir.Global) string {
 	if strings.Contains(g.Linkage, "constant") {
 		return ".rodata"
 	}

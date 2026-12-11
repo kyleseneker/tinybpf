@@ -25,7 +25,6 @@ func atomicsModule(m *ir.Module) {
 // atomics must order accesses across CPUs.
 func systemScopeAtomicsModule(m *ir.Module) {
 	for _, fn := range m.Functions {
-		ir.EnsureBlocks(fn)
 		for _, block := range fn.Blocks {
 			for _, inst := range block.Instructions {
 				if strings.Contains(inst.Raw, singleThreadScope) {
@@ -51,7 +50,6 @@ var reAtomicLoadStore = regexp.MustCompile(
 // single load or store instruction, which no other CPU sees half done.
 func lowerAtomicLoadsStoresModule(m *ir.Module) {
 	for _, fn := range m.Functions {
-		ir.EnsureBlocks(fn)
 		for _, block := range fn.Blocks {
 			for _, inst := range block.Instructions {
 				if lowered := reAtomicLoadStore.ReplaceAllString(inst.Raw, "${1}volatile ${2}${3}"); lowered != inst.Raw {

@@ -30,7 +30,6 @@ func structOpsModule(m *ir.Module) error {
 	var errs []error
 	var opsVars []*ir.Global
 	for _, fn := range m.Functions {
-		ir.EnsureBlocks(fn)
 		for _, block := range fn.Blocks {
 			kept := block.Instructions[:0]
 			for _, inst := range block.Instructions {
@@ -104,7 +103,7 @@ func lowerStructOpsFuncs(m *ir.Module, g *ir.Global, metaByID map[int]*ir.Metada
 	for _, fn := range m.Functions {
 		funcs["@"+ir.QuoteIdent(fn.Name)] = fn
 	}
-	next := findMaxMetaIDFromModule(m) + 1
+	next := maxMetaID(m) + 1
 	types := make([]string, len(elems))
 	var renames []symbolRename
 	for i, elem := range elems {
@@ -132,7 +131,7 @@ func lowerStructOpsFuncs(m *ir.Module, g *ir.Global, metaByID map[int]*ir.Metada
 // structMembers returns the members of struct type comp, in order.
 func structMembers(comp *ir.MetadataNode, metaByID map[int]*ir.MetadataNode) []*ir.MetadataNode {
 	var members []*ir.MetadataNode
-	for _, id := range resolveMetaRefsFromAST(comp.Fields["elements"], metaByID) {
+	for _, id := range resolveMetaRefs(comp.Fields["elements"], metaByID) {
 		if mn := metaByID[id]; mn != nil && mn.Fields["tag"] == "DW_TAG_member" {
 			members = append(members, mn)
 		}
@@ -165,11 +164,11 @@ func lowerFuncMember(
 		return "", nil, fmt.Errorf("member %s: %q is not a package-level function", member.Fields["name"], val)
 	}
 	if subroutine == "" {
-		appendMetaEntryToModule(m, fmt.Sprintf("!%d = !DISubroutineType(types: !{null})", *next))
+		appendMetaEntry(m, fmt.Sprintf("!%d = !DISubroutineType(types: !{null})", *next))
 		subroutine = fmt.Sprintf("!%d", *next)
 		*next++
 	}
-	appendMetaEntryToModule(m, fmt.Sprintf("!%d = !DIDerivedType(tag: DW_TAG_pointer_type, baseType: %s, size: 64, align: 64)",
+	appendMetaEntry(m, fmt.Sprintf("!%d = !DIDerivedType(tag: DW_TAG_pointer_type, baseType: %s, size: 64, align: 64)",
 		*next, subroutine))
 	member.SetValue("baseType", fmt.Sprintf("!%d", *next))
 	member.SetValue("size", "64")
@@ -186,7 +185,7 @@ func isFuncMember(member *ir.MetadataNode, metaByID map[int]*ir.MetadataNode) bo
 		return false
 	}
 	var names []string
-	for _, id := range resolveMetaRefsFromAST(typ.Fields["elements"], metaByID) {
+	for _, id := range resolveMetaRefs(typ.Fields["elements"], metaByID) {
 		if mn := metaByID[id]; mn != nil {
 			names = append(names, mn.Fields["name"])
 		}
@@ -222,7 +221,6 @@ func makeProgram(fn *ir.Function) (string, error) {
 	if !reIdentifier.MatchString(name) {
 		return "", fmt.Errorf("%s is not a package-level function of package main", fn.Name)
 	}
-	ir.EnsureBlocks(fn)
 	fn.SetLinkage("")
 	if params := fn.ParamList(); len(params) > 0 && isContextParam(params[len(params)-1]) {
 		kept := strings.Join(params[:len(params)-1], ", ")

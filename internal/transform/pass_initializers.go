@@ -76,7 +76,6 @@ func reachableFunctions(root *ir.Function, byName map[string]*ir.Function) []*ir
 
 // callees returns the names of the functions fn calls directly, in order, without repeats.
 func callees(fn *ir.Function) []string {
-	ir.EnsureBlocks(fn)
 	var names []string
 	seen := make(map[string]bool)
 	for _, block := range fn.Blocks {

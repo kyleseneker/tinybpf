@@ -215,24 +215,3 @@ func TestIsBPFPackageFunc(t *testing.T) {
 		})
 	}
 }
-
-func TestIsAbortCallLine(t *testing.T) {
-	tests := []struct {
-		line string
-		want bool
-	}{
-		{"  call void @abort()", true},
-		{"  tail call void @abort() #3", true},
-		{"  call void @abort(), !dbg !4", true},
-		{"  call void @abortion()", false},
-		{"  call i32 @abort()", false},
-		{"  %x = load i32, ptr @abort", false},
-	}
-	for _, tt := range tests {
-		t.Run(tt.line, func(t *testing.T) {
-			if got := isAbortCallLine(tt.line); got != tt.want {
-				t.Errorf("isAbortCallLine(%q) = %v, want %v", tt.line, got, tt.want)
-			}
-		})
-	}
-}

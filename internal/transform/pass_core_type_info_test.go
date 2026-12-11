@@ -103,7 +103,7 @@ func TestCoreTypeInfoTarget(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	typeMeta, byID := findCoreTypeMetaFromAST(m), metadataByID(m)
+	typeMeta, byID := coreTypeMeta(m), metadataByID(m)
 	tests := []struct {
 		name, fn, wantErr string
 		wantID            int

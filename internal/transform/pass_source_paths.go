@@ -79,7 +79,6 @@ func lineInfoFiles(m *ir.Module, metaByID map[int]*ir.MetadataNode) map[int]bool
 				visit(parseMetaID(a.Value))
 			}
 		}
-		ir.EnsureBlocks(fn)
 		for _, block := range fn.Blocks {
 			for _, inst := range block.Instructions {
 				for _, a := range inst.Metadata {

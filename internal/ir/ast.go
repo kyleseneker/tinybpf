@@ -58,7 +58,6 @@ type TopLevelEntry struct {
 type TypeDef struct {
 	Name     string   // e.g. "%main.event"
 	Fields   []string // raw field types: ["i32", "i32", "ptr"]
-	Raw      string
 	Modified bool
 }
 
@@ -71,7 +70,6 @@ type Global struct {
 	Section     string       // ".maps", "license", ".data", etc. (empty if none)
 	Align       int          // 0 if unspecified
 	Metadata    []MetaAttach // !dbg !N, etc.
-	Raw         string
 	Modified    bool
 }
 
@@ -80,7 +78,6 @@ type Declare struct {
 	Name     string
 	RetType  string
 	Params   string // raw parameter list text
-	Raw      string
 	Modified bool
 }
 
@@ -162,7 +159,6 @@ type MetaAttach struct {
 type AttrGroup struct {
 	ID       string // "0", "4", etc. (the number after #)
 	Body     string // everything inside the braces
-	Raw      string
 	Modified bool
 }
 
@@ -226,7 +222,6 @@ func (mn *MetadataNode) setField(key, value string, quoted bool) {
 type NamedMetadata struct {
 	Name string // e.g. "llvm.dbg.cu"
 	Refs []string
-	Raw  string
 }
 
 // ParamList returns fn's parameters, each its type, attributes, and name.
@@ -265,46 +260,4 @@ func (fn *Function) SetLinkage(linkage string) {
 		rest = linkage + " " + rest
 	}
 	fn.Raw = "define " + rest
-}
-
-// EnsureBlocks populates fn.Blocks from fn.BodyRaw when Blocks is empty.
-// This allows code that constructs a Function with only BodyRaw (e.g. tests)
-// to work with block-based transforms.
-func EnsureBlocks(fn *Function) {
-	if len(fn.Blocks) > 0 || len(fn.BodyRaw) == 0 {
-		return
-	}
-	var curBlock *BasicBlock
-	for _, bline := range fn.BodyRaw {
-		trimmed := strings.TrimSpace(bline)
-
-		depth := strings.Count(trimmed, "{") - strings.Count(trimmed, "}")
-		if depth < 0 && trimmed == "}" {
-			break
-		}
-
-		if trimmed == "" || strings.HasPrefix(trimmed, ";") || strings.HasPrefix(trimmed, "#dbg_") {
-			if curBlock != nil {
-				curBlock.Instructions = append(curBlock.Instructions, &Instruction{
-					Kind: InstOther,
-					Raw:  bline,
-				})
-			}
-			continue
-		}
-
-		if isLabel(trimmed) {
-			label := trimmed[:len(trimmed)-1]
-			curBlock = &BasicBlock{Label: label}
-			fn.Blocks = append(fn.Blocks, curBlock)
-			continue
-		}
-
-		inst := parseInstruction(bline, trimmed)
-		if curBlock == nil {
-			curBlock = &BasicBlock{Label: ""}
-			fn.Blocks = append(fn.Blocks, curBlock)
-		}
-		curBlock.Instructions = append(curBlock.Instructions, inst)
-	}
 }

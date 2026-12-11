@@ -170,7 +170,6 @@ func TestCalleeName(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			ir.EnsureBlocks(m.Functions[0])
 			got, ok := calleeName(m.Functions[0].Blocks[0].Instructions[0])
 			if got != tt.want || ok != tt.wantOK {
 				t.Errorf("calleeName() = %q, %v, want %q, %v", got, ok, tt.want, tt.wantOK)

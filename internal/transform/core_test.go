@@ -63,12 +63,12 @@ func TestAddIntrinsicDeclToModule(t *testing.T) {
 	}
 }
 
-func TestFindCoreTypeMetaFromAST(t *testing.T) {
+func TestCoreTypeMeta(t *testing.T) {
 	m, err := ir.Parse(coreTypedefIR)
 	if err != nil {
 		t.Fatal(err)
 	}
-	meta := findCoreTypeMetaFromAST(m)
+	meta := coreTypeMeta(m)
 	if got := meta["%main.bpfCoreTaskStruct"]; got != 2 {
 		t.Fatalf("struct DI for bpfCoreTaskStruct = !%d, want !2 (the typedef's base)", got)
 	}

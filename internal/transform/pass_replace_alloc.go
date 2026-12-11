@@ -37,7 +37,6 @@ func replaceAllocModule(m *ir.Module) error {
 	var errs []error
 
 	for _, fn := range m.Functions {
-		ir.EnsureBlocks(fn)
 
 		sites := collectAllocSites(fn, &errs)
 		if len(sites) == 0 {
@@ -80,9 +79,6 @@ func tryParseAllocSite(inst *ir.Instruction, bi, ii int) (*allocSite, error) {
 	allocErr := func() error {
 		return fmt.Errorf("line references @runtime.alloc but does not match expected call pattern: %s",
 			strings.TrimSpace(inst.Raw))
-	}
-	if inst.Kind == ir.InstOther && strings.Contains(inst.Raw, "@runtime.alloc") {
-		return nil, allocErr()
 	}
 	if inst.Kind != ir.InstCall || inst.Call == nil || inst.Call.Callee != "@runtime.alloc" {
 		return nil, nil
@@ -165,7 +161,6 @@ func insertMemsetDeclInModule(m *ir.Module) {
 		Name:    memsetIntrinsicName,
 		RetType: "void",
 		Params:  "ptr, i8, i64, i1",
-		Raw:     memsetDecl,
 	}
 
 	insertIdx := findFirstFuncEntry(m)

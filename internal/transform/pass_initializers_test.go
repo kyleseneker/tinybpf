@@ -248,7 +248,6 @@ func TestStoredGlobal(t *testing.T) {
 				t.Fatal(err)
 			}
 			fn := m.Functions[0]
-			ir.EnsureBlocks(fn)
 			insts := fn.Blocks[0].Instructions
 			if got := storedGlobal(fn, insts[len(insts)-2]); got != tt.want {
 				t.Errorf("storedGlobal() = %q, want %q", got, tt.want)

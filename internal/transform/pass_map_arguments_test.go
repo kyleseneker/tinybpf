@@ -109,7 +109,6 @@ func TestMapArgument(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			ir.EnsureBlocks(m.Functions[0])
 			id, arg, ok := mapArgument(m.Functions[0].Blocks[0].Instructions[0])
 			if id != tt.wantID || arg != tt.wantArg || ok != tt.wantOK {
 				t.Errorf("mapArgument() = %d, %q, %v, want %d, %q, %v", id, arg, ok, tt.wantID, tt.wantArg, tt.wantOK)
@@ -173,7 +172,6 @@ func TestNotMap(t *testing.T) {
 				globals[g.Name] = g
 			}
 			defs := make(map[string]*ir.Instruction)
-			ir.EnsureBlocks(m.Functions[0])
 			for _, block := range m.Functions[0].Blocks {
 				for _, inst := range block.Instructions {
 					defs[inst.SSAName] = inst

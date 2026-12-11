@@ -23,14 +23,6 @@ func TestRewriteCoreGEPInst(t *testing.T) {
 		wantOk   bool
 		wantErr  string
 	}{
-		{
-			name: "unparsed GEP on bpfCore type returns error",
-			inst: &ir.Instruction{
-				Kind: ir.InstOther,
-				Raw:  "  %0 = getelementptr %main.bpfCoreTaskStruct, ptr %p, i32 0",
-			},
-			wantErr: "does not match expected GEP pattern",
-		},
 		{name: "CO-RE access is rewritten", inst: gep(), accesses: map[string]int{"%0": 7}, wantOk: true},
 		{name: "access that failed is skipped", inst: gep(), accesses: map[string]int{"%0": -1}},
 		{name: "other GEP is skipped", inst: gep()},

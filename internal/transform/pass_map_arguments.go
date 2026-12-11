@@ -27,7 +27,6 @@ func mapArgumentsModule(m *ir.Module) error {
 	metaByID := metadataByID(m)
 	var errs []error
 	for _, fn := range m.Functions {
-		ir.EnsureBlocks(fn)
 		defs := make(map[string]*ir.Instruction)
 		for _, block := range fn.Blocks {
 			for _, inst := range block.Instructions {

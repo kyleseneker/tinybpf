@@ -45,7 +45,6 @@ func mustInline(fn *ir.Function, metaByID map[int]*ir.MetadataNode) string {
 	if fn.Section != ".text" {
 		return "" // a program, where a panic returns
 	}
-	ir.EnsureBlocks(fn)
 	for _, block := range fn.Blocks {
 		for _, inst := range block.Instructions {
 			if unquotedCallee(inst) == panicCallee {

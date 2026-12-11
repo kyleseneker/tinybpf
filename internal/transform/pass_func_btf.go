@@ -75,7 +75,7 @@ type diBuilder struct {
 
 // newDIBuilder returns a diBuilder for m.
 func newDIBuilder(m *ir.Module) *diBuilder {
-	return &diBuilder{m: m, byID: metadataByID(m), next: findMaxMetaIDFromModule(m) + 1, added: map[string]string{}}
+	return &diBuilder{m: m, byID: metadataByID(m), next: maxMetaID(m) + 1, added: map[string]string{}}
 }
 
 // add appends a metadata node with text node, or returns the reference to the one it already added.
@@ -84,7 +84,7 @@ func (b *diBuilder) add(node string) string {
 		return ref
 	}
 	ref := fmt.Sprintf("!%d", b.next)
-	appendMetaEntryToModule(b.m, ref+" = "+node)
+	appendMetaEntry(b.m, ref+" = "+node)
 	b.added[node] = ref
 	b.next++
 	return ref

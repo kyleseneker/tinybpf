@@ -259,8 +259,8 @@ func emitValuesMap(m *ir.Module, next, intTypeID int, vm valuesMap, defs map[str
 	var target string
 	if vm.programs {
 		// int (void *), as C's __array(values, int(void *)) declares.
-		appendMetaEntryToModule(m, fmt.Sprintf("!%d = !DIDerivedType(tag: DW_TAG_pointer_type, baseType: null, size: 64)", next))
-		appendMetaEntryToModule(m, fmt.Sprintf("!%d = !DISubroutineType(types: !{!%d, !%d})", next+1, intTypeID, next))
+		appendMetaEntry(m, fmt.Sprintf("!%d = !DIDerivedType(tag: DW_TAG_pointer_type, baseType: null, size: 64)", next))
+		appendMetaEntry(m, fmt.Sprintf("!%d = !DISubroutineType(types: !{!%d, !%d})", next+1, intTypeID, next))
 		target = fmt.Sprintf("!%d", next+1)
 		next += 2
 	} else {
@@ -274,9 +274,9 @@ func emitValuesMap(m *ir.Module, next, intTypeID int, vm valuesMap, defs map[str
 	}
 	ptrID, rangeID, arrayID := next, next+1, next+2
 	next += 3
-	appendMetaEntryToModule(m, fmt.Sprintf("!%d = !DIDerivedType(tag: DW_TAG_pointer_type, baseType: %s, size: 64)", ptrID, target))
-	appendMetaEntryToModule(m, fmt.Sprintf("!%d = !DISubrange(count: -1)", rangeID))
-	appendMetaEntryToModule(m, fmt.Sprintf("!%d = !DICompositeType(tag: DW_TAG_array_type, baseType: !%d, elements: !{!%d})",
+	appendMetaEntry(m, fmt.Sprintf("!%d = !DIDerivedType(tag: DW_TAG_pointer_type, baseType: %s, size: 64)", ptrID, target))
+	appendMetaEntry(m, fmt.Sprintf("!%d = !DISubrange(count: -1)", rangeID))
+	appendMetaEntry(m, fmt.Sprintf("!%d = !DICompositeType(tag: DW_TAG_array_type, baseType: !%d, elements: !{!%d})",
 		arrayID, ptrID, rangeID))
 	var structID int
 	structID, next = emitMapDefStruct(m, next, intTypeID, vm.fields, vm.values, vm.types, fmt.Sprintf("!%d", arrayID))

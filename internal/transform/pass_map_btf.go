@@ -10,7 +10,7 @@ import (
 	"github.com/kyleseneker/tinybpf/internal/ir"
 )
 
-// --- BTF map field metadata (formerly btfmap.go) ---
+// --- BTF map field metadata ---
 
 // mapFieldInfo pairs a libbpf field name with its Go-source name.
 type mapFieldInfo struct {
@@ -92,10 +92,10 @@ func rewriteMapForBTFModule(m *ir.Module) error {
 		return nil
 	}
 
-	nextID := findMaxMetaIDFromModule(m) + 1
+	nextID := maxMetaID(m) + 1
 	intTypeID := nextID
 	nextID++
-	appendMetaEntryToModule(m,
+	appendMetaEntry(m,
 		fmt.Sprintf("!%d = !DIBasicType(name: \"int\", size: 32, encoding: DW_ATE_signed)", intTypeID))
 
 	defs := make(map[string]mapDefinition, len(maps)+len(typed)) // each map's definition, by the map's name
@@ -231,7 +231,7 @@ func readTypedMap(g *ir.Global, init string, metaByID map[int]*ir.MetadataNode) 
 func compositeMembers(ref string, metaByID map[int]*ir.MetadataNode) map[string]string {
 	members := map[string]string{}
 	if comp := resolveTypedefs(metaByID[parseMetaID(ref)], metaByID); comp != nil {
-		for _, id := range resolveMetaRefsFromAST(comp.Fields["elements"], metaByID) {
+		for _, id := range resolveMetaRefs(comp.Fields["elements"], metaByID) {
 			if mn := metaByID[id]; mn != nil {
 				members[mn.Fields["name"]] = mn.Fields["baseType"]
 			}
@@ -268,21 +268,21 @@ func emitMapDefStruct(m *ir.Module, next, intTypeID int, fields []mapFieldInfo, 
 	for fi, f := range fields {
 		subrangeID, arrayID, ptrID, memberID := next, next+1, next+2, next+3
 		next += 4
-		appendMetaEntryToModule(m,
+		appendMetaEntry(m,
 			fmt.Sprintf("!%d = !DISubrange(count: %d)", subrangeID, values[fi]))
-		appendMetaEntryToModule(m,
+		appendMetaEntry(m,
 			fmt.Sprintf("!%d = !DICompositeType(tag: DW_TAG_array_type, baseType: !%d, elements: !{!%d})",
 				arrayID, intTypeID, subrangeID))
-		appendMetaEntryToModule(m,
+		appendMetaEntry(m,
 			fmt.Sprintf("!%d = !DIDerivedType(tag: DW_TAG_pointer_type, baseType: !%d, size: 64)",
 				ptrID, arrayID))
-		appendMetaEntryToModule(m,
+		appendMetaEntry(m,
 			fmt.Sprintf("!%d = !DIDerivedType(tag: DW_TAG_member, name: \"%s\", baseType: !%d, size: 64, offset: %d)",
 				memberID, f.cName, ptrID, fi*64))
 		memberRefs[fi] = fmt.Sprintf("!%d", memberID)
 	}
 	for _, t := range types {
-		appendMetaEntryToModule(m,
+		appendMetaEntry(m,
 			fmt.Sprintf("!%d = !DIDerivedType(tag: DW_TAG_member, name: \"%s\", baseType: %s, size: 64, offset: %d)",
 				next, t.cName, t.ref, len(memberRefs)*64))
 		memberRefs = append(memberRefs, fmt.Sprintf("!%d", next))
@@ -290,7 +290,7 @@ func emitMapDefStruct(m *ir.Module, next, intTypeID int, fields []mapFieldInfo, 
 	}
 	size := len(memberRefs) * 64
 	if valuesType != "" {
-		appendMetaEntryToModule(m,
+		appendMetaEntry(m,
 			fmt.Sprintf("!%d = !DIDerivedType(tag: DW_TAG_member, name: \"values\", baseType: %s, offset: %d)",
 				next, valuesType, size))
 		memberRefs = append(memberRefs, fmt.Sprintf("!%d", next))
@@ -298,8 +298,8 @@ func emitMapDefStruct(m *ir.Module, next, intTypeID int, fields []mapFieldInfo, 
 	}
 	elemsID, structID := next, next+1
 	next += 2
-	appendMetaEntryToModule(m, fmt.Sprintf("!%d = !{%s}", elemsID, strings.Join(memberRefs, ", ")))
-	appendMetaEntryToModule(m,
+	appendMetaEntry(m, fmt.Sprintf("!%d = !{%s}", elemsID, strings.Join(memberRefs, ", ")))
+	appendMetaEntry(m,
 		fmt.Sprintf("!%d = !DICompositeType(tag: DW_TAG_structure_type, size: %d, elements: !%d)",
 			structID, size, elemsID))
 	return structID, next
