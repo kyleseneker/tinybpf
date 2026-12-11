@@ -78,7 +78,7 @@ func mapHolders(m *ir.Module) []error {
 	}
 	var errs []error
 	for _, e := range m.Entries {
-		if e.Removed || e.Kind != ir.TopGlobal || e.Global == nil {
+		if e.Kind != ir.TopGlobal || e.Global == nil {
 			continue
 		}
 		if g := e.Global; g.Section != ".maps" && holdsMap(g.Type, typeDefs, make(map[string]bool)) {

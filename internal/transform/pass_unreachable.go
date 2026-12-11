@@ -28,8 +28,6 @@ func rewriteUnreachableModule(m *ir.Module, w io.Writer) error {
 				"panic could not end the program", fn.Name, atSource(metaByID, first)))
 		}
 	}
-	removeTrapDeclare(m)
-	removePanicDeclare(m)
 	if len(errs) > 0 {
 		return diag.WrapErrors(diag.StageOpt, "unreachable", errs,
 			"a function whose address is taken, such as a callback, is not inlined; check the condition that panics "+
@@ -79,29 +77,6 @@ func rewriteUnreachableInFunction(fn *ir.Function) (int, int, string) {
 		fn.Modified = true
 	}
 	return count, panics, first
-}
-
-// removePanicDeclare marks the declaration of panicCallee as removed.
-func removePanicDeclare(m *ir.Module) {
-	for i := range m.Entries {
-		e := &m.Entries[i]
-		if !e.Removed && e.Kind == ir.TopDeclare && e.Declare != nil && e.Declare.Name == panicCallee {
-			e.Removed = true
-		}
-	}
-}
-
-// removeTrapDeclare marks `declare void @llvm.trap()` as removed.
-func removeTrapDeclare(m *ir.Module) {
-	for i := range m.Entries {
-		e := &m.Entries[i]
-		if e.Removed || e.Kind != ir.TopDeclare || e.Declare == nil {
-			continue
-		}
-		if e.Declare.Name == "llvm.trap" {
-			e.Removed = true
-		}
-	}
 }
 
 // leadingWhitespace returns the leading whitespace characters of line.

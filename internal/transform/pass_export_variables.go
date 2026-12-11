@@ -13,7 +13,7 @@ import (
 func exportUserGlobalsModule(m *ir.Module) error {
 	var vars []*ir.Global
 	for _, e := range m.Entries {
-		if !e.Removed && e.Kind == ir.TopGlobal && e.Global != nil && isUserVariable(e.Global) {
+		if e.Kind == ir.TopGlobal && e.Global != nil && isUserVariable(e.Global) {
 			vars = append(vars, e.Global)
 		}
 	}

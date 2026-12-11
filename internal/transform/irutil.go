@@ -110,7 +110,7 @@ func findSSADef(blocks []*ir.BasicBlock, ssaName string) *ir.Instruction {
 // findFirstFuncEntry returns the index of the first non-removed declare or function entry, or -1.
 func findFirstFuncEntry(m *ir.Module) int {
 	for i, e := range m.Entries {
-		if !e.Removed && (e.Kind == ir.TopDeclare || e.Kind == ir.TopFunction) {
+		if e.Kind == ir.TopDeclare || e.Kind == ir.TopFunction {
 			return i
 		}
 	}
@@ -192,7 +192,7 @@ func maxMetaID(m *ir.Module) int {
 		}
 	}
 	for _, e := range m.Entries {
-		if e.Removed || e.Kind != ir.TopMetadata {
+		if e.Kind != ir.TopMetadata {
 			continue
 		}
 		id := parseMetaID(strings.TrimSpace(e.Raw))
@@ -326,9 +326,6 @@ func isZeroInitializer(init string) bool {
 func buildModuleIdentRefs(m *ir.Module) map[string][]int {
 	refs := make(map[string][]int)
 	for i, e := range m.Entries {
-		if e.Removed {
-			continue
-		}
 		for _, line := range entryTextLines(e) {
 			for _, name := range ir.GlobalRefs(line) {
 				refs[name] = append(refs[name], i)

@@ -181,7 +181,6 @@ func definedSymbols(m *ir.Module) map[string]bool {
 	for i := range m.Entries {
 		e := m.Entries[i]
 		switch {
-		case e.Removed:
 		case e.Kind == ir.TopGlobal && e.Global != nil:
 			defined[e.Global.Name] = true
 		case e.Kind == ir.TopDeclare && e.Declare != nil && !isRuntimeSymbol(e.Declare.Name):

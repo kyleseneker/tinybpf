@@ -13,9 +13,6 @@ func assignProgramSectionsModule(m *ir.Module, sections map[string]string) error
 	var errs []error
 	for i := range m.Entries {
 		e := &m.Entries[i]
-		if e.Removed {
-			continue
-		}
 		if e.Kind == ir.TopFunction && e.Function != nil && e.Function.Section != ".text" {
 			if err := assignProgramSection(e.Function, sections[e.Function.Name]); err != nil {
 				errs = append(errs, err)

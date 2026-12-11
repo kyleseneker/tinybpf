@@ -592,7 +592,6 @@ func TestRewriteMapForBTFModule(t *testing.T) {
 				// What the program's slice held is in the maps.
 				`@"main$alloc.2" = internal global [2 x i64]`,
 			},
-			absent: []string{`@"main$alloc" =`, `@"main$alloc.1" =`},
 		},
 		{
 			name:    "map of maps with neither Inner nor Values",

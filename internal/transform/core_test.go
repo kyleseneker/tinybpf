@@ -30,14 +30,6 @@ func TestAddIntrinsicDeclToModule(t *testing.T) {
 			entries: []ir.TopLevelEntry{{Kind: ir.TopDeclare, Raw: fieldInfoIntrinsicDecl, Declare: &ir.Declare{Name: name}}},
 			want:    []string{"declare " + name},
 		},
-		{
-			name: "declaration that was removed",
-			entries: []ir.TopLevelEntry{
-				{Kind: ir.TopDeclare, Raw: fieldInfoIntrinsicDecl, Declare: &ir.Declare{Name: name}, Removed: true},
-				{Kind: ir.TopFunction},
-			},
-			want: []string{"removed", "declare " + name, "function"},
-		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -45,14 +37,12 @@ func TestAddIntrinsicDeclToModule(t *testing.T) {
 			addIntrinsicDeclToModule(m, name, fieldInfoIntrinsicDecl)
 			var got []string
 			for _, e := range m.Entries {
-				switch {
-				case e.Removed:
-					got = append(got, "removed")
-				case e.Kind == ir.TopDeclare:
+				switch e.Kind {
+				case ir.TopDeclare:
 					got = append(got, "declare "+e.Declare.Name)
-				case e.Kind == ir.TopFunction:
+				case ir.TopFunction:
 					got = append(got, "function")
-				case e.Kind == ir.TopGlobal:
+				case ir.TopGlobal:
 					got = append(got, "global")
 				}
 			}

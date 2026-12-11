@@ -15,7 +15,7 @@ func placeMapsModule(m *ir.Module) error {
 	metaByID := metadataByID(m)
 	var errs []error
 	for _, e := range m.Entries {
-		if e.Removed || e.Kind != ir.TopGlobal || e.Global == nil {
+		if e.Kind != ir.TopGlobal || e.Global == nil {
 			continue
 		}
 		g := e.Global

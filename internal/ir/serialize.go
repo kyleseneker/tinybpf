@@ -12,9 +12,6 @@ func Serialize(m *Module) string {
 	b.Grow(estimateSize(m))
 
 	for i, entry := range m.Entries {
-		if entry.Removed {
-			continue
-		}
 		if i > 0 {
 			b.WriteByte('\n')
 		}

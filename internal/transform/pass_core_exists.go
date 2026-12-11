@@ -24,7 +24,6 @@ func rewriteCoreExistsModule(m *ir.Module) error {
 	}
 
 	addCoreExistsIntrinsics(m, needField)
-	stripCoreExistsDecls(m)
 	return nil
 }
 
@@ -78,17 +77,4 @@ func rewriteFieldExistsInst(fn *ir.Function, inst *ir.Instruction) error {
 	inst.Modified = true
 	fn.Modified = true
 	return nil
-}
-
-// stripCoreExistsDecls removes declarations for the now-rewritten bpfCore*Exists functions.
-func stripCoreExistsDecls(m *ir.Module) {
-	for i := range m.Entries {
-		e := &m.Entries[i]
-		if e.Removed || e.Kind != ir.TopDeclare || e.Declare == nil {
-			continue
-		}
-		if e.Declare.Name == "main.bpfCoreFieldExists" || e.Declare.Name == "main.bpfCoreTypeExists" {
-			e.Removed = true
-		}
-	}
 }

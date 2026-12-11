@@ -51,7 +51,6 @@ type TopLevelEntry struct {
 	AttrGroup     *AttrGroup
 	Metadata      *MetadataNode
 	NamedMetadata *NamedMetadata
-	Removed       bool
 }
 
 // TypeDef represents a named struct type: %name = type { fields... }
