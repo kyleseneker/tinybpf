@@ -12,7 +12,6 @@ import (
 // maps, and returns an error for a map that //go:section put in another section and for a variable in .maps that is
 // not a map, at its Go line. The map passes read only the maps it places there.
 func placeMapsModule(m *ir.Module) error {
-	metaByID := metadataByID(m)
 	var errs []error
 	for _, e := range m.Entries {
 		if e.Kind != ir.TopGlobal || e.Global == nil {
@@ -23,10 +22,10 @@ func placeMapsModule(m *ir.Module) error {
 		switch {
 		case isMap && g.Section != "" && g.Section != ".maps":
 			errs = append(errs, fmt.Errorf("map %s is in section %s, but a map goes in .maps%s", g.Name, g.Section,
-				inParens(globalLoc(g, metaByID))))
+				inParens(globalLoc(m, g))))
 		case !isMap && g.Section == ".maps":
 			errs = append(errs, fmt.Errorf("variable %s is in section .maps, but is not a map%s", g.Name,
-				inParens(globalLoc(g, metaByID))))
+				inParens(globalLoc(m, g))))
 		case isMap:
 			g.Linkage = strings.Replace(g.Linkage, "internal ", "", 1)
 			g.Section = ".maps"

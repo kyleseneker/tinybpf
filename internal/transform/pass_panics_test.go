@@ -1,6 +1,7 @@
 package transform
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -135,7 +136,6 @@ func TestAtSource(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	metaByID := metadataByID(m)
 	tests := []struct {
 		name, inst, want string
 	}{
@@ -151,10 +151,10 @@ func TestAtSource(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := atSource(metaByID, tt.inst); got != tt.want {
+			if got := atSource(m, tt.inst); got != tt.want {
 				t.Errorf("atSource(%q) = %q, want %q", tt.inst, got, tt.want)
 			}
-			if got, want := sourceLoc(metaByID, tt.inst), strings.TrimPrefix(tt.want, " at "); got != want {
+			if got, want := sourceLoc(m, tt.inst), strings.TrimPrefix(tt.want, " at "); got != want {
 				t.Errorf("sourceLoc(%q) = %q, want %q", tt.inst, got, want)
 			}
 		})
@@ -166,7 +166,6 @@ func TestLocSubprogram(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	metaByID := metadataByID(m)
 	tests := []struct {
 		name string
 		loc  int
@@ -179,12 +178,12 @@ func TestLocSubprogram(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			loc := metaByID[tt.loc]
+			loc := m.Meta(fmt.Sprintf("!%d", tt.loc))
 			if loc == nil {
 				loc = &ir.MetadataNode{Kind: "DILocation", Fields: map[string]string{"scope": "!98"}}
 			}
 			gotID := 0
-			if got := locSubprogram(metaByID, loc); got != nil {
+			if got := locSubprogram(m, loc); got != nil {
 				gotID = got.ID
 			}
 			if gotID != tt.want {

@@ -23,7 +23,6 @@ const structOpsCallee = bpfPackage + ".StructOps"
 // is pointed past its typedef to the struct, which libbpf and cilium/ebpf match with the kernel's by name.
 func structOpsModule(m *ir.Module) error {
 	globals := m.GlobalsByName()
-	metaByID := metadataByID(m)
 	var errs []error
 	var opsVars []*ir.Global
 	for _, fn := range m.Functions {
@@ -45,7 +44,7 @@ func structOpsModule(m *ir.Module) error {
 				}
 				g.Section = structOpsSection
 				g.Modified = true
-				if err := pointVarAtStruct(g, metaByID); err != nil {
+				if err := pointVarAtStruct(m, g); err != nil {
 					errs = append(errs, fmt.Errorf("struct_ops variable %s: %w", g.Name, err))
 					continue
 				}
@@ -56,7 +55,7 @@ func structOpsModule(m *ir.Module) error {
 	}
 	var renames []symbolRename
 	for _, g := range opsVars {
-		r, err := lowerStructOpsFuncs(m, g, metaByID)
+		r, err := lowerStructOpsFuncs(m, g)
 		if err != nil {
 			errs = append(errs, fmt.Errorf("struct_ops variable %s: %w", g.Name, err))
 		}
@@ -76,14 +75,14 @@ var reContextRef = regexp.MustCompile(`%context\b`)
 // lowerStructOpsFuncs gives each function member of struct_ops variable g one pointer, to the function, as a C
 // struct_ops variable has, in place of TinyGo's closure context and function, and makes each function a struct_ops
 // program. It returns the renames of the functions' symbols, which drop the main. prefix.
-func lowerStructOpsFuncs(m *ir.Module, g *ir.Global, metaByID map[int]*ir.MetadataNode) ([]symbolRename, error) {
-	gv, err := globalVarDI(g, metaByID)
+func lowerStructOpsFuncs(m *ir.Module, g *ir.Global) ([]symbolRename, error) {
+	gv, err := globalVar(m, g)
 	if err != nil || gv == nil {
 		return nil, err
 	}
-	comp := metaByID[parseMetaID(gv.Fields["type"])]
-	members := structMembers(comp, metaByID)
-	if isFuncFree(members, metaByID) {
+	comp := m.Meta(gv.Fields["type"])
+	members := structMembers(m, comp)
+	if isFuncFree(m, members) {
 		return nil, nil
 	}
 	init := strings.TrimSpace(g.Initializer)
@@ -96,17 +95,16 @@ func lowerStructOpsFuncs(m *ir.Module, g *ir.Global, metaByID map[int]*ir.Metada
 	}
 
 	funcs := m.FunctionsByName()
-	next := maxMetaID(m) + 1
 	types := make([]string, len(elems))
 	var renames []symbolRename
 	for i, elem := range elems {
 		typ, val := splitTypedValue(elem)
 		types[i] = typ
-		if !isFuncMember(members[i], metaByID) {
+		if !isFuncMember(m, members[i]) {
 			continue
 		}
 		types[i] = "ptr"
-		lowered, rename, err := lowerFuncMember(m, members[i], val, funcs, metaByID, &next)
+		lowered, rename, err := lowerFuncMember(m, members[i], val, funcs)
 		if err != nil {
 			return nil, err
 		}
@@ -121,11 +119,11 @@ func lowerStructOpsFuncs(m *ir.Module, g *ir.Global, metaByID map[int]*ir.Metada
 	return renames, layOutMembers(comp, members)
 }
 
-// structMembers returns the members of struct type comp, in order.
-func structMembers(comp *ir.MetadataNode, metaByID map[int]*ir.MetadataNode) []*ir.MetadataNode {
+// structMembers returns the members of comp, a struct type of m, in order.
+func structMembers(m *ir.Module, comp *ir.MetadataNode) []*ir.MetadataNode {
 	var members []*ir.MetadataNode
-	for _, id := range resolveMetaRefs(comp.Fields["elements"], metaByID) {
-		if mn := metaByID[id]; mn != nil && mn.Fields["tag"] == "DW_TAG_member" {
+	for _, mn := range elements(m, comp) {
+		if mn.Fields["tag"] == "DW_TAG_member" {
 			members = append(members, mn)
 		}
 	}
@@ -134,11 +132,9 @@ func structMembers(comp *ir.MetadataNode, metaByID map[int]*ir.MetadataNode) []*
 
 // lowerFuncMember returns the initializer of function member member, a pointer to the function of TinyGo value val
 // or null, makes the function a struct_ops program, and gives the member the debug type of a pointer to the
-// function's prototype, numbering new metadata from *next. It also returns the rename of the function's symbol.
-func lowerFuncMember(
-	m *ir.Module, member *ir.MetadataNode, val string,
-	funcs map[string]*ir.Function, metaByID map[int]*ir.MetadataNode, next *int,
-) (string, *symbolRename, error) {
+// function's prototype. It also returns the rename of the function's symbol.
+func lowerFuncMember(m *ir.Module, member *ir.MetadataNode, val string, funcs map[string]*ir.Function) (string,
+	*symbolRename, error) {
 	elem, subroutine := "ptr null", ""
 	var rename *symbolRename
 	if mat := reFuncValue.FindStringSubmatch(val); mat != nil {
@@ -153,44 +149,40 @@ func lowerFuncMember(
 		}
 		rename = &symbolRename{old: old, new: name}
 		elem = "ptr " + ir.Ref(name)
-		subroutine = subprogramType(fn, metaByID)
+		if sp := subprogram(m, fn); sp != nil {
+			subroutine = sp.Fields["type"]
+		}
 	} else if val != "zeroinitializer" {
 		return "", nil, fmt.Errorf("member %s: %q is not a package-level function", member.Fields["name"], val)
 	}
 	if subroutine == "" {
-		appendMetaEntry(m, fmt.Sprintf("!%d = !DISubroutineType(types: !{null})", *next))
-		subroutine = fmt.Sprintf("!%d", *next)
-		*next++
+		subroutine = m.AddMetadata("!DISubroutineType(types: !{null})")
 	}
-	appendMetaEntry(m, fmt.Sprintf("!%d = !DIDerivedType(tag: DW_TAG_pointer_type, baseType: %s, size: 64, align: 64)",
-		*next, subroutine))
-	member.SetValue("baseType", fmt.Sprintf("!%d", *next))
+	member.SetValue("baseType", m.AddMetadata(fmt.Sprintf(
+		"!DIDerivedType(tag: DW_TAG_pointer_type, baseType: %s, size: 64, align: 64)", subroutine)))
 	member.SetValue("size", "64")
 	member.SetValue("align", "64")
-	*next++
 	return elem, rename, nil
 }
 
-// isFuncMember reports whether a struct member is a Go function, which TinyGo describes as an unnamed struct of
-// its closure context and its function.
-func isFuncMember(member *ir.MetadataNode, metaByID map[int]*ir.MetadataNode) bool {
-	typ := metaByID[parseMetaID(member.Fields["baseType"])]
+// isFuncMember reports whether member, a struct member of m, is a Go function, which TinyGo describes as an unnamed
+// struct of its closure context and its function.
+func isFuncMember(m *ir.Module, member *ir.MetadataNode) bool {
+	typ := m.Meta(member.Fields["baseType"])
 	if typ == nil || typ.Kind != "DICompositeType" || typ.Fields["name"] != "" {
 		return false
 	}
 	var names []string
-	for _, id := range resolveMetaRefs(typ.Fields["elements"], metaByID) {
-		if mn := metaByID[id]; mn != nil {
-			names = append(names, mn.Fields["name"])
-		}
+	for _, mn := range elements(m, typ) {
+		names = append(names, mn.Fields["name"])
 	}
 	return len(names) == 2 && names[0] == "context" && names[1] == "fn"
 }
 
-// isFuncFree reports whether none of members is a function.
-func isFuncFree(members []*ir.MetadataNode, metaByID map[int]*ir.MetadataNode) bool {
+// isFuncFree reports whether none of members, struct members of m, is a function.
+func isFuncFree(m *ir.Module, members []*ir.MetadataNode) bool {
 	for _, mn := range members {
-		if isFuncMember(mn, metaByID) {
+		if isFuncMember(m, mn) {
 			return false
 		}
 	}
@@ -243,14 +235,6 @@ func isContextParam(param string) bool {
 
 // reIdentifier matches a Go identifier that is also a valid BPF program and BTF name.
 var reIdentifier = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
-
-// subprogramType returns the reference to fn's DISubroutineType, or "" without debug info.
-func subprogramType(fn *ir.Function, metaByID map[int]*ir.MetadataNode) string {
-	if sp := subprogram(fn, metaByID); sp != nil {
-		return sp.Fields["type"]
-	}
-	return ""
-}
 
 // layOutMembers sets the offsets of members, and the size of comp, as LLVM lays out the struct: each member at the
 // next multiple of its alignment, and the struct padded to a multiple of its largest.
@@ -328,18 +312,18 @@ func splitTypedValue(elem string) (string, string) {
 	return strings.TrimSpace(elem[:end]), strings.TrimSpace(elem[end:])
 }
 
-// pointVarAtStruct sets the type of g's DIGlobalVariable to the struct its typedef names, as a C struct_ops variable
-// has.
-func pointVarAtStruct(g *ir.Global, metaByID map[int]*ir.MetadataNode) error {
-	gv, err := globalVarDI(g, metaByID)
+// pointVarAtStruct sets the type of the DIGlobalVariable of g, a global of m, to the struct its typedef names, as a C
+// struct_ops variable has.
+func pointVarAtStruct(m *ir.Module, g *ir.Global) error {
+	gv, err := globalVar(m, g)
 	if err != nil || gv == nil {
 		return err
 	}
-	typ := metaByID[parseMetaID(gv.Fields["type"])]
+	typ := m.Meta(gv.Fields["type"])
 	if typ != nil && typ.Kind == "DIDerivedType" && typ.Fields["tag"] == "DW_TAG_typedef" {
-		typ = typedefStruct(typ, metaByID)
+		typ = typedefStruct(m, typ)
 		if typ != nil {
-			gv.SetValue("type", fmt.Sprintf("!%d", typ.ID))
+			gv.SetValue("type", typ.Ref())
 		}
 	}
 	if typ == nil || typ.Kind != "DICompositeType" || typ.Fields["tag"] != "DW_TAG_structure_type" {

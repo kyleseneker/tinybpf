@@ -278,7 +278,7 @@ func TestGlobalLoc(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if got := globalLoc(m.Globals[0], metadataByID(m)); got != tt.want {
+			if got := globalLoc(m, m.Globals[0]); got != tt.want {
 				t.Errorf("globalLoc() = %q, want %q", got, tt.want)
 			}
 		})

@@ -42,12 +42,11 @@ func sanitizeBTFNamesModule(m *ir.Module) {
 // nameProgramSubprograms names each program's DISubprogram after the program, as clang does, so that the BTF
 // function matches the program's symbol, by which freplace programs and fentry programs on BPF programs find it.
 func nameProgramSubprograms(m *ir.Module) {
-	byID := metadataByID(m)
 	for _, fn := range m.Functions {
 		if fn.Section == "" || fn.Section == ".text" {
 			continue
 		}
-		if sp := subprogram(fn, byID); sp != nil && sp.Fields["name"] != fn.Name {
+		if sp := subprogram(m, fn); sp != nil && sp.Fields["name"] != fn.Name {
 			sp.SetString("name", fn.Name)
 			sp.SetString("linkageName", fn.Name)
 		}

@@ -29,7 +29,6 @@ func initializersModule(m *ir.Module) error {
 			globals[g.Name] = true
 		}
 	}
-	metaByID := metadataByID(m)
 	var errs []error
 	named := make(map[string]bool)
 	for _, fn := range reachableFunctions(initAll, byName) {
@@ -41,7 +40,7 @@ func initializersModule(m *ir.Module) error {
 				}
 				named[g] = true
 				errs = append(errs, fmt.Errorf("setting %s when the program starts is not supported in BPF programs%s",
-					goVarName(g), inParens(sourceLoc(metaByID, inst.Raw))))
+					goVarName(g), inParens(sourceLoc(m, inst.Raw))))
 			}
 		}
 	}

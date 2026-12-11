@@ -28,9 +28,8 @@ func extractProgramsModule(m *ir.Module, opts Options, tailCallTargets []string)
 		programHint); err != nil {
 		return err
 	}
-	metaByID := metadataByID(m)
 	for _, fn := range m.Functions {
-		if !programSet[fn.Name] && isRuntimeFuncInModule(fn, metaByID) {
+		if !programSet[fn.Name] && isRuntimeFuncInModule(m, fn) {
 			fn.SetLinkage("available_externally") // elim-avail-extern makes it a declaration
 		}
 	}
@@ -161,10 +160,9 @@ const programHint = "a program is a function marked //export <name>, which build
 
 // exportedFuncs returns the names of the functions the package exports, which are its programs by default.
 func exportedFuncs(m *ir.Module) []string {
-	metaByID := metadataByID(m)
 	var names []string
 	for _, fn := range m.Functions {
-		if !isRuntimeFuncInModule(fn, metaByID) && !hasLocalLinkage(fn) {
+		if !isRuntimeFuncInModule(m, fn) && !hasLocalLinkage(fn) {
 			names = append(names, fn.Name)
 		}
 	}

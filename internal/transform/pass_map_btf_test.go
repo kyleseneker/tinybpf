@@ -365,7 +365,7 @@ func TestCollectTypedMaps(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			maps, errs := collectTypedMaps(m, metadataByID(m))
+			maps, errs := collectTypedMaps(m)
 			if tt.wantErr != "" {
 				if len(errs) != 1 || !strings.Contains(errs[0].Error(), tt.wantErr) {
 					t.Fatalf("collectTypedMaps errors = %v, want one containing %q", errs, tt.wantErr)
@@ -413,7 +413,7 @@ func TestReadTypedMap(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			got, err := readTypedMap(m.Globals[0], tt.init, metadataByID(m))
+			got, err := readTypedMap(m, m.Globals[0], tt.init)
 			if tt.wantErr != "" {
 				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
 					t.Fatalf("readTypedMap error = %v, want it to contain %q", err, tt.wantErr)
@@ -615,7 +615,6 @@ func TestCompositeMembers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	metaByID := metadataByID(m)
 	members := map[string]string{"Type": "!8", "MaxEntries": "!8", "MapFlags": "!8", "Pinning": "!8", "key": "!11", "value": "!13"}
 	tests := []struct {
 		name string
@@ -631,7 +630,7 @@ func TestCompositeMembers(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := compositeMembers(tt.ref, metaByID); !reflect.DeepEqual(got, tt.want) {
+			if got := compositeMembers(m, tt.ref); !reflect.DeepEqual(got, tt.want) {
 				t.Errorf("compositeMembers(%q) = %v, want %v", tt.ref, got, tt.want)
 			}
 		})
@@ -645,16 +644,14 @@ func TestEmitMapDefStruct(t *testing.T) {
 		values     []int
 		types      []mapTypeMember
 		valuesType string
-		wantStruct int
-		wantNext   int
+		wantStruct string
 		want       []string
 	}{
 		{
 			name:       "fields",
 			fields:     typedMapFields[:2],
 			values:     []int{2, 1024},
-			wantStruct: 19,
-			wantNext:   20,
+			wantStruct: "!19",
 			want: []string{
 				`!10 = !DISubrange(count: 2)`,
 				`!11 = !DICompositeType(tag: DW_TAG_array_type, baseType: !9, elements: !{!10})`,
@@ -671,8 +668,7 @@ func TestEmitMapDefStruct(t *testing.T) {
 			fields:     typedMapFields[:1],
 			values:     []int{2},
 			types:      []mapTypeMember{{cName: "key", ref: "!5"}, {cName: "value", ref: "!6"}},
-			wantStruct: 17,
-			wantNext:   18,
+			wantStruct: "!17",
 			want: []string{
 				`!14 = !DIDerivedType(tag: DW_TAG_member, name: "key", baseType: !5, size: 64, offset: 64)`,
 				`!15 = !DIDerivedType(tag: DW_TAG_member, name: "value", baseType: !6, size: 64, offset: 128)`,
@@ -687,8 +683,7 @@ func TestEmitMapDefStruct(t *testing.T) {
 			values:     []int{12},
 			types:      []mapTypeMember{{cName: "key", ref: "!5"}},
 			valuesType: "!7",
-			wantStruct: 17,
-			wantNext:   18,
+			wantStruct: "!17",
 			want: []string{
 				`!14 = !DIDerivedType(tag: DW_TAG_member, name: "key", baseType: !5, size: 64, offset: 64)`,
 				`!15 = !DIDerivedType(tag: DW_TAG_member, name: "values", baseType: !7, offset: 128)`,
@@ -699,10 +694,12 @@ func TestEmitMapDefStruct(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			m := &ir.Module{}
-			structID, next := emitMapDefStruct(m, 10, 9, tt.fields, tt.values, tt.types, tt.valuesType)
-			if structID != tt.wantStruct || next != tt.wantNext {
-				t.Errorf("emitMapDefStruct = %d, %d, want %d, %d", structID, next, tt.wantStruct, tt.wantNext)
+			m, err := ir.Parse(`!9 = !DIBasicType(name: "int", size: 32, encoding: DW_ATE_signed)`)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := emitMapDefStruct(m, "!9", tt.fields, tt.values, tt.types, tt.valuesType); got != tt.wantStruct {
+				t.Errorf("emitMapDefStruct = %s, want %s", got, tt.wantStruct)
 			}
 			requireText(t, ir.Serialize(m), tt.want, nil)
 		})

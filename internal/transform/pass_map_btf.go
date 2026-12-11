@@ -82,25 +82,19 @@ func rewriteMapForBTFModule(m *ir.Module) error {
 	if err != nil {
 		return err
 	}
-	metaByID := metadataByID(m)
-	typed, errs := collectTypedMaps(m, metaByID)
-	valuesMaps, valuesErrs := collectValuesMaps(m, metaByID)
+	typed, errs := collectTypedMaps(m)
+	valuesMaps, valuesErrs := collectValuesMaps(m)
 	errs = append(errs, valuesErrs...)
 	if len(maps) == 0 && len(typed) == 0 && len(valuesMaps) == 0 && len(errs) == 0 {
 		return nil
 	}
 
-	nextID := maxMetaID(m) + 1
-	intTypeID := nextID
-	nextID++
-	appendMetaEntry(m,
-		fmt.Sprintf("!%d = !DIBasicType(name: \"int\", size: 32, encoding: DW_ATE_signed)", intTypeID))
+	intType := m.AddMetadata(`!DIBasicType(name: "int", size: 32, encoding: DW_ATE_signed)`)
 
 	defs := make(map[string]mapDefinition, len(maps)+len(typed)) // each map's definition, by the map's name
 	for _, md := range maps {
-		var structID int
-		structID, nextID = emitMapDefStruct(m, nextID, intTypeID, mapFields, md.values, nil, "")
-		if err := repointMapVarType(md.g, metaByID, structID); err != nil {
+		ref := emitMapDefStruct(m, intType, mapFields, md.values, nil, "")
+		if err := repointMapVarType(m, md.g, ref); err != nil {
 			errs = append(errs, fmt.Errorf("map %q: %w", md.name, err))
 		}
 		rewriteMapGlobal(md.g, len(mapFields), nil)
@@ -110,17 +104,15 @@ func rewriteMapForBTFModule(m *ir.Module) error {
 		def := mapDefinition{fields: typedMapFields, values: tm.values, types: []mapTypeMember{
 			{cName: "key", ref: tm.key}, {cName: "value", ref: tm.value},
 		}}
-		var structID int
-		structID, nextID = emitMapDefStruct(m, nextID, intTypeID, def.fields, def.values, def.types, "")
-		if err := repointMapVarType(tm.g, metaByID, structID); err != nil {
+		ref := emitMapDefStruct(m, intType, def.fields, def.values, def.types, "")
+		if err := repointMapVarType(m, tm.g, ref); err != nil {
 			errs = append(errs, fmt.Errorf("map %q: %w", tm.name, err))
 		}
 		rewriteMapGlobal(tm.g, len(typedMapFields)+2, nil)
 		defs[tm.name] = def
 	}
 	for _, vm := range valuesMaps {
-		var err error
-		if nextID, err = emitValuesMap(m, nextID, intTypeID, vm, defs, metaByID); err != nil {
+		if err := emitValuesMap(m, intType, vm, defs); err != nil {
 			errs = append(errs, fmt.Errorf("map %q: %w", vm.name, err))
 		}
 	}
@@ -153,7 +145,7 @@ type mapTypeMember struct {
 }
 
 // collectTypedMaps returns the module's bpf.Map globals, and an error for each it cannot read.
-func collectTypedMaps(m *ir.Module, metaByID map[int]*ir.MetadataNode) ([]typedMap, []error) {
+func collectTypedMaps(m *ir.Module) ([]typedMap, []error) {
 	var maps []typedMap
 	var errs []error
 	for _, e := range m.Entries {
@@ -166,7 +158,7 @@ func collectTypedMaps(m *ir.Module, metaByID map[int]*ir.MetadataNode) ([]typedM
 			errs = append(errs, fmt.Errorf("map %q: give each field a constant value: %s", g.Name, g.Initializer))
 			continue
 		}
-		tm, err := readTypedMap(g, init, metaByID)
+		tm, err := readTypedMap(m, g, init)
 		if err != nil {
 			errs = append(errs, fmt.Errorf("map %q: %w", g.Name, err))
 			continue
@@ -193,9 +185,9 @@ func initializerFields(init string) (string, bool) {
 	return strings.TrimSpace(inner), true
 }
 
-// readTypedMap reads a bpf.Map global's integer fields from init, its initializer's fields, and its key and value
-// types from its debug type, whose key and value members are pointers to them.
-func readTypedMap(g *ir.Global, init string, metaByID map[int]*ir.MetadataNode) (typedMap, error) {
+// readTypedMap reads the integer fields of g, a bpf.Map global of m, from init, its initializer's fields, and its key
+// and value types from its debug type, whose key and value members are pointers to them.
+func readTypedMap(m *ir.Module, g *ir.Global, init string) (typedMap, error) {
 	var tm typedMap
 	tm.values = make([]int, len(typedMapFields))
 	if init != "" {
@@ -208,14 +200,14 @@ func readTypedMap(g *ir.Global, init string, metaByID map[int]*ir.MetadataNode) 
 			return tm, fmt.Errorf("give each field a constant value: %s", init)
 		}
 	}
-	gv, err := globalVarDI(g, metaByID)
+	gv, err := globalVar(m, g)
 	if err != nil {
 		return tm, err
 	}
 	if gv == nil {
 		return tm, errors.New("it has no debug information")
 	}
-	members := compositeMembers(gv.Fields["type"], metaByID)
+	members := compositeMembers(m, gv.Fields["type"])
 	tm.key, tm.value = members["key"], members["value"]
 	if tm.key == "" || tm.value == "" {
 		return tm, errors.New("its debug type has no key and value members")
@@ -223,15 +215,13 @@ func readTypedMap(g *ir.Global, init string, metaByID map[int]*ir.MetadataNode) 
 	return tm, nil
 }
 
-// compositeMembers returns the debug types of the members of the struct type ref refers to, through typedefs, by
-// member name.
-func compositeMembers(ref string, metaByID map[int]*ir.MetadataNode) map[string]string {
+// compositeMembers returns the debug types of the members of the struct type of m that ref refers to, through
+// typedefs, by member name.
+func compositeMembers(m *ir.Module, ref string) map[string]string {
 	members := map[string]string{}
-	if comp := resolveTypedefs(metaByID[parseMetaID(ref)], metaByID); comp != nil {
-		for _, id := range resolveMetaRefs(comp.Fields["elements"], metaByID) {
-			if mn := metaByID[id]; mn != nil {
-				members[mn.Fields["name"]] = mn.Fields["baseType"]
-			}
+	if comp := resolveTypedefs(m, m.Meta(ref)); comp != nil {
+		for _, mn := range elements(m, comp) {
+			members[mn.Fields["name"]] = mn.Fields["baseType"]
 		}
 	}
 	return members
@@ -256,95 +246,44 @@ func rewriteMapGlobal(g *ir.Global, n int, refs []string) {
 	g.Align, g.Modified = 8, true
 }
 
-// emitMapDefStruct appends a libbpf-style map definition struct, with a member for each field, its value as the size of
-// the array a pointer points to, then a member for each of types, then, unless valuesType is empty, a values member of
-// that type, an array of no size, as C's __array(values, ...) declares, and returns its ID and the next free ID.
-func emitMapDefStruct(m *ir.Module, next, intTypeID int, fields []mapFieldInfo, values []int,
-	types []mapTypeMember, valuesType string) (structID, nextOut int) {
-	memberRefs := make([]string, len(fields), len(fields)+len(types))
+// emitMapDefStruct adds a libbpf-style map definition struct to m, with a member for each field, its value as the size
+// of the array a pointer points to, then a member for each of types, then, unless valuesType is empty, a values member
+// of that type, an array of no size, as C's __array(values, ...) declares, and returns a reference to it. intType is a
+// reference to the debug type of a C int.
+func emitMapDefStruct(m *ir.Module, intType string, fields []mapFieldInfo, values []int, types []mapTypeMember,
+	valuesType string) string {
+	memberRefs := make([]string, len(fields), len(fields)+len(types)+1)
 	for fi, f := range fields {
-		subrangeID, arrayID, ptrID, memberID := next, next+1, next+2, next+3
-		next += 4
-		appendMetaEntry(m,
-			fmt.Sprintf("!%d = !DISubrange(count: %d)", subrangeID, values[fi]))
-		appendMetaEntry(m,
-			fmt.Sprintf("!%d = !DICompositeType(tag: DW_TAG_array_type, baseType: !%d, elements: !{!%d})",
-				arrayID, intTypeID, subrangeID))
-		appendMetaEntry(m,
-			fmt.Sprintf("!%d = !DIDerivedType(tag: DW_TAG_pointer_type, baseType: !%d, size: 64)",
-				ptrID, arrayID))
-		appendMetaEntry(m,
-			fmt.Sprintf("!%d = !DIDerivedType(tag: DW_TAG_member, name: \"%s\", baseType: !%d, size: 64, offset: %d)",
-				memberID, f.cName, ptrID, fi*64))
-		memberRefs[fi] = fmt.Sprintf("!%d", memberID)
+		subrange := m.AddMetadata(fmt.Sprintf("!DISubrange(count: %d)", values[fi]))
+		array := m.AddMetadata(fmt.Sprintf("!DICompositeType(tag: DW_TAG_array_type, baseType: %s, elements: !{%s})",
+			intType, subrange))
+		ptr := m.AddMetadata(fmt.Sprintf("!DIDerivedType(tag: DW_TAG_pointer_type, baseType: %s, size: 64)", array))
+		memberRefs[fi] = m.AddMetadata(fmt.Sprintf(
+			"!DIDerivedType(tag: DW_TAG_member, name: \"%s\", baseType: %s, size: 64, offset: %d)", f.cName, ptr, fi*64))
 	}
 	for _, t := range types {
-		appendMetaEntry(m,
-			fmt.Sprintf("!%d = !DIDerivedType(tag: DW_TAG_member, name: \"%s\", baseType: %s, size: 64, offset: %d)",
-				next, t.cName, t.ref, len(memberRefs)*64))
-		memberRefs = append(memberRefs, fmt.Sprintf("!%d", next))
-		next++
+		memberRefs = append(memberRefs, m.AddMetadata(fmt.Sprintf(
+			"!DIDerivedType(tag: DW_TAG_member, name: \"%s\", baseType: %s, size: 64, offset: %d)",
+			t.cName, t.ref, len(memberRefs)*64)))
 	}
 	size := len(memberRefs) * 64
 	if valuesType != "" {
-		appendMetaEntry(m,
-			fmt.Sprintf("!%d = !DIDerivedType(tag: DW_TAG_member, name: \"values\", baseType: %s, offset: %d)",
-				next, valuesType, size))
-		memberRefs = append(memberRefs, fmt.Sprintf("!%d", next))
-		next++
+		memberRefs = append(memberRefs, m.AddMetadata(fmt.Sprintf(
+			"!DIDerivedType(tag: DW_TAG_member, name: \"values\", baseType: %s, offset: %d)", valuesType, size)))
 	}
-	elemsID, structID := next, next+1
-	next += 2
-	appendMetaEntry(m, fmt.Sprintf("!%d = !{%s}", elemsID, strings.Join(memberRefs, ", ")))
-	appendMetaEntry(m,
-		fmt.Sprintf("!%d = !DICompositeType(tag: DW_TAG_structure_type, size: %d, elements: !%d)",
-			structID, size, elemsID))
-	return structID, next
+	elems := m.AddMetadata("!{" + strings.Join(memberRefs, ", ") + "}")
+	return m.AddMetadata(fmt.Sprintf("!DICompositeType(tag: DW_TAG_structure_type, size: %d, elements: %s)", size, elems))
 }
 
-// repointMapVarType sets the type of a map global's DIGlobalVariable to structID.
-func repointMapVarType(g *ir.Global, metaByID map[int]*ir.MetadataNode, structID int) error {
-	gv, err := globalVarDI(g, metaByID)
+// repointMapVarType sets the type of the DIGlobalVariable of g, a map global of m, to ref, a reference to its map
+// definition struct.
+func repointMapVarType(m *ir.Module, g *ir.Global, ref string) error {
+	gv, err := globalVar(m, g)
 	if err != nil || gv == nil {
 		return err
 	}
-	gv.SetValue("type", fmt.Sprintf("!%d", structID))
+	gv.SetValue("type", ref)
 	return nil
-}
-
-// globalVarDI returns the DIGlobalVariable a global's !dbg attachment describes, or nil without debug info.
-func globalVarDI(g *ir.Global, metaByID map[int]*ir.MetadataNode) (*ir.MetadataNode, error) {
-	if g == nil {
-		return nil, nil
-	}
-	dbg := ""
-	for _, ma := range g.Metadata {
-		if ma.Key == "dbg" {
-			dbg = ma.Value
-			break
-		}
-	}
-	if dbg == "" {
-		return nil, nil
-	}
-	gve := metaByID[parseMetaID(dbg)]
-	if gve == nil || gve.Kind != "DIGlobalVariableExpression" {
-		return nil, fmt.Errorf("!dbg %s is not a DIGlobalVariableExpression", dbg)
-	}
-	gv := metaByID[parseMetaID(gve.Fields["var"])]
-	if gv == nil || gv.Kind != "DIGlobalVariable" {
-		return nil, fmt.Errorf("%s var %q is not a DIGlobalVariable", dbg, gve.Fields["var"])
-	}
-	return gv, nil
-}
-
-// metadataByID indexes the module's parsed metadata nodes by numeric ID.
-func metadataByID(m *ir.Module) map[int]*ir.MetadataNode {
-	byID := make(map[int]*ir.MetadataNode, len(m.MetadataNodes))
-	for _, mn := range m.MetadataNodes {
-		byID[mn.ID] = mn
-	}
-	return byID
 }
 
 // mapDef is a map declared by a bpf.MapDef: its global and name, and its fields' values.

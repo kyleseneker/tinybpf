@@ -16,10 +16,9 @@ const maxBPFCallArgs = 5
 // panic, since a panic ends the program, which a subprogram cannot do for the program that called it.
 func forceInlineModule(m *ir.Module) error {
 	noInline := noInlineAttrRefs(m)
-	metaByID := metadataByID(m)
 	var errs []error
 	for _, fn := range m.Functions {
-		reason := mustInline(fn, metaByID)
+		reason := mustInline(m, fn)
 		if reason == "" {
 			continue
 		}
@@ -37,8 +36,8 @@ func forceInlineModule(m *ir.Module) error {
 			"parameters, since a BPF call cannot, unless it takes and returns pointers instead")
 }
 
-// mustInline returns why fn must be inlined into its callers, or "" if it need not be.
-func mustInline(fn *ir.Function, metaByID map[int]*ir.MetadataNode) string {
+// mustInline returns why fn, a function of m, must be inlined into its callers, or "" if it need not be.
+func mustInline(m *ir.Module, fn *ir.Function) string {
 	if reason := bpfCallUnsupported(fn); reason != "" {
 		return reason + ", which a BPF call cannot do,"
 	}
@@ -48,7 +47,7 @@ func mustInline(fn *ir.Function, metaByID map[int]*ir.MetadataNode) string {
 	for _, block := range fn.Blocks {
 		for _, inst := range block.Instructions {
 			if inst.CalleeName() == panicCallee {
-				return "can panic" + atSource(metaByID, inst.Raw)
+				return "can panic" + atSource(m, inst.Raw)
 			}
 		}
 	}

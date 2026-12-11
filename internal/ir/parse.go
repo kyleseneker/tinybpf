@@ -543,17 +543,11 @@ func tryParseMetaAttach(line string, absIdx int) (MetaAttach, int, bool) {
 	}
 	key := line[keyStart:keyEnd]
 	rest := strings.TrimSpace(line[keyEnd:])
-	if !strings.HasPrefix(rest, "!") {
+	id, after := metadataID(rest)
+	if id < 0 {
 		return MetaAttach{}, keyEnd, false
 	}
-	valEnd := 1
-	for valEnd < len(rest) && rest[valEnd] >= '0' && rest[valEnd] <= '9' {
-		valEnd++
-	}
-	if valEnd <= 1 {
-		return MetaAttach{}, keyEnd, false
-	}
-	return MetaAttach{Key: key, Value: rest[:valEnd]}, keyEnd, true
+	return MetaAttach{Key: key, Value: rest[:len(rest)-len(after)]}, keyEnd, true
 }
 
 // extractAttrRef returns the first #N attribute group reference found in attrs, or empty.
@@ -675,20 +669,9 @@ func isLabel(trimmed string) bool {
 
 // extractMetadataID returns the numeric ID from "!N = ..." or -1 if the line is not a numbered metadata definition.
 func extractMetadataID(line string) int {
-	if len(line) < 2 || line[0] != '!' || line[1] < '0' || line[1] > '9' {
-		return -1
-	}
-	n := int(line[1] - '0')
-	i := 2
-	for i < len(line) && line[i] >= '0' && line[i] <= '9' {
-		n = n*10 + int(line[i]-'0')
-		i++
-	}
-	for i < len(line) && (line[i] == ' ' || line[i] == '\t') {
-		i++
-	}
-	if i < len(line) && line[i] == '=' {
-		return n
+	id, rest := metadataID(line)
+	if id >= 0 && strings.HasPrefix(strings.TrimLeft(rest, " \t"), "=") {
+		return id
 	}
 	return -1
 }

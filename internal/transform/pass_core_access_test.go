@@ -19,12 +19,12 @@ func TestRewriteCoreGEPInst(t *testing.T) {
 	tests := []struct {
 		name     string
 		inst     *ir.Instruction
-		accesses map[string]int
+		accesses map[string]*ir.MetadataNode
 		wantOk   bool
 		wantErr  string
 	}{
-		{name: "CO-RE access is rewritten", inst: gep(), accesses: map[string]int{"%0": 7}, wantOk: true},
-		{name: "access that failed is skipped", inst: gep(), accesses: map[string]int{"%0": -1}},
+		{name: "CO-RE access is rewritten", inst: gep(), accesses: map[string]*ir.MetadataNode{"%0": {ID: 7}}, wantOk: true},
+		{name: "access that failed is skipped", inst: gep(), accesses: map[string]*ir.MetadataNode{"%0": nil}},
 		{name: "other GEP is skipped", inst: gep()},
 	}
 	for _, tt := range tests {

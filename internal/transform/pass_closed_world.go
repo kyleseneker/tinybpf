@@ -40,7 +40,6 @@ func closedWorldModule(m *ir.Module) error {
 // callee and LLVM intrinsics stay declarations llc knows.
 func unclaimedCalls(m *ir.Module) []error {
 	defined := m.FunctionsByName()
-	metaByID := metadataByID(m)
 	var errs []error
 	reported := make(map[string]bool)
 	for _, fn := range m.Functions {
@@ -52,7 +51,7 @@ func unclaimedCalls(m *ir.Module) []error {
 				}
 				reported[name] = true
 				errs = append(errs, fmt.Errorf("%s has no body, and is not a BPF helper, a kfunc, or an LLVM "+
-					"intrinsic%s", strings.TrimPrefix(name, "main."), inParens(sourceLoc(metaByID, inst.Raw))))
+					"intrinsic%s", strings.TrimPrefix(name, "main."), inParens(sourceLoc(m, inst.Raw))))
 			}
 		}
 	}
@@ -68,7 +67,6 @@ func isClaimedDeclaration(name string) bool {
 // mapHolders returns an error for each variable outside .maps that holds maps without being one, such as an array of
 // maps, which loaders would create no maps for. The sections pass put every map in .maps.
 func mapHolders(m *ir.Module) []error {
-	metaByID := metadataByID(m)
 	typeDefs := m.TypeDefsByName()
 	var errs []error
 	for _, e := range m.Entries {
@@ -77,7 +75,7 @@ func mapHolders(m *ir.Module) []error {
 		}
 		if g := e.Global; g.Section != ".maps" && holdsMap(g.Type, typeDefs, make(map[string]bool)) {
 			errs = append(errs, fmt.Errorf("variable %s holds maps, but is not a map%s", g.Name,
-				inParens(globalLoc(g, metaByID))))
+				inParens(globalLoc(m, g))))
 		}
 	}
 	return errs
@@ -109,14 +107,14 @@ func holdsMap(t string, typeDefs map[string]*ir.TypeDef, seen map[string]bool) b
 	return false
 }
 
-// globalLoc returns the file and line where g, a Go variable, is declared, such as "prog.go:12", from its debug
+// globalLoc returns the file and line where g, a Go variable of m, is declared, such as "prog.go:12", from its debug
 // information, or "" without it.
-func globalLoc(g *ir.Global, metaByID map[int]*ir.MetadataNode) string {
-	gv, err := globalVarDI(g, metaByID)
+func globalLoc(m *ir.Module, g *ir.Global) string {
+	gv, err := globalVar(m, g)
 	if err != nil || gv == nil || gv.Fields["line"] == "" {
 		return ""
 	}
-	file := metaByID[parseMetaID(gv.Fields["file"])]
+	file := m.Meta(gv.Fields["file"])
 	if file == nil || file.Fields["filename"] == "" {
 		return ""
 	}

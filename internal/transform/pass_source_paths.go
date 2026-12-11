@@ -17,8 +17,7 @@ import (
 // locate, so the files of the module's line information get their source embedded in the DIFile, from which llc reads
 // it instead.
 func sourcePathsModule(m *ir.Module) {
-	metaByID := metadataByID(m)
-	embed := lineInfoFiles(m, metaByID)
+	embed := lineInfoFiles(m)
 	importDirs := make(map[string]string)
 	for _, mn := range m.MetadataNodes {
 		if mn.Kind != "DIFile" {
@@ -29,7 +28,7 @@ func sourcePathsModule(m *ir.Module) {
 		if !filepath.IsAbs(name) && dir != "" {
 			file = filepath.Join(dir, name)
 		}
-		if embed[mn.ID] && mn.Fields["source"] == "" {
+		if embed[mn] && mn.Fields["source"] == "" {
 			if data, err := os.ReadFile(filepath.Clean(file)); err == nil { //nolint:gosec // the build's own source file, which its line information names
 				mn.SetString("source", escapeLLVMString(string(data)))
 			}
@@ -48,42 +47,42 @@ func sourcePathsModule(m *ir.Module) {
 	}
 }
 
-// lineInfoFiles returns the IDs of the DIFiles the line information of the module's functions names: the files of
-// their DISubprograms and of the scopes of their instructions' DILocations, with the locations those were inlined at.
-func lineInfoFiles(m *ir.Module, metaByID map[int]*ir.MetadataNode) map[int]bool {
-	files := make(map[int]bool)
-	seen := make(map[int]bool)
-	var visit func(id int)
-	visit = func(id int) {
-		node := metaByID[id]
-		if node == nil || seen[id] {
+// lineInfoFiles returns the DIFiles of m that the line information of its functions names: the files of their
+// DISubprograms and of the scopes of their instructions' DILocations, with the locations those were inlined at.
+func lineInfoFiles(m *ir.Module) map[*ir.MetadataNode]bool {
+	files := make(map[*ir.MetadataNode]bool)
+	seen := make(map[*ir.MetadataNode]bool)
+	var visit func(ref string)
+	visit = func(ref string) {
+		node := m.Meta(ref)
+		if node == nil || seen[node] {
 			return
 		}
-		seen[id] = true
+		seen[node] = true
 		switch node.Kind {
 		case "DILocation":
-			visit(parseMetaID(node.Fields["scope"]))
-			visit(parseMetaID(node.Fields["inlinedAt"]))
+			visit(node.Fields["scope"])
+			visit(node.Fields["inlinedAt"])
 		case "DISubprogram", "DILexicalBlock", "DILexicalBlockFile":
-			if f := parseMetaID(node.Fields["file"]); f >= 0 {
+			if f := m.Meta(node.Fields["file"]); f != nil {
 				files[f] = true
 			}
 			if node.Kind != "DISubprogram" {
-				visit(parseMetaID(node.Fields["scope"]))
+				visit(node.Fields["scope"])
 			}
 		}
 	}
 	for _, fn := range m.Functions {
 		for _, a := range fn.Metadata {
 			if a.Key == "dbg" {
-				visit(parseMetaID(a.Value))
+				visit(a.Value)
 			}
 		}
 		for _, block := range fn.Blocks {
 			for _, inst := range block.Instructions {
 				for _, a := range inst.Metadata {
 					if a.Key == "dbg" {
-						visit(parseMetaID(a.Value))
+						visit(a.Value)
 					}
 				}
 			}

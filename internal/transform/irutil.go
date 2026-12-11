@@ -22,12 +22,13 @@ func isRuntimeFunc(name string) bool {
 	return false
 }
 
-// isRuntimeFuncInModule reports whether fn is a TinyGo runtime function by symbol name or DISubprogram name.
-func isRuntimeFuncInModule(fn *ir.Function, metaByID map[int]*ir.MetadataNode) bool {
+// isRuntimeFuncInModule reports whether fn, a function of m, is a TinyGo runtime function by symbol name or
+// DISubprogram name.
+func isRuntimeFuncInModule(m *ir.Module, fn *ir.Function) bool {
 	if isRuntimeFunc(fn.Name) {
 		return true
 	}
-	sp := subprogram(fn, metaByID)
+	sp := subprogram(m, fn)
 	return sp != nil && isRuntimeFunc(sp.Fields["name"])
 }
 
@@ -77,19 +78,6 @@ const (
 	memsetDecl          = "declare void @llvm.memset.p0.i64(ptr, i8, i64, i1)"
 )
 
-// parseMetaID extracts the numeric ID from a metadata reference like "!42" or a full definition line, returning -1 on failure.
-func parseMetaID(s string) int {
-	s = strings.TrimSpace(s)
-	if len(s) < 2 || s[0] != '!' || s[1] < '0' || s[1] > '9' {
-		return -1
-	}
-	n := int(s[1] - '0')
-	for i := 2; i < len(s) && s[i] >= '0' && s[i] <= '9'; i++ {
-		n = n*10 + int(s[i]-'0')
-	}
-	return n
-}
-
 // firstCommaArg returns the first comma-delimited argument, trimmed.
 func firstCommaArg(args string) string {
 	return strings.TrimSpace(strings.SplitN(args, ",", 2)[0])
@@ -105,67 +93,6 @@ func findSSADef(blocks []*ir.BasicBlock, ssaName string) *ir.Instruction {
 		}
 	}
 	return nil
-}
-
-// resolveMetaRefs follows a metadata elements reference to collect the contained member IDs.
-func resolveMetaRefs(elementsRef string, metaByID map[int]*ir.MetadataNode) []int {
-	elemID := parseMetaID(elementsRef)
-	if elemID < 0 {
-		return nil
-	}
-	node, ok := metaByID[elemID]
-	if !ok {
-		return nil
-	}
-	if len(node.Tuple) == 0 {
-		return nil
-	}
-	var result []int
-	seen := make(map[int]bool)
-	for _, ref := range node.Tuple {
-		id := parseMetaID(ref)
-		if id < 0 || seen[id] {
-			continue
-		}
-		seen[id] = true
-		if inner, ok := metaByID[id]; ok && inner.Kind == "" && len(inner.Tuple) > 0 {
-			for _, innerRef := range inner.Tuple {
-				iid := parseMetaID(innerRef)
-				if iid >= 0 && !seen[iid] {
-					seen[iid] = true
-					result = append(result, iid)
-				}
-			}
-		} else {
-			result = append(result, id)
-		}
-	}
-	return result
-}
-
-// maxMetaID returns the highest metadata ID used in the module.
-func maxMetaID(m *ir.Module) int {
-	maxID := -1
-	for _, mn := range m.MetadataNodes {
-		if mn.ID > maxID {
-			maxID = mn.ID
-		}
-	}
-	for _, e := range m.Entries {
-		if e.Kind != ir.TopMetadata {
-			continue
-		}
-		id := parseMetaID(strings.TrimSpace(e.Raw))
-		if id > maxID {
-			maxID = id
-		}
-	}
-	return maxID
-}
-
-// appendMetaEntry appends a raw metadata entry to the module's entry list.
-func appendMetaEntry(m *ir.Module, raw string) {
-	m.Entries = append(m.Entries, ir.TopLevelEntry{Kind: ir.TopMetadata, Raw: raw})
 }
 
 // sliceBacking returns the global that backs the slice in field i of g's struct initializer, and the slice's length,
@@ -303,18 +230,6 @@ func isUnreachable(inst *ir.Instruction) bool {
 var zeroInitializers = map[string]bool{
 	"zeroinitializer": true, "0": true, "null": true, "false": true, "undef": true, "poison": true,
 	"0.0": true, "0.000000e+00": true,
-}
-
-// subprogram returns fn's DISubprogram, or nil without debug info.
-func subprogram(fn *ir.Function, metaByID map[int]*ir.MetadataNode) *ir.MetadataNode {
-	for _, ma := range fn.Metadata {
-		if ma.Key == "dbg" {
-			if sp := metaByID[parseMetaID(ma.Value)]; sp != nil && sp.Kind == "DISubprogram" {
-				return sp
-			}
-		}
-	}
-	return nil
 }
 
 // reLocalRef matches a reference to a local value, such as %0 or %"x y", quoted or bare.
