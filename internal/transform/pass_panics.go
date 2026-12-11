@@ -39,7 +39,6 @@ func panicsModule(m *ir.Module) {
 // rewritePanicPaths replaces fn's panic calls with calls to panicCallee, at their debug locations, returning how many
 // it replaced.
 func rewritePanicPaths(fn *ir.Function) int {
-	ir.EnsureBlocks(fn)
 	count, modified := 0, false
 	for _, block := range fn.Blocks {
 		kept := block.Instructions[:0]
@@ -48,7 +47,7 @@ func rewritePanicPaths(fn *ir.Function) int {
 			case isRuntimePanicCall(block.Instructions, i) && unquotedCallee(inst) == nilPanicCallee:
 				modified = true
 				continue
-			case isAbortCall(inst) || isRuntimePanicCall(block.Instructions, i):
+			case unquotedCallee(inst) == "abort" || isRuntimePanicCall(block.Instructions, i):
 				count++
 				call := &ir.Instruction{
 					Kind:     ir.InstCall,
@@ -83,7 +82,7 @@ func addPanicDeclare(m *ir.Module) {
 			return
 		}
 	}
-	decl := &ir.Declare{Name: panicCallee, RetType: "void", Raw: panicDeclare}
+	decl := &ir.Declare{Name: panicCallee, RetType: "void"}
 	entry := ir.TopLevelEntry{Kind: ir.TopDeclare, Raw: panicDeclare, Declare: decl}
 	if at := findFirstFuncEntry(m); at >= 0 {
 		m.Entries = append(m.Entries[:at+1], m.Entries[at:]...)
@@ -91,14 +90,6 @@ func addPanicDeclare(m *ir.Module) {
 	} else {
 		m.Entries = append(m.Entries, entry)
 	}
-}
-
-// isPanicCall reports whether inst calls panicCallee.
-func isPanicCall(inst *ir.Instruction) bool {
-	if inst.Kind == ir.InstCall && inst.Call != nil {
-		return inst.Call.Callee == "@"+panicCallee
-	}
-	return strings.Contains(inst.Raw, "call void @"+panicCallee+"(")
 }
 
 // isRuntimePanicCall reports whether insts[i] is a runtime call followed by `unreachable` (a panic path).
@@ -118,36 +109,6 @@ func isRuntimePanicCall(insts []*ir.Instruction, i int) bool {
 		return isUnreachable(next)
 	}
 	return false
-}
-
-// isAbortCall reports whether an instruction is `call void @abort()`.
-func isAbortCall(inst *ir.Instruction) bool {
-	if inst.Kind == ir.InstCall && inst.Call != nil && inst.Call.Callee == "@abort" {
-		return true
-	}
-	return isAbortCallLine(inst.Raw)
-}
-
-// isAbortCallLine reports whether a raw IR line is a direct call to @abort.
-// Matches `call void @abort()` with optional leading whitespace, tail/musttail
-// prefixes, and trailing attributes or debug metadata.
-func isAbortCallLine(line string) bool {
-	s := strings.TrimSpace(line)
-	for _, pfx := range []string{"tail ", "notail ", "musttail "} {
-		if strings.HasPrefix(s, pfx) {
-			s = s[len(pfx):]
-			break
-		}
-	}
-	if !strings.HasPrefix(s, "call ") {
-		return false
-	}
-	rest := strings.TrimSpace(s[len("call "):])
-	if !strings.HasPrefix(rest, "void ") {
-		return false
-	}
-	rest = strings.TrimSpace(rest[len("void "):])
-	return strings.HasPrefix(rest, "@abort(")
 }
 
 // noInlineAttrRefs returns the attribute group references, such as "#3", whose groups contain noinline or optnone.

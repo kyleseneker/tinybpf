@@ -161,8 +161,8 @@ func unquotedCallee(inst *ir.Instruction) string {
 	return strings.Trim(strings.TrimPrefix(inst.Call.Callee, "@"), `"`)
 }
 
-// resolveMetaRefsFromAST follows a metadata elements reference to collect the contained member IDs.
-func resolveMetaRefsFromAST(elementsRef string, metaByID map[int]*ir.MetadataNode) []int {
+// resolveMetaRefs follows a metadata elements reference to collect the contained member IDs.
+func resolveMetaRefs(elementsRef string, metaByID map[int]*ir.MetadataNode) []int {
 	elemID := parseMetaID(elementsRef)
 	if elemID < 0 {
 		return nil
@@ -197,8 +197,8 @@ func resolveMetaRefsFromAST(elementsRef string, metaByID map[int]*ir.MetadataNod
 	return result
 }
 
-// findMaxMetaIDFromModule returns the highest metadata ID used in the module.
-func findMaxMetaIDFromModule(m *ir.Module) int {
+// maxMetaID returns the highest metadata ID used in the module.
+func maxMetaID(m *ir.Module) int {
 	maxID := -1
 	for _, mn := range m.MetadataNodes {
 		if mn.ID > maxID {
@@ -217,8 +217,8 @@ func findMaxMetaIDFromModule(m *ir.Module) int {
 	return maxID
 }
 
-// appendMetaEntryToModule appends a raw metadata entry to the module's entry list.
-func appendMetaEntryToModule(m *ir.Module, raw string) {
+// appendMetaEntry appends a raw metadata entry to the module's entry list.
+func appendMetaEntry(m *ir.Module, raw string) {
 	m.Entries = append(m.Entries, ir.TopLevelEntry{Kind: ir.TopMetadata, Raw: raw})
 }
 

@@ -28,7 +28,7 @@ func rewriteCoreAccessModule(m *ir.Module) error {
 	ctx := &coreAccessContext{
 		coreTypes: make(map[string]bool),
 		layout:    newIRLayout(m),
-		typeMeta:  findCoreTypeMetaFromAST(m),
+		typeMeta:  coreTypeMeta(m),
 		byID:      metadataByID(m),
 	}
 	for _, td := range m.TypeDefs {
@@ -43,7 +43,6 @@ func rewriteCoreAccessModule(m *ir.Module) error {
 	var errs []error
 	modified := false
 	for _, fn := range m.Functions {
-		ir.EnsureBlocks(fn)
 		accesses, accessErrs := coreAccesses(fn, newCorePointers(fn, ctx), ctx)
 		errs = append(errs, accessErrs...)
 		for _, block := range fn.Blocks {
@@ -343,7 +342,7 @@ func gepFieldType(gep *ir.GEPInst, base *ir.MetadataNode, ctx *coreAccessContext
 		return nil
 	}
 	idx, err := strconv.Atoi(strings.TrimPrefix(gep.Indices[1], "i32 "))
-	members := resolveMetaRefsFromAST(comp.Fields["elements"], ctx.byID)
+	members := resolveMetaRefs(comp.Fields["elements"], ctx.byID)
 	if err != nil || idx < 0 || idx >= len(members) || ctx.byID[members[idx]] == nil {
 		return nil
 	}
@@ -364,7 +363,7 @@ func sameCoreLayout(layout irLayout, fields []string, compID int, byID map[int]*
 	if comp == nil {
 		return false
 	}
-	members := resolveMetaRefsFromAST(comp.Fields["elements"], byID)
+	members := resolveMetaRefs(comp.Fields["elements"], byID)
 	if len(members) == 0 || len(members) != len(fields) {
 		return false
 	}
@@ -381,12 +380,6 @@ func sameCoreLayout(layout irLayout, fields []string, compID int, byID map[int]*
 // preserve_struct_access_index call against the struct's debug type.
 func rewriteCoreGEPInst(inst *ir.Instruction, fn *ir.Function, accesses map[string]int) (bool, error) {
 	if inst.Kind != ir.InstGEP || inst.GEP == nil {
-		if inst.Kind == ir.InstOther &&
-			strings.Contains(inst.Raw, "getelementptr") &&
-			strings.Contains(inst.Raw, "bpfCore") {
-			return false, fmt.Errorf("getelementptr on bpfCore type does not match expected GEP pattern: %s",
-				strings.TrimSpace(inst.Raw))
-		}
 		return false, nil
 	}
 	metaID, ok := accesses[inst.SSAName]

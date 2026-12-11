@@ -64,7 +64,7 @@ func TestSanitizeCoreFieldNamesModule(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			findCoreTypeMetaFromAST(m)
+			coreTypeMeta(m)
 			sanitizeCoreFieldNamesModule(m)
 			out := ir.Serialize(m)
 			for _, want := range tt.want {

@@ -126,7 +126,7 @@ func TestMapBTFPassModule(t *testing.T) {
 		{
 			name: "MapDef of a bpf package with other fields",
 			module: &ir.Module{
-				TypeDefs: []*ir.TypeDef{{Name: bpfPackageMapDef, Fields: []string{"i32"}, Raw: bpfPackageMapDef + " = type { i32 }"}},
+				TypeDefs: []*ir.TypeDef{{Name: bpfPackageMapDef, Fields: []string{"i32"}}},
 				Entries: []ir.TopLevelEntry{{Kind: ir.TopGlobal,
 					Global: &ir.Global{Name: "m", Type: bpfPackageMapDef, Initializer: "zeroinitializer", Section: ".maps"}}},
 			},

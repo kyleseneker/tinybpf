@@ -154,9 +154,11 @@ func TestRewriteHelpersMultiError(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			fn := &ir.Function{Name: "f", BodyRaw: tt.bodyLines}
-			m := &ir.Module{Functions: []*ir.Function{fn}}
-			err := rewriteHelpersModule(m)
+			m, err := ir.Parse("define void @f() {\n" + strings.Join(tt.bodyLines, "\n") + "\n}\n")
+			if err != nil {
+				t.Fatal(err)
+			}
+			err = rewriteHelpersModule(m)
 			if tt.wantCount == 0 {
 				if err != nil {
 					t.Fatalf("unexpected error: %v", err)
@@ -194,7 +196,6 @@ func callInst(t *testing.T, src string) (*ir.Instruction, *ir.Function) {
 		t.Fatal(err)
 	}
 	fn := m.Functions[len(m.Functions)-1]
-	ir.EnsureBlocks(fn)
 	return fn.Blocks[0].Instructions[0], fn
 }
 

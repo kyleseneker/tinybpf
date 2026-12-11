@@ -52,25 +52,18 @@ func TestRewriteUnreachableModule(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			fn := &ir.Function{
-				Name:    "test_fn",
-				RetType: tt.retType,
-				Section: tt.section,
-				Raw:     "define " + tt.retType + " @test_fn() {",
-				BodyRaw: strings.Split(tt.body, "\n"),
+			section := ""
+			if tt.section != "" {
+				section = ` section "` + tt.section + `"`
 			}
-			trapDecl := &ir.Declare{Name: "llvm.trap", Raw: "declare void @llvm.trap()"}
-			panicDecl := &ir.Declare{Name: panicCallee, Raw: panicDeclare}
-			m := &ir.Module{
-				Functions: []*ir.Function{fn},
-				Entries: []ir.TopLevelEntry{
-					{Kind: ir.TopDeclare, Declare: trapDecl, Raw: trapDecl.Raw},
-					{Kind: ir.TopDeclare, Declare: panicDecl, Raw: panicDecl.Raw},
-					{Kind: ir.TopFunction, Function: fn, Raw: fn.Raw},
-				},
+			m, err := ir.Parse("declare void @llvm.trap()\n" + panicDeclare + "\n\ndefine " + tt.retType +
+				" @test_fn()" + section + " {\n" + tt.body + "\n}\n")
+			if err != nil {
+				t.Fatal(err)
 			}
+			fn := m.Functions[0]
 			var buf bytes.Buffer
-			err := rewriteUnreachableModule(m, &buf)
+			err = rewriteUnreachableModule(m, &buf)
 			if tt.wantErr != "" {
 				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
 					t.Fatalf("err = %v, want it to contain %q", err, tt.wantErr)
@@ -92,7 +85,6 @@ func TestRewriteUnreachableModule(t *testing.T) {
 // longer declares panicCallee.
 func assertUnreachableRewritten(t *testing.T, m *ir.Module, fn *ir.Function, wantRet string, wantNoTrap bool) {
 	t.Helper()
-	ir.EnsureBlocks(fn)
 	if wantRet != "" && !blockContainsRaw(fn, wantRet) {
 		t.Errorf("expected instruction %q in function body", wantRet)
 	}
@@ -120,7 +112,7 @@ func blockContainsRaw(fn *ir.Function, want string) bool {
 func blockContainsTrap(fn *ir.Function) bool {
 	for _, block := range fn.Blocks {
 		for _, inst := range block.Instructions {
-			if isTrapCall(inst) {
+			if unquotedCallee(inst) == "llvm.trap" {
 				return true
 			}
 		}

@@ -18,7 +18,6 @@ func relaxUnusedAtomicAddsModule(m *ir.Module) {
 
 // relaxUnusedAtomicAdds gives monotonic ordering to fn's seq_cst atomic adds whose results are unused.
 func relaxUnusedAtomicAdds(fn *ir.Function) {
-	ir.EnsureBlocks(fn)
 	used := map[string]bool{}
 	var adds []*ir.Instruction
 	for _, block := range fn.Blocks {

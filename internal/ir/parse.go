@@ -63,7 +63,7 @@ func (p *parser) parseModule() error {
 			p.advance()
 
 		case strings.HasPrefix(trimmed, "%") && strings.Contains(trimmed, "= type"):
-			td := p.parseTypeDef(line, trimmed)
+			td := p.parseTypeDef(trimmed)
 			p.mod.TypeDefs = append(p.mod.TypeDefs, td)
 			p.mod.Entries = append(p.mod.Entries, TopLevelEntry{Kind: TopTypeDef, Raw: line, TypeDef: td})
 			p.advance()
@@ -73,7 +73,7 @@ func (p *parser) parseModule() error {
 			p.advance()
 
 		case strings.HasPrefix(trimmed, "declare "):
-			p.mod.Entries = append(p.mod.Entries, TopLevelEntry{Kind: TopDeclare, Raw: line, Declare: parseDeclare(line, trimmed)})
+			p.mod.Entries = append(p.mod.Entries, TopLevelEntry{Kind: TopDeclare, Raw: line, Declare: parseDeclare(trimmed)})
 			p.advance()
 
 		case strings.HasPrefix(trimmed, "define "):
@@ -85,7 +85,7 @@ func (p *parser) parseModule() error {
 			p.mod.Entries = append(p.mod.Entries, TopLevelEntry{Kind: TopFunction, Function: fn})
 
 		case strings.HasPrefix(trimmed, "attributes #"):
-			ag := parseAttrGroup(line, trimmed)
+			ag := parseAttrGroup(trimmed)
 			p.mod.AttrGroups = append(p.mod.AttrGroups, ag)
 			p.mod.Entries = append(p.mod.Entries, TopLevelEntry{Kind: TopAttrGroup, Raw: line, AttrGroup: ag})
 			p.advance()
@@ -149,15 +149,15 @@ func (p *parser) handleMetadataLine(line, trimmed string) {
 		p.mod.MetadataNodes = append(p.mod.MetadataNodes, mn)
 		p.mod.Entries = append(p.mod.Entries, TopLevelEntry{Kind: TopMetadata, Raw: line, Metadata: mn})
 	} else {
-		nm := parseNamedMetadata(line, trimmed)
+		nm := parseNamedMetadata(trimmed)
 		p.mod.NamedMetadata = append(p.mod.NamedMetadata, nm)
 		p.mod.Entries = append(p.mod.Entries, TopLevelEntry{Kind: TopNamedMetadata, Raw: line, NamedMetadata: nm})
 	}
 }
 
 // parseTypeDef parses a named struct type definition into a TypeDef node.
-func (p *parser) parseTypeDef(line, trimmed string) *TypeDef {
-	td := &TypeDef{Raw: line}
+func (p *parser) parseTypeDef(trimmed string) *TypeDef {
+	td := &TypeDef{}
 	eqIdx := strings.Index(trimmed, " = type")
 	if eqIdx > 0 {
 		td.Name = trimmed[:eqIdx]
@@ -188,7 +188,7 @@ func parseGlobal(line, trimmed string) *Global {
 	}
 	rest = strings.TrimSpace(rest[1:])
 
-	g := &Global{Name: name, Raw: line}
+	g := &Global{Name: name}
 
 	g.Linkage, g.Type, g.Initializer = parseGlobalBody(rest)
 	g.Section = extractSection(line)
@@ -341,8 +341,8 @@ func findMatchingBrace(s string, open, close byte) int {
 }
 
 // parseDeclare parses a function declaration line into a Declare node.
-func parseDeclare(line, trimmed string) *Declare {
-	d := &Declare{Raw: line}
+func parseDeclare(trimmed string) *Declare {
+	d := &Declare{}
 	atIdx := strings.IndexByte(trimmed, '@')
 	if atIdx < 0 {
 		d.Name = ""
@@ -449,8 +449,8 @@ func (p *parser) parseFunctionBody(fn *Function, depth int) {
 }
 
 // parseAttrGroup parses an attribute group definition into an AttrGroup node.
-func parseAttrGroup(line, trimmed string) *AttrGroup {
-	ag := &AttrGroup{Raw: line}
+func parseAttrGroup(trimmed string) *AttrGroup {
+	ag := &AttrGroup{}
 	rest := strings.TrimPrefix(trimmed, "attributes #")
 	idEnd := 0
 	for idEnd < len(rest) && rest[idEnd] >= '0' && rest[idEnd] <= '9' {

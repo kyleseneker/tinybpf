@@ -107,10 +107,10 @@ func TestGoName(t *testing.T) {
 func TestApplyRenames(t *testing.T) {
 	tests := []struct {
 		name        string
-		entryRaw    string
-		global      *ir.Global
+		global      string
+		modified    bool // the global is written from its fields
 		funcRaw     string
-		bodyRaw     []string
+		body        string
 		renames     []symbolRename
 		wantInEntry string
 		wantInit    string
@@ -119,20 +119,21 @@ func TestApplyRenames(t *testing.T) {
 	}{
 		{
 			name:        "renames refs in entries, function, and body",
-			entryRaw:    `@main.events = global i32 0`,
+			global:      `@main.events = global i32 0`,
 			funcRaw:     "define i32 @f(ptr @main.events) {",
-			bodyRaw:     []string{"  store ptr @main.events, ptr %0"},
+			body:        "  store ptr @main.events, ptr %0",
 			renames:     []symbolRename{{oldRef: "@main.events", newRef: "@events"}},
 			wantInEntry: "@events",
+			wantInit:    "0",
+			wantName:    "events",
 			wantAbsent:  "@main.events",
 		},
 		{
-			name:     "renames refs in the initializer of a global written from its fields",
-			entryRaw: `@"main$alloc" = internal global [2 x ptr] [ptr null, ptr @main.inner], section ".data"`,
-			global: &ir.Global{Name: "main$alloc", Linkage: "internal global", Type: "[2 x ptr]",
-				Initializer: "[ptr null, ptr @main.inner]", Section: ".data", Modified: true},
+			name:        "renames refs in the initializer of a global written from its fields",
+			global:      `@"main$alloc" = internal global [2 x ptr] [ptr null, ptr @main.inner], section ".data"`,
+			modified:    true,
 			funcRaw:     "define i32 @f() {",
-			bodyRaw:     []string{"  ret i32 0"},
+			body:        "  ret i32 0",
 			renames:     []symbolRename{{oldRef: "@main.inner", newRef: "@inner"}},
 			wantInEntry: "ptr @inner]",
 			wantInit:    "[ptr null, ptr @inner]",
@@ -141,10 +142,9 @@ func TestApplyRenames(t *testing.T) {
 		},
 		{
 			name:        "renames a quoted global and its references",
-			entryRaw:    `@"example.com/sub/counts.Counts" = global i32 0, section ".maps"`,
-			global:      &ir.Global{Name: "example.com/sub/counts.Counts", Linkage: "global", Type: "i32", Initializer: "0"},
+			global:      `@"example.com/sub/counts.Counts" = global i32 0, section ".maps"`,
 			funcRaw:     "define i32 @f() {",
-			bodyRaw:     []string{`  %0 = load i32, ptr @"example.com/sub/counts.Counts", align 4`},
+			body:        `  %0 = load i32, ptr @"example.com/sub/counts.Counts", align 4`,
 			renames:     []symbolRename{{oldRef: `@"example.com/sub/counts.Counts"`, newRef: "@Counts"}},
 			wantInEntry: "@Counts = global",
 			wantInit:    "0",
@@ -154,39 +154,22 @@ func TestApplyRenames(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			fn := &ir.Function{
-				Raw:     tt.funcRaw,
-				BodyRaw: tt.bodyRaw,
+			m, err := ir.Parse(tt.global + "\n\n" + tt.funcRaw + "\n" + tt.body + "\n}\n")
+			if err != nil {
+				t.Fatal(err)
 			}
-			m := &ir.Module{
-				Entries: []ir.TopLevelEntry{
-					{Kind: ir.TopGlobal, Raw: tt.entryRaw, Global: tt.global},
-					{Kind: ir.TopFunction, Function: fn, Raw: fn.Raw},
-				},
-			}
+			g := m.Globals[0]
+			g.Modified = tt.modified
 			applyRenames(m, tt.renames)
 
 			if !strings.Contains(m.Entries[0].Raw, tt.wantInEntry) {
-				t.Error("entry raw not renamed")
+				t.Errorf("entry %q does not contain %q", m.Entries[0].Raw, tt.wantInEntry)
 			}
-			if tt.global != nil && tt.global.Initializer != tt.wantInit {
-				t.Errorf("initializer = %q, want %q", tt.global.Initializer, tt.wantInit)
+			if g.Initializer != tt.wantInit || g.Name != tt.wantName {
+				t.Errorf("global %s = %q, want %s = %q", g.Name, g.Initializer, tt.wantName, tt.wantInit)
 			}
-			if tt.global != nil && tt.global.Name != tt.wantName {
-				t.Errorf("name = %q, want %q", tt.global.Name, tt.wantName)
-			}
-			if strings.Contains(fn.Raw, tt.wantAbsent) {
-				t.Error("function raw not renamed")
-			}
-			if len(fn.Blocks) == 0 {
-				t.Fatal("expected blocks to be populated")
-			}
-			for _, block := range fn.Blocks {
-				for _, inst := range block.Instructions {
-					if strings.Contains(inst.Raw, tt.wantAbsent) {
-						t.Error("instruction body not renamed")
-					}
-				}
+			if out := ir.Serialize(m); strings.Contains(out, tt.wantAbsent) {
+				t.Errorf("module still contains %q:\n%s", tt.wantAbsent, out)
 			}
 		})
 	}

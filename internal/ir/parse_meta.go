@@ -37,8 +37,8 @@ func parseMetadataNode(line, trimmed string, id int) *MetadataNode {
 }
 
 // parseNamedMetadata parses a named metadata node into a NamedMetadata.
-func parseNamedMetadata(line, trimmed string) *NamedMetadata {
-	nm := &NamedMetadata{Raw: line}
+func parseNamedMetadata(trimmed string) *NamedMetadata {
+	nm := &NamedMetadata{}
 	eqIdx := strings.IndexByte(trimmed, '=')
 	if eqIdx < 0 {
 		return nm

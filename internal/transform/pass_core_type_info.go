@@ -20,11 +20,10 @@ const typeInfoIntrinsic = "@llvm.bpf.preserve.type.info"
 // bpf_core_type_exists(T).
 func rewriteCoreTypeInfoModule(m *ir.Module) error {
 	byID := metadataByID(m)
-	typeMeta := findCoreTypeMetaFromAST(m)
+	typeMeta := coreTypeMeta(m)
 	var errs []error
 	seq := 0
 	for _, fn := range m.Functions {
-		ir.EnsureBlocks(fn)
 		for _, block := range fn.Blocks {
 			for _, inst := range block.Instructions {
 				if inst.Kind != ir.InstCall || inst.Call == nil || unquotedCallee(inst) != coreTypeInfoName {

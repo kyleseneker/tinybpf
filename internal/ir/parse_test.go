@@ -2,6 +2,7 @@ package ir
 
 import (
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -365,6 +366,84 @@ func TestParseFunctions(t *testing.T) {
 	}
 }
 
+func TestParseFunctionBody(t *testing.T) {
+	tests := []struct {
+		name       string
+		body       string
+		wantLabels []string
+		wantKinds  [][]InstKind // per block
+	}{
+		{
+			name:       "labels",
+			body:       "entry:\n  ret void\nexit:\n  unreachable",
+			wantLabels: []string{"entry", "exit"},
+			wantKinds:  [][]InstKind{{InstOther}, {InstOther}},
+		},
+		{
+			name:       "call",
+			body:       "entry:\n  call void @foo(i32 %0)\n  ret void",
+			wantLabels: []string{"entry"},
+			wantKinds:  [][]InstKind{{InstCall, InstOther}},
+		},
+		{
+			name:       "getelementptr",
+			body:       "entry:\n  %1 = getelementptr inbounds %struct.task, ptr %0, i32 0, i32 1\n  ret void",
+			wantLabels: []string{"entry"},
+			wantKinds:  [][]InstKind{{InstGEP, InstOther}},
+		},
+		{
+			name:       "alloca",
+			body:       "entry:\n  %0 = alloca i32, align 4\n  ret void",
+			wantLabels: []string{"entry"},
+			wantKinds:  [][]InstKind{{InstAlloca, InstOther}},
+		},
+		{
+			name:       "comments and blank lines within a block",
+			body:       "entry:\n  ; this is a comment\n\n  store i32 0, ptr %0\n  ret void",
+			wantLabels: []string{"entry"},
+			wantKinds:  [][]InstKind{{InstOther, InstOther, InstOther, InstOther}},
+		},
+		{
+			name:       "instructions before any label",
+			body:       "  ret void",
+			wantLabels: []string{""},
+			wantKinds:  [][]InstKind{{InstOther}},
+		},
+		{
+			name: "instruction kinds across blocks",
+			body: "entry:\n  %0 = alloca [16 x i8], align 4\n  %1 = getelementptr inbounds i8, ptr %0, i32 0\n" +
+				"  call void @llvm.memset.p0.i64(ptr %1, i8 0, i64 16, i1 false)\n  ; done with init\n  br label %exit\n" +
+				"exit:\n  ret void",
+			wantLabels: []string{"entry", "exit"},
+			wantKinds:  [][]InstKind{{InstAlloca, InstGEP, InstCall, InstOther, InstOther}, {InstOther}},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m, err := Parse("define void @f() {\n" + tt.body + "\n}\n")
+			if err != nil {
+				t.Fatal(err)
+			}
+			var labels []string
+			var kinds [][]InstKind
+			for _, block := range m.Functions[0].Blocks {
+				labels = append(labels, block.Label)
+				var k []InstKind
+				for _, inst := range block.Instructions {
+					k = append(k, inst.Kind)
+				}
+				kinds = append(kinds, k)
+			}
+			if !slices.Equal(labels, tt.wantLabels) {
+				t.Errorf("labels = %q, want %q", labels, tt.wantLabels)
+			}
+			if !reflect.DeepEqual(kinds, tt.wantKinds) {
+				t.Errorf("instruction kinds = %v, want %v", kinds, tt.wantKinds)
+			}
+		})
+	}
+}
+
 func TestParseTypesAndMeta(t *testing.T) {
 	tests := []struct {
 		name  string
@@ -570,49 +649,42 @@ func TestParserParseHeader(t *testing.T) {
 func TestParseTypeDef(t *testing.T) {
 	tests := []struct {
 		name       string
-		line       string
 		trimmed    string
 		wantName   string
 		wantFields []string
 	}{
 		{
 			name:       "struct with fields",
-			line:       `%main.bpfMapDef = type { i32, i32, ptr }`,
 			trimmed:    `%main.bpfMapDef = type { i32, i32, ptr }`,
 			wantName:   "%main.bpfMapDef",
 			wantFields: []string{"i32", "i32", "ptr"},
 		},
 		{
 			name:       "opaque type no braces",
-			line:       `%opaque = type opaque`,
 			trimmed:    `%opaque = type opaque`,
 			wantName:   "%opaque",
 			wantFields: nil,
 		},
 		{
 			name:       "empty struct",
-			line:       `%empty = type {}`,
 			trimmed:    `%empty = type {}`,
 			wantName:   "%empty",
 			wantFields: nil,
 		},
 		{
 			name:       "nested array field",
-			line:       `%s = type { i32, [16 x i8] }`,
 			trimmed:    `%s = type { i32, [16 x i8] }`,
 			wantName:   "%s",
 			wantFields: []string{"i32", "[16 x i8]"},
 		},
 		{
 			name:       "no = type marker",
-			line:       `%broken`,
 			trimmed:    `%broken`,
 			wantName:   "",
 			wantFields: nil,
 		},
 		{
 			name:       "single field",
-			line:       `%one = type { ptr }`,
 			trimmed:    `%one = type { ptr }`,
 			wantName:   "%one",
 			wantFields: []string{"ptr"},
@@ -622,12 +694,9 @@ func TestParseTypeDef(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			p := &parser{}
-			td := p.parseTypeDef(tt.line, tt.trimmed)
+			td := p.parseTypeDef(tt.trimmed)
 			if td.Name != tt.wantName {
 				t.Errorf("Name = %q, want %q", td.Name, tt.wantName)
-			}
-			if td.Raw != tt.line {
-				t.Errorf("Raw = %q, want %q", td.Raw, tt.line)
 			}
 			if len(td.Fields) != len(tt.wantFields) {
 				t.Fatalf("Fields = %v, want %v", td.Fields, tt.wantFields)
@@ -1007,7 +1076,6 @@ func TestFindMatchingBrace(t *testing.T) {
 func TestParseDeclare(t *testing.T) {
 	tests := []struct {
 		name       string
-		line       string
 		trimmed    string
 		wantName   string
 		wantRet    string
@@ -1015,7 +1083,6 @@ func TestParseDeclare(t *testing.T) {
 	}{
 		{
 			name:       "normal with params",
-			line:       "declare i32 @main.bpfCoreFieldExists(ptr, ptr)",
 			trimmed:    "declare i32 @main.bpfCoreFieldExists(ptr, ptr)",
 			wantName:   "main.bpfCoreFieldExists",
 			wantRet:    "i32",
@@ -1023,7 +1090,6 @@ func TestParseDeclare(t *testing.T) {
 		},
 		{
 			name:       "quoted name",
-			line:       `declare i64 @"github.com/kyleseneker/tinybpf/bpf.GetCurrentPidTgid"(ptr) #0`,
 			trimmed:    `declare i64 @"github.com/kyleseneker/tinybpf/bpf.GetCurrentPidTgid"(ptr) #0`,
 			wantName:   "github.com/kyleseneker/tinybpf/bpf.GetCurrentPidTgid",
 			wantRet:    "i64",
@@ -1031,12 +1097,10 @@ func TestParseDeclare(t *testing.T) {
 		},
 		{
 			name:    "missing @ sign",
-			line:    "declare void something()",
 			trimmed: "declare void something()",
 		},
 		{
 			name:       "void return type",
-			line:       "declare void @llvm.memset.p0.i64(ptr, i8, i64, i1)",
 			trimmed:    "declare void @llvm.memset.p0.i64(ptr, i8, i64, i1)",
 			wantName:   "llvm.memset.p0.i64",
 			wantRet:    "void",
@@ -1044,7 +1108,6 @@ func TestParseDeclare(t *testing.T) {
 		},
 		{
 			name:     "no params",
-			line:     "declare void @unused_func()",
 			trimmed:  "declare void @unused_func()",
 			wantName: "unused_func",
 			wantRet:  "void",
@@ -1053,7 +1116,7 @@ func TestParseDeclare(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			d := parseDeclare(tt.line, tt.trimmed)
+			d := parseDeclare(tt.trimmed)
 			if d.Name != tt.wantName {
 				t.Errorf("Name = %q, want %q", d.Name, tt.wantName)
 			}
@@ -1063,9 +1126,6 @@ func TestParseDeclare(t *testing.T) {
 			if d.Params != tt.wantParams {
 				t.Errorf("Params = %q, want %q", d.Params, tt.wantParams)
 			}
-			if d.Raw != tt.line {
-				t.Errorf("Raw = %q, want %q", d.Raw, tt.line)
-			}
 		})
 	}
 }
@@ -1073,28 +1133,24 @@ func TestParseDeclare(t *testing.T) {
 func TestParseAttrGroup(t *testing.T) {
 	tests := []struct {
 		name     string
-		line     string
 		trimmed  string
 		wantID   string
 		wantBody string
 	}{
 		{
 			name:     "simple",
-			line:     `attributes #0 = { nounwind }`,
 			trimmed:  `attributes #0 = { nounwind }`,
 			wantID:   "0",
 			wantBody: " nounwind ",
 		},
 		{
 			name:     "with target features",
-			line:     `attributes #4 = { "target-cpu"="generic" "target-features"="+neon" }`,
 			trimmed:  `attributes #4 = { "target-cpu"="generic" "target-features"="+neon" }`,
 			wantID:   "4",
 			wantBody: ` "target-cpu"="generic" "target-features"="+neon" `,
 		},
 		{
 			name:    "multi-digit ID",
-			line:    `attributes #12 = { nounwind }`,
 			trimmed: `attributes #12 = { nounwind }`,
 			wantID:  "12",
 		},
@@ -1102,15 +1158,12 @@ func TestParseAttrGroup(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			ag := parseAttrGroup(tt.line, tt.trimmed)
+			ag := parseAttrGroup(tt.trimmed)
 			if ag.ID != tt.wantID {
 				t.Errorf("ID = %q, want %q", ag.ID, tt.wantID)
 			}
 			if tt.wantBody != "" && ag.Body != tt.wantBody {
 				t.Errorf("Body = %q, want %q", ag.Body, tt.wantBody)
-			}
-			if ag.Raw != tt.line {
-				t.Errorf("Raw = %q, want %q", ag.Raw, tt.line)
 			}
 		})
 	}

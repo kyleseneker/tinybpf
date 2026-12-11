@@ -16,7 +16,6 @@ func rewriteHelpersModule(m *ir.Module) error {
 	}
 	var errs []error
 	for _, fn := range m.Functions {
-		ir.EnsureBlocks(fn)
 		extended := 0
 		for _, block := range fn.Blocks {
 			insts := make([]*ir.Instruction, 0, len(block.Instructions))
@@ -31,11 +30,6 @@ func rewriteHelpersModule(m *ir.Module) error {
 						insts = append(insts, ext...)
 						extended++
 					}
-				} else if inst.Kind == ir.InstOther && strings.Contains(inst.Raw, "call") &&
-					(strings.Contains(inst.Raw, "@main.bpf") || strings.Contains(inst.Raw, `@"`+bpfPackage+".")) {
-					// Parser couldn't parse this call — report as error
-					errs = append(errs, fmt.Errorf("line references a BPF helper but does not match expected call pattern: %s",
-						strings.TrimSpace(inst.Raw)))
 				}
 			}
 			block.Instructions = insts

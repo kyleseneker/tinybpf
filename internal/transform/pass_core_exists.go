@@ -18,7 +18,6 @@ func rewriteCoreExistsModule(m *ir.Module) error {
 	needField := false
 	var errs []error
 	for _, fn := range m.Functions {
-		ir.EnsureBlocks(fn)
 		if rewriteCoreExistsInFunc(fn, &errs) {
 			needField = true
 		}
@@ -29,7 +28,7 @@ func rewriteCoreExistsModule(m *ir.Module) error {
 	}
 
 	addCoreExistsIntrinsics(m, needField)
-	stripCoreExistsDeclsFromModule(m)
+	stripCoreExistsDecls(m)
 	return nil
 }
 
@@ -53,12 +52,6 @@ func rewriteCoreExistsInFunc(fn *ir.Function, errs *[]error) (needField bool) {
 					*errs = append(*errs, fmt.Errorf("bpfCoreTypeExists cannot tell which type its argument points "+
 						"to; use bpf.CoreTypeExists[T](), such as bpf.CoreTypeExists[bpfCoreTaskStruct]()"))
 				}
-			} else if inst.Kind == ir.InstOther &&
-				strings.Contains(inst.Raw, "@main.bpfCore") &&
-				strings.Contains(inst.Raw, "Exists") &&
-				strings.Contains(inst.Raw, "call") {
-				*errs = append(*errs, fmt.Errorf("bpfCore*Exists call does not match expected pattern: %s",
-					strings.TrimSpace(inst.Raw)))
 			}
 		}
 	}
@@ -93,8 +86,8 @@ func rewriteFieldExistsInst(fn *ir.Function, inst *ir.Instruction) error {
 	return nil
 }
 
-// stripCoreExistsDeclsFromModule removes declarations for the now-rewritten bpfCore*Exists functions.
-func stripCoreExistsDeclsFromModule(m *ir.Module) {
+// stripCoreExistsDecls removes declarations for the now-rewritten bpfCore*Exists functions.
+func stripCoreExistsDecls(m *ir.Module) {
 	for i := range m.Entries {
 		e := &m.Entries[i]
 		if e.Removed || e.Kind != ir.TopDeclare || e.Declare == nil {

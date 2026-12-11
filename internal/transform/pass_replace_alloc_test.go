@@ -106,9 +106,11 @@ func TestReplaceAllocMultiError(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			fn := &ir.Function{Name: "f", BodyRaw: tt.bodyRaw}
-			m := &ir.Module{Functions: []*ir.Function{fn}}
-			err := replaceAllocModule(m)
+			m, err := ir.Parse("define void @f(i64 %n) {\n" + strings.Join(tt.bodyRaw, "\n") + "\n}\n")
+			if err != nil {
+				t.Fatal(err)
+			}
+			err = replaceAllocModule(m)
 			if !tt.wantError {
 				if err != nil {
 					t.Fatalf("unexpected error: %v", err)

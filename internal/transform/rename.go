@@ -84,7 +84,6 @@ func applyRenames(m *ir.Module, renames []symbolRename) {
 
 // applyRenamesToFunction replaces old references with new ones in a function's instructions.
 func applyRenamesToFunction(fn *ir.Function, renames []symbolRename) {
-	ir.EnsureBlocks(fn)
 	fn.Modified = true
 	for _, r := range renames {
 		renameInFunction(fn, r.oldRef, r.newRef)

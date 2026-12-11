@@ -79,7 +79,7 @@ func TestIsTinyGoData(t *testing.T) {
 	}
 }
 
-func TestClassifyGlobalSectionFromAST(t *testing.T) {
+func TestDataSection(t *testing.T) {
 	tests := []struct {
 		name   string
 		global ir.Global
@@ -99,8 +99,8 @@ func TestClassifyGlobalSectionFromAST(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := classifyGlobalSectionFromAST(&tt.global); got != tt.want {
-				t.Errorf("classifyGlobalSectionFromAST() = %q, want %q", got, tt.want)
+			if got := dataSection(&tt.global); got != tt.want {
+				t.Errorf("dataSection() = %q, want %q", got, tt.want)
 			}
 		})
 	}

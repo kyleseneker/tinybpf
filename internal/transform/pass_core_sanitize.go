@@ -61,7 +61,7 @@ func sanitizeMemberNames(comp *ir.MetadataNode, byID map[int]*ir.MetadataNode, v
 		return
 	}
 	visited[comp.ID] = true
-	for _, id := range resolveMetaRefsFromAST(comp.Fields["elements"], byID) {
+	for _, id := range resolveMetaRefs(comp.Fields["elements"], byID) {
 		member := byID[id]
 		if member == nil || member.Fields["tag"] != "DW_TAG_member" {
 			continue

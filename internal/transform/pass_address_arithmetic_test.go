@@ -224,7 +224,6 @@ func TestParseAddrInst(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			ir.EnsureBlocks(m.Functions[0])
 			got, ok := parseAddrInst(m.Functions[0].Blocks[0].Instructions[0])
 			if ok != tt.wantOK || !reflect.DeepEqual(got, tt.want) {
 				t.Errorf("parseAddrInst(%q) = %+v, %v, want %+v, %v", tt.line, got, ok, tt.want, tt.wantOK)
@@ -248,7 +247,6 @@ func TestInstBody(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			ir.EnsureBlocks(m.Functions[0])
 			got, ok := instBody(m.Functions[0].Blocks[0].Instructions[0])
 			if got != tt.want || ok != tt.wantOK {
 				t.Errorf("instBody(%q) = %q, %v, want %q, %v", tt.line, got, ok, tt.want, tt.wantOK)
@@ -499,7 +497,6 @@ func TestLocalNames(t *testing.T) {
 		t.Fatal(err)
 	}
 	fn := m.Functions[0]
-	ir.EnsureBlocks(fn)
 	tests := []struct {
 		name string
 		want bool

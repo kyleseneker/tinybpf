@@ -330,7 +330,7 @@ func TestUnquotedCallee(t *testing.T) {
 	}
 }
 
-func TestResolveMetaRefsFromAST(t *testing.T) {
+func TestResolveMetaRefs(t *testing.T) {
 	tests := []struct {
 		name        string
 		elementsRef string
@@ -378,15 +378,15 @@ func TestResolveMetaRefsFromAST(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := resolveMetaRefsFromAST(tt.elementsRef, tt.metaByID)
+			got := resolveMetaRefs(tt.elementsRef, tt.metaByID)
 			if len(got) != tt.wantLen {
-				t.Errorf("resolveMetaRefsFromAST() returned %d refs, want %d: %v", len(got), tt.wantLen, got)
+				t.Errorf("resolveMetaRefs() returned %d refs, want %d: %v", len(got), tt.wantLen, got)
 			}
 		})
 	}
 }
 
-func TestFindMaxMetaIDFromModule(t *testing.T) {
+func TestMaxMetaID(t *testing.T) {
 	tests := []struct {
 		name  string
 		nodes []*ir.MetadataNode
@@ -411,14 +411,14 @@ func TestFindMaxMetaIDFromModule(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			m := &ir.Module{MetadataNodes: tt.nodes, Entries: tt.extra}
-			if got := findMaxMetaIDFromModule(m); got != tt.want {
-				t.Errorf("findMaxMetaIDFromModule() = %d, want %d", got, tt.want)
+			if got := maxMetaID(m); got != tt.want {
+				t.Errorf("maxMetaID() = %d, want %d", got, tt.want)
 			}
 		})
 	}
 }
 
-func TestAppendMetaEntryToModule(t *testing.T) {
+func TestAppendMetaEntry(t *testing.T) {
 	tests := []struct {
 		name    string
 		raw     string
@@ -435,7 +435,7 @@ func TestAppendMetaEntryToModule(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			m := &ir.Module{}
-			appendMetaEntryToModule(m, tt.raw)
+			appendMetaEntry(m, tt.raw)
 			if len(m.Entries) != tt.wantLen || m.Entries[0].Raw != tt.wantRaw {
 				t.Errorf("unexpected entries: %v", m.Entries)
 			}

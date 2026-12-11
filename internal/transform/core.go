@@ -20,9 +20,9 @@ func formatPreserveAccessIndexArgs(elementType, base, gepIndex, diIndex string) 
 	return fmt.Sprintf("ptr elementtype(%s) %s, i32 %s, i32 %s", elementType, base, gepIndex, diIndex)
 }
 
-// findCoreTypeMetaFromAST maps bpfCore type names ("%main.bpfCoreX") to their struct DI nodes, naming anonymous
+// coreTypeMeta maps bpfCore type names ("%main.bpfCoreX") to their struct DI nodes, naming anonymous
 // structs from their typedef.
-func findCoreTypeMetaFromAST(m *ir.Module) map[string]int {
+func coreTypeMeta(m *ir.Module) map[string]int {
 	byID := metadataByID(m)
 	meta := make(map[string]int)
 	for _, mn := range m.MetadataNodes {
@@ -68,7 +68,7 @@ func addIntrinsicDeclToModule(m *ir.Module, name, decl string) {
 		}
 	}
 
-	newDecl := &ir.Declare{Name: name, Raw: decl}
+	newDecl := &ir.Declare{Name: name}
 
 	insertIdx := findFirstFuncEntry(m)
 	entry := ir.TopLevelEntry{Kind: ir.TopDeclare, Raw: decl, Declare: newDecl}

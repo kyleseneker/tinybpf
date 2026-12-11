@@ -138,49 +138,42 @@ func TestParseMetadataNode(t *testing.T) {
 func TestParseNamedMetadata(t *testing.T) {
 	tests := []struct {
 		name     string
-		line     string
 		trimmed  string
 		wantName string
 		wantRefs []string
 	}{
 		{
 			name:     "single ref",
-			line:     `!llvm.dbg.cu = !{!0}`,
 			trimmed:  `!llvm.dbg.cu = !{!0}`,
 			wantName: "llvm.dbg.cu",
 			wantRefs: []string{"!0"},
 		},
 		{
 			name:     "multiple refs",
-			line:     `!llvm.module.flags = !{!1, !2, !3}`,
 			trimmed:  `!llvm.module.flags = !{!1, !2, !3}`,
 			wantName: "llvm.module.flags",
 			wantRefs: []string{"!1", "!2", "!3"},
 		},
 		{
 			name:     "no equals sign",
-			line:     `!llvm.dbg.cu something`,
 			trimmed:  `!llvm.dbg.cu something`,
 			wantName: "",
 			wantRefs: nil,
 		},
 		{
 			name:     "equals but no tuple",
-			line:     `!foo = bar`,
 			trimmed:  `!foo = bar`,
 			wantName: "foo",
 			wantRefs: nil,
 		},
 		{
 			name:     "empty tuple",
-			line:     `!foo = !{}`,
 			trimmed:  `!foo = !{}`,
 			wantName: "foo",
 			wantRefs: nil,
 		},
 		{
 			name:     "empty string",
-			line:     ``,
 			trimmed:  ``,
 			wantName: "",
 			wantRefs: nil,
@@ -189,11 +182,8 @@ func TestParseNamedMetadata(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := parseNamedMetadata(tt.line, tt.trimmed)
+			got := parseNamedMetadata(tt.trimmed)
 
-			if got.Raw != tt.line {
-				t.Errorf("Raw = %q, want %q", got.Raw, tt.line)
-			}
 			if got.Name != tt.wantName {
 				t.Errorf("Name = %q, want %q", got.Name, tt.wantName)
 			}

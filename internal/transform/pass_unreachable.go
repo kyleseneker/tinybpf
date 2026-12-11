@@ -49,20 +49,19 @@ func rewriteUnreachableModule(m *ir.Module, w io.Writer) error {
 // blocks. It returns the number of rewrites, how many were panic paths, and the
 // first panic call's text.
 func rewriteUnreachableInFunction(fn *ir.Function) (int, int, string) {
-	ir.EnsureBlocks(fn)
 	count, panics, first := 0, 0, ""
 	retStmt := defaultRetForType(fn.RetType)
 	for _, block := range fn.Blocks {
 		kept := block.Instructions[:0]
 		for _, inst := range block.Instructions {
-			if isPanicCall(inst) {
+			if unquotedCallee(inst) == panicCallee {
 				if panics == 0 {
 					first = inst.Raw
 				}
 				panics++
 				continue
 			}
-			if isTrapCall(inst) {
+			if unquotedCallee(inst) == "llvm.trap" {
 				count++
 				continue
 			}
@@ -103,34 +102,6 @@ func removeTrapDeclare(m *ir.Module) {
 			e.Removed = true
 		}
 	}
-}
-
-// isTrapCall reports whether inst is a call to @llvm.trap.
-func isTrapCall(inst *ir.Instruction) bool {
-	if inst.Kind == ir.InstCall && inst.Call != nil && inst.Call.Callee == "@llvm.trap" {
-		return true
-	}
-	return isTrapCallLine(inst.Raw)
-}
-
-// isTrapCallLine reports whether a raw IR line is a direct call to @llvm.trap.
-func isTrapCallLine(line string) bool {
-	s := strings.TrimSpace(line)
-	for _, pfx := range []string{"tail ", "notail ", "musttail "} {
-		if strings.HasPrefix(s, pfx) {
-			s = s[len(pfx):]
-			break
-		}
-	}
-	if !strings.HasPrefix(s, "call ") {
-		return false
-	}
-	rest := strings.TrimSpace(s[len("call "):])
-	if !strings.HasPrefix(rest, "void ") {
-		return false
-	}
-	rest = strings.TrimSpace(rest[len("void "):])
-	return strings.HasPrefix(rest, "@llvm.trap(")
 }
 
 // leadingWhitespace returns the leading whitespace characters of line.

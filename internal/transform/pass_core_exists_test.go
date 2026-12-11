@@ -33,7 +33,7 @@ func TestAddCoreExistsIntrinsics(t *testing.T) {
 	}
 }
 
-func TestStripCoreExistsDeclsFromModule(t *testing.T) {
+func TestStripCoreExistsDecls(t *testing.T) {
 	tests := []struct {
 		name        string
 		declNames   []string
@@ -55,7 +55,7 @@ func TestStripCoreExistsDeclsFromModule(t *testing.T) {
 				})
 			}
 			m := &ir.Module{Entries: entries}
-			stripCoreExistsDeclsFromModule(m)
+			stripCoreExistsDecls(m)
 			for i, want := range tt.wantRemoved {
 				if m.Entries[i].Removed != want {
 					t.Errorf("%s: Removed = %v, want %v", tt.declNames[i], m.Entries[i].Removed, want)
@@ -132,8 +132,11 @@ func TestRewriteCoreExistsInFunc(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			fn := &ir.Function{Name: "f", BodyRaw: tt.bodyRaw}
-			ir.EnsureBlocks(fn)
+			m, err := ir.Parse("define i32 @f(ptr %t) {\n" + strings.Join(tt.bodyRaw, "\n") + "\n}\n")
+			if err != nil {
+				t.Fatal(err)
+			}
+			fn := m.Functions[0]
 			var errs []error
 			gotField := rewriteCoreExistsInFunc(fn, &errs)
 			if tt.wantErr != "" {
@@ -148,7 +151,7 @@ func TestRewriteCoreExistsInFunc(t *testing.T) {
 			if gotField != tt.wantField {
 				t.Errorf("needField = %v, want %v", gotField, tt.wantField)
 			}
-			out := ir.Serialize(&ir.Module{Functions: []*ir.Function{fn}, Entries: []ir.TopLevelEntry{{Kind: ir.TopFunction, Function: fn}}})
+			out := ir.Serialize(m)
 			if want := "call i32 @llvm.bpf.preserve.field.info.p0(ptr %0, i64 2)"; !strings.Contains(out, want) {
 				t.Errorf("output does not contain %q:\n%s", want, out)
 			}

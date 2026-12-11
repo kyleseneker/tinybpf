@@ -86,7 +86,6 @@ func unsupportedModule(m *ir.Module) error {
 	var graph *callGraph
 	var reports []unsupportedReport
 	for _, fn := range m.Functions {
-		ir.EnsureBlocks(fn)
 		for _, block := range fn.Blocks {
 			for i := range block.Instructions {
 				c, frame, ok := unsupportedUse(block.Instructions, i, defined)
@@ -215,7 +214,7 @@ func unsupportedUse(insts []*ir.Instruction, i int, defined map[string]bool) (c 
 	text := strings.TrimSpace(inst.Raw)
 	switch {
 	case text == "" || strings.HasPrefix(text, ";") || strings.HasPrefix(text, "#dbg_") ||
-		isAbortCall(inst) || isRuntimePanicCall(insts, i):
+		unquotedCallee(inst) == "abort" || isRuntimePanicCall(insts, i):
 		return goConstruct{}, false, false
 	case strings.HasPrefix(inst.SSAName, "%defer.next"):
 		return deferConstruct, false, true
@@ -309,7 +308,6 @@ func newCallGraph(m *ir.Module) *callGraph {
 	}
 	g := &callGraph{callers: make(map[string][]callSite)}
 	for _, fn := range m.Functions {
-		ir.EnsureBlocks(fn)
 		for _, block := range fn.Blocks {
 			for _, inst := range block.Instructions {
 				for _, mat := range reGlobalRef.FindAllStringSubmatch(inst.Raw, -1) {
