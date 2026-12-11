@@ -52,9 +52,6 @@ func stripKfuncPrefixModule(m *ir.Module) {
 // applyKfuncRenames strips the trailing TinyGo context pointer from kfunc call arguments.
 func applyKfuncRenames(m *ir.Module, renames []symbolRename) {
 	for _, fn := range m.Functions {
-		if fn.Removed {
-			continue
-		}
 		for _, block := range fn.Blocks {
 			for _, inst := range block.Instructions {
 				if inst.Kind != ir.InstCall || inst.Call == nil {

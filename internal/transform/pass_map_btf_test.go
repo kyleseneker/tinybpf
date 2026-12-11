@@ -95,14 +95,6 @@ func TestCollectMapRenames(t *testing.T) {
 			},
 			wantErr: []string{"map main.handle_tp and handle_tp would both be named handle_tp in the object"},
 		},
-		{
-			name: "map with a removed function's name",
-			entries: []ir.TopLevelEntry{
-				mapEntry("main.handle_tp"),
-				{Kind: ir.TopFunction, Function: &ir.Function{Name: "handle_tp", Removed: true}},
-			},
-			want: []symbolRename{{oldRef: "@main.handle_tp", newRef: "@handle_tp"}},
-		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

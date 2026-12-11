@@ -3,13 +3,17 @@ package transform
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/kyleseneker/tinybpf/internal/ir"
+	"github.com/kyleseneker/tinybpf/internal/llvm"
 	"github.com/kyleseneker/tinybpf/internal/testutil"
 )
 
@@ -55,6 +59,7 @@ func TestRun(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			ctx, in, out, opts := tt.setup(t)
+			opts.Opt = testOpt(t)
 			err := Run(ctx, in, out, opts)
 			if err == nil {
 				t.Fatal("expected error")
@@ -137,7 +142,7 @@ declare ptr @runtime.alloc(i64, ptr, ptr)`,
 			name: "data section assignment",
 			input: `target triple = "x86_64-unknown-linux-gnu"
 
-@my_data = global i32 42, align 4
+@main.myData = internal global i32 42, align 4
 
 define i32 @my_func(ptr %ctx) {
 entry:
@@ -150,7 +155,7 @@ entry:
 			name: "bss section for zeroinitializer",
 			input: `target triple = "x86_64-unknown-linux-gnu"
 
-@my_bss = global [16 x i8] zeroinitializer, align 4
+@main.myBSS = internal global [16 x i8] zeroinitializer, align 4
 
 define i32 @my_func(ptr %ctx) {
 entry:
@@ -297,11 +302,11 @@ entry:
 
 !0 = !DICompositeType(tag: DW_TAG_structure_type, name: "main.bpfCoreTaskStruct", size: 64, elements: !1)
 !1 = !{}
-!10 = distinct !DISubprogram(name: "my_func", spFlags: DISPFlagDefinition)
+!10 = distinct !DISubprogram(name: "my_func", unit: !100, spFlags: DISPFlagDefinition)
 !11 = !DILocalVariable(name: "task", scope: !10, type: !12)
 !12 = !DIDerivedType(tag: DW_TAG_pointer_type, baseType: !0, size: 64)
 !14 = !DILocation(line: 1, column: 5, scope: !10)
-!15 = !DILocation(line: 1, column: 10, scope: !10)`,
+!15 = !DILocation(line: 1, column: 10, scope: !10)` + debugUnit,
 			opts:     Options{Sections: myFuncSections},
 			contains: []string{"llvm.preserve.struct.access.index"},
 		},
@@ -323,14 +328,15 @@ declare i32 @main.bpfCoreFieldExists(ptr, ptr)
 
 !0 = !DICompositeType(tag: DW_TAG_structure_type, size: 64, elements: !1)
 !1 = !{!2, !3}
-!2 = !DIDerivedType(tag: DW_TAG_member, name: "Pid", size: 32, offset: 0)
-!3 = !DIDerivedType(tag: DW_TAG_member, name: "Tgid", size: 32, offset: 32)
-!10 = distinct !DISubprogram(name: "my_func", spFlags: DISPFlagDefinition)
+!2 = !DIDerivedType(tag: DW_TAG_member, name: "Pid", baseType: !4, size: 32, offset: 0)
+!3 = !DIDerivedType(tag: DW_TAG_member, name: "Tgid", baseType: !4, size: 32, offset: 32)
+!4 = !DIBasicType(name: "int32", size: 32, encoding: DW_ATE_signed)
+!10 = distinct !DISubprogram(name: "my_func", unit: !100, spFlags: DISPFlagDefinition)
 !11 = !DILocalVariable(name: "task", scope: !10, type: !12)
 !12 = !DIDerivedType(tag: DW_TAG_pointer_type, baseType: !13, size: 64)
 !13 = !DIDerivedType(tag: DW_TAG_typedef, name: "main.bpfCoreTaskStruct", baseType: !0)
 !14 = !DILocation(line: 1, column: 5, scope: !10)
-!15 = !DILocation(line: 1, column: 10, scope: !10)`,
+!15 = !DILocation(line: 1, column: 10, scope: !10)` + debugUnit,
 			opts: Options{Sections: myFuncSections},
 			contains: []string{
 				"call ptr @llvm.preserve.struct.access.index.p0.p0(ptr elementtype(%main.bpfCoreTaskStruct) %ctx, i32 1, i32 1)",
@@ -358,26 +364,29 @@ entry:
 
 declare i32 @"github.com/kyleseneker/tinybpf/bpf.coreTypeInfo"(i64, ptr)
 
-!10 = distinct !DISubprogram(name: "CoreTypeExists", spFlags: DISPFlagDefinition)
+!10 = distinct !DISubprogram(name: "CoreTypeExists", unit: !100, retainedNodes: !17, spFlags: DISPFlagDefinition)
 !11 = !DILocalVariable(name: "t", scope: !10, type: !12)
 !12 = !DIDerivedType(tag: DW_TAG_pointer_type, baseType: !13, size: 64)
 !13 = !DIDerivedType(tag: DW_TAG_typedef, name: "main.bpfCoreTaskStruct", baseType: !14)
 !14 = !DICompositeType(tag: DW_TAG_structure_type, size: 64, elements: !16)
 !15 = !DILocation(line: 1, scope: !10)
-!16 = !{}`,
+!16 = !{}
+!17 = !{!11}` + debugUnit,
 			opts:     Options{Sections: myFuncSections},
-			contains: []string{"call i32 @llvm.bpf.preserve.type.info(i32 0, i64 0)", "!llvm.preserve.access.index !14", `name: "task_struct"`},
+			contains: []string{"call i32 @llvm.bpf.preserve.type.info(i32 0, i64 0)", "!llvm.preserve.access.index !8", `name: "task_struct"`},
 			absent:   []string{"bpf.coreTypeInfo"},
 		},
 		{
 			name: "rodata section for constant",
 			input: `target triple = "x86_64-unknown-linux-gnu"
 
-@my_const = constant [4 x i8] c"test", align 1
+@main.myConst = internal constant [4 x i8] c"test", align 1
 
 define i32 @my_func(ptr %ctx) {
 entry:
-  ret i32 0
+  %c = load i8, ptr @main.myConst, align 1
+  %r = zext i8 %c to i32
+  ret i32 %r
 }`,
 			opts:     Options{Sections: myFuncSections},
 			contains: []string{`section ".rodata"`},
@@ -605,18 +614,20 @@ declare void @runtime.lookupPanic(ptr)`,
 			opts: Options{Sections: myFuncSections},
 			contains: []string{
 				`define i32 @my_func(ptr %ctx) section "kprobe/sys_open" {`,
-				`define internal i32 @main.helper(i32 %i, ptr %context) alwaysinline section ".text" {`,
-				"out:\n  call void @tinybpf.panic()\n  unreachable",
+				`define internal i32 @main.helper(i32 %i, ptr %context) #1 section ".text" {`,
+				"attributes #1 = { alwaysinline }",
+				"call void @tinybpf.panic()\n  unreachable",
 			},
 		},
 		{
 			name:  "struct_ops member typed as a pointer to its function's prototype, return type included",
 			input: strings.NewReplacer("FUNC", "@main.countRunning", "PARAMS", "ptr %context").Replace(structOpsFuncsIR),
 			contains: []string{
-				`!5 = !DIDerivedType(tag: DW_TAG_member, name: "running", baseType: !24,`,
-				`!20 = distinct !DISubprogram(name: "countRunning", linkageName: "countRunning", scope: !9, file: !9, type: !23,`,
-				`!23 = !DISubroutineType(types: !{!22})`,
-				`!24 = !DIDerivedType(tag: DW_TAG_pointer_type, baseType: !23, size: 64, align: 64)`,
+				`!5 = !DIDerivedType(tag: DW_TAG_member, name: "running", baseType: !6,`,
+				`!6 = !DIDerivedType(tag: DW_TAG_pointer_type, baseType: !7, size: 64, align: 64)`,
+				"!7 = !DISubroutineType(types: !8)\n!8 = !{!9}\n" +
+					`!9 = !DIBasicType(name: "int32", size: 32, encoding: DW_ATE_signed)`,
+				`!21 = distinct !DISubprogram(name: "countRunning", linkageName: "countRunning", scope: !2, file: !2, type: !7,`,
 			},
 		},
 		{
@@ -633,7 +644,7 @@ entry:
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			lines := strings.Split(tt.input, "\n")
-			got, err := transformLines(context.Background(), lines, tt.opts)
+			got, err := transformLines(t, context.Background(), lines, tt.opts)
 			if tt.wantErr != "" {
 				if err == nil {
 					t.Fatal("expected error")
@@ -768,14 +779,113 @@ func TestDumpModule(t *testing.T) {
 	}
 }
 
+func TestOptModule(t *testing.T) {
+	const body = "define i32 @f() {\nentry:\n  ret i32 0\n}\n"
+	tests := []struct {
+		name    string
+		in      string
+		optOut  string
+		optErr  error
+		want    string
+		wantErr string
+	}{
+		{
+			name:   "module named for its input file",
+			in:     "; ModuleID = 'llvm-link'\nsource_filename = \"llvm-link\"\n" + body,
+			optOut: "; ModuleID = '/work/transform-opt-in.ll'\nsource_filename = \"llvm-link\"\n" + body,
+			want:   "; ModuleID = 'llvm-link'\nsource_filename = \"llvm-link\"\n" + body,
+		},
+		{
+			name:   "module without an ID",
+			in:     body,
+			optOut: "; ModuleID = '/work/transform-opt-in.ll'\n" + body,
+			want:   body,
+		},
+		{
+			name:    "opt fails",
+			in:      body,
+			optErr:  errors.New("opt failed"),
+			wantErr: "opt failed",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m, err := ir.Parse(tt.in)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var gotArgs []string
+			opt := func(text string, args ...string) (string, error) {
+				if text != ir.Serialize(m) {
+					t.Errorf("opt given %q, want the module", text)
+				}
+				gotArgs = args
+				return tt.optOut, tt.optErr
+			}
+			err = optModule(m, opt, "-passes=globaldce")
+			if tt.wantErr != "" || err != nil {
+				if err == nil || tt.wantErr == "" || !strings.Contains(err.Error(), tt.wantErr) {
+					t.Fatalf("optModule error = %v, want %q", err, tt.wantErr)
+				}
+				return
+			}
+			if !slices.Equal(gotArgs, []string{"-passes=globaldce"}) {
+				t.Errorf("opt args = %q, want [-passes=globaldce]", gotArgs)
+			}
+			if got := ir.Serialize(m); got != tt.want {
+				t.Errorf("module = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
 // snapshotPath returns the path of a snapshot in a new directory.
 func snapshotPath(t *testing.T) string {
 	t.Helper()
 	return filepath.Join(t.TempDir(), "01-x.ll")
 }
 
+// debugUnit is a compile unit, !100, and the debug info version, which TinyGo's modules have, and without which opt
+// drops a module's debug info. A fixture's subprograms name the unit.
+const debugUnit = `
+!llvm.dbg.cu = !{!100}
+!llvm.module.flags = !{!101}
+!100 = distinct !DICompileUnit(language: DW_LANG_Go, file: !102, producer: "TinyGo", emissionKind: FullDebug)
+!101 = !{i32 2, !"Debug Info Version", i32 3}
+!102 = !DIFile(filename: "main.go", directory: "/src")
+`
+
+// testOpt returns an Options.Opt that runs the opt llvm.DiscoverTools finds, for the stages that run LLVM's passes.
+func testOpt(tb testing.TB) func(string, ...string) (string, error) {
+	tb.Helper()
+	tools, err := llvm.DiscoverTools(llvm.ToolOverrides{})
+	if err != nil {
+		tb.Fatalf("extract-programs and cleanup run LLVM's opt: %v", err)
+	}
+	dir := tb.TempDir()
+	return func(text string, args ...string) (string, error) {
+		in, out := filepath.Join(dir, "in.ll"), filepath.Join(dir, "out.ll")
+		if err := os.WriteFile(in, []byte(text), 0o600); err != nil {
+			return "", err
+		}
+		res, err := llvm.Run(context.Background(), time.Minute, tools.Opt, append(args, "-S", in, "-o", out)...)
+		if err != nil {
+			return "", fmt.Errorf("%w: %s", err, res.Stderr)
+		}
+		if res.Stderr != "" { // opt drops what it finds invalid, such as debug info, with a warning
+			return "", fmt.Errorf("opt warned: %s", res.Stderr)
+		}
+		data, err := os.ReadFile(out)
+		return string(data), err
+	}
+}
+
 // transformLines runs the transform on lines of IR text, as Run does on a file.
-func transformLines(ctx context.Context, lines []string, opts Options) ([]string, error) {
+func transformLines(tb testing.TB, ctx context.Context, lines []string, opts Options) ([]string, error) {
+	tb.Helper()
+	if opts.Opt == nil {
+		opts.Opt = testOpt(tb)
+	}
 	module, err := ir.Parse(strings.Join(lines, "\n"))
 	if err != nil {
 		return nil, fmt.Errorf("parse IR: %w", err)

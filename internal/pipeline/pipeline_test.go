@@ -134,19 +134,22 @@ func TestRunValidation(t *testing.T) {
 }
 
 func TestRunStageFailures(t *testing.T) {
+	const fail = "echo fail >&2; exit 1"
 	tests := []struct {
 		name      string
 		failTool  string
+		script    string
 		wantStage diag.Stage
 	}{
-		{"link", "llvm-link", diag.StageLink},
-		{"opt", "opt", diag.StageOpt},
-		{"codegen", "llc", diag.StageCodegen},
+		{"link", "llvm-link", fail, diag.StageLink},
+		{"opt in the transform", "opt", fail, diag.StageTransform},
+		{"opt", "opt", `case "$*" in *transform-opt-in.ll*) ` + copyToolScript + ";; esac\n" + fail, diag.StageOpt},
+		{"codegen", "llc", fail, diag.StageCodegen},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			env := newPipelineEnv(t)
-			makeFakeTool(t, env.ToolDir, tt.failTool, "echo fail >&2; exit 1")
+			makeFakeTool(t, env.ToolDir, tt.failTool, tt.script)
 
 			_, err := Run(context.Background(), env.cfg())
 			if err == nil {

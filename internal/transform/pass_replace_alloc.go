@@ -37,9 +37,6 @@ func replaceAllocModule(m *ir.Module) error {
 	var errs []error
 
 	for _, fn := range m.Functions {
-		if fn.Removed {
-			continue
-		}
 		ir.EnsureBlocks(fn)
 
 		sites := collectAllocSites(fn, &errs)

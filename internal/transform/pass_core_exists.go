@@ -18,9 +18,6 @@ func rewriteCoreExistsModule(m *ir.Module) error {
 	needField := false
 	var errs []error
 	for _, fn := range m.Functions {
-		if fn.Removed {
-			continue
-		}
 		ir.EnsureBlocks(fn)
 		if rewriteCoreExistsInFunc(fn, &errs) {
 			needField = true

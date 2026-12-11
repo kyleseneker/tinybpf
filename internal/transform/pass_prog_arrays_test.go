@@ -34,9 +34,9 @@ declare i64 @"github.com/kyleseneker/tinybpf/bpf.TailCall"(ptr, ptr, i32, ptr)
 attributes #0 = { nounwind }
 
 !9 = !DIFile(filename: "x.go", directory: "/")
-!20 = distinct !DISubprogram(name: "main.parse", linkageName: "main.parse", scope: !9, file: !9, type: !21, spFlags: DISPFlagDefinition)
+!20 = distinct !DISubprogram(name: "main.parse", linkageName: "main.parse", scope: !9, file: !9, type: !21, unit: !100, spFlags: DISPFlagDefinition)
 !21 = !DISubroutineType(types: !{})
-`
+` + debugUnit
 
 // progArraySrc returns progArrayIR with its placeholders replaced.
 func progArraySrc(programs, fn, params string) string {

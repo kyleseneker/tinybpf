@@ -95,10 +95,9 @@ func TestClosedWorldModule(t *testing.T) {
 
 func TestUnclaimedCalls(t *testing.T) {
 	tests := []struct {
-		name    string
-		ir      string
-		removed string // a function earlier passes removed
-		want    []string
+		name string
+		ir   string
+		want []string
 	}{
 		{
 			name: "defined function",
@@ -134,28 +133,12 @@ func TestUnclaimedCalls(t *testing.T) {
 			want: []string{"example.com/fork/bpf.GetCurrentPidTgid has no body, and is not a BPF helper, a kfunc, or an " +
 				"LLVM intrinsic"},
 		},
-		{
-			name: "call in a removed function",
-			ir: "declare void @main.missing()\n\n" +
-				"define internal void @main.unused() {\nentry:\n  call void @main.missing()\n  ret void\n}\n",
-			removed: "main.unused",
-		},
-		{
-			name: "call of a removed function",
-			ir: "define i32 @probe(ptr %ctx) {\nentry:\n  call void @main.unused()\n  ret i32 0\n}\n\n" +
-				"define internal void @main.unused() {\nentry:\n  ret void\n}\n",
-			removed: "main.unused",
-			want:    []string{"unused has no body, and is not a BPF helper, a kfunc, or an LLVM intrinsic"},
-		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			m, err := ir.Parse(tt.ir + closedWorldMeta)
 			if err != nil {
 				t.Fatal(err)
-			}
-			for _, fn := range m.Functions {
-				fn.Removed = fn.Name == tt.removed
 			}
 			var got []string
 			for _, e := range unclaimedCalls(m) {

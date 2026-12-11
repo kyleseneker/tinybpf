@@ -60,7 +60,7 @@ func TestFullTransform(t *testing.T) {
 				Sections: tt.sections,
 				Stdout:   io.Discard,
 			}
-			got, err := transformLines(context.Background(), strings.Split(string(data), "\n"), opts)
+			got, err := transformLines(t, context.Background(), strings.Split(string(data), "\n"), opts)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -125,6 +125,7 @@ func TestFullTransformLLC(t *testing.T) {
 			opts := Options{
 				Sections: tt.sections,
 				Stdout:   io.Discard,
+				Opt:      testOpt(t),
 			}
 			if err := Run(context.Background(), fixture, outputLL, opts); err != nil {
 				t.Fatalf("transform failed: %v", err)
@@ -167,6 +168,7 @@ func TestAllOptProfilesProduceValidBPF(t *testing.T) {
 	if err := Run(context.Background(), fixture, transformedLL, Options{
 		Sections: map[string]string{"handle_connect": "kprobe/sys_connect"},
 		Stdout:   io.Discard,
+		Opt:      testOpt(t),
 	}); err != nil {
 		t.Fatalf("transform failed: %v", err)
 	}
@@ -215,7 +217,7 @@ func BenchmarkTransformLines(b *testing.B) {
 	for range b.N {
 		lines := make([]string, len(srcLines))
 		copy(lines, srcLines)
-		if _, err := transformLines(context.Background(), lines, opts); err != nil {
+		if _, err := transformLines(b, context.Background(), lines, opts); err != nil {
 			b.Fatal(err)
 		}
 	}
@@ -258,6 +260,6 @@ entry:
 			return
 		}
 		lines := strings.Split(src, "\n")
-		transformLines(context.Background(), lines, Options{Stdout: io.Discard})
+		transformLines(t, context.Background(), lines, Options{Stdout: io.Discard})
 	})
 }

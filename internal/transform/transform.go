@@ -19,6 +19,9 @@ type Options struct {
 	Verbose  bool
 	Stdout   io.Writer
 	DumpDir  string
+	// Opt runs LLVM's opt with args, which name no files, on the module text ir, and returns the text of the module
+	// it writes. extract-programs and cleanup run fixed pipelines of LLVM's dead-code passes with it.
+	Opt func(ir string, args ...string) (string, error)
 }
 
 // Run transforms the IR in inputLL, the module TinyGo's IR was linked into, for opt, and writes it to outputLL.
@@ -82,4 +85,29 @@ func (o Options) log() io.Writer {
 		return o.Stdout
 	}
 	return io.Discard
+}
+
+// moduleIDPrefix starts the comment naming a module, the first line of its text.
+const moduleIDPrefix = "; ModuleID = "
+
+// optModule runs opt with args on m, through opt, and replaces m with the module opt writes. That module keeps m's ID:
+// opt names it after the file it read, which a build's work directory holds.
+func optModule(m *ir.Module, opt func(string, ...string) (string, error), args ...string) error {
+	in := ir.Serialize(m)
+	out, err := opt(in, args...)
+	if err != nil {
+		return err
+	}
+	if id, rest, ok := strings.Cut(out, "\n"); ok && strings.HasPrefix(id, moduleIDPrefix) {
+		out = rest
+		if id, _, _ := strings.Cut(in, "\n"); strings.HasPrefix(id, moduleIDPrefix) {
+			out = id + "\n" + out
+		}
+	}
+	parsed, err := ir.Parse(out)
+	if err != nil {
+		return fmt.Errorf("parse opt's output: %w", err)
+	}
+	*m = *parsed
+	return nil
 }

@@ -21,7 +21,7 @@ func symbolNames(m *ir.Module) map[string]string {
 		case e.Removed:
 		case e.Kind == ir.TopGlobal && e.Global != nil:
 			names[e.Global.Name] = e.Global.Name
-		case e.Kind == ir.TopFunction && e.Function != nil && !e.Function.Removed:
+		case e.Kind == ir.TopFunction && e.Function != nil:
 			names[e.Function.Name] = e.Function.Name
 		case e.Kind == ir.TopDeclare && e.Declare != nil:
 			names[e.Declare.Name] = e.Declare.Name

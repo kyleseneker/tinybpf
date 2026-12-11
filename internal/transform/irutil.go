@@ -2,6 +2,7 @@ package transform
 
 import (
 	"fmt"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -398,4 +399,17 @@ func subprogram(fn *ir.Function, metaByID map[int]*ir.MetadataNode) *ir.Metadata
 		}
 	}
 	return nil
+}
+
+// reGlobalRef matches an @-reference to a global symbol, quoted or bare.
+var reGlobalRef = regexp.MustCompile(`@(?:"([^"]+)"|([-a-zA-Z$._][-a-zA-Z$._0-9]*))`)
+
+// identReferencedElsewhere reports whether name appears in any entry other than defIdx.
+func identReferencedElsewhere(refs map[string][]int, name string, defIdx int) bool {
+	for _, idx := range refs[name] {
+		if idx != defIdx {
+			return true
+		}
+	}
+	return false
 }

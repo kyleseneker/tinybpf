@@ -30,9 +30,6 @@ func structOpsModule(m *ir.Module) error {
 	var errs []error
 	var opsVars []*ir.Global
 	for _, fn := range m.Functions {
-		if fn.Removed {
-			continue
-		}
 		ir.EnsureBlocks(fn)
 		for _, block := range fn.Blocks {
 			kept := block.Instructions[:0]
@@ -226,9 +223,7 @@ func makeProgram(fn *ir.Function) (string, error) {
 		return "", fmt.Errorf("%s is not a package-level function of package main", fn.Name)
 	}
 	ir.EnsureBlocks(fn)
-	for _, linkage := range []string{"define internal ", "define private "} {
-		fn.Raw = strings.Replace(fn.Raw, linkage, "define ", 1)
-	}
+	fn.SetLinkage("")
 	if params := fn.ParamList(); len(params) > 0 && isContextParam(params[len(params)-1]) {
 		kept := strings.Join(params[:len(params)-1], ", ")
 		fn.Raw = strings.Replace(fn.Raw, "("+fn.Params+")", "("+kept+")", 1)
@@ -353,7 +348,7 @@ func pointVarAtStruct(g *ir.Global, metaByID map[int]*ir.MetadataNode) error {
 	}
 	typ := metaByID[parseMetaID(gv.Fields["type"])]
 	if typ != nil && typ.Kind == "DIDerivedType" && typ.Fields["tag"] == "DW_TAG_typedef" {
-		typ = metaByID[parseMetaID(typ.Fields["baseType"])]
+		typ = typedefStruct(typ, metaByID)
 		if typ != nil {
 			gv.SetValue("type", fmt.Sprintf("!%d", typ.ID))
 		}

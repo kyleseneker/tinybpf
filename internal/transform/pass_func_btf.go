@@ -16,9 +16,6 @@ func funcBTFModule(m *ir.Module) {
 	b := newDIBuilder(m)
 	retyped := map[string]string{} // old subroutine type and return type -> new subroutine type
 	for _, fn := range m.Functions {
-		if fn.Removed {
-			continue
-		}
 		sp := subprogram(fn, b.byID)
 		if sp == nil {
 			continue

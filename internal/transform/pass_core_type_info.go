@@ -24,9 +24,6 @@ func rewriteCoreTypeInfoModule(m *ir.Module) error {
 	var errs []error
 	seq := 0
 	for _, fn := range m.Functions {
-		if fn.Removed {
-			continue
-		}
 		ir.EnsureBlocks(fn)
 		for _, block := range fn.Blocks {
 			for _, inst := range block.Instructions {

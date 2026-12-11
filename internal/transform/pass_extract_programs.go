@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"io"
 	"maps"
-	"regexp"
 	"slices"
 	"strings"
 
@@ -13,18 +12,85 @@ import (
 	"github.com/kyleseneker/tinybpf/internal/ir"
 )
 
-// extractProgramsModule keeps the BPF programs and the user functions they reference, and removes the rest. The
-// programs are programNames, or the exported functions if it is empty, and the tail-call targets of bpf.ProgArrays.
-func extractProgramsModule(m *ir.Module, programNames, tailCallTargets []string, w io.Writer) error {
-	programSet, err := buildProgramSet(m, programNames, tailCallTargets)
+// extractProgramsModule keeps the BPF programs and what they reference, and removes the rest, with LLVM's dead-code
+// passes. The programs are opts.Programs, or the exported functions if it is empty, the struct_ops programs, and
+// tailCallTargets, those of bpf.ProgArrays. Maps and package main's variables are kept whether or not a program uses
+// them, as a loader creates and sets them. A runtime function's body is never kept, so a call to one is left for the
+// stages after to rewrite, as panics does a panic's, or to reject, as unsupported does a Go map's. Each function kept
+// that is not a program is placed in .text. A program or section the build names for a function the package lacks
+// fails it.
+func extractProgramsModule(m *ir.Module, opts Options, tailCallTargets []string) error {
+	programSet, err := buildProgramSet(m, opts.Programs, tailCallTargets)
 	if err != nil {
 		return err
 	}
-	subprograms := collectSubprograms(m, programSet)
-	logProgramSelection(w, programNames, programSet, subprograms)
-	applyProgramSelection(m, programSet, subprograms)
-	markRuntimeGlobalsRemoved(m)
+	if err := diag.WrapErrors(diag.StageTransform, "extract-programs", unknownSectionFuncs(m, opts.Sections),
+		programHint); err != nil {
+		return err
+	}
+	metaByID := metadataByID(m)
+	for _, fn := range m.Functions {
+		if !programSet[fn.Name] && isRuntimeFuncInModule(fn, metaByID) {
+			fn.SetLinkage("available_externally") // elim-avail-extern makes it a declaration
+		}
+	}
+	kept, internal := exportKeptGlobals(m)
+	keep := append(slices.Sorted(maps.Keys(programSet)), kept...)
+	if err := optModule(m, opts.Opt, "-passes=elim-avail-extern,internalize,globaldce,strip-dead-prototypes",
+		"-internalize-public-api-list="+strings.Join(keep, ",")); err != nil {
+		return err
+	}
+	internalizeGlobals(m, internal)
+	subprograms := placeSubprograms(m, programSet)
+	logProgramSelection(opts.log(), opts.Programs, programSet, subprograms)
 	return nil
+}
+
+// exportKeptGlobals returns kept, the names of the globals a loader sees whether or not a program uses them: the maps,
+// which it creates, the struct_ops variables, which it registers, and package main's variables, which it can set. It
+// gives those of them with internal linkage, whose names it returns as internal, external linkage, so that globaldce
+// keeps them.
+func exportKeptGlobals(m *ir.Module) (kept, internal []string) {
+	for _, g := range m.Globals {
+		if g.Initializer == "" || !isMapType(g.Type) && g.Section != structOpsSection &&
+			(!strings.HasPrefix(g.Name, "main.") || isTinyGoData(g.Name)) {
+			continue
+		}
+		kept = append(kept, g.Name)
+		if linkage, ok := strings.CutPrefix(g.Linkage, "internal "); ok {
+			g.Linkage = linkage
+			g.Modified = true
+			internal = append(internal, g.Name)
+		}
+	}
+	return kept, internal
+}
+
+// internalizeGlobals gives the globals of m named names back the internal linkage exportKeptGlobals took from them.
+func internalizeGlobals(m *ir.Module, names []string) {
+	for _, g := range m.Globals {
+		if slices.Contains(names, g.Name) {
+			g.Linkage = "internal " + g.Linkage
+			g.Modified = true
+		}
+	}
+}
+
+// placeSubprograms places each function of m that is not a program, and has no section, in .text, and returns the
+// names of those functions.
+func placeSubprograms(m *ir.Module, programSet map[string]bool) map[string]bool {
+	subprograms := make(map[string]bool)
+	for _, fn := range m.Functions {
+		if programSet[fn.Name] {
+			continue
+		}
+		subprograms[fn.Name] = true
+		if fn.Section == "" {
+			fn.Section = ".text"
+			fn.Modified = true
+		}
+	}
+	return subprograms
 }
 
 // logProgramSelection reports to w, the progress log, the kept programs and subprograms, and the programs it detected.
@@ -39,28 +105,6 @@ func logProgramSelection(w io.Writer, programNames []string, programSet, subprog
 	}
 	for _, name := range slices.Sorted(maps.Keys(subprograms)) {
 		fmt.Fprintf(w, "[transform] keeping subprogram: %s\n", name)
-	}
-}
-
-// applyProgramSelection places subprograms in .text and removes functions that are neither programs nor subprograms.
-func applyProgramSelection(m *ir.Module, programSet, subprograms map[string]bool) {
-	for _, fn := range m.Functions {
-		switch {
-		case programSet[fn.Name]:
-		case subprograms[fn.Name]:
-			if fn.Section == "" {
-				fn.Section = ".text"
-				fn.Modified = true
-			}
-		default:
-			fn.Removed = true
-		}
-	}
-	for i := range m.Entries {
-		entry := &m.Entries[i]
-		if entry.Kind == ir.TopFunction && entry.Function != nil && entry.Function.Removed {
-			entry.Removed = true
-		}
 	}
 }
 
@@ -103,6 +147,18 @@ func buildProgramSet(m *ir.Module, programNames, tailCallTargets []string) (map[
 	return programSet, diag.WrapErrors(diag.StageTransform, "extract-programs", errs, programHint)
 }
 
+// unknownSectionFuncs returns an error for each function sections maps that m does not define.
+func unknownSectionFuncs(m *ir.Module, sections map[string]string) []error {
+	var errs []error
+	for _, name := range slices.Sorted(maps.Keys(sections)) {
+		if !slices.ContainsFunc(m.Functions, func(fn *ir.Function) bool { return fn.Name == name }) {
+			errs = append(errs, fmt.Errorf("section %s is mapped to %s, which is not a function of the program's package",
+				sections[name], name))
+		}
+	}
+	return errs
+}
+
 // programHint is the hint for errors naming programs.
 const programHint = "a program is a function marked //export <name>, which build.programs in tinybpf.json or " +
 	"--program <name> names"
@@ -132,71 +188,4 @@ func exportedList(names []string) string {
 func hasLocalLinkage(fn *ir.Function) bool {
 	rest := strings.TrimPrefix(strings.TrimSpace(fn.Raw), "define ")
 	return strings.HasPrefix(rest, "internal ") || strings.HasPrefix(rest, "private ")
-}
-
-// reGlobalRef matches an @-reference to a global symbol, quoted or bare.
-var reGlobalRef = regexp.MustCompile(`@(?:"([^"]+)"|([-a-zA-Z$._][-a-zA-Z$._0-9]*))`)
-
-// collectSubprograms returns the non-runtime functions reachable from programs or user globals.
-func collectSubprograms(m *ir.Module, programs map[string]bool) map[string]bool {
-	metaByID := metadataByID(m)
-	byName := make(map[string]*ir.Function, len(m.Functions))
-	for _, fn := range m.Functions {
-		byName[fn.Name] = fn
-	}
-	subprograms := make(map[string]bool)
-	queue := make([]string, 0, len(programs))
-	for name := range programs {
-		queue = append(queue, name)
-	}
-	visit := func(text string) {
-		for _, mat := range reGlobalRef.FindAllStringSubmatch(text, -1) {
-			ref := mat[1] + mat[2]
-			fn, ok := byName[ref]
-			if !ok || programs[ref] || subprograms[ref] || isRuntimeFuncInModule(fn, metaByID) {
-				continue
-			}
-			subprograms[ref] = true
-			queue = append(queue, ref)
-		}
-	}
-	for _, g := range m.Globals {
-		if !isRuntimeGlobal(g.Name) {
-			visit(g.Initializer)
-		}
-	}
-	for len(queue) > 0 {
-		fn := byName[queue[0]]
-		queue = queue[1:]
-		if fn == nil {
-			continue
-		}
-		ir.EnsureBlocks(fn)
-		for _, block := range fn.Blocks {
-			for _, inst := range block.Instructions {
-				visit(inst.Raw)
-			}
-		}
-	}
-	return subprograms
-}
-
-// markRuntimeGlobalsRemoved flags runtime-internal globals for removal.
-func markRuntimeGlobalsRemoved(m *ir.Module) {
-	for _, g := range m.Globals {
-		if strings.HasPrefix(g.Name, "runtime.") {
-			g.Modified = true
-			markGlobalRemoved(m, g)
-		}
-	}
-}
-
-// markGlobalRemoved flags the module entry associated with the given global as removed.
-func markGlobalRemoved(m *ir.Module, g *ir.Global) {
-	for i := range m.Entries {
-		if m.Entries[i].Global == g {
-			m.Entries[i].Removed = true
-			break
-		}
-	}
 }

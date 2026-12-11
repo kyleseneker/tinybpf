@@ -726,3 +726,24 @@ func TestBuildModuleIdentRefs(t *testing.T) {
 		})
 	}
 }
+
+func TestIdentReferencedElsewhere(t *testing.T) {
+	tests := []struct {
+		name   string
+		refs   map[string][]int
+		ident  string
+		defIdx int
+		want   bool
+	}{
+		{"referenced elsewhere", map[string][]int{"@foo": {0, 3}}, "@foo", 0, true},
+		{"only self-reference", map[string][]int{"@foo": {2}}, "@foo", 2, false},
+		{"no references", map[string][]int{}, "@foo", 0, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := identReferencedElsewhere(tt.refs, tt.ident, tt.defIdx); got != tt.want {
+				t.Errorf("got %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
