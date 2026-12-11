@@ -20,10 +20,7 @@ const mapArgumentHint = "give a helper the map variable itself, as counts.Lookup
 // a program names. A map from elsewhere, such as a callback's parameter or a map of maps' lookup, is the verifier's
 // to check.
 func mapArgumentsModule(m *ir.Module) error {
-	globals := make(map[string]*ir.Global, len(m.Globals))
-	for _, g := range m.Globals {
-		globals[g.Name] = g
-	}
+	globals := m.GlobalsByName()
 	metaByID := metadataByID(m)
 	var errs []error
 	for _, fn := range m.Functions {

@@ -78,6 +78,12 @@ func TestProgArraysModule(t *testing.T) {
 			src:     progArraySrc(`{ ptr @"main$alloc.1", i64 2, i64 2 }`, "@main.parse", "i64 %x, ptr %context"),
 			wantErr: "Programs[1]: main.parse takes 2 arguments",
 		},
+		{
+			name: "function whose program name another symbol has",
+			src: strings.Replace(progArraySrc(`{ ptr @"main$alloc.1", i64 2, i64 2 }`, "@main.parse", "ptr %context"),
+				"attributes #0", "define i32 @parse(ptr %ctx) #0 {\nentry:\n  ret i32 0\n}\n\nattributes #0", 1),
+			wantErr: "program main.parse and parse would both be named parse in the object",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -175,14 +181,8 @@ func TestLowerProgArray(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			globals := map[string]*ir.Global{}
-			for _, g := range m.Globals {
-				globals[g.Name] = g
-			}
-			funcs := map[string]*ir.Function{}
-			for _, fn := range m.Functions {
-				funcs[fn.Name] = fn
-			}
+			globals := m.GlobalsByName()
+			funcs := m.FunctionsByName()
 			renames, err := lowerProgArray(globals["main.progs"], globals, funcs)
 			if tt.wantErr != "" {
 				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {

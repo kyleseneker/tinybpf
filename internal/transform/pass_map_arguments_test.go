@@ -167,10 +167,7 @@ func TestNotMap(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			globals := make(map[string]*ir.Global)
-			for _, g := range m.Globals {
-				globals[g.Name] = g
-			}
+			globals := m.GlobalsByName()
 			defs := make(map[string]*ir.Instruction)
 			for _, block := range m.Functions[0].Blocks {
 				for _, inst := range block.Instructions {

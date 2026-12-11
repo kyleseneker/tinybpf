@@ -175,10 +175,7 @@ declare void @ext()
 	if err != nil {
 		t.Fatal(err)
 	}
-	byName := make(map[string]*ir.Function)
-	for _, fn := range m.Functions {
-		byName[fn.Name] = fn
-	}
+	byName := m.FunctionsByName()
 	tests := []struct {
 		root string
 		want []string

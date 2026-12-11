@@ -59,22 +59,20 @@ func mapBTFPassModule(m *ir.Module) error {
 // main.events, and Counts for example.com/pkg.Counts. It updates every reference, and fails for a map whose Go name
 // another symbol has.
 func stripMapPrefixModule(m *ir.Module) error {
-	renames, errs := collectMapRenames(m)
-	applyRenames(m, renames)
+	errs := applyRenames(m, collectMapRenames(m), "map")
 	return diag.WrapErrors(diag.StageTransform, "map-btf", errs,
 		"a map is named for its Go name in the object, as C names a map for its variable: rename one of them")
 }
 
-// collectMapRenames returns a rename to its Go name for each map global with a package prefix, and an error for each
-// whose Go name another symbol has.
-func collectMapRenames(m *ir.Module) ([]symbolRename, []error) {
+// collectMapRenames returns a rename to its Go name for each map global.
+func collectMapRenames(m *ir.Module) []symbolRename {
 	var maps []*ir.Global
 	for _, e := range m.Entries {
 		if e.Kind == ir.TopGlobal && e.Global != nil && e.Global.Section == ".maps" {
 			maps = append(maps, e.Global)
 		}
 	}
-	return goNameRenames(m, maps, "map")
+	return goNameRenames(maps)
 }
 
 // rewriteMapForBTFModule converts map globals, of the bpf package's MapDef, Map, ProgArray and MapOfMaps, to

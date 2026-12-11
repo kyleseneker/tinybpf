@@ -125,3 +125,80 @@ func TestCalleeName(t *testing.T) {
 		})
 	}
 }
+
+// byNameModule defines a struct type, a global, and a function, one each, and declares a function.
+const byNameModule = `%main.event = type { i32 }
+
+@main.count = internal global i32 0, align 4
+@"main$alloc" = internal global [1 x i64] zeroinitializer, align 8
+
+declare void @main.helper(ptr)
+
+define i32 @probe(ptr %ctx) {
+entry:
+  ret i32 0
+}
+`
+
+func TestGlobalsByName(t *testing.T) {
+	m, err := Parse(byNameModule)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := m.GlobalsByName()
+	tests := []struct {
+		name string
+		want bool
+	}{
+		{"main.count", true},
+		{"main$alloc", true},
+		{"probe", false},
+		{"main.helper", false},
+	}
+	for _, tt := range tests {
+		if g := got[tt.name]; (g != nil) != tt.want || g != nil && g.Name != tt.name {
+			t.Errorf("GlobalsByName()[%q] = %v, want present %v", tt.name, g, tt.want)
+		}
+	}
+}
+
+func TestFunctionsByName(t *testing.T) {
+	m, err := Parse(byNameModule)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := m.FunctionsByName()
+	tests := []struct {
+		name string
+		want bool
+	}{
+		{"probe", true},
+		{"main.helper", false}, // a declaration has no body
+		{"main.count", false},
+	}
+	for _, tt := range tests {
+		if fn := got[tt.name]; (fn != nil) != tt.want || fn != nil && fn.Name != tt.name {
+			t.Errorf("FunctionsByName()[%q] = %v, want present %v", tt.name, fn, tt.want)
+		}
+	}
+}
+
+func TestTypeDefsByName(t *testing.T) {
+	m, err := Parse(byNameModule)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := m.TypeDefsByName()
+	tests := []struct {
+		name string
+		want bool
+	}{
+		{"%main.event", true},
+		{"main.event", false},
+	}
+	for _, tt := range tests {
+		if td := got[tt.name]; (td != nil) != tt.want {
+			t.Errorf("TypeDefsByName()[%q] = %v, want present %v", tt.name, td, tt.want)
+		}
+	}
+}

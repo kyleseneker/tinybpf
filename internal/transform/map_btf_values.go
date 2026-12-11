@@ -55,10 +55,7 @@ type mapDefinition struct {
 
 // collectValuesMaps returns the module's bpf.ProgArray and bpf.MapOfMaps globals, and an error for each it cannot read.
 func collectValuesMaps(m *ir.Module, metaByID map[int]*ir.MetadataNode) ([]valuesMap, []error) {
-	globals := make(map[string]*ir.Global, len(m.Globals))
-	for _, g := range m.Globals {
-		globals[g.Name] = g
-	}
+	globals := m.GlobalsByName()
 	var maps []valuesMap
 	var errs []error
 	for _, e := range m.Entries {

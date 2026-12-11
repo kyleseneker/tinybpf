@@ -6,6 +6,7 @@ All notable changes to tinybpf are documented in this file. Format follows [Keep
 
 ### Fixed
 - A struct_ops member's BTF prototype matches its program's
+- A tail-call or struct_ops program, or a kfunc, whose name another symbol has fails with an error naming both
 
 ## [0.11.0] - 2026-12-07
 

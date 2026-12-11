@@ -22,10 +22,7 @@ const structOpsCallee = bpfPackage + ".StructOps"
 // does for a struct_ops map, so main, which tinybpf discards, declares it with the call. The variable's debug type
 // is pointed past its typedef to the struct, which libbpf and cilium/ebpf match with the kernel's by name.
 func structOpsModule(m *ir.Module) error {
-	globals := make(map[string]*ir.Global, len(m.Globals))
-	for _, g := range m.Globals {
-		globals[g.Name] = g
-	}
+	globals := m.GlobalsByName()
 	metaByID := metadataByID(m)
 	var errs []error
 	var opsVars []*ir.Global
@@ -66,7 +63,7 @@ func structOpsModule(m *ir.Module) error {
 		}
 		renames = append(renames, r...)
 	}
-	applyRenames(m, renames)
+	errs = append(errs, applyRenames(m, renames, "program")...)
 	return diag.WrapErrors(diag.StageTransform, "struct-ops", errs,
 		"pass bpf.StructOps the address of a package-level variable of a bpfCore struct type")
 }
@@ -99,10 +96,7 @@ func lowerStructOpsFuncs(m *ir.Module, g *ir.Global, metaByID map[int]*ir.Metada
 		return nil, fmt.Errorf("its initializer has %d fields and its type %d", len(elems), len(members))
 	}
 
-	funcs := make(map[string]*ir.Function, len(m.Functions))
-	for _, fn := range m.Functions {
-		funcs[fn.Name] = fn
-	}
+	funcs := m.FunctionsByName()
 	next := maxMetaID(m) + 1
 	types := make([]string, len(elems))
 	var renames []symbolRename
@@ -215,8 +209,8 @@ func makeStructOpsProgram(fn *ir.Function) (string, error) {
 }
 
 // makeProgram makes fn, a function a variable holds as a value, a program, with the global linkage and the one
-// context argument of a BPF program, as an exported function has, and returns its name: fn's without the main.
-// prefix.
+// context argument of a BPF program, as an exported function has, and returns the name the caller renames it to:
+// fn's without the main. prefix.
 func makeProgram(fn *ir.Function) (string, error) {
 	name := strings.TrimPrefix(fn.Name, "main.")
 	if !reIdentifier.MatchString(name) {
@@ -239,7 +233,6 @@ func makeProgram(fn *ir.Function) (string, error) {
 	if len(fn.ParamList()) != 1 {
 		return "", fmt.Errorf("%s takes %d arguments; a program takes its context", fn.Name, len(fn.ParamList()))
 	}
-	fn.Name = name
 	fn.Modified = true
 	return name, nil
 }

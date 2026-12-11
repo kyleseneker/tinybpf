@@ -39,10 +39,7 @@ func closedWorldModule(m *ir.Module) error {
 // rewrite-helpers turned the calls of helpers into calls by number, kfuncs are named bpfKfunc, and the panics pass's
 // callee and LLVM intrinsics stay declarations llc knows.
 func unclaimedCalls(m *ir.Module) []error {
-	defined := make(map[string]bool, len(m.Functions))
-	for _, fn := range m.Functions {
-		defined[fn.Name] = true
-	}
+	defined := m.FunctionsByName()
 	metaByID := metadataByID(m)
 	var errs []error
 	reported := make(map[string]bool)
@@ -50,7 +47,7 @@ func unclaimedCalls(m *ir.Module) []error {
 		for _, block := range fn.Blocks {
 			for _, inst := range block.Instructions {
 				name := inst.CalleeName()
-				if name == "" || defined[name] || reported[name] || isClaimedDeclaration(name) {
+				if name == "" || defined[name] != nil || reported[name] || isClaimedDeclaration(name) {
 					continue
 				}
 				reported[name] = true
@@ -72,10 +69,7 @@ func isClaimedDeclaration(name string) bool {
 // maps, which loaders would create no maps for. The sections pass put every map in .maps.
 func mapHolders(m *ir.Module) []error {
 	metaByID := metadataByID(m)
-	typeDefs := make(map[string]*ir.TypeDef, len(m.TypeDefs))
-	for _, td := range m.TypeDefs {
-		typeDefs[td.Name] = td
-	}
+	typeDefs := m.TypeDefsByName()
 	var errs []error
 	for _, e := range m.Entries {
 		if e.Kind != ir.TopGlobal || e.Global == nil {

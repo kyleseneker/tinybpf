@@ -17,15 +17,14 @@ func exportUserGlobalsModule(m *ir.Module) error {
 			vars = append(vars, e.Global)
 		}
 	}
-	renames, errs := goNameRenames(m, vars, "variable")
+	errs := applyRenames(m, goNameRenames(vars), "variable")
 	if err := diag.WrapErrors(diag.StageTransform, "export-variables", errs,
 		"a variable is named for its Go name in the object, as C names a variable, so a loader can set it by name: "+
 			"rename one of them"); err != nil {
 		return err
 	}
 	metaByID := metadataByID(m)
-	for _, g := range vars {
-		name := goName(g.Name)
+	for _, g := range vars { // each named for its Go name now
 		g.Linkage = strings.Replace(g.Linkage, "internal ", "", 1)
 		g.Modified = true
 		gv, err := globalVarDI(g, metaByID)
@@ -33,13 +32,12 @@ func exportUserGlobalsModule(m *ir.Module) error {
 			return fmt.Errorf("global %s: %w", g.Name, err)
 		}
 		if gv != nil {
-			gv.SetString("name", name)
+			gv.SetString("name", g.Name)
 			if _, ok := gv.Fields["linkageName"]; ok {
-				gv.SetString("linkageName", name)
+				gv.SetString("linkageName", g.Name)
 			}
 		}
 	}
-	applyRenames(m, renames)
 	return nil
 }
 

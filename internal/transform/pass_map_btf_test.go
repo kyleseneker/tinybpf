@@ -55,7 +55,6 @@ func TestCollectMapRenames(t *testing.T) {
 		name    string
 		entries []ir.TopLevelEntry
 		want    []symbolRename
-		wantErr []string
 	}{
 		{
 			name:    "map global with prefix",
@@ -65,6 +64,7 @@ func TestCollectMapRenames(t *testing.T) {
 		{
 			name:    "no dot in name",
 			entries: []ir.TopLevelEntry{mapEntry("events")},
+			want:    []symbolRename{{old: "events", new: "events"}},
 		},
 		{
 			name: "not a maps section",
@@ -81,33 +81,11 @@ func TestCollectMapRenames(t *testing.T) {
 			entries: []ir.TopLevelEntry{mapEntry("example.com/sub/counts.Counts")},
 			want:    []symbolRename{{old: "example.com/sub/counts.Counts", new: "Counts"}},
 		},
-		{
-			name:    "maps of two packages with one Go name",
-			entries: []ir.TopLevelEntry{mapEntry("example.com/a.Counts"), mapEntry("example.com/b.Counts")},
-			want:    []symbolRename{{old: "example.com/a.Counts", new: "Counts"}},
-			wantErr: []string{"map example.com/b.Counts and example.com/a.Counts would both be named Counts in the object"},
-		},
-		{
-			name: "map with a function's name",
-			entries: []ir.TopLevelEntry{
-				mapEntry("main.handle_tp"),
-				{Kind: ir.TopFunction, Function: &ir.Function{Name: "handle_tp"}},
-			},
-			wantErr: []string{"map main.handle_tp and handle_tp would both be named handle_tp in the object"},
-		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, errs := collectMapRenames(&ir.Module{Entries: tt.entries})
-			if !slices.Equal(got, tt.want) {
+			if got := collectMapRenames(&ir.Module{Entries: tt.entries}); !slices.Equal(got, tt.want) {
 				t.Errorf("collectMapRenames() = %v, want %v", got, tt.want)
-			}
-			var gotErrs []string
-			for _, err := range errs {
-				gotErrs = append(gotErrs, err.Error())
-			}
-			if !slices.Equal(gotErrs, tt.wantErr) {
-				t.Errorf("collectMapRenames() errors = %q, want %q", gotErrs, tt.wantErr)
 			}
 		})
 	}
