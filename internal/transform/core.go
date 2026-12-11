@@ -45,11 +45,11 @@ func coreTypeMeta(m *ir.Module) map[string]*ir.MetadataNode {
 	return meta
 }
 
-// typedefStruct returns the struct or union that typedef, a DIDerivedType typedef of m, names, or nil if it names
-// none. TinyGo describes a named Go struct as a typedef of an unnamed struct, so it gives an unnamed struct typedef's
-// name, by which CO-RE and struct_ops find the kernel's struct.
+// typedefStruct returns the struct or union that typedef, a DIDerivedType typedef of m, names, through any typedefs it
+// names, or nil if it names none. TinyGo describes a named Go struct as a typedef of an unnamed struct, so it gives an
+// unnamed struct typedef's name, by which CO-RE, struct_ops, and the verifier find the kernel's struct.
 func typedefStruct(m *ir.Module, typedef *ir.MetadataNode) *ir.MetadataNode {
-	comp := m.Meta(typedef.Fields["baseType"])
+	comp := resolveTypedefs(m, m.Meta(typedef.Fields["baseType"]))
 	if comp == nil || comp.Kind != "DICompositeType" {
 		return nil
 	}

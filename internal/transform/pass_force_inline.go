@@ -47,7 +47,7 @@ func mustInline(m *ir.Module, fn *ir.Function) string {
 	for _, block := range fn.Blocks {
 		for _, inst := range block.Instructions {
 			if inst.CalleeName() == panicCallee {
-				return "can panic" + atSource(m, inst.Raw)
+				return "can panic" + atSource(m, inst)
 			}
 		}
 	}

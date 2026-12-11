@@ -153,7 +153,7 @@ func compareLocs(a, b string) int {
 // puts some of the calls it makes, that of the nearest instruction before it, or after it, that has one.
 func instLoc(m *ir.Module, insts []*ir.Instruction, i int) string {
 	valid := func(j int) string {
-		if loc := sourceLoc(m, insts[j].Raw); loc != "" && !strings.HasSuffix(loc, ":0") {
+		if loc := sourceLoc(m, insts[j]); loc != "" && !strings.HasSuffix(loc, ":0") {
 			return loc
 		}
 		return ""
@@ -241,11 +241,11 @@ func describeUse(m *ir.Module, fn *ir.Function, loc string, c goConstruct, graph
 		boundary = fn.Name
 	case isGeneratedFunc(boundary):
 		// TinyGo writes a function, such as an interface method's dispatcher, for the program's own code.
-		callLoc = sourceLoc(m, call.inst.Raw)
+		callLoc = sourceLoc(m, call.inst)
 		return unsupportedReport{key: call.caller.Name + "\x00" + c.name, msg: c.sentence() + inParens(callLoc),
 			loc: callLoc}
 	default:
-		callLoc = sourceLoc(m, call.inst.Raw)
+		callLoc = sourceLoc(m, call.inst)
 	}
 	msg := fmt.Sprintf("%s is not supported in BPF programs: it needs %s", boundary, c.name)
 	if loc != "" {

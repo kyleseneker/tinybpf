@@ -330,16 +330,6 @@ func newInst(name, body, dbg string) *ir.Instruction {
 	return ir.ParseInstruction("  " + name + " = " + body + dbg)
 }
 
-// dbgAttachment returns inst's debug location as an attachment to append to an instruction, or "" if it has none.
-func dbgAttachment(inst *ir.Instruction) string {
-	for _, ma := range inst.Metadata {
-		if ma.Key == "dbg" {
-			return ", !dbg " + ma.Value
-		}
-	}
-	return ""
-}
-
 // localNames returns the names of fn's parameters, values, and blocks, which share a namespace.
 func localNames(fn *ir.Function) map[string]bool {
 	names := map[string]bool{}

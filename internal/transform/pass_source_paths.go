@@ -48,42 +48,28 @@ func sourcePathsModule(m *ir.Module) {
 }
 
 // lineInfoFiles returns the DIFiles of m that the line information of its functions names: the files of their
-// DISubprograms and of the scopes of their instructions' DILocations, with the locations those were inlined at.
+// DISubprograms, and of the scopes of their instructions' DILocations and of the locations those were inlined at.
 func lineInfoFiles(m *ir.Module) map[*ir.MetadataNode]bool {
 	files := make(map[*ir.MetadataNode]bool)
-	seen := make(map[*ir.MetadataNode]bool)
-	var visit func(ref string)
-	visit = func(ref string) {
-		node := m.Meta(ref)
-		if node == nil || seen[node] {
-			return
-		}
-		seen[node] = true
-		switch node.Kind {
-		case "DILocation":
-			visit(node.Fields["scope"])
-			visit(node.Fields["inlinedAt"])
-		case "DISubprogram", "DILexicalBlock", "DILexicalBlockFile":
-			if f := m.Meta(node.Fields["file"]); f != nil {
-				files[f] = true
-			}
-			if node.Kind != "DISubprogram" {
-				visit(node.Fields["scope"])
-			}
+	addFile := func(scope *ir.MetadataNode) {
+		if f := fileOf(m, scope); f != nil {
+			files[f] = true
 		}
 	}
+	seen := make(map[*ir.MetadataNode]bool)
 	for _, fn := range m.Functions {
-		for _, a := range fn.Metadata {
-			if a.Key == "dbg" {
-				visit(a.Value)
-			}
+		if sp := subprogram(m, fn); sp != nil {
+			addFile(sp)
 		}
 		for _, block := range fn.Blocks {
 			for _, inst := range block.Instructions {
-				for _, a := range inst.Metadata {
-					if a.Key == "dbg" {
-						visit(a.Value)
+				loc := location(m, inst)
+				for loc != nil && loc.Kind == "DILocation" && !seen[loc] {
+					seen[loc] = true
+					for _, scope := range scopes(m, loc) {
+						addFile(scope)
 					}
+					loc = m.Meta(loc.Fields["inlinedAt"])
 				}
 			}
 		}

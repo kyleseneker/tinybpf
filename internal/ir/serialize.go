@@ -404,7 +404,7 @@ func metadataFieldOrder(mn *MetadataNode) []string {
 }
 
 // serializeMetaAttachments appends ", !key !N" metadata attachments to the builder.
-func serializeMetaAttachments(b *strings.Builder, attachments []MetaAttach) {
+func serializeMetaAttachments(b *strings.Builder, attachments Attachments) {
 	for _, ma := range attachments {
 		fmt.Fprintf(b, ", !%s %s", ma.Key, ma.Value)
 	}

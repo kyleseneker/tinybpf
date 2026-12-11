@@ -381,6 +381,25 @@ func TestAddMetadata(t *testing.T) {
 	}
 }
 
+func TestAttachmentsGet(t *testing.T) {
+	a := Attachments{{Key: "dbg", Value: "!5"}, {Key: "llvm.preserve.access.index", Value: "!7"}}
+	tests := []struct {
+		key, want string
+	}{
+		{"dbg", "!5"},
+		{"llvm.preserve.access.index", "!7"},
+		{"tbaa", ""},
+	}
+	for _, tt := range tests {
+		if got := a.Get(tt.key); got != tt.want {
+			t.Errorf("Get(%q) = %q, want %q", tt.key, got, tt.want)
+		}
+	}
+	if got := Attachments(nil).Get("dbg"); got != "" {
+		t.Errorf("Get(dbg) of none = %q, want none", got)
+	}
+}
+
 func TestMetadataNodeRef(t *testing.T) {
 	for _, tt := range []struct {
 		id   int

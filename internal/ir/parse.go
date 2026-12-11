@@ -502,8 +502,8 @@ func extractAlign(line string) int {
 }
 
 // extractMetaAttachments scans a line for !key !N metadata attachments and returns them.
-func extractMetaAttachments(line string) []MetaAttach {
-	var attachments []MetaAttach
+func extractMetaAttachments(line string) Attachments {
+	var attachments Attachments
 	pos := 0
 	for pos < len(line) {
 		idx := strings.Index(line[pos:], "!")

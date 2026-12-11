@@ -39,7 +39,7 @@ func mapArgumentsModule(m *ir.Module) error {
 				}
 				if what := notMap(arg, defs, globals, make(map[string]bool)); what != "" {
 					errs = append(errs, fmt.Errorf("bpf_%s is given %s, not a map%s", bpfHelperNames[id], what,
-						inParens(sourceLoc(m, inst.Raw))))
+						inParens(sourceLoc(m, inst))))
 				}
 			}
 		}

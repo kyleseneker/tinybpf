@@ -196,13 +196,13 @@ type TypeDef struct {
 
 // Global represents a module-level global definition: @name = ...
 type Global struct {
-	Name        string       // without leading @
-	Linkage     string       // "global", "internal global", "constant", "private unnamed_addr global", etc.
-	Type        string       // e.g. "%main.event", "[4 x i8]", "i64"
-	Initializer string       // "{ i32 27, ... }", "zeroinitializer", `c"GPL\00"`, "42", etc.
-	Section     string       // ".maps", "license", ".data", etc. (empty if none)
-	Align       int          // 0 if unspecified
-	Metadata    []MetaAttach // !dbg !N, etc.
+	Name        string      // without leading @
+	Linkage     string      // "global", "internal global", "constant", "private unnamed_addr global", etc.
+	Type        string      // e.g. "%main.event", "[4 x i8]", "i64"
+	Initializer string      // "{ i32 27, ... }", "zeroinitializer", `c"GPL\00"`, "42", etc.
+	Section     string      // ".maps", "license", ".data", etc. (empty if none)
+	Align       int         // 0 if unspecified
+	Metadata    Attachments // !dbg !N, etc.
 	Modified    bool
 }
 
@@ -222,7 +222,7 @@ type Function struct {
 	Attrs    string        // everything between ) and { on the define line (attrs, section, metadata)
 	AttrRef  string        // "#4" style attribute group reference
 	Section  string        // section name if present
-	Metadata []MetaAttach  // !dbg !N on the define line
+	Metadata Attachments   // !dbg !N on the define line
 	Blocks   []*BasicBlock // the body, from which the function is written
 	Raw      string        // original define line
 }
@@ -246,13 +246,13 @@ const (
 
 // Instruction represents a single IR instruction within a basic block.
 type Instruction struct {
-	SSAName  string       // "%4" if this is an SSA assignment (empty otherwise)
-	Kind     InstKind     // determines which sub-struct is populated
-	Call     *CallInst    // non-nil when Kind == InstCall
-	GEP      *GEPInst     // non-nil when Kind == InstGEP
-	Alloca   *AllocaInst  // non-nil when Kind == InstAlloca
-	Metadata []MetaAttach // trailing !dbg !N, !llvm.preserve.access.index !N
-	Raw      string       // always preserved
+	SSAName  string      // "%4" if this is an SSA assignment (empty otherwise)
+	Kind     InstKind    // determines which sub-struct is populated
+	Call     *CallInst   // non-nil when Kind == InstCall
+	GEP      *GEPInst    // non-nil when Kind == InstGEP
+	Alloca   *AllocaInst // non-nil when Kind == InstAlloca
+	Metadata Attachments // trailing !dbg !N, !llvm.preserve.access.index !N
+	Raw      string      // always preserved
 	Modified bool
 }
 
@@ -293,6 +293,19 @@ type GEPInst struct {
 type AllocaInst struct {
 	Type  string // allocated type, e.g. "[16 x i8]", "%main.bpfCoreTaskStruct"
 	Align int    // 0 if unspecified
+}
+
+// Attachments are the metadata attached to a global, function, or instruction, such as !dbg !42.
+type Attachments []MetaAttach
+
+// Get returns the reference attached as key, such as !42 for dbg, or "" if none is.
+func (a Attachments) Get(key string) string {
+	for _, ma := range a {
+		if ma.Key == key {
+			return ma.Value
+		}
+	}
+	return ""
 }
 
 // MetaAttach represents a metadata attachment like !dbg !42.

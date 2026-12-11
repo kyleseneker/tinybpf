@@ -51,7 +51,7 @@ func unclaimedCalls(m *ir.Module) []error {
 				}
 				reported[name] = true
 				errs = append(errs, fmt.Errorf("%s has no body, and is not a BPF helper, a kfunc, or an LLVM "+
-					"intrinsic%s", strings.TrimPrefix(name, "main."), inParens(sourceLoc(m, inst.Raw))))
+					"intrinsic%s", strings.TrimPrefix(name, "main."), inParens(sourceLoc(m, inst))))
 			}
 		}
 	}
@@ -105,18 +105,4 @@ func holdsMap(t string, typeDefs map[string]*ir.TypeDef, seen map[string]bool) b
 		return ok && holdsMap(elem, typeDefs, seen)
 	}
 	return false
-}
-
-// globalLoc returns the file and line where g, a Go variable of m, is declared, such as "prog.go:12", from its debug
-// information, or "" without it.
-func globalLoc(m *ir.Module, g *ir.Global) string {
-	gv, err := globalVar(m, g)
-	if err != nil || gv == nil || gv.Fields["line"] == "" {
-		return ""
-	}
-	file := m.Meta(gv.Fields["file"])
-	if file == nil || file.Fields["filename"] == "" {
-		return ""
-	}
-	return file.Fields["filename"] + ":" + gv.Fields["line"]
 }
