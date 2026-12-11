@@ -8,7 +8,6 @@ func TestParseInstruction(t *testing.T) {
 	tests := []struct {
 		name     string
 		line     string
-		trimmed  string
 		wantKind InstKind
 		wantSSA  string
 		wantCall bool
@@ -18,7 +17,6 @@ func TestParseInstruction(t *testing.T) {
 		{
 			name:     "call with SSA assignment",
 			line:     "  %0 = call i64 @main.bpfGetCurrentPidTgid(ptr undef)",
-			trimmed:  "%0 = call i64 @main.bpfGetCurrentPidTgid(ptr undef)",
 			wantKind: InstCall,
 			wantSSA:  "%0",
 			wantCall: true,
@@ -26,7 +24,6 @@ func TestParseInstruction(t *testing.T) {
 		{
 			name:     "call without SSA assignment",
 			line:     "  call void @llvm.memset.p0.i64(ptr null, i8 0, i64 16, i1 false)",
-			trimmed:  "call void @llvm.memset.p0.i64(ptr null, i8 0, i64 16, i1 false)",
 			wantKind: InstCall,
 			wantSSA:  "",
 			wantCall: true,
@@ -34,7 +31,6 @@ func TestParseInstruction(t *testing.T) {
 		{
 			name:     "getelementptr with SSA",
 			line:     "  %1 = getelementptr inbounds i8, ptr %core, i64 4",
-			trimmed:  "%1 = getelementptr inbounds i8, ptr %core, i64 4",
 			wantKind: InstGEP,
 			wantSSA:  "%1",
 			wantGEP:  true,
@@ -42,7 +38,6 @@ func TestParseInstruction(t *testing.T) {
 		{
 			name:     "alloca with SSA",
 			line:     "  %core = alloca %main.bpfCoreTaskStruct, align 4",
-			trimmed:  "%core = alloca %main.bpfCoreTaskStruct, align 4",
 			wantKind: InstAlloca,
 			wantSSA:  "%core",
 			wantAlc:  true,
@@ -50,35 +45,30 @@ func TestParseInstruction(t *testing.T) {
 		{
 			name:     "other instruction - ret",
 			line:     "  ret i32 0",
-			trimmed:  "ret i32 0",
 			wantKind: InstOther,
 			wantSSA:  "",
 		},
 		{
 			name:     "other instruction - store",
 			line:     "  store i32 42, ptr %x",
-			trimmed:  "store i32 42, ptr %x",
 			wantKind: InstOther,
 			wantSSA:  "",
 		},
 		{
 			name:     "other instruction with SSA - load",
 			line:     "  %val = load i32, ptr %pid_ptr",
-			trimmed:  "%val = load i32, ptr %pid_ptr",
 			wantKind: InstOther,
 			wantSSA:  "%val",
 		},
 		{
 			name:     "empty trimmed falls through to other",
 			line:     "",
-			trimmed:  "",
 			wantKind: InstOther,
 			wantSSA:  "",
 		},
 		{
 			name:     "call via inttoptr",
 			line:     "  %task = call ptr inttoptr (i64 35 to ptr)()",
-			trimmed:  "%task = call ptr inttoptr (i64 35 to ptr)()",
 			wantKind: InstCall,
 			wantSSA:  "%task",
 			wantCall: true,
@@ -86,14 +76,12 @@ func TestParseInstruction(t *testing.T) {
 		{
 			name:     "GEP without SSA name uses work=trimmed",
 			line:     "  getelementptr inbounds i8, ptr %p, i64 0",
-			trimmed:  "getelementptr inbounds i8, ptr %p, i64 0",
 			wantKind: InstGEP,
 			wantGEP:  true,
 		},
 		{
 			name:     "alloca without SSA falls through to work=trimmed",
 			line:     "  alloca i32, align 4",
-			trimmed:  "alloca i32, align 4",
 			wantKind: InstAlloca,
 			wantAlc:  true,
 		},
@@ -101,7 +89,7 @@ func TestParseInstruction(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			inst := parseInstruction(tt.line, tt.trimmed)
+			inst := ParseInstruction(tt.line)
 			if inst.Kind != tt.wantKind {
 				t.Errorf("Kind = %d, want %d", inst.Kind, tt.wantKind)
 			}

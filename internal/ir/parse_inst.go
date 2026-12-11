@@ -5,8 +5,9 @@ import (
 	"strings"
 )
 
-// parseInstruction classifies and parses a single IR instruction line.
-func parseInstruction(line, trimmed string) *Instruction {
+// ParseInstruction classifies and parses line, a single IR instruction such as "  %0 = call i64 @f()".
+func ParseInstruction(line string) *Instruction {
+	trimmed := strings.TrimSpace(line)
 	inst := &Instruction{Raw: line}
 	inst.Metadata = extractMetaAttachments(line)
 

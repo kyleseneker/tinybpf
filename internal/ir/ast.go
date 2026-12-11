@@ -190,6 +190,11 @@ type CallInst struct {
 	Tail     string // calling convention, attributes before the callee
 }
 
+// SetText makes inst the instruction line is, parsed, so its fields and its text agree.
+func (inst *Instruction) SetText(line string) {
+	*inst = *ParseInstruction(line)
+}
+
 // CalleeName returns the name of the function inst calls directly, such as "main.bpfGetCurrentPidTgid", or "" if inst
 // is not a direct call.
 func (inst *Instruction) CalleeName() string {

@@ -64,9 +64,7 @@ func rewriteUnreachableInFunction(fn *ir.Function) (int, int, string) {
 				continue
 			}
 			if isUnreachable(inst) {
-				indent := leadingWhitespace(inst.Raw)
-				inst.Raw = indent + retStmt
-				inst.Modified = true
+				inst.SetText(leadingWhitespace(inst.Raw) + retStmt)
 				count++
 			}
 			kept = append(kept, inst)

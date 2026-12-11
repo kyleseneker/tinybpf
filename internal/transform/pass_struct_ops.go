@@ -223,8 +223,7 @@ func makeProgram(fn *ir.Function) (string, error) {
 		for _, block := range fn.Blocks {
 			for _, inst := range block.Instructions {
 				if reContextRef.MatchString(inst.Raw) {
-					inst.Raw = reContextRef.ReplaceAllString(inst.Raw, "undef")
-					inst.Modified = false
+					inst.SetText(reContextRef.ReplaceAllString(inst.Raw, "undef"))
 				}
 			}
 		}

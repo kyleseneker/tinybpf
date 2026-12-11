@@ -327,7 +327,7 @@ func (r *addrRewriter) ptr(v string) string {
 
 // newInst returns an instruction defining name as body, with the debug location attachment dbg, such as ", !dbg !5".
 func newInst(name, body, dbg string) *ir.Instruction {
-	return &ir.Instruction{SSAName: name, Kind: ir.InstOther, Raw: "  " + name + " = " + body + dbg, Modified: true}
+	return ir.ParseInstruction("  " + name + " = " + body + dbg)
 }
 
 // dbgAttachment returns inst's debug location as an attachment to append to an instruction, or "" if it has none.

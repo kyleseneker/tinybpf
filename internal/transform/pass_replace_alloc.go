@@ -104,13 +104,7 @@ func applyAllocReplacements(fn *ir.Function, sites []allocSite) {
 	allocas := make([]*ir.Instruction, len(sites))
 	for j, a := range sites {
 		at[[2]int{a.blockIdx, a.instIdx}] = j
-		allocas[j] = &ir.Instruction{
-			SSAName:  allocaName(j),
-			Kind:     ir.InstAlloca,
-			Alloca:   &ir.AllocaInst{Type: fmt.Sprintf("[%s x i8]", a.size), Align: a.align},
-			Raw:      fmt.Sprintf("  %s = alloca [%s x i8], align %d", allocaName(j), a.size, a.align),
-			Modified: true,
-		}
+		allocas[j] = ir.ParseInstruction(fmt.Sprintf("  %s = alloca [%s x i8], align %d", allocaName(j), a.size, a.align))
 	}
 	for bi, block := range fn.Blocks {
 		insts := make([]*ir.Instruction, 0, len(block.Instructions))
@@ -121,11 +115,7 @@ func applyAllocReplacements(fn *ir.Function, sites []allocSite) {
 				continue
 			}
 			a := sites[j]
-			def := &ir.Instruction{
-				SSAName: a.varName,
-				Kind:    ir.InstOther,
-				Raw:     fmt.Sprintf("  %s = getelementptr inbounds i8, ptr %s, i64 0", a.varName, allocaName(j)),
-			}
+			def := ir.ParseInstruction(fmt.Sprintf("  %s = getelementptr inbounds i8, ptr %s, i64 0", a.varName, allocaName(j)))
 			inst.SSAName = ""
 			inst.Call.Callee = memsetIntrinsicName
 			inst.Call.RetType = "void"

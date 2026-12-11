@@ -428,7 +428,7 @@ func (p *parser) parseFunctionBody(fn *Function, depth int) {
 			continue
 		}
 
-		inst := parseInstruction(bline, btrimmed)
+		inst := ParseInstruction(bline)
 		if curBlock == nil {
 			curBlock = &BasicBlock{Label: ""}
 			fn.Blocks = append(fn.Blocks, curBlock)
