@@ -1112,6 +1112,20 @@ func TestParseDeclare(t *testing.T) {
 			wantName: "unused_func",
 			wantRet:  "void",
 		},
+		{
+			name:       "attribute with parentheses after the params",
+			trimmed:    "declare void @f(ptr) memory(none)",
+			wantName:   "f",
+			wantRet:    "void",
+			wantParams: "ptr",
+		},
+		{
+			name:       "param attribute with parentheses",
+			trimmed:    "declare ptr @f(ptr dereferenceable(8), i64) #1",
+			wantName:   "f",
+			wantRet:    "ptr",
+			wantParams: "ptr dereferenceable(8), i64",
+		},
 	}
 
 	for _, tt := range tests {

@@ -353,8 +353,7 @@ func parseDeclare(trimmed string) *Declare {
 	nameEnd := identEnd(trimmed, nameStart)
 	d.Name = unquoteIdent(trimmed[nameStart:nameEnd])
 	if nameEnd < len(trimmed) && trimmed[nameEnd] == '(' {
-		parenEnd := strings.LastIndexByte(trimmed, ')')
-		if parenEnd > nameEnd {
+		if parenEnd := findCloseParen(trimmed, nameEnd); parenEnd > nameEnd {
 			d.Params = trimmed[nameEnd+1 : parenEnd]
 		}
 	}
