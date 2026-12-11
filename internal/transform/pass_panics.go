@@ -97,44 +97,44 @@ func noInlineAttrRefs(m *ir.Module) map[string]bool {
 }
 
 // reDbgRef matches the debug location reference attached to an instruction.
-var reDbgRef = regexp.MustCompile(`!dbg !(\d+)`)
+var reDbgRef = regexp.MustCompile(`!dbg (!\d+)`)
 
-// atSource returns " at <file>:<line>" for the debug location attached to the instruction text inst, or "" if it has
-// none that resolves to a file.
-func atSource(metaByID map[int]*ir.MetadataNode, inst string) string {
-	if loc := sourceLoc(metaByID, inst); loc != "" {
+// atSource returns " at <file>:<line>" for the debug location attached to the text of inst, an instruction of m, or ""
+// if it has none that resolves to a file.
+func atSource(m *ir.Module, inst string) string {
+	if loc := sourceLoc(m, inst); loc != "" {
 		return " at " + loc
 	}
 	return ""
 }
 
-// sourceLoc returns "<file>:<line>" for the debug location attached to the instruction text inst, or "" if it has
-// none that resolves to a file. Code opt inlined from the bpf package, such as a map's Lookup, is located where it was
-// inlined, in the program's code.
-func sourceLoc(metaByID map[int]*ir.MetadataNode, inst string) string {
+// sourceLoc returns "<file>:<line>" for the debug location attached to the text of inst, an instruction of m, or "" if
+// it has none that resolves to a file. Code opt inlined from the bpf package, such as a map's Lookup, is located where
+// it was inlined, in the program's code.
+func sourceLoc(m *ir.Module, inst string) string {
 	mat := reDbgRef.FindStringSubmatch(inst)
 	if mat == nil {
 		return ""
 	}
-	loc := metaByID[atoiOrZero(mat[1])]
+	loc := m.Meta(mat[1])
 	for range 16 {
 		if loc == nil || loc.Kind != "DILocation" {
 			return ""
 		}
 		at := loc.Fields["inlinedAt"]
-		if at == "" || !isBPFPackageFunc(locSubprogram(metaByID, loc)) {
+		if at == "" || !isBPFPackageFunc(locSubprogram(m, loc)) {
 			break
 		}
-		loc = metaByID[parseMetaID(at)]
+		loc = m.Meta(at)
 	}
 	scope := loc.Fields["scope"]
 	for range 16 {
-		node := metaByID[atoiOrZero(strings.TrimPrefix(scope, "!"))]
+		node := m.Meta(scope)
 		if node == nil {
 			return ""
 		}
 		if file := node.Fields["file"]; file != "" && node.Kind != "DIFile" {
-			f := metaByID[atoiOrZero(strings.TrimPrefix(file, "!"))]
+			f := m.Meta(file)
 			if f == nil || f.Fields["filename"] == "" {
 				return ""
 			}
@@ -145,11 +145,11 @@ func sourceLoc(metaByID map[int]*ir.MetadataNode, inst string) string {
 	return ""
 }
 
-// locSubprogram returns the DISubprogram that encloses loc, a DILocation, or nil.
-func locSubprogram(metaByID map[int]*ir.MetadataNode, loc *ir.MetadataNode) *ir.MetadataNode {
+// locSubprogram returns the DISubprogram that encloses loc, a DILocation of m, or nil.
+func locSubprogram(m *ir.Module, loc *ir.MetadataNode) *ir.MetadataNode {
 	scope := loc.Fields["scope"]
 	for range 16 {
-		node := metaByID[parseMetaID(scope)]
+		node := m.Meta(scope)
 		if node == nil || node.Kind == "DISubprogram" {
 			return node
 		}

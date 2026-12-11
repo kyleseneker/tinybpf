@@ -3,6 +3,7 @@ package ir
 
 import (
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -19,6 +20,80 @@ type Module struct {
 	AttrGroups    []*AttrGroup
 	MetadataNodes []*MetadataNode
 	NamedMetadata []*NamedMetadata
+
+	meta *metaIndex // built on first use
+}
+
+// metaIndex holds a module's metadata nodes by number, and those LLVM unifies by their text, with the next free
+// number.
+type metaIndex struct {
+	byID   map[int]*MetadataNode
+	byText map[string]*MetadataNode
+	next   int
+}
+
+// Meta returns m's metadata node that ref, such as !42, refers to, or nil if ref refers to none, as null, a string,
+// or an inline tuple do.
+func (m *Module) Meta(ref string) *MetadataNode {
+	id, rest := metadataID(strings.TrimSpace(ref))
+	if id < 0 || rest != "" {
+		return nil
+	}
+	return m.metaIndex().byID[id]
+}
+
+// Tuple returns the operands of the tuple ref gives, by reference, such as !7, or inline, such as !{!1, null}, and
+// whether ref gives one.
+func (m *Module) Tuple(ref string) ([]string, bool) {
+	ref = strings.TrimSpace(ref)
+	if strings.HasPrefix(ref, "!{") {
+		return parseTupleRefs(ref), true
+	}
+	mn := m.Meta(ref)
+	if mn == nil || mn.Tuple == nil {
+		return nil, false
+	}
+	return mn.Tuple, true
+}
+
+// AddMetadata adds node, a metadata node such as !DIBasicType(name: "int", size: 32, encoding: DW_ATE_signed), after
+// m's others and returns a reference to it, such as !42. LLVM makes one node of uniqued nodes with the same text, so
+// if m has one with node's text, unchanged since it was parsed or added, AddMetadata returns a reference to it
+// instead.
+func (m *Module) AddMetadata(node string) string {
+	x := m.metaIndex()
+	if mn := x.byText[node]; mn != nil && !mn.Modified {
+		return mn.Ref()
+	}
+	line := "!" + strconv.Itoa(x.next) + " = " + node
+	mn := parseMetadataNode(line, line, x.next)
+	m.MetadataNodes = append(m.MetadataNodes, mn)
+	m.Entries = append(m.Entries, TopLevelEntry{Kind: TopMetadata, Raw: line, Metadata: mn})
+	x.add(mn)
+	return mn.Ref()
+}
+
+// metaIndex returns m's metadata index, building it from m's nodes on first use.
+func (m *Module) metaIndex() *metaIndex {
+	if m.meta == nil {
+		m.meta = &metaIndex{byID: make(map[int]*MetadataNode, len(m.MetadataNodes)), byText: map[string]*MetadataNode{}}
+		for _, mn := range m.MetadataNodes {
+			m.meta.add(mn)
+		}
+	}
+	return m.meta
+}
+
+// add indexes mn, and by its text too, in place of a node changed since it had that text, unless mn is distinct.
+func (x *metaIndex) add(mn *MetadataNode) {
+	x.byID[mn.ID] = mn
+	x.next = max(x.next, mn.ID+1)
+	if _, text, ok := strings.Cut(mn.Raw, "="); ok && !mn.Distinct {
+		text = strings.TrimSpace(text)
+		if prev := x.byText[text]; prev == nil || prev.Modified {
+			x.byText[text] = mn
+		}
+	}
 }
 
 // GlobalsByName returns m's globals by name.
@@ -239,12 +314,17 @@ type MetadataNode struct {
 	Kind     string            // "DICompositeType", "DIDerivedType", "DIBasicType", "" (for tuples)
 	Distinct bool              // true for "!N = distinct !..." definitions
 	Fields   map[string]string // parsed key-value fields: "name" -> "main.bpfCoreTaskStruct"
-	Tuple    []string          // for "!N = !{!1, !2}" nodes, the raw references
+	Tuple    []string          // a tuple's operands, such as !1 and null for !{!1, null}; nil for any other node
 	Raw      string
 	Modified bool
 
 	order  []string        // field keys in source order
 	quoted map[string]bool // keys whose values were (or must be) double-quoted
+}
+
+// Ref returns a reference to mn, such as !42.
+func (mn *MetadataNode) Ref() string {
+	return "!" + strconv.Itoa(mn.ID)
 }
 
 // SetString sets a quoted string field (name, linkageName, filename, ...) and marks the node modified.

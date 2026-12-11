@@ -86,9 +86,9 @@ func mapOfMapsInit(inner, values string) string {
 	return "{ i32 12, i32 2, i32 0, i32 0, " + inner + ", " + values + ", ptr null }"
 }
 
-// parseValuesMaps parses valuesMapsIR, gives each global named in inits that initializer, and returns the module, its
-// globals by name, and its metadata by ID.
-func parseValuesMaps(t *testing.T, inits map[string]string) (*ir.Module, map[string]*ir.Global, map[int]*ir.MetadataNode) {
+// parseValuesMaps parses valuesMapsIR, gives each global named in inits that initializer, and returns the module and
+// its globals by name.
+func parseValuesMaps(t *testing.T, inits map[string]string) (*ir.Module, map[string]*ir.Global) {
 	t.Helper()
 	m, err := ir.Parse(valuesMapsIR)
 	if err != nil {
@@ -98,7 +98,7 @@ func parseValuesMaps(t *testing.T, inits map[string]string) (*ir.Module, map[str
 	for name, init := range inits {
 		globals[name].Initializer, globals[name].Modified = init, true
 	}
-	return m, globals, metadataByID(m)
+	return m, globals
 }
 
 // in1Def is the definition of valuesMapsIR's in1.
@@ -125,8 +125,8 @@ func TestCollectValuesMaps(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			m, _, metaByID := parseValuesMaps(t, tt.inits)
-			maps, errs := collectValuesMaps(m, metaByID)
+			m, _ := parseValuesMaps(t, tt.inits)
+			maps, errs := collectValuesMaps(m)
 			var names, errTexts []string
 			for _, vm := range maps {
 				names = append(names, vm.name)
@@ -189,7 +189,7 @@ func TestReadProgArray(t *testing.T) {
 			if tt.init != "" {
 				inits["progs"] = tt.init
 			}
-			_, globals, _ := parseValuesMaps(t, inits)
+			_, globals := parseValuesMaps(t, inits)
 			vm, err := readProgArray(globals["progs"], globals)
 			if tt.wantErr != "" {
 				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
@@ -318,12 +318,12 @@ func TestReadMapOfMaps(t *testing.T) {
 			if tt.init != "" {
 				inits[tt.global] = tt.init
 			}
-			_, globals, metaByID := parseValuesMaps(t, inits)
+			m, globals := parseValuesMaps(t, inits)
 			g := globals[tt.global]
 			if tt.dropDebug {
 				g.Metadata = nil
 			}
-			vm, err := readMapOfMaps(g, globals, metaByID)
+			vm, err := readMapOfMaps(m, g, globals)
 			if tt.wantErr != "" {
 				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
 					t.Fatalf("readMapOfMaps error = %v, want it to contain %q", err, tt.wantErr)
@@ -385,8 +385,8 @@ func TestReadInnerMap(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			_, _, metaByID := parseValuesMaps(t, nil)
-			got, err := readInnerMap(tt.field, tt.ref, metaByID)
+			m, _ := parseValuesMaps(t, nil)
+			got, err := readInnerMap(m, tt.field, tt.ref)
 			if tt.wantErr != "" {
 				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
 					t.Fatalf("readInnerMap error = %v, want it to contain %q", err, tt.wantErr)
@@ -470,7 +470,7 @@ func TestSliceRefs(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			_, globals, _ := parseValuesMaps(t, map[string]string{
+			_, globals := parseValuesMaps(t, map[string]string{
 				"outer": mapOfMapsInit(mapOfMapsMapType+" zeroinitializer", tt.values),
 			})
 			refs, backing, err := sliceRefs(globals["outer"], mapOfMapsValuesField, globals)
@@ -504,7 +504,6 @@ func TestPointeeSize(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	metaByID := metadataByID(m)
 	tests := []struct {
 		name string
 		ref  string
@@ -520,7 +519,7 @@ func TestPointeeSize(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := pointeeSize(tt.ref, metaByID); got != tt.want {
+			if got := pointeeSize(m, tt.ref); got != tt.want {
 				t.Errorf("pointeeSize(%q) = %d, want %d", tt.ref, got, tt.want)
 			}
 		})
@@ -548,65 +547,63 @@ func TestHasRef(t *testing.T) {
 
 func TestEmitValuesMap(t *testing.T) {
 	tests := []struct {
-		name     string
-		mapName  string
-		defs     map[string]mapDefinition
-		wantNext int
-		want     []string
-		wantErr  string
+		name    string
+		mapName string
+		defs    map[string]mapDefinition
+		want    []string
+		wantErr string
 	}{
 		{
-			name:     "prog array",
-			mapName:  "progs",
-			wantNext: 124,
+			name:    "prog array",
+			mapName: "progs",
 			want: []string{
 				`@progs = global { ptr, ptr, ptr, ptr, [1 x ptr] } { ptr null, ptr null, ptr null, ptr null, [1 x ptr] [ptr @parse] }, section ".maps", align 8, !dbg !40`,
 				// int (void *)
-				`!100 = !DIDerivedType(tag: DW_TAG_pointer_type, baseType: null, size: 64)`,
-				`!101 = !DISubroutineType(types: !{!99, !100})`,
-				`!102 = !DIDerivedType(tag: DW_TAG_pointer_type, baseType: !101, size: 64)`,
-				`!103 = !DISubrange(count: -1)`,
-				`!104 = !DICompositeType(tag: DW_TAG_array_type, baseType: !102, elements: !{!103})`,
-				`!105 = !DISubrange(count: 3)`, // type
-				`!113 = !DISubrange(count: 4)`, // key_size
-				`!121 = !DIDerivedType(tag: DW_TAG_member, name: "values", baseType: !104, offset: 256)`,
-				`!123 = !DICompositeType(tag: DW_TAG_structure_type, size: 256, elements: !122)`,
-				`name: "main.progs", linkageName: "main.progs", scope: !1, file: !1, type: !123,`,
+				`!62 = !DIDerivedType(tag: DW_TAG_pointer_type, baseType: null, size: 64)`,
+				`!63 = !DISubroutineType(types: !{!61, !62})`,
+				`!64 = !DIDerivedType(tag: DW_TAG_pointer_type, baseType: !63, size: 64)`,
+				`!65 = !DISubrange(count: -1)`,
+				`!66 = !DICompositeType(tag: DW_TAG_array_type, baseType: !64, elements: !{!65})`,
+				`!67 = !DISubrange(count: 3)`, // type
+				`!75 = !DISubrange(count: 4)`, // key_size
+				`!83 = !DIDerivedType(tag: DW_TAG_member, name: "values", baseType: !66, offset: 256)`,
+				`!85 = !DICompositeType(tag: DW_TAG_structure_type, size: 256, elements: !84)`,
+				`name: "main.progs", linkageName: "main.progs", scope: !1, file: !1, type: !85,`,
 			},
 		},
 		{
-			name:     "maps of the definition of their first map",
-			mapName:  "outer",
-			defs:     map[string]mapDefinition{"in1": in1Def},
-			wantNext: 139,
+			name:    "maps of the definition of their first map",
+			mapName: "outer",
+			defs:    map[string]mapDefinition{"in1": in1Def},
 			want: []string{
 				`@outer = global { ptr, ptr, ptr, ptr, ptr, [2 x ptr] } { ptr null, ptr null, ptr null, ptr null, ptr null, [2 x ptr] [ptr null, ptr @in1] }`,
 				// in1's definition, without pinning.
-				`!108 = !DISubrange(count: 0)`,
-				`!111 = !DIDerivedType(tag: DW_TAG_member, name: "map_flags", baseType: !110, size: 64, offset: 128)`,
-				`!112 = !DIDerivedType(tag: DW_TAG_member, name: "key", baseType: !8, size: 64, offset: 192)`,
-				`!113 = !DIDerivedType(tag: DW_TAG_member, name: "value", baseType: !9, size: 64, offset: 256)`,
-				`!115 = !DICompositeType(tag: DW_TAG_structure_type, size: 320, elements: !114)`,
-				`!116 = !DIDerivedType(tag: DW_TAG_pointer_type, baseType: !115, size: 64)`,
-				`!119 = !DISubrange(count: 12)`,
-				`!135 = !DIDerivedType(tag: DW_TAG_member, name: "key", baseType: !8, size: 64, offset: 256)`,
-				`!136 = !DIDerivedType(tag: DW_TAG_member, name: "values", baseType: !118, offset: 320)`,
-				`!138 = !DICompositeType(tag: DW_TAG_structure_type, size: 320, elements: !137)`,
-				`type: !138,`,
+				`!70 = !DISubrange(count: 0)`,
+				`!73 = !DIDerivedType(tag: DW_TAG_member, name: "map_flags", baseType: !72, size: 64, offset: 128)`,
+				`!74 = !DIDerivedType(tag: DW_TAG_member, name: "key", baseType: !8, size: 64, offset: 192)`,
+				`!75 = !DIDerivedType(tag: DW_TAG_member, name: "value", baseType: !9, size: 64, offset: 256)`,
+				`!77 = !DICompositeType(tag: DW_TAG_structure_type, size: 320, elements: !76)`,
+				`!78 = !DIDerivedType(tag: DW_TAG_pointer_type, baseType: !77, size: 64)`,
+				`!81 = !DISubrange(count: 12)`,
+				// outer's map_flags is in1's member, one node, as LLVM makes uniqued nodes of the same text.
+				`!89 = !{!84, !85, !73, !86, !87, !88}`,
+				`!87 = !DIDerivedType(tag: DW_TAG_member, name: "key", baseType: !8, size: 64, offset: 256)`,
+				`!88 = !DIDerivedType(tag: DW_TAG_member, name: "values", baseType: !80, offset: 320)`,
+				`!90 = !DICompositeType(tag: DW_TAG_structure_type, size: 320, elements: !89)`,
+				`type: !90,`,
 			},
 		},
 		{
-			name:     "maps of their Inner",
-			mapName:  "hashOuter",
-			wantNext: 145,
+			name:    "maps of their Inner",
+			mapName: "hashOuter",
 			want: []string{
 				`@hashOuter = global { ptr, ptr, ptr, ptr, ptr } zeroinitializer, section ".maps", align 8, !dbg !50`,
-				`!100 = !DISubrange(count: 1)`,
-				`!112 = !DISubrange(count: 16)`,
-				`!119 = !DIDerivedType(tag: DW_TAG_member, name: "map_flags", baseType: !118, size: 64, offset: 256)`,
-				`!121 = !DICompositeType(tag: DW_TAG_structure_type, size: 320, elements: !120)`,
-				`!122 = !DIDerivedType(tag: DW_TAG_pointer_type, baseType: !121, size: 64)`,
-				`!142 = !DIDerivedType(tag: DW_TAG_member, name: "values", baseType: !124, offset: 320)`,
+				`!62 = !DISubrange(count: 1)`,
+				`!71 = !DISubrange(count: 16)`,
+				`!78 = !DIDerivedType(tag: DW_TAG_member, name: "map_flags", baseType: !77, size: 64, offset: 256)`,
+				`!80 = !DICompositeType(tag: DW_TAG_structure_type, size: 320, elements: !79)`,
+				`!81 = !DIDerivedType(tag: DW_TAG_pointer_type, baseType: !80, size: 64)`,
+				`!95 = !DIDerivedType(tag: DW_TAG_member, name: "values", baseType: !83, offset: 320)`,
 			},
 		},
 		{
@@ -617,8 +614,9 @@ func TestEmitValuesMap(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			m, _, metaByID := parseValuesMaps(t, nil)
-			maps, errs := collectValuesMaps(m, metaByID)
+			m, _ := parseValuesMaps(t, nil)
+			intType := m.AddMetadata(`!DIBasicType(name: "int", size: 32, encoding: DW_ATE_signed)`)
+			maps, errs := collectValuesMaps(m)
 			if len(errs) > 0 {
 				t.Fatal(errs)
 			}
@@ -628,7 +626,7 @@ func TestEmitValuesMap(t *testing.T) {
 					vm = v
 				}
 			}
-			next, err := emitValuesMap(m, 100, 99, vm, tt.defs, metaByID)
+			err := emitValuesMap(m, intType, vm, tt.defs)
 			if tt.wantErr != "" {
 				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
 					t.Fatalf("emitValuesMap error = %v, want it to contain %q", err, tt.wantErr)
@@ -637,9 +635,6 @@ func TestEmitValuesMap(t *testing.T) {
 			}
 			if err != nil {
 				t.Fatal(err)
-			}
-			if next != tt.wantNext {
-				t.Errorf("emitValuesMap next = %d, want %d", next, tt.wantNext)
 			}
 			requireText(t, ir.Serialize(m), tt.want, nil)
 		})

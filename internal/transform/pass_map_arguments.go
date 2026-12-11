@@ -21,7 +21,6 @@ const mapArgumentHint = "give a helper the map variable itself, as counts.Lookup
 // to check.
 func mapArgumentsModule(m *ir.Module) error {
 	globals := m.GlobalsByName()
-	metaByID := metadataByID(m)
 	var errs []error
 	for _, fn := range m.Functions {
 		defs := make(map[string]*ir.Instruction)
@@ -40,7 +39,7 @@ func mapArgumentsModule(m *ir.Module) error {
 				}
 				if what := notMap(arg, defs, globals, make(map[string]bool)); what != "" {
 					errs = append(errs, fmt.Errorf("bpf_%s is given %s, not a map%s", bpfHelperNames[id], what,
-						inParens(sourceLoc(metaByID, inst.Raw))))
+						inParens(sourceLoc(m, inst.Raw))))
 				}
 			}
 		}

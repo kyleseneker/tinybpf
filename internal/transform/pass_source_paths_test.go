@@ -1,7 +1,7 @@
 package transform
 
 import (
-	"maps"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -149,7 +149,7 @@ func TestSourcePathsModule(t *testing.T) {
 				t.Fatal(err)
 			}
 			sourcePathsModule(m)
-			f := metadataByID(m)[tt.node]
+			f := m.Meta(fmt.Sprintf("!%d", tt.node))
 			got := diFile{
 				unescapeLLVMString(f.Fields["filename"]),
 				unescapeLLVMString(f.Fields["directory"]),
@@ -197,7 +197,11 @@ func TestLineInfoFiles(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			got := slices.Sorted(maps.Keys(lineInfoFiles(m, metadataByID(m))))
+			var got []int
+			for f := range lineInfoFiles(m) {
+				got = append(got, f.ID)
+			}
+			slices.Sort(got)
 			if !slices.Equal(got, tt.want) {
 				t.Errorf("lineInfoFiles = %v, want %v", got, tt.want)
 			}

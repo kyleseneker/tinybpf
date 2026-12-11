@@ -13,109 +13,42 @@ import (
 // return type, from the function's IR return type, since TinyGo records none. It runs before struct-ops, which types
 // each function member of a struct_ops variable as a pointer to its function's prototype.
 func funcBTFModule(m *ir.Module) {
-	b := newDIBuilder(m)
-	retyped := map[string]string{} // old subroutine type and return type -> new subroutine type
 	for _, fn := range m.Functions {
-		sp := subprogram(fn, b.byID)
+		sp := subprogram(m, fn)
 		if sp == nil {
 			continue
 		}
-		ret, ok := b.typeRef(fn.RetType)
+		ret, ok := retTypeRef(m, fn.RetType)
 		if !ok {
 			continue
 		}
-		key := sp.Fields["type"] + " " + ret
-		ref, done := retyped[key]
-		if !done {
-			sub := b.byID[parseMetaID(sp.Fields["type"])]
-			if sub == nil || sub.Kind != "DISubroutineType" {
-				continue
-			}
-			params, ok := tupleEntries(sub.Fields["types"], b.byID)
-			if !ok {
-				continue
-			}
-			types := append([]string{ret}, params...)
-			ref = b.add(fmt.Sprintf("!DISubroutineType(types: !{%s})", strings.Join(types, ", ")))
-			retyped[key] = ref
+		sub := m.Meta(sp.Fields["type"])
+		if sub == nil || sub.Kind != "DISubroutineType" {
+			continue
 		}
-		sp.SetValue("type", ref)
-	}
-}
-
-// tupleEntries returns the entries of a metadata tuple, given by reference (!N) or inline (!{...}), duplicates and
-// nulls included, and whether ref is a tuple.
-func tupleEntries(ref string, byID map[int]*ir.MetadataNode) ([]string, bool) {
-	ref = strings.TrimSpace(ref)
-	if inner, ok := strings.CutPrefix(ref, "!{"); ok {
-		inner = strings.TrimSpace(strings.TrimSuffix(inner, "}"))
-		if inner == "" {
-			return nil, true
+		params, ok := m.Tuple(sub.Fields["types"])
+		if !ok {
+			continue
 		}
-		entries := strings.Split(inner, ",")
-		for i := range entries {
-			entries[i] = strings.TrimSpace(entries[i])
-		}
-		return entries, true
+		types := append([]string{ret}, params...)
+		sp.SetValue("type", m.AddMetadata(fmt.Sprintf("!DISubroutineType(types: !{%s})", strings.Join(types, ", "))))
 	}
-	node := byID[parseMetaID(ref)]
-	if node == nil || node.Kind != "" {
-		return nil, false
-	}
-	return node.Tuple, true
 }
 
-// diBuilder adds debug metadata nodes to a module, reusing a basic type that already exists.
-type diBuilder struct {
-	m     *ir.Module
-	byID  map[int]*ir.MetadataNode
-	next  int
-	added map[string]string // node text -> reference, for the nodes the builder added
-}
-
-// newDIBuilder returns a diBuilder for m.
-func newDIBuilder(m *ir.Module) *diBuilder {
-	return &diBuilder{m: m, byID: metadataByID(m), next: maxMetaID(m) + 1, added: map[string]string{}}
-}
-
-// add appends a metadata node with text node, or returns the reference to the one it already added.
-func (b *diBuilder) add(node string) string {
-	if ref, ok := b.added[node]; ok {
-		return ref
-	}
-	ref := fmt.Sprintf("!%d", b.next)
-	appendMetaEntry(b.m, ref+" = "+node)
-	b.added[node] = ref
-	b.next++
-	return ref
-}
-
-// typeRef returns a reference to a debug type for the IR type t, as a function's return type, and whether it has one:
-// null for void, a basic type for an integer, and an untyped pointer for a pointer. An aggregate has none; a function
-// returning one is inlined into its callers and gets no BTF of its own.
-func (b *diBuilder) typeRef(t string) (string, bool) {
+// retTypeRef returns a reference to a debug type in m for the IR type t, as a function's return type, and whether
+// it has one: null for void, a basic type for an integer, and an untyped pointer for a pointer. An aggregate has none;
+// a function returning one is inlined into its callers and gets no BTF of its own.
+func retTypeRef(m *ir.Module, t string) (string, bool) {
 	switch t = strings.TrimSpace(t); t {
 	case "", "void":
 		return "null", true
 	case "ptr":
-		return b.add("!DIDerivedType(tag: DW_TAG_pointer_type, baseType: null, size: 64, align: 64)"), true
+		return m.AddMetadata("!DIDerivedType(tag: DW_TAG_pointer_type, baseType: null, size: 64, align: 64)"), true
 	case "i1":
-		return b.basicType("bool", 8, "DW_ATE_boolean"), true
+		return m.AddMetadata(`!DIBasicType(name: "bool", size: 8, encoding: DW_ATE_boolean)`), true
 	case "i8", "i16", "i32", "i64":
 		bits := strings.TrimPrefix(t, "i")
-		return b.basicType("int"+bits, atoiOrZero(bits), "DW_ATE_signed"), true
+		return m.AddMetadata(fmt.Sprintf(`!DIBasicType(name: "int%s", size: %s, encoding: DW_ATE_signed)`, bits, bits)), true
 	}
 	return "", false
-}
-
-// basicType returns a reference to a DIBasicType of the given name, size in bits, and encoding, reusing the module's.
-func (b *diBuilder) basicType(name string, bits int, encoding string) string {
-	size := fmt.Sprint(bits)
-	for _, mn := range b.m.MetadataNodes {
-		if mn.Kind == "DIBasicType" && mn.Fields["name"] == name && mn.Fields["size"] == size &&
-			mn.Fields["encoding"] == encoding {
-			return fmt.Sprintf("!%d", mn.ID)
-		}
-	}
-	return b.add(fmt.Sprintf(`!DIBasicType(name: "%s", size: %d, encoding: %s)`, name, bits, encoding))
 }

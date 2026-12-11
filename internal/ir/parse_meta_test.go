@@ -240,6 +240,11 @@ func TestParseTupleRefs(t *testing.T) {
 			s:    `!{  !0 ,  !1  }`,
 			want: []string{"!0", "!1"},
 		},
+		{
+			name: "a string with a comma and a nested tuple",
+			s:    `!{!"a, b", !{!1, !2}, null}`,
+			want: []string{`!"a, b"`, "!{!1, !2}", "null"},
+		},
 	}
 
 	for _, tt := range tests {
@@ -252,6 +257,32 @@ func TestParseTupleRefs(t *testing.T) {
 				if got[i] != tt.want[i] {
 					t.Errorf("[%d] = %q, want %q", i, got[i], tt.want[i])
 				}
+			}
+		})
+	}
+}
+
+func TestMetadataID(t *testing.T) {
+	tests := []struct {
+		s        string
+		want     int
+		wantRest string
+	}{
+		{"!42", 42, ""},
+		{"!0 = !{}", 0, " = !{}"},
+		{"!7, !8", 7, ", !8"},
+		{"!", -1, "!"},
+		{"!abc", -1, "!abc"},
+		{"!llvm.dbg.cu", -1, "!llvm.dbg.cu"},
+		{"42", -1, "42"},
+		{"", -1, ""},
+		{"!99999999999999999999", -1, "!99999999999999999999"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.s, func(t *testing.T) {
+			got, rest := metadataID(tt.s)
+			if got != tt.want || rest != tt.wantRest {
+				t.Errorf("metadataID(%q) = %d, %q, want %d, %q", tt.s, got, rest, tt.want, tt.wantRest)
 			}
 		})
 	}

@@ -81,7 +81,6 @@ func constructOf(sym string) goConstruct {
 // constant size, are left to them.
 func unsupportedModule(m *ir.Module) error {
 	defined := definedSymbols(m)
-	metaByID := metadataByID(m)
 	var graph *callGraph
 	var reports []unsupportedReport
 	for _, fn := range m.Functions {
@@ -94,7 +93,7 @@ func unsupportedModule(m *ir.Module) error {
 				if graph == nil {
 					graph = newCallGraph(m)
 				}
-				r := describeUse(fn, instLoc(metaByID, block.Instructions, i), c, graph, metaByID)
+				r := describeUse(m, fn, instLoc(m, block.Instructions, i), c, graph)
 				r.frame = frame
 				reports = append(reports, r)
 			}
@@ -150,11 +149,11 @@ func compareLocs(a, b string) int {
 	return atoiOrZero(lineA) - atoiOrZero(lineB)
 }
 
-// instLoc returns the source location of insts[i], or, if it has none or is at line 0, as TinyGo puts some of the
-// calls it makes, that of the nearest instruction before it, or after it, that has one.
-func instLoc(metaByID map[int]*ir.MetadataNode, insts []*ir.Instruction, i int) string {
+// instLoc returns the source location of insts[i], instructions of m, or, if it has none or is at line 0, as TinyGo
+// puts some of the calls it makes, that of the nearest instruction before it, or after it, that has one.
+func instLoc(m *ir.Module, insts []*ir.Instruction, i int) string {
 	valid := func(j int) string {
-		if loc := sourceLoc(metaByID, insts[j].Raw); loc != "" && !strings.HasSuffix(loc, ":0") {
+		if loc := sourceLoc(m, insts[j].Raw); loc != "" && !strings.HasSuffix(loc, ":0") {
 			return loc
 		}
 		return ""
@@ -228,10 +227,9 @@ func isDecimal(s string) bool {
 	return s != "" && strings.Trim(s, "0123456789") == ""
 }
 
-// describeUse returns the report of a use of c, at loc, in fn. A use in a library function is reported at the call in
-// the program's own code that leads to it.
-func describeUse(fn *ir.Function, loc string, c goConstruct, graph *callGraph,
-	metaByID map[int]*ir.MetadataNode) unsupportedReport {
+// describeUse returns the report of a use of c, at loc, in fn, a function of m. A use in a library function is
+// reported at the call in the program's own code that leads to it.
+func describeUse(m *ir.Module, fn *ir.Function, loc string, c goConstruct, graph *callGraph) unsupportedReport {
 	if isUserFunc(fn.Name) {
 		return unsupportedReport{key: fn.Name + "\x00" + c.name, msg: c.sentence() + inParens(loc), loc: loc}
 	}
@@ -243,11 +241,11 @@ func describeUse(fn *ir.Function, loc string, c goConstruct, graph *callGraph,
 		boundary = fn.Name
 	case isGeneratedFunc(boundary):
 		// TinyGo writes a function, such as an interface method's dispatcher, for the program's own code.
-		callLoc = sourceLoc(metaByID, call.inst.Raw)
+		callLoc = sourceLoc(m, call.inst.Raw)
 		return unsupportedReport{key: call.caller.Name + "\x00" + c.name, msg: c.sentence() + inParens(callLoc),
 			loc: callLoc}
 	default:
-		callLoc = sourceLoc(metaByID, call.inst.Raw)
+		callLoc = sourceLoc(m, call.inst.Raw)
 	}
 	msg := fmt.Sprintf("%s is not supported in BPF programs: it needs %s", boundary, c.name)
 	if loc != "" {

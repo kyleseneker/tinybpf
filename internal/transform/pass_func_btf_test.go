@@ -91,7 +91,7 @@ func TestFuncBTFModule(t *testing.T) {
 	}
 }
 
-func TestDIBuilderTypeRef(t *testing.T) {
+func TestRetTypeRef(t *testing.T) {
 	tests := []struct {
 		irType string
 		want   string
@@ -112,48 +112,18 @@ func TestDIBuilderTypeRef(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			b := newDIBuilder(m)
-			ref, ok := b.typeRef(tt.irType)
+			ref, ok := retTypeRef(m, tt.irType)
 			if ok != tt.wantOK {
-				t.Fatalf("typeRef(%q) ok = %v, want %v", tt.irType, ok, tt.wantOK)
+				t.Fatalf("retTypeRef(%q) ok = %v, want %v", tt.irType, ok, tt.wantOK)
 			}
 			if !ok || !strings.HasPrefix(tt.want, "!DI") {
 				if ref != tt.want {
-					t.Errorf("typeRef(%q) = %q, want %q", tt.irType, ref, tt.want)
+					t.Errorf("retTypeRef(%q) = %q, want %q", tt.irType, ref, tt.want)
 				}
 				return
 			}
 			if out := ir.Serialize(m); !strings.Contains(out, ref+" = "+tt.want) {
-				t.Errorf("typeRef(%q) = %s, but the module has no %s = %s:\n%s", tt.irType, ref, ref, tt.want, out)
-			}
-		})
-	}
-}
-
-func TestTupleEntries(t *testing.T) {
-	byID := map[int]*ir.MetadataNode{
-		1: {ID: 1, Tuple: []string{"!4", "!4", "null"}},
-		2: {ID: 2},
-		3: {ID: 3, Kind: "DIBasicType"},
-	}
-	tests := []struct {
-		name   string
-		ref    string
-		want   []string
-		wantOK bool
-	}{
-		{"reference keeps duplicates and nulls", "!1", []string{"!4", "!4", "null"}, true},
-		{"empty tuple", "!2", nil, true},
-		{"inline", "!{!4, null}", []string{"!4", "null"}, true},
-		{"empty inline", "!{}", nil, true},
-		{"not a tuple", "!3", nil, false},
-		{"missing node", "!9", nil, false},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got, ok := tupleEntries(tt.ref, byID)
-			if ok != tt.wantOK || strings.Join(got, "|") != strings.Join(tt.want, "|") {
-				t.Errorf("tupleEntries(%q) = %q, %v, want %q, %v", tt.ref, got, ok, tt.want, tt.wantOK)
+				t.Errorf("retTypeRef(%q) = %s, but the module has no %s = %s:\n%s", tt.irType, ref, ref, tt.want, out)
 			}
 		})
 	}

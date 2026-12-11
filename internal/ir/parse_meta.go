@@ -1,6 +1,9 @@
 package ir
 
-import "strings"
+import (
+	"strconv"
+	"strings"
+)
 
 // parseMetadataNode parses a numbered metadata definition into a MetadataNode.
 func parseMetadataNode(line, trimmed string, id int) *MetadataNode {
@@ -22,6 +25,9 @@ func parseMetadataNode(line, trimmed string, id int) *MetadataNode {
 
 	if strings.HasPrefix(rhs, "!{") {
 		mn.Tuple = parseTupleRefs(rhs)
+		if mn.Tuple == nil {
+			mn.Tuple = []string{}
+		}
 		return mn
 	}
 
@@ -51,21 +57,30 @@ func parseNamedMetadata(trimmed string) *NamedMetadata {
 	return nm
 }
 
-// parseTupleRefs extracts metadata references from "!{!0, !1, !2}".
+// parseTupleRefs returns the operands of a tuple, such as !{!0, null, !"a, b"}, or nil if s is none or has none.
 func parseTupleRefs(s string) []string {
 	inner := extractBraced(s, '{', '}')
-	if inner == "" {
+	if strings.TrimSpace(inner) == "" {
 		return nil
 	}
-	parts := strings.Split(inner, ",")
-	var refs []string
-	for _, p := range parts {
-		p = strings.TrimSpace(p)
-		if p != "" {
-			refs = append(refs, p)
-		}
+	return splitDIPairs(inner)
+}
+
+// metadataID returns the number of the metadata node that s, such as !42 or a definition !42 = ..., starts with a
+// reference to, and the rest of s after the reference, or -1 and s if s starts with none.
+func metadataID(s string) (int, string) {
+	end := 1
+	for end < len(s) && s[end] >= '0' && s[end] <= '9' {
+		end++
 	}
-	return refs
+	if s == "" || s[0] != '!' || end == 1 {
+		return -1, s
+	}
+	n, err := strconv.Atoi(s[1:end])
+	if err != nil {
+		return -1, s
+	}
+	return n, s[end:]
 }
 
 // parseDIFields extracts a DI node's fields along with their source order and quoting.

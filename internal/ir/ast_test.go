@@ -284,6 +284,114 @@ func TestAddGlobal(t *testing.T) {
 	}
 }
 
+func TestMeta(t *testing.T) {
+	m := mustParse(t, "!1 = !DIBasicType(name: \"int\", size: 32, encoding: DW_ATE_signed)\n!2 = !{!1}\n")
+	tests := []struct {
+		ref    string
+		wantID int // 0 for none
+	}{
+		{"!1", 1},
+		{" !2 ", 2},
+		{"!3", 0},
+		{"null", 0},
+		{"!{!1}", 0},
+		{`!"int"`, 0},
+		{"!1 = !{}", 0},
+		{"", 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.ref, func(t *testing.T) {
+			gotID := 0
+			if got := m.Meta(tt.ref); got != nil {
+				gotID = got.ID
+			}
+			if gotID != tt.wantID {
+				t.Errorf("Meta(%q) = !%d, want !%d", tt.ref, gotID, tt.wantID)
+			}
+		})
+	}
+}
+
+func TestTuple(t *testing.T) {
+	m := mustParse(t, "!1 = !{!4, !4, null}\n!2 = !{}\n!3 = !DIBasicType(name: \"int\")\n!4 = !{!\"a, b\", i32 7}\n")
+	tests := []struct {
+		name   string
+		ref    string
+		want   []string
+		wantOK bool
+	}{
+		{"reference keeps duplicates and nulls", "!1", []string{"!4", "!4", "null"}, true},
+		{"empty tuple", "!2", nil, true},
+		{"inline", "!{!4, null}", []string{"!4", "null"}, true},
+		{"empty inline", "!{}", nil, true},
+		{"a string with a comma", "!4", []string{`!"a, b"`, "i32 7"}, true},
+		{"not a tuple", "!3", nil, false},
+		{"missing node", "!9", nil, false},
+		{"null", "null", nil, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, ok := m.Tuple(tt.ref)
+			if ok != tt.wantOK || strings.Join(got, "|") != strings.Join(tt.want, "|") {
+				t.Errorf("Tuple(%q) = %q, %v, want %q, %v", tt.ref, got, ok, tt.want, tt.wantOK)
+			}
+		})
+	}
+}
+
+func TestAddMetadata(t *testing.T) {
+	const src = "@x = global i32 0\n\n!3 = !DIBasicType(name: \"int\", size: 32, encoding: DW_ATE_signed)\n" +
+		"!7 = distinct !DISubprogram(name: \"f\")\n!8 = !DIBasicType(name: \"bool\", size: 8, encoding: DW_ATE_boolean)\n"
+	tests := []struct {
+		name    string
+		modify  bool // change !8 before adding
+		node    string
+		want    string
+		wantOut string // the line the module ends with
+	}{
+		{"a new node after the module's last", false, `!DISubrange(count: 4)`, "!9", `!9 = !DISubrange(count: 4)`},
+		{"a node the module has", false, `!DIBasicType(name: "int", size: 32, encoding: DW_ATE_signed)`, "!3",
+			`!8 = !DIBasicType(name: "bool", size: 8, encoding: DW_ATE_boolean)`},
+		{"a node the module has, changed since", true, `!DIBasicType(name: "bool", size: 8, encoding: DW_ATE_boolean)`,
+			"!9", `!9 = !DIBasicType(name: "bool", size: 8, encoding: DW_ATE_boolean)`},
+		{"a distinct node the module has", false, `distinct !DISubprogram(name: "f")`, "!9",
+			`!9 = distinct !DISubprogram(name: "f")`},
+		{"a tuple", false, `!{!3, !8}`, "!9", `!9 = !{!3, !8}`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m := mustParse(t, src)
+			if tt.modify {
+				m.Meta("!8").SetString("name", "boolean")
+			}
+			got := m.AddMetadata(tt.node)
+			if got != tt.want {
+				t.Errorf("AddMetadata(%q) = %s, want %s", tt.node, got, tt.want)
+			}
+			if out := strings.TrimSpace(Serialize(m)); !strings.HasSuffix(out, tt.wantOut) {
+				t.Errorf("output does not end with %q:\n%s", tt.wantOut, out)
+			}
+			if mn := m.Meta(got); mn == nil || mn.Ref() != got {
+				t.Errorf("Meta(%s) = %v, want the node added", got, mn)
+			}
+			if again := m.AddMetadata(tt.node); again != got && !strings.HasPrefix(tt.node, "distinct ") {
+				t.Errorf("AddMetadata(%q) again = %s, want %s", tt.node, again, got)
+			}
+		})
+	}
+}
+
+func TestMetadataNodeRef(t *testing.T) {
+	for _, tt := range []struct {
+		id   int
+		want string
+	}{{0, "!0"}, {42, "!42"}} {
+		if got := (&MetadataNode{ID: tt.id}).Ref(); got != tt.want {
+			t.Errorf("Ref() of node %d = %q, want %q", tt.id, got, tt.want)
+		}
+	}
+}
+
 // mustParse parses src, failing the test if it cannot.
 func mustParse(t *testing.T, src string) *Module {
 	t.Helper()

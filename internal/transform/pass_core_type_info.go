@@ -19,7 +19,6 @@ const typeInfoIntrinsic = "llvm.bpf.preserve.type.info"
 // function such as CoreTypeExists[T] makes, with llvm.bpf.preserve.type.info for T's debug type, as clang does for
 // bpf_core_type_exists(T).
 func rewriteCoreTypeInfoModule(m *ir.Module) error {
-	byID := metadataByID(m)
 	typeMeta := coreTypeMeta(m)
 	var errs []error
 	seq := 0
@@ -29,7 +28,7 @@ func rewriteCoreTypeInfoModule(m *ir.Module) error {
 				if inst.Kind != ir.InstCall || inst.Call == nil || inst.CalleeName() != coreTypeInfoName {
 					continue
 				}
-				comp, err := coreTypeInfoTarget(fn, typeMeta, byID)
+				comp, err := coreTypeInfoTarget(fn, typeMeta)
 				if err == nil {
 					err = rewriteTypeInfoCall(inst, comp, seq)
 				}
@@ -61,7 +60,7 @@ func rewriteTypeInfoCall(inst *ir.Instruction, comp *ir.MetadataNode, seq int) e
 	}
 	inst.Call.Callee = typeInfoIntrinsic
 	inst.Call.Args = fmt.Sprintf("i32 %d, i64 %d", seq, flag)
-	inst.Metadata = append(inst.Metadata, ir.MetaAttach{Key: "llvm.preserve.access.index", Value: fmt.Sprintf("!%d", comp.ID)})
+	inst.Metadata = append(inst.Metadata, ir.MetaAttach{Key: "llvm.preserve.access.index", Value: comp.Ref()})
 	inst.Modified = true
 	return nil
 }
@@ -69,7 +68,7 @@ func rewriteTypeInfoCall(inst *ir.Instruction, comp *ir.MetadataNode, seq int) e
 // coreTypeInfoTarget returns the debug struct type of the type argument fn, an instance of a generic bpf package
 // function such as CoreTypeExists[named:main.bpfCoreTaskStruct], was instantiated with, which must be a bpfCore
 // struct. The type comes from fn's name: TinyGo describes the type parameter in debug information as an interface.
-func coreTypeInfoTarget(fn *ir.Function, typeMeta map[string]int, byID map[int]*ir.MetadataNode) (*ir.MetadataNode, error) {
+func coreTypeInfoTarget(fn *ir.Function, typeMeta map[string]*ir.MetadataNode) (*ir.MetadataNode, error) {
 	open := strings.Index(fn.Name, "[")
 	if open < 0 || !strings.HasSuffix(fn.Name, "]") {
 		return nil, fmt.Errorf("%s calls bpf.coreTypeInfo but is not an instance of a generic function", fn.Name)
@@ -79,10 +78,10 @@ func coreTypeInfoTarget(fn *ir.Function, typeMeta map[string]int, byID map[int]*
 	if !named || !strings.Contains(typeName, "bpfCore") {
 		return nil, fmt.Errorf("%s: %s is not a bpfCore struct", fn.Name, arg)
 	}
-	id, ok := typeMeta["%"+typeName]
-	if !ok || byID[id] == nil {
+	comp := typeMeta["%"+typeName]
+	if comp == nil {
 		return nil, fmt.Errorf("%s: %s has no debug type; use the type elsewhere in the program, such as through a "+
 			"typed pointer variable, so that TinyGo describes it", fn.Name, typeName)
 	}
-	return byID[id], nil
+	return comp, nil
 }

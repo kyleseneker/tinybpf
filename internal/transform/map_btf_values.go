@@ -54,7 +54,7 @@ type mapDefinition struct {
 }
 
 // collectValuesMaps returns the module's bpf.ProgArray and bpf.MapOfMaps globals, and an error for each it cannot read.
-func collectValuesMaps(m *ir.Module, metaByID map[int]*ir.MetadataNode) ([]valuesMap, []error) {
+func collectValuesMaps(m *ir.Module) ([]valuesMap, []error) {
 	globals := m.GlobalsByName()
 	var maps []valuesMap
 	var errs []error
@@ -68,7 +68,7 @@ func collectValuesMaps(m *ir.Module, metaByID map[int]*ir.MetadataNode) ([]value
 		case g.Type == bpfPackageProgArray:
 			vm, err = readProgArray(g, globals)
 		case isGenericInstance(g.Type, bpfPackageMapOfMapsPrefix):
-			vm, err = readMapOfMaps(g, globals, metaByID)
+			vm, err = readMapOfMaps(m, g, globals)
 		default:
 			continue
 		}
@@ -102,9 +102,9 @@ func readProgArray(g *ir.Global, globals map[string]*ir.Global) (valuesMap, erro
 	}, nil
 }
 
-// readMapOfMaps reads a bpf.MapOfMaps global: its integer fields, its key type, the definition of the maps it holds,
-// and the maps in its Values.
-func readMapOfMaps(g *ir.Global, globals map[string]*ir.Global, metaByID map[int]*ir.MetadataNode) (valuesMap, error) {
+// readMapOfMaps reads g, a bpf.MapOfMaps global of m: its integer fields, its key type, the definition of the maps it
+// holds, and the maps in its Values.
+func readMapOfMaps(m *ir.Module, g *ir.Global, globals map[string]*ir.Global) (valuesMap, error) {
 	init := strings.TrimSpace(g.Initializer)
 	if isZeroInitializer(init) {
 		return valuesMap{}, errors.New("give it a Type, MaxEntries, and an Inner or Values")
@@ -117,18 +117,18 @@ func readMapOfMaps(g *ir.Global, globals map[string]*ir.Global, metaByID map[int
 	if ints == nil {
 		return valuesMap{}, fmt.Errorf("give each field a constant value: %s", init)
 	}
-	gv, err := globalVarDI(g, metaByID)
+	gv, err := globalVar(m, g)
 	if err != nil {
 		return valuesMap{}, err
 	}
 	if gv == nil {
 		return valuesMap{}, errors.New("it has no debug information")
 	}
-	members := compositeMembers(gv.Fields["type"], metaByID)
+	members := compositeMembers(m, gv.Fields["type"])
 	if members["key"] == "" || members["Inner"] == "" {
 		return valuesMap{}, errors.New("its debug type has no key and Inner members")
 	}
-	inner, err := readInnerMap(fields[mapOfMapsInnerField], members["Inner"], metaByID)
+	inner, err := readInnerMap(m, fields[mapOfMapsInnerField], members["Inner"])
 	if err != nil {
 		return valuesMap{}, err
 	}
@@ -140,7 +140,7 @@ func readMapOfMaps(g *ir.Global, globals map[string]*ir.Global, metaByID map[int
 		return valuesMap{}, errors.New("give it an Inner, the definition of the maps it holds, or Values")
 	}
 	// Loaders put each map in Values at its index, as a 4-byte key.
-	if ints[0] == mapTypeHashOfMaps && hasRef(refs) && pointeeSize(members["key"], metaByID) != 4 {
+	if ints[0] == mapTypeHashOfMaps && hasRef(refs) && pointeeSize(m, members["key"]) != 4 {
 		return valuesMap{}, errors.New("a hash of maps with Values needs a 4-byte key, such as uint32, as loaders " +
 			"put each map at its index")
 	}
@@ -154,14 +154,14 @@ func readMapOfMaps(g *ir.Global, globals map[string]*ir.Global, metaByID map[int
 	}, nil
 }
 
-// readInnerMap reads a map of maps' Inner, field, a bpf.Map or bpf.MapDef whose debug type ref refers to. It returns
-// nil when Inner is zero, for the definition of the map of maps' first map.
-func readInnerMap(field, ref string, metaByID map[int]*ir.MetadataNode) (*mapDefinition, error) {
+// readInnerMap reads a map of maps' Inner, field, a bpf.Map or bpf.MapDef whose debug type is the node of m that ref
+// refers to. It returns nil when Inner is zero, for the definition of the map of maps' first map.
+func readInnerMap(m *ir.Module, field, ref string) (*mapDefinition, error) {
 	typ, val := splitTypedValue(field)
 	var def mapDefinition
 	switch {
 	case strings.HasPrefix(typ, bpfPackageMapPrefix):
-		members := compositeMembers(ref, metaByID)
+		members := compositeMembers(m, ref)
 		if members["key"] == "" || members["value"] == "" {
 			return nil, errors.New("the debug type of its Inner has no key and value members")
 		}
@@ -221,12 +221,12 @@ func sliceRefs(g *ir.Global, i int, globals map[string]*ir.Global) ([]string, *i
 
 // pointeeSize returns the size in bytes of the type that ref, a pointer's debug type, points to, or 0 if its debug
 // information gives none.
-func pointeeSize(ref string, metaByID map[int]*ir.MetadataNode) int {
-	ptr := metaByID[parseMetaID(ref)]
+func pointeeSize(m *ir.Module, ref string) int {
+	ptr := m.Meta(ref)
 	if ptr == nil {
 		return 0
 	}
-	t := resolveTypedefs(metaByID[parseMetaID(ptr.Fields["baseType"])], metaByID)
+	t := resolveTypedefs(m, m.Meta(ptr.Fields["baseType"]))
 	if t == nil {
 		return 0
 	}
@@ -247,41 +247,33 @@ func hasRef(refs []string) bool {
 	return false
 }
 
-// emitValuesMap appends the BTF map definition of vm, whose values member is an array of pointers to function
+// emitValuesMap adds the BTF map definition of vm to m, whose values member is an array of pointers to function
 // prototypes for a prog array, or to the definition of the maps a map of maps holds, points vm's variable at it, and
-// gives the variable vm's programs or maps after its members. defs holds each map's definition, by the map's name. It
-// returns the next free metadata ID.
-func emitValuesMap(m *ir.Module, next, intTypeID int, vm valuesMap, defs map[string]mapDefinition,
-	metaByID map[int]*ir.MetadataNode) (int, error) {
+// gives the variable vm's programs or maps after its members. intType is a reference to the debug type of a C int,
+// and defs holds each map's definition, by the map's name.
+func emitValuesMap(m *ir.Module, intType string, vm valuesMap, defs map[string]mapDefinition) error {
 	var target string
 	if vm.programs {
 		// int (void *), as C's __array(values, int(void *)) declares.
-		appendMetaEntry(m, fmt.Sprintf("!%d = !DIDerivedType(tag: DW_TAG_pointer_type, baseType: null, size: 64)", next))
-		appendMetaEntry(m, fmt.Sprintf("!%d = !DISubroutineType(types: !{!%d, !%d})", next+1, intTypeID, next))
-		target = fmt.Sprintf("!%d", next+1)
-		next += 2
+		ptr := m.AddMetadata("!DIDerivedType(tag: DW_TAG_pointer_type, baseType: null, size: 64)")
+		target = m.AddMetadata(fmt.Sprintf("!DISubroutineType(types: !{%s, %s})", intType, ptr))
 	} else {
 		inner, err := innerDefinition(vm, defs)
 		if err != nil {
-			return next, err
+			return err
 		}
-		var innerID int
-		innerID, next = emitMapDefStruct(m, next, intTypeID, inner.fields, inner.values, inner.types, "")
-		target = fmt.Sprintf("!%d", innerID)
+		target = emitMapDefStruct(m, intType, inner.fields, inner.values, inner.types, "")
 	}
-	ptrID, rangeID, arrayID := next, next+1, next+2
-	next += 3
-	appendMetaEntry(m, fmt.Sprintf("!%d = !DIDerivedType(tag: DW_TAG_pointer_type, baseType: %s, size: 64)", ptrID, target))
-	appendMetaEntry(m, fmt.Sprintf("!%d = !DISubrange(count: -1)", rangeID))
-	appendMetaEntry(m, fmt.Sprintf("!%d = !DICompositeType(tag: DW_TAG_array_type, baseType: !%d, elements: !{!%d})",
-		arrayID, ptrID, rangeID))
-	var structID int
-	structID, next = emitMapDefStruct(m, next, intTypeID, vm.fields, vm.values, vm.types, fmt.Sprintf("!%d", arrayID))
-	if err := repointMapVarType(vm.g, metaByID, structID); err != nil {
-		return next, err
+	ptr := m.AddMetadata(fmt.Sprintf("!DIDerivedType(tag: DW_TAG_pointer_type, baseType: %s, size: 64)", target))
+	subrange := m.AddMetadata("!DISubrange(count: -1)")
+	array := m.AddMetadata(fmt.Sprintf("!DICompositeType(tag: DW_TAG_array_type, baseType: %s, elements: !{%s})",
+		ptr, subrange))
+	ref := emitMapDefStruct(m, intType, vm.fields, vm.values, vm.types, array)
+	if err := repointMapVarType(m, vm.g, ref); err != nil {
+		return err
 	}
 	rewriteMapGlobal(vm.g, len(vm.fields)+len(vm.types), vm.refs)
-	return next, nil
+	return nil
 }
 
 // innerDefinition returns the definition of the maps vm, a map of maps, holds: its Inner, or the definition of its

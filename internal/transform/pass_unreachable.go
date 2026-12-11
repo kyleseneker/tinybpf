@@ -16,7 +16,6 @@ import (
 // in a subprogram, which opt did not inline into a program: the subprogram
 // could not end the program that called it.
 func rewriteUnreachableModule(m *ir.Module, w io.Writer) error {
-	metaByID := metadataByID(m)
 	var errs []error
 	total, panics := 0, 0
 	for _, fn := range m.Functions {
@@ -25,7 +24,7 @@ func rewriteUnreachableModule(m *ir.Module, w io.Writer) error {
 		panics += p
 		if p > 0 && fn.Section == ".text" {
 			errs = append(errs, fmt.Errorf("function %s can panic%s, but it is not inlined into a program, so a "+
-				"panic could not end the program", fn.Name, atSource(metaByID, first)))
+				"panic could not end the program", fn.Name, atSource(m, first)))
 		}
 	}
 	if len(errs) > 0 {

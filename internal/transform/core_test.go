@@ -13,8 +13,8 @@ func TestCoreTypeMeta(t *testing.T) {
 		t.Fatal(err)
 	}
 	meta := coreTypeMeta(m)
-	if got := meta["%main.bpfCoreTaskStruct"]; got != 2 {
-		t.Fatalf("struct DI for bpfCoreTaskStruct = !%d, want !2 (the typedef's base)", got)
+	if got := meta["%main.bpfCoreTaskStruct"]; got == nil || got.ID != 2 {
+		t.Fatalf("struct DI for bpfCoreTaskStruct = %v, want !2 (the typedef's base)", got)
 	}
 	if !strings.Contains(ir.Serialize(m), `!2 = !DICompositeType(tag: DW_TAG_structure_type, size: 128, align: 64, elements: !3, name: "main.bpfCoreTaskStruct")`) {
 		t.Errorf("anonymous struct not named from its typedef:\n%s", ir.Serialize(m))
