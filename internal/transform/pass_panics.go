@@ -32,7 +32,7 @@ func panicsModule(m *ir.Module) {
 		total += rewritePanicPaths(fn)
 	}
 	if total > 0 {
-		addPanicDeclare(m)
+		m.AddDeclaration(panicDeclare)
 	}
 }
 
@@ -74,23 +74,6 @@ func rewritePanicPaths(fn *ir.Function) int {
 
 // nilPanicCallee is the TinyGo runtime function a failed nil check calls.
 const nilPanicCallee = "runtime.nilPanic"
-
-// addPanicDeclare adds panicDeclare to m unless it is already declared.
-func addPanicDeclare(m *ir.Module) {
-	for _, e := range m.Entries {
-		if e.Kind == ir.TopDeclare && e.Declare != nil && e.Declare.Name == panicCallee {
-			return
-		}
-	}
-	decl := &ir.Declare{Name: panicCallee, RetType: "void"}
-	entry := ir.TopLevelEntry{Kind: ir.TopDeclare, Raw: panicDeclare, Declare: decl}
-	if at := findFirstFuncEntry(m); at >= 0 {
-		m.Entries = append(m.Entries[:at+1], m.Entries[at:]...)
-		m.Entries[at] = entry
-	} else {
-		m.Entries = append(m.Entries, entry)
-	}
-}
 
 // isRuntimePanicCall reports whether insts[i] is a runtime call followed by `unreachable` (a panic path).
 func isRuntimePanicCall(insts []*ir.Instruction, i int) bool {

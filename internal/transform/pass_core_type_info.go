@@ -43,7 +43,7 @@ func rewriteCoreTypeInfoModule(m *ir.Module) error {
 		}
 	}
 	if seq > 0 {
-		addIntrinsicDeclToModule(m, typeInfoIntrinsic, typeInfoIntrinsicDecl)
+		m.AddDeclaration(typeInfoIntrinsicDecl)
 	}
 	return diag.WrapErrors(diag.StageTransform, "core-type-info", errs,
 		"pass a bpfCore struct type, such as bpf.CoreTypeExists[bpfCoreTaskStruct]()")

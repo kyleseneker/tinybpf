@@ -88,42 +88,6 @@ func TestFirstCommaArg(t *testing.T) {
 	}
 }
 
-func TestFindFirstFuncEntry(t *testing.T) {
-	tests := []struct {
-		name    string
-		entries []ir.TopLevelEntry
-		want    int
-	}{
-		{
-			name: "declare first",
-			entries: []ir.TopLevelEntry{
-				{Kind: ir.TopGlobal},
-				{Kind: ir.TopDeclare},
-				{Kind: ir.TopFunction},
-			},
-			want: 1,
-		},
-		{
-			name:    "none found",
-			entries: []ir.TopLevelEntry{{Kind: ir.TopGlobal}},
-			want:    -1,
-		},
-		{
-			name:    "empty",
-			entries: nil,
-			want:    -1,
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			m := &ir.Module{Entries: tt.entries}
-			if got := findFirstFuncEntry(m); got != tt.want {
-				t.Errorf("findFirstFuncEntry() = %d, want %d", got, tt.want)
-			}
-		})
-	}
-}
-
 func TestEntryTextLines(t *testing.T) {
 	tests := []struct {
 		name  string

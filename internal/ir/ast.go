@@ -39,6 +39,38 @@ func (m *Module) FunctionsByName() map[string]*Function {
 	return byName
 }
 
+// AddDeclaration adds decl, a function declaration such as "declare void @llvm.trap()", to m before its first
+// function or declaration, unless m declares or defines that function already.
+func (m *Module) AddDeclaration(decl string) {
+	d := parseDeclare(decl)
+	for _, e := range m.Entries {
+		if e.Declare != nil && e.Declare.Name == d.Name || e.Function != nil && e.Function.Name == d.Name {
+			return
+		}
+	}
+	m.insertBeforeCode(TopLevelEntry{Kind: TopDeclare, Raw: decl, Declare: d})
+}
+
+// AddGlobal adds def, a global variable's definition such as "@x = global i32 0", to m before its first function or
+// declaration.
+func (m *Module) AddGlobal(def string) {
+	g := parseGlobal(def, def)
+	m.Globals = append(m.Globals, g)
+	m.insertBeforeCode(TopLevelEntry{Kind: TopGlobal, Raw: def, Global: g})
+}
+
+// insertBeforeCode inserts e before m's first function or declaration, or after its last entry if it has none.
+func (m *Module) insertBeforeCode(e TopLevelEntry) {
+	at := len(m.Entries)
+	for i, x := range m.Entries {
+		if x.Kind == TopDeclare || x.Kind == TopFunction {
+			at = i
+			break
+		}
+	}
+	m.Entries = slices.Insert(m.Entries, at, e)
+}
+
 // TypeDefsByName returns m's named struct types by name, such as %main.event, as types refer to them.
 func (m *Module) TypeDefsByName() map[string]*TypeDef {
 	byName := make(map[string]*TypeDef, len(m.TypeDefs))

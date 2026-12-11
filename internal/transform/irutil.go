@@ -107,16 +107,6 @@ func findSSADef(blocks []*ir.BasicBlock, ssaName string) *ir.Instruction {
 	return nil
 }
 
-// findFirstFuncEntry returns the index of the first non-removed declare or function entry, or -1.
-func findFirstFuncEntry(m *ir.Module) int {
-	for i, e := range m.Entries {
-		if e.Kind == ir.TopDeclare || e.Kind == ir.TopFunction {
-			return i
-		}
-	}
-	return -1
-}
-
 // entryTextLines returns the raw text lines that should be scanned for references in the given entry.
 func entryTextLines(e ir.TopLevelEntry) []string {
 	if e.Kind == ir.TopFunction && e.Function != nil {

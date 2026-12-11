@@ -1,6 +1,7 @@
 package ir
 
 import (
+	"slices"
 	"strings"
 	"testing"
 )
@@ -201,4 +202,94 @@ func TestTypeDefsByName(t *testing.T) {
 			t.Errorf("TypeDefsByName()[%q] = %v, want present %v", tt.name, td, tt.want)
 		}
 	}
+}
+
+// entryKinds returns the kind of each of m's globals, declarations, and functions, in order, with its name.
+func entryKinds(m *Module) []string {
+	var kinds []string
+	for _, e := range m.Entries {
+		switch {
+		case e.Global != nil:
+			kinds = append(kinds, "global "+e.Global.Name)
+		case e.Declare != nil:
+			kinds = append(kinds, "declare "+e.Declare.Name)
+		case e.Function != nil:
+			kinds = append(kinds, "define "+e.Function.Name)
+		}
+	}
+	return kinds
+}
+
+func TestAddDeclaration(t *testing.T) {
+	const fn = "define void @f() {\nentry:\n  ret void\n}\n"
+	tests := []struct {
+		name string
+		src  string
+		decl string
+		want []string
+	}{
+		{"before the first function", "@x = global i32 0\n\n" + fn, "declare void @llvm.trap()",
+			[]string{"global x", "declare llvm.trap", "define f"}},
+		{"before the first declaration", "declare void @a()\n\n" + fn, "declare void @llvm.trap()",
+			[]string{"declare llvm.trap", "declare a", "define f"}},
+		{"after the last entry of a module without code", "@x = global i32 0\n", "declare void @llvm.trap()",
+			[]string{"global x", "declare llvm.trap"}},
+		{"declared already", "declare void @llvm.trap()\n\n" + fn, "declare void @llvm.trap()",
+			[]string{"declare llvm.trap", "define f"}},
+		{"defined already", fn, "declare void @f()", []string{"define f"}},
+		{"another function whose name starts with its name",
+			"declare i32 @llvm.bpf.preserve.field.info.p0.p0(ptr, i64)\n",
+			"declare i32 @llvm.bpf.preserve.field.info.p0(ptr, i64 immarg)",
+			[]string{"declare llvm.bpf.preserve.field.info.p0", "declare llvm.bpf.preserve.field.info.p0.p0"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m := mustParse(t, tt.src)
+			m.AddDeclaration(tt.decl)
+			if got := entryKinds(m); !slices.Equal(got, tt.want) {
+				t.Errorf("entries = %q, want %q", got, tt.want)
+			}
+			if out := Serialize(m); strings.Count(out, "declare ") != strings.Count(strings.Join(tt.want, " "), "declare ") {
+				t.Errorf("output's declarations differ from %q:\n%s", tt.want, out)
+			}
+		})
+	}
+}
+
+func TestAddGlobal(t *testing.T) {
+	const def = `@_license = global [4 x i8] c"GPL\00", section "license", align 1`
+	tests := []struct {
+		name string
+		src  string
+		want []string
+	}{
+		{"before the first function", "@x = global i32 0\n\ndefine void @f() {\nentry:\n  ret void\n}\n",
+			[]string{"global x", "global _license", "define f"}},
+		{"after the last entry of a module without code", "@x = global i32 0\n", []string{"global x", "global _license"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m := mustParse(t, tt.src)
+			m.AddGlobal(def)
+			if got := entryKinds(m); !slices.Equal(got, tt.want) {
+				t.Errorf("entries = %q, want %q", got, tt.want)
+			}
+			if g := m.GlobalsByName()["_license"]; g == nil || g.Section != "license" {
+				t.Errorf("m.Globals has _license %+v, want it in the license section", g)
+			}
+			if out := Serialize(m); !strings.Contains(out, def) {
+				t.Errorf("output lacks %q:\n%s", def, out)
+			}
+		})
+	}
+}
+
+// mustParse parses src, failing the test if it cannot.
+func mustParse(t *testing.T, src string) *Module {
+	t.Helper()
+	m, err := Parse(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return m
 }
