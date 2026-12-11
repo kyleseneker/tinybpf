@@ -80,40 +80,18 @@ internal/
     serialize.go           Serializes AST back to IR text (round-trip safe)
     testdata/              IR fixture files for parser/serializer tests
 
-  transform/               TinyGo IR -> BPF IR rewriting (16 passes)
-    transform.go           Run, which parses the IR, runs the passes, and writes the result
-    stages.go              Pass registration and sequencing
-    pass_module_rewrite.go BPF target retarget and attribute stripping
-    pass_atomics.go        Atomics: system scope, loads and stores lowered to volatile, unused adds relaxed (post-opt)
-    pass_struct_ops.go     struct_ops maps and the Go functions in them, which become struct_ops programs
-    pass_prog_arrays.go    bpf.ProgArray's functions, which become programs, and the pointers to them its map holds
-    pass_initializers.go   Package variables TinyGo left to initializers at run time, reported at their Go lines
-    pass_extract_programs.go Program filtering and runtime removal
-    pass_unsupported.go    Go constructs BPF programs can't have, such as maps and defer, reported at their Go lines
-    pass_panics.go         Panic paths: kept as calls opt can't delete, then ended with a return of 0 after opt
-    pass_force_inline.go   Inlining of functions a BPF call can't express (aggregate return or parameter, >5 parameters)
-    pass_replace_alloc.go  malloc -> alloca + memset rewrite
-    pass_rewrite_helpers.go BPF helper inttoptr injection
-    pass_core.go           CO-RE pass entry point and shared helpers
-    pass_core_access.go    CO-RE struct field access rewrite (preserve.struct.access.index)
-    pass_core_exists.go    CO-RE field existence intrinsic rewrite
-    pass_core_type_info.go CO-RE type relocations for bpf.CoreTypeExists[T], from the instance's type argument
-    pass_core_sanitize.go  CO-RE BTF field-name CamelCase -> snake_case sanitization
-    pass_address_arithmetic.go uintptr address arithmetic, such as packet bounds checks, rewritten as pointer arithmetic
-    pass_sections.go       ELF section assignment
-    pass_map_btf.go        Map naming after Go variables, BTF encoding, name sanitization
-    pass_map_btf_values.go BTF definitions of prog arrays and maps of maps, with the programs and maps they hold
-    pass_closed_world.go   Calls of functions without bodies, and variables holding maps, that nothing else claimed
-    pass_func_btf.go       Function signatures in BTF: return types, and program names
-    pass_kernel_structs.go Kernel structs of the bpf package, such as bpf_spin_lock, named as the verifier finds them in BTF
-    pass_finalize.go       License injection, dead code removal, cleanup
-    pass_source_paths.go   Source files named by import path, as -trimpath does, with their source embedded for BTF
-    pass_map_arguments.go  Helpers given something other than a map, such as a copy of one, checked after opt
+  transform/               TinyGo IR -> BPF IR rewriting, in stages
+    transform.go           Run and RunPostOpt, which parse the IR, run the stages, and write the result
+    stages.go              The stages, in order: architecture.md's stage tables describe each
+    pass_<stage>.go        One file per stage, such as pass_extract_programs.go
+    core.go                Helpers the CO-RE stages share
+    map_btf_values.go      BTF definitions of prog arrays and maps of maps, with the programs and maps they hold
+    rename.go              Symbol renames, with checks that no two symbols take one name
     helpers.go             BPF helper name-to-ID mapping
     bpfhelpers_gen.go      Generated helper table (from kernel bpf.h)
     gen.go                 Generates bpfhelpers_gen.go and the bpf package's helpers and map types from bpf.h
     suggest.go             Fuzzy-match suggestions for unknown helper names
-    irutil.go              IR utility functions shared across passes
+    irutil.go              IR utility functions shared across stages
     irlayout.go            Sizes, alignments, and field offsets of IR types under the BPF datalayout
 ```
 
@@ -189,7 +167,7 @@ container that mounts tracefs, so programs load in it.
 | Use tinybpf as a library | `tinybpf.go` (types), `build.go` (Build function) |
 | Add a CLI flag | `internal/cli/root.go` (shared flags), `internal/cli/build.go` or `link.go` (command-specific) |
 | Add a config field | `tinybpf.go` (Request field), `config/config.go` (struct), `config/convert.go` (to Request), `internal/cli/root.go` (flag + merge logic) |
-| Add a transform pass | `internal/transform/stages.go` (registration), new `pass_*.go` file in `internal/transform/` |
+| Add a transform stage | `internal/transform/stages.go` (the list), a new `pass_<stage>.go` file, and the stage's row in `docs/architecture.md`, which a test holds to the list |
 | Change optimization profiles | `internal/llvm/passes.go` |
 | Change ELF validation | `elfcheck/validate.go`, `elfcheck/btf.go` (BTF name rules) |
 | Change doctor checks | `internal/doctor/doctor.go` |
