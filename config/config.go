@@ -31,7 +31,6 @@ type Build struct {
 	CPU          string            `json:"cpu"`
 	Arch         string            `json:"arch"`
 	OptProfile   string            `json:"opt_profile"`
-	BTF          *bool             `json:"btf"`
 	Cache        *bool             `json:"cache"`
 	Timeout      string            `json:"timeout"`
 	Programs     map[string]string `json:"programs"`
@@ -45,7 +44,6 @@ type Toolchain struct {
 	Opt      string `json:"opt"`
 	LLC      string `json:"llc"`
 	LLVMAr   string `json:"llvm_ar"`
-	Pahole   string `json:"pahole"`
 	TinyGo   string `json:"tinygo"`
 }
 
@@ -85,7 +83,7 @@ func resolvePaths(cfg *Config, dir string) {
 	cfg.Build.Output = under(cfg.Build.Output)
 	tc := &cfg.Toolchain
 	tc.LLVMDir = under(tc.LLVMDir)
-	for _, p := range []*string{&tc.LLVMLink, &tc.Opt, &tc.LLC, &tc.LLVMAr, &tc.Pahole, &tc.TinyGo} {
+	for _, p := range []*string{&tc.LLVMLink, &tc.Opt, &tc.LLC, &tc.LLVMAr, &tc.TinyGo} {
 		*p = tool(*p)
 	}
 }

@@ -9,39 +9,13 @@ import (
 
 	"github.com/kyleseneker/tinybpf/diag"
 	"github.com/kyleseneker/tinybpf/internal/fail"
-	"github.com/kyleseneker/tinybpf/internal/files"
 	"github.com/kyleseneker/tinybpf/internal/object"
 )
 
-// injectBTF returns f, the codegen object, or, if llc emitted no BTF that loaders read, the object pahole -J makes of a
-// copy of it in the work directory.
-func (rc *runContext) injectBTF(f *object.File) (*object.File, error) {
-	if f.HasBTF() {
-		fmt.Fprintln(rc.verboseLog(), "[btf] .BTF already present (emitted by llc from debug info); skipping pahole -J")
-		return f, nil
-	}
-	if rc.tools.Pahole == "" {
-		return nil, fail.Wrap(diag.StageBTF, fmt.Errorf("pahole not found"),
-			"install pahole or pass --pahole when using --btf")
-	}
-	obj := rc.artifacts.FinalObj
-	if err := files.Write(obj, f.Bytes()); err != nil {
-		return nil, fail.Wrap(diag.StageBTF, fmt.Errorf("writing %s: %w", obj, err), "")
-	}
-	if _, err := rc.runTool(diag.StageBTF, nil, rc.tools.Pahole, []string{"-J", obj}, nil); err != nil {
-		return nil, err
-	}
-	f, err := object.Read(obj)
-	if err != nil {
-		return nil, fail.Wrap(diag.StageBTF, err, "")
-	}
-	return f, nil
-}
-
 // kfuncBTF returns f's .BTF section with an extern FUNC for each kfunc f calls, copying its signature from the
 // kernel's BTF, or nil if f calls none or the host has no kernel BTF. Without these entries libbpf cannot resolve the
-// kfunc at load time (BTF FUNC lookup fails with -ENOENT). pahole generates BTF from DWARF, which TinyGo does not emit
-// for extern-only declarations, so we have to add them ourselves.
+// kfunc at load time (BTF FUNC lookup fails with -ENOENT). llc's BTF, from the debug info, has none, as TinyGo emits no
+// debug info for an extern-only declaration.
 func (rc *runContext) kfuncBTF(f *object.File) ([]byte, error) {
 	kfuncs, err := f.Kfuncs()
 	if err != nil {

@@ -15,6 +15,7 @@ All notable changes to tinybpf are documented in this file. Format follows [Keep
 - `diag.Wrap`, `diag.WrapCmd`, `diag.WrapErrors`, and `diag.Errors.PassName`, which only tinybpf used
 - The `elfcheck` package, which only tinybpf used; `tinybpf verify` checks objects as it did
 - `--llvm-objcopy`, `toolchain.llvm_objcopy`, and `Toolchain.Objcopy`: tinybpf reads `.llvmbc` itself
+- `--btf`, `--pahole`, `build.btf`, `toolchain.pahole`, and `Request.EnableBTF`: `llc` emits `.BTF` whenever pahole could
 
 ### Fixed
 - A new object, like a new file of `tinybpf generate`, gets the mode `os.Create` gives, 0644 under the usual umask, not 0600

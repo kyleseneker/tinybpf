@@ -22,10 +22,6 @@ func ToRequest(cfg *Config) tinybpf.Request {
 		Toolchain:    ResolveToolchain(cfg.Toolchain),
 	}
 
-	if cfg.Build.BTF != nil {
-		req.EnableBTF = *cfg.Build.BTF
-	}
-
 	if cfg.Build.Cache != nil {
 		req.Cache = *cfg.Build.Cache
 	}
@@ -55,8 +51,7 @@ func ToRequest(cfg *Config) tinybpf.Request {
 
 // ResolveToolchain builds a [tinybpf.Toolchain] from the config Toolchain, applying llvm_dir as a prefix for any LLVM
 // tool not explicitly set. llvm-ar, which only archive inputs need, is llvm_dir's only if it has it, and otherwise
-// PATH's, so that an llvm_dir without it fails only a build that needs it. pahole is not an LLVM tool, so llvm_dir does
-// not apply to it.
+// PATH's, so that an llvm_dir without it fails only a build that needs it.
 func ResolveToolchain(tc Toolchain) tinybpf.Toolchain {
 	resolve := func(explicit, name string) string {
 		if explicit != "" {
@@ -82,7 +77,6 @@ func ResolveToolchain(tc Toolchain) tinybpf.Toolchain {
 			Opt:      resolve(tc.Opt, "opt"),
 			LLC:      resolve(tc.LLC, "llc"),
 			LLVMAr:   optional(tc.LLVMAr, "llvm-ar"),
-			Pahole:   tc.Pahole,
 		},
 		TinyGo: tc.TinyGo,
 	}

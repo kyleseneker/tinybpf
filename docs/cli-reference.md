@@ -157,7 +157,7 @@ make generate
 
 ## doctor
 
-Check toolchain installation: discovers LLVM tools, TinyGo, and `pahole`, prints resolved paths and versions, and warns on issues. The tools are the ones a build in the working directory would use, so `tinybpf.json`'s toolchain settings apply. It reports every check, then exits 1 if `llvm-link`, `opt`, or `llc` can't be found or a tool given by a flag or the config can't be used.
+Check toolchain installation: discovers LLVM tools and TinyGo, prints resolved paths and versions, and warns on issues. The tools are the ones a build in the working directory would use, so `tinybpf.json`'s toolchain settings apply. It reports every check, then exits 1 if `llvm-link`, `opt`, or `llc` can't be found or a tool given by a flag or the config can't be used.
 
 ```
 tinybpf doctor [flags]
@@ -213,7 +213,6 @@ accepts `-h` / `--help`.
 | `--cpu` | | `v3` | BPF CPU version for `llc -mcpu` |
 | `--opt-profile` | | `default` | Optimization profile: `conservative`, `default`, `aggressive`, `verifier-safe` |
 | `--pass-pipeline` | | | Explicit `opt` pass pipeline (overrides profile) |
-| `--btf` | | `false` | Generate `.BTF` with `pahole` if `llc` did not emit one (it does whenever the IR has debug info) |
 | `--verbose` | `-v` | `false` | Print each pipeline stage |
 | `--timeout` | | `30s` | Per-stage timeout |
 | `--dump-ir` | | `false` | Write the IR after each transform stage, before and after opt, into `dump-ir/` in the intermediates directory, which is kept |
@@ -240,7 +239,6 @@ Accepted by `build`, `link`, and `doctor`. Each overrides automatic tool discove
 | `--opt` | Path to `opt` binary |
 | `--llc` | Path to `llc` binary |
 | `--llvm-ar` | Path to `llvm-ar` binary |
-| `--pahole` | Path to `pahole` binary (used with `--btf`) |
 
 ## Precedence
 

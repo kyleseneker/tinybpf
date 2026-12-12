@@ -130,7 +130,7 @@ func TestRun(t *testing.T) {
 				return tools
 			},
 			setupPath:  func(t *testing.T) { t.Helper(); t.Setenv("PATH", t.TempDir()) },
-			wantStdout: []string{"(not found"},
+			wantStdout: []string{"llvm-ar:", "(not found, needed for .a inputs)"},
 		},
 		{
 			name: "reports every check, then fails, when a required tool is missing",
@@ -302,48 +302,6 @@ esac`})
 			wantStdout: []string{"(no version output)"},
 		},
 		{
-			name: "pahole found",
-			tools: func(t *testing.T) llvm.ToolOverrides {
-				t.Helper()
-				return fakeToolOverrides(t, "echo 'LLVM version 22.1.4'")
-			},
-			setupPath: func(t *testing.T) {
-				t.Helper()
-				addFakeToolsToPath(t, map[string]string{
-					"tinygo": "echo 'tinygo version 0.45.0'",
-					"pahole": "echo 'v1.27'",
-				})
-			},
-			wantStdout: []string{"pahole:", "[OK]   pahole:", "v1.27"},
-		},
-		{
-			name: "pahole not found warns",
-			tools: func(t *testing.T) llvm.ToolOverrides {
-				t.Helper()
-				return fakeToolOverrides(t, "echo 'LLVM version 22.1.4'")
-			},
-			setupPath: func(t *testing.T) {
-				t.Helper()
-				addFakeToolsToPath(t, map[string]string{
-					"tinygo": "echo 'tinygo version 0.45.0'",
-				})
-			},
-			wantStdout: []string{"pahole:", "(not found, needed for --btf)", "dwarves"},
-		},
-		{
-			name: "a given pahole, not PATH's",
-			tools: func(t *testing.T) llvm.ToolOverrides {
-				t.Helper()
-				tools := fakeToolOverrides(t, "echo 'LLVM version 22.1.4'")
-				tools.Pahole = filepath.Join(filepath.Dir(tools.LLVMLink), "pahole")
-				os.WriteFile(tools.Pahole, []byte("#!/bin/sh\necho v1.27\n"), 0o755)
-				return tools
-			},
-			setupPath:   func(t *testing.T) { t.Helper(); t.Setenv("PATH", t.TempDir()) },
-			wantStdout:  []string{"[OK]   pahole: v1.27"},
-			notInStdout: []string{"dwarves"},
-		},
-		{
 			name: "a given tinygo, not PATH's",
 			tools: func(t *testing.T) llvm.ToolOverrides {
 				t.Helper()
@@ -381,7 +339,6 @@ esac`})
 				t.Helper()
 				addFakeToolsToPath(t, map[string]string{
 					"tinygo": "echo 'tinygo version 0.45.0'",
-					"pahole": "echo 'v1.27'",
 				})
 			},
 			wantStdout:  []string{"all checks passed"},

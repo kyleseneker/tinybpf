@@ -9,8 +9,7 @@ This page covers toolchain installation only.
 The canonical, version-tested prerequisites list (including platform
 support) lives in [Support Matrix](support-matrix.md). At a minimum you need
 Go 1.26+, the latest TinyGo (0.45), and LLVM (`llvm-link`, `opt`, `llc`);
-`llvm-ar` is required for archive inputs, and
-`pahole` is required when building with `--btf` on objects without debug info.
+`llvm-ar` is required for archive inputs.
 System LLVM must be >= the major version bundled with TinyGo (TinyGo 0.45.x
 bundles LLVM 22).
 

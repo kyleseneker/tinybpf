@@ -37,7 +37,6 @@ func TestValidateBinary(t *testing.T) {
 		{"allowed opt", "/usr/bin/opt", false},
 		{"allowed llc", "/usr/local/bin/llc", false},
 		{"allowed llvm-link-18", "/usr/bin/llvm-link-18", false},
-		{"allowed pahole", "/usr/bin/pahole", false},
 		{"allowed tinygo", "/usr/bin/tinygo", false},
 		{"rejects a tool tinybpf does not run", "/usr/bin/ld.lld", true},
 		{"rejects shell semicolon", "/bin/sh;rm -rf /", true},
@@ -143,7 +142,7 @@ func makeLLVMInstall(t *testing.T, root, rel string, tools ...string) string {
 }
 
 func TestFindTools(t *testing.T) {
-	all := []string{"llvm-link", "opt", "llc", "llvm-ar", "pahole"}
+	all := []string{"llvm-link", "opt", "llc", "llvm-ar"}
 	tests := []struct {
 		name  string
 		setup func(t *testing.T, root string) ToolOverrides
@@ -156,10 +155,10 @@ func TestFindTools(t *testing.T) {
 				dir := makeLLVMInstall(t, root, "tools", all...)
 				return ToolOverrides{
 					LLVMLink: filepath.Join(dir, "llvm-link"), Opt: filepath.Join(dir, "opt"), LLC: filepath.Join(dir, "llc"),
-					LLVMAr: filepath.Join(dir, "llvm-ar"), Pahole: filepath.Join(dir, "pahole"),
+					LLVMAr: filepath.Join(dir, "llvm-ar"),
 				}
 			},
-			want: []string{"tools/llvm-link", "tools/opt", "tools/llc", "tools/llvm-ar", "tools/pahole"},
+			want: []string{"tools/llvm-link", "tools/opt", "tools/llc", "tools/llvm-ar"},
 		},
 		{
 			name: "every tool, past one that can't be used",
@@ -169,10 +168,10 @@ func TestFindTools(t *testing.T) {
 				return ToolOverrides{LLVMLink: testutil.BadPath("llvm-link"), Opt: filepath.Join(dir, "opt"),
 					LLC: filepath.Join(dir, "llc"), LLVMAr: testutil.BadPath("llvm-ar")}
 			},
-			want: []string{"error", "tools/opt", "tools/llc", "error", ""},
+			want: []string{"error", "tools/opt", "tools/llc", "error"},
 		},
 		{
-			name: "off PATH, from an LLVM installation, but pahole",
+			name: "off PATH, from an LLVM installation",
 			setup: func(t *testing.T, root string) ToolOverrides {
 				t.Helper()
 				makeLLVMInstall(t, root, "usr/lib/llvm-22/bin", all...)
@@ -180,7 +179,7 @@ func TestFindTools(t *testing.T) {
 				return ToolOverrides{}
 			},
 			want: []string{"usr/lib/llvm-22/bin/llvm-link", "usr/lib/llvm-22/bin/opt", "usr/lib/llvm-22/bin/llc",
-				"usr/lib/llvm-22/bin/llvm-ar", "usr/lib/llvm-22/bin/pahole"},
+				"usr/lib/llvm-22/bin/llvm-ar"},
 		},
 		{
 			name: "none installed",
@@ -189,7 +188,7 @@ func TestFindTools(t *testing.T) {
 				setInstallGlobs(t, root)
 				return ToolOverrides{}
 			},
-			want: []string{"error", "error", "error", "", ""},
+			want: []string{"error", "error", "error", ""},
 		},
 	}
 	for _, tt := range tests {

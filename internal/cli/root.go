@@ -184,7 +184,6 @@ func registerBuildFlags(fs *flag.FlagSet, req *tinybpf.Request, programs, sectio
 	fs.StringVar(&req.OptProfile, "opt-profile", "default", "Optimization profile: conservative, default, aggressive, verifier-safe.")
 	fs.DurationVar(&req.Timeout, "timeout", 30*time.Second, "Per-stage command timeout.")
 	fs.StringVar(&req.TempDir, "tmpdir", "", "Directory for intermediate artifacts (kept after run).")
-	fs.BoolVar(&req.EnableBTF, "btf", false, "Enable BTF injection via pahole.")
 	fs.BoolVar(&req.DumpIR, "dump-ir", false, "Write intermediate IR after each transform stage for debugging.")
 	fs.BoolVar(&req.Cache, "cache", true, "Enable content-addressed build cache for intermediate artifacts.")
 	fs.StringVar(&req.ProgramType, "program-type", "", "BPF program type (e.g. kprobe, xdp, tracepoint) every --section must belong to.")
@@ -278,9 +277,6 @@ func applyBuildScalars(set map[string]bool, req *tinybpf.Request, fileReq *tinyb
 	if !set["opt-profile"] && fileReq.OptProfile != "" {
 		req.OptProfile = fileReq.OptProfile
 	}
-	if !set["btf"] && fileCfg.Build.BTF != nil {
-		req.EnableBTF = fileReq.EnableBTF
-	}
 	if !set["cache"] && fileCfg.Build.Cache != nil {
 		req.Cache = fileReq.Cache
 	}
@@ -324,9 +320,6 @@ func applyToolOverrides(set map[string]bool, dst *tinybpf.Toolchain, src tinybpf
 	if !set["llvm-ar"] && src.LLVMAr != "" {
 		dst.LLVMAr = src.LLVMAr
 	}
-	if !set["pahole"] && src.Pahole != "" {
-		dst.Pahole = src.Pahole
-	}
 	if !set["tinygo"] && src.TinyGo != "" {
 		dst.TinyGo = src.TinyGo
 	}
@@ -354,7 +347,6 @@ func registerToolFlags(fs *flag.FlagSet, tc *tinybpf.Toolchain) {
 	fs.StringVar(&tc.Opt, "opt", "", "Path to opt binary.")
 	fs.StringVar(&tc.LLC, "llc", "", "Path to llc binary.")
 	fs.StringVar(&tc.LLVMAr, "llvm-ar", "", "Path to llvm-ar binary.")
-	fs.StringVar(&tc.Pahole, "pahole", "", "Path to pahole binary (used with --btf).")
 }
 
 // cliErrorf prints a formatted error message and returns exit code 1.

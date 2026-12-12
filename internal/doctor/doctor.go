@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"io"
 	"os/exec"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -56,10 +55,6 @@ func Run(ctx context.Context, cfg Config) error {
 
 	if w := llvmVersionWarning(llvmMajor, tinygoLine); w != "" {
 		warnings = append(warnings, w)
-	}
-
-	if i := slices.IndexFunc(found, func(f llvm.FoundTool) bool { return f.Name == "pahole" }); found[i].Path == "" {
-		warnings = append(warnings, "pahole is not installed; needed for --btf. Install the pahole package (dwarves on older releases and Fedora).")
 	}
 
 	printSummary(cfg.Stdout, warnings, len(errs))

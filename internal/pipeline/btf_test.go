@@ -12,10 +12,7 @@ import (
 
 	"github.com/cilium/ebpf/btf"
 
-	"github.com/kyleseneker/tinybpf/diag"
-	"github.com/kyleseneker/tinybpf/internal/llvm"
 	"github.com/kyleseneker/tinybpf/internal/object"
-	"github.com/kyleseneker/tinybpf/internal/testutil"
 )
 
 // lookPathOrSkip returns the path of an LLVM tool or skips the test when it is not installed.
@@ -117,73 +114,4 @@ func TestKfuncBTF(t *testing.T) {
 		t.Errorf("without verbose, stdout = %q, want nothing", stdout.String())
 	}
 	requireKsyms(t, raw, kfunc)
-}
-
-// writeCodegenObject writes testutil's object to path, with BTF if withBTF, and returns it.
-func writeCodegenObject(t *testing.T, objcopy, path string, withBTF bool) *object.File {
-	t.Helper()
-	if err := os.WriteFile(path, testutil.MinimalBPFELF(), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if withBTF {
-		addBTFSection(t, objcopy, path, progFunc)
-	}
-	f, err := object.Read(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return f
-}
-
-func TestInjectBTF(t *testing.T) {
-	objcopy := lookPathOrSkip(t, "llvm-objcopy")
-	tests := []struct {
-		name       string
-		btf        bool   // whether the codegen object has BTF
-		pahole     string // the fake pahole's script; "" for none
-		wantPahole bool   // whether the result is pahole's copy
-		wantLog    string
-		wantErr    string
-	}{
-		{name: "llc's BTF", btf: true, pahole: "echo 'pahole must not run' >&2\nexit 1\n", wantLog: "skipping pahole"},
-		{name: "pahole's BTF", pahole: "echo 'pahole says' >&2\ntouch \"$2.ran\"\n", wantPahole: true, wantLog: "pahole says"},
-		{name: "no pahole", wantErr: "pahole not found"},
-		{name: "pahole fails", pahole: "echo 'no DWARF' >&2\nexit 1\n", wantErr: "no DWARF"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			dir := t.TempDir()
-			codegen := filepath.Join(dir, "04-codegen.o")
-			f := writeCodegenObject(t, objcopy, codegen, tt.btf)
-			var tools llvm.Tools
-			if tt.pahole != "" {
-				tools.Pahole = testutil.MakeFakeTool(t, dir, "pahole", tt.pahole)
-			}
-			var stdout bytes.Buffer
-			rc := &runContext{
-				ctx:       context.Background(),
-				cfg:       Config{Timeout: 10 * time.Second, Verbose: true, Stdout: &stdout, Stderr: &stdout},
-				tools:     tools,
-				artifacts: &Artifacts{CodegenObj: codegen, FinalObj: filepath.Join(dir, "05-final.o")},
-			}
-			got, err := rc.injectBTF(f)
-			if tt.wantErr != "" {
-				if err == nil || !strings.Contains(err.Error(), tt.wantErr) || !diag.IsStage(err, diag.StageBTF) {
-					t.Fatalf("injectBTF error = %v, want one of stage btf containing %q", err, tt.wantErr)
-				}
-				return
-			}
-			if err != nil {
-				t.Fatal(err)
-			}
-			_, statErr := os.Stat(rc.artifacts.FinalObj + ".ran")
-			if ranPahole := statErr == nil && got != f; ranPahole != tt.wantPahole || !ranPahole && got != f {
-				t.Errorf("injectBTF returned pahole's copy: %v, want %v; the codegen object itself: %v", ranPahole,
-					tt.wantPahole, got == f)
-			}
-			if !strings.Contains(stdout.String(), tt.wantLog) {
-				t.Errorf("log = %q, want one containing %q", stdout.String(), tt.wantLog)
-			}
-		})
-	}
 }

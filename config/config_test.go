@@ -19,9 +19,6 @@ func checkFullConfig(t *testing.T, dir string, cfg *Config) {
 	if cfg.Build.OptProfile != "aggressive" {
 		t.Errorf("opt_profile = %q, want %q", cfg.Build.OptProfile, "aggressive")
 	}
-	if cfg.Build.BTF == nil || !*cfg.Build.BTF {
-		t.Error("btf should be true")
-	}
 	if cfg.Build.Timeout != "60s" {
 		t.Errorf("timeout = %q, want %q", cfg.Build.Timeout, "60s")
 	}
@@ -57,7 +54,6 @@ func TestLoad(t *testing.T) {
 					"output": "build/probe.bpf.o",
 					"cpu": "v2",
 					"opt_profile": "aggressive",
-					"btf": true,
 					"timeout": "60s",
 					"programs": {"probe_connect": "kprobe/sys_connect"},
 					"custom_passes": ["inline", "dce"]
@@ -77,21 +73,21 @@ func TestLoad(t *testing.T) {
 				if cfg.Build.Output != "" {
 					t.Errorf("output should be empty, got %q", cfg.Build.Output)
 				}
-				if cfg.Build.BTF != nil {
-					t.Error("btf should be nil")
+				if cfg.Build.Cache != nil {
+					t.Error("cache should be nil")
 				}
 			},
 		},
 		{
-			name: "btf explicitly false",
-			json: `{"build": {"btf": false}}`,
+			name: "cache explicitly false",
+			json: `{"build": {"cache": false}}`,
 			check: func(t *testing.T, _ string, cfg *Config) {
 				t.Helper()
-				if cfg.Build.BTF == nil {
-					t.Fatal("btf should not be nil")
+				if cfg.Build.Cache == nil {
+					t.Fatal("cache should not be nil")
 				}
-				if *cfg.Build.BTF {
-					t.Error("btf should be false")
+				if *cfg.Build.Cache {
+					t.Error("cache should be false")
 				}
 			},
 		},
@@ -104,15 +100,15 @@ func TestLoad(t *testing.T) {
 					"llc": "tools/llc",
 					"opt": "opt",
 					"tinygo": "./tinygo",
-					"pahole": "/usr/bin/pahole"
+					"llvm_ar": "/usr/bin/llvm-ar"
 				}
 			}`,
 			check: func(t *testing.T, dir string, cfg *Config) {
 				t.Helper()
 				got := []string{cfg.Build.Output, cfg.Toolchain.LLVMDir, cfg.Toolchain.LLC, cfg.Toolchain.Opt,
-					cfg.Toolchain.TinyGo, cfg.Toolchain.Pahole, cfg.Toolchain.LLVMLink}
+					cfg.Toolchain.TinyGo, cfg.Toolchain.LLVMAr, cfg.Toolchain.LLVMLink}
 				want := []string{filepath.Join(dir, "out", "probe.bpf.o"), filepath.Join(dir, "llvm", "bin"),
-					filepath.Join(dir, "tools", "llc"), "opt", filepath.Join(dir, "tinygo"), "/usr/bin/pahole", ""}
+					filepath.Join(dir, "tools", "llc"), "opt", filepath.Join(dir, "tinygo"), "/usr/bin/llvm-ar", ""}
 				if !slices.Equal(got, want) {
 					t.Errorf("paths = %q, want %q", got, want)
 				}

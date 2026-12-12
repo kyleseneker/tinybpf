@@ -3,7 +3,7 @@
 #
 # Detects the OS and runs the appropriate setup:
 #   macOS  — Homebrew (Go, TinyGo, LLVM, golangci-lint, QEMU)
-#   Linux  — apt on Debian and Ubuntu (Go, TinyGo, LLVM, pahole, bpftool); requires sudo
+#   Linux  — apt on Debian and Ubuntu (Go, TinyGo, LLVM, bpftool); requires sudo
 #
 # Usage: ./scripts/setup.sh          (macOS)
 #        sudo ./scripts/setup.sh     (Linux)
@@ -116,8 +116,6 @@ setup_linux() {
   echo "[1/5] System packages..."
   apt-get update -qq
   apt-get install -y -qq build-essential curl git wget ca-certificates
-  # pahole generates BTF for --btf; Debian and Ubuntu name its package pahole, older releases dwarves.
-  apt-get install -y -qq pahole 2>/dev/null || apt-get install -y -qq dwarves
   # bpftool is for verifier debugging and the e2e tests: Debian's bpftool, or Ubuntu's linux-tools for the running
   # kernel, which a container's or a custom kernel lacks.
   apt-get install -y -qq bpftool 2>/dev/null \
@@ -173,7 +171,6 @@ setup_linux() {
   echo "  llvm-link: $(llvm-link --version 2>&1 | head -1)"
   echo "  opt:       $(opt --version 2>&1 | head -1)"
   echo "  llc:       $(llc --version 2>&1 | head -1)"
-  echo "  pahole:    $(pahole --version 2>&1 | head -1)"
   echo "  bpftool:   $(bpftool version 2>&1 | head -1)"
 
   # --- Kernel BPF support ---

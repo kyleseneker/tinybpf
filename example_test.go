@@ -21,9 +21,8 @@ func ExampleBuild() {
 
 func ExampleBuild_inputs() {
 	result, err := tinybpf.Build(context.Background(), tinybpf.Request{
-		Inputs:    []string{"module_a.ll", "module_b.ll"},
-		Output:    "combined.bpf.o",
-		EnableBTF: true,
+		Inputs: []string{"module_a.ll", "module_b.ll"},
+		Output: "combined.bpf.o",
 	})
 	if err != nil {
 		fmt.Println("build failed:", err)

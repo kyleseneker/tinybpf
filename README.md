@@ -112,7 +112,7 @@ here; for complete programs, see the [examples](#examples).
 
 You need Go 1.26+, the latest TinyGo (0.45), and an LLVM no older than the
 one TinyGo bundles (22): `llvm-link`, `opt`, `llc`, plus `llvm-ar` for
-archive inputs, and `pahole` for `--btf`. The canonical version list lives in
+archive inputs. The canonical version list lives in
 [Support Matrix](docs/support-matrix.md). tinybpf finds the LLVM tools on your `PATH` or where Homebrew and
 apt.llvm.org install them.
 

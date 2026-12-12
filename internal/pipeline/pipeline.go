@@ -39,7 +39,6 @@ type Config struct {
 	OptProfile   string
 	Timeout      time.Duration
 	TempDir      string
-	EnableBTF    bool
 	Programs     []string
 	Sections     map[string]string
 	Tools        llvm.ToolOverrides
@@ -339,19 +338,14 @@ var reSoftFloat = regexp.MustCompile(`built-in function '__(?:float\w*|fix\w*|\w
 // not a small constant becomes.
 var reMemCall = regexp.MustCompile(`built-in function 'mem(?:move|cpy|set)'`)
 
-// finalize assembles the object from the codegen object, with BTF from pahole when --btf asks for it and llc
-// emitted none, with kfunc BTF, and without its DWARF, which loaders ignore: the BTF holds what they use of it. It
-// writes the object to the work directory, validates it, naming each variable at its Go line from the DWARF it
-// dropped, and only then installs it at the output path, so a failed build leaves the output path as it was.
+// finalize assembles the object from the codegen object, with kfunc BTF, and without its DWARF, which loaders ignore:
+// the BTF holds what they use of it. It writes the object to the work directory, validates it, naming each variable at
+// its Go line from the DWARF it dropped, and only then installs it at the output path, so a failed build leaves the
+// output path as it was.
 func (rc *runContext) finalize() error {
 	f, err := object.Read(rc.artifacts.CodegenObj)
 	if err != nil {
 		return fail.Wrap(diag.StageFinalize, err, "")
-	}
-	if rc.cfg.EnableBTF {
-		if f, err = rc.injectBTF(f); err != nil {
-			return err
-		}
 	}
 	kfuncBTF, err := rc.kfuncBTF(f)
 	if err != nil {

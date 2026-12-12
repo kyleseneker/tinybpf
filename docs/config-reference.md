@@ -21,7 +21,6 @@ tinybpf build --config path/to/tinybpf.json ./bpf
     "cpu": "v3",
     "arch": "amd64",
     "opt_profile": "verifier-safe",
-    "btf": true,
     "cache": true,
     "timeout": "30s",
     "programs": {
@@ -48,7 +47,6 @@ Relative paths are relative to the directory of `tinybpf.json`, not the working 
 | CPU | `cpu` | string | `"v3"` | BPF CPU version for `llc -mcpu` |
 | Architecture | `arch` | string | `$GOARCH`, or the host's | Architecture of the kernels the object is for: `"amd64"` or `"arm64"`. Used by `tinybpf build` |
 | Optimization profile | `opt_profile` | string | `"default"` | Named optimization profile |
-| BTF | `btf` | bool (optional) | `false` | Generate `.BTF` with `pahole` when `llc` did not emit one. Omit to inherit CLI default. |
 | Cache | `cache` | bool (optional) | `true` | Enable content-addressed build cache. Omit to inherit CLI default. |
 | Timeout | `timeout` | string | `"30s"` | Per-stage timeout (Go duration format) |
 | Programs | `programs` | map[string]string | | Program function name to ELF section mapping |
@@ -120,7 +118,6 @@ function(sroa, early-cse<memssa>, instcombine<no-verify-fixpoint>,
 | opt | `opt` | string | | Path to `opt` |
 | llc | `llc` | string | | Path to `llc` |
 | llvm-ar | `llvm_ar` | string | | Path to `llvm-ar` |
-| pahole | `pahole` | string | | Path to `pahole` |
 | TinyGo | `tinygo` | string | | Path to `tinygo` (not prefixed by `llvm_dir`) |
 
 ### Tool resolution
@@ -132,7 +129,7 @@ For each LLVM tool, the resolution order is:
 3. `PATH` lookup
 4. The newest LLVM installed off `PATH`: Homebrew's `llvm` or `llvm@N` (`/opt/homebrew/opt`, `/usr/local/opt`), apt.llvm.org's `/usr/lib/llvm-N/bin`, or Fedora's `/usr/lib64/llvmN/bin`
 
-`pahole` and TinyGo are not LLVM tools, so `llvm_dir` does not apply to them: `toolchain.pahole` > `pahole` on `PATH`, and `toolchain.tinygo` > `tinygo` on `PATH`.
+TinyGo is not an LLVM tool, so `llvm_dir` does not apply to it: `toolchain.tinygo` > `tinygo` on `PATH`.
 
 ## Precedence
 
@@ -144,7 +141,6 @@ CLI flags always override config file values. For each field, the config value i
 | `build.cpu` | `--cpu` | Flag wins if set |
 | `build.arch` | `--arch` | Flag wins if set |
 | `build.opt_profile` | `--opt-profile` | Flag wins if set |
-| `build.btf` | `--btf` | Flag wins if set |
 | `build.cache` | `--cache` | Flag wins if set |
 | `build.timeout` | `--timeout` | Flag wins if set |
 | `build.programs` | `--program` + `--section` | Flags win if set |

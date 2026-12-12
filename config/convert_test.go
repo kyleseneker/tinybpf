@@ -24,8 +24,8 @@ func checkFullRequest(t *testing.T, req tinybpf.Request) {
 	if req.OptProfile != "aggressive" {
 		t.Errorf("OptProfile = %q", req.OptProfile)
 	}
-	if !req.EnableBTF {
-		t.Error("EnableBTF should be true")
+	if !req.Cache {
+		t.Error("Cache should be true")
 	}
 	if req.Timeout.Seconds() != 45 {
 		t.Errorf("Timeout = %v", req.Timeout)
@@ -66,7 +66,7 @@ func TestToRequest(t *testing.T) {
 					CPU:          "v2",
 					Arch:         "arm64",
 					OptProfile:   "aggressive",
-					BTF:          &trueVal,
+					Cache:        &trueVal,
 					Timeout:      "45s",
 					Programs:     map[string]string{"prog2": "", "handler": "kprobe/sys_connect"},
 					CustomPasses: []string{"inline"},
@@ -86,8 +86,8 @@ func TestToRequest(t *testing.T) {
 				if req.Output != "" {
 					t.Errorf("Output = %q, want empty", req.Output)
 				}
-				if req.EnableBTF {
-					t.Error("EnableBTF should be false")
+				if req.Cache {
+					t.Error("Cache should be false")
 				}
 				if req.Timeout != 0 {
 					t.Errorf("Timeout = %v, want 0", req.Timeout)
@@ -112,7 +112,7 @@ func TestResolveToolchain(t *testing.T) {
 		want func(dir string) tinybpf.Toolchain
 	}{
 		{
-			name: "llvm_dir gives every LLVM tool it has, and not pahole",
+			name: "llvm_dir gives every LLVM tool it has",
 			has:  all,
 			want: func(dir string) tinybpf.Toolchain {
 				return tinybpf.Toolchain{ToolOverrides: llvm.ToolOverrides{
@@ -141,12 +141,12 @@ func TestResolveToolchain(t *testing.T) {
 		},
 		{
 			name: "per-tool settings over llvm_dir, optional ones too",
-			tc:   Toolchain{Opt: "/custom/opt", LLVMAr: "/custom/llvm-ar", Pahole: "/usr/local/bin/pahole", TinyGo: "/opt/tinygo"},
+			tc:   Toolchain{Opt: "/custom/opt", LLVMAr: "/custom/llvm-ar", TinyGo: "/opt/tinygo"},
 			has:  []string{"llvm-link", "opt", "llc"},
 			want: func(dir string) tinybpf.Toolchain {
 				return tinybpf.Toolchain{ToolOverrides: llvm.ToolOverrides{
 					LLVMLink: filepath.Join(dir, "llvm-link"), Opt: "/custom/opt", LLC: filepath.Join(dir, "llc"),
-					LLVMAr: "/custom/llvm-ar", Pahole: "/usr/local/bin/pahole",
+					LLVMAr: "/custom/llvm-ar",
 				}, TinyGo: "/opt/tinygo"}
 			},
 		},

@@ -12,7 +12,7 @@ ARG TINYGO_VERSION=0.45.0
 ARG LLVM_VERSION=22
 
 RUN apt-get update -qq \
- && apt-get install -y -qq --no-install-recommends ca-certificates gnupg lsb-release make wget pahole bpftool \
+ && apt-get install -y -qq --no-install-recommends ca-certificates gnupg lsb-release make wget bpftool \
  && wget -qO /tmp/tinygo.deb \
       "https://github.com/tinygo-org/tinygo/releases/download/v${TINYGO_VERSION}/tinygo_${TINYGO_VERSION}_$(dpkg --print-architecture).deb" \
  && dpkg -i /tmp/tinygo.deb \

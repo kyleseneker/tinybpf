@@ -13,10 +13,7 @@ graph TD
     C --> D["IR Transform<br>12-pass AST rewrite"]
     D --> E["opt<br>apply optimization pass pipeline"]
     E --> F["llc -march=bpf<br>BPF code generation"]
-    F --> G{"--btf and no .BTF?"}
-    G -- yes --> H["pahole -J<br>BTF injection"]
-    G -- no --> K["kfunc BTF augmentation<br>extern FUNCs + .ksyms"]
-    H --> K
+    F --> K["kfunc BTF augmentation<br>extern FUNCs + .ksyms"]
     K --> I["ELF validation<br>verify ELF64, EM_BPF, sections, symbols, data relocations, BTF names"]
     I --> J["bpf.o"]
 ```
@@ -31,7 +28,7 @@ graph TD
 | Transform | `01-linked.ll` | `02-transformed.ll` | Yes | `transform` |
 | Opt | `02-transformed.ll` | `03-optimized.ll` | Yes | `opt` |
 | Codegen | `03-optimized.ll` | `04-codegen.o` | Yes | `llc` |
-| Finalize + BTF | `04-codegen.o` | `05-final.o` (with optional `.BTF` and kfunc augmentation, without DWARF) | No | `finalize` / `btf` |
+| Finalize + BTF | `04-codegen.o` | `05-final.o` (with kfunc augmentation, without DWARF) | No | `finalize` / `btf` |
 | ELF validate | `05-final.o` | output ELF, renamed into place | No | `elf-validate` |
 
 After opt, the transform's [post-opt stages](#post-opt-stages) rewrite `03-optimized.ll` in place. The opt cache
@@ -42,12 +39,10 @@ the work directory. It then validates it: cilium/ebpf's `LoadCollectionSpec`, wh
 with, must read it and give every program a type, and `internal/object` adds the kernel's BTF name rules and rejects
 variables holding addresses, naming each at its Go line from the DWARF it dropped. Only an object that passes is
 written beside the output path and renamed over it, so a failed or interrupted build leaves the output path as it was
-(`internal/pipeline/pipeline.go`'s `finalizeOutput`). There is no separate Finalize stage between codegen and BTF.
+(`internal/pipeline/pipeline.go`'s `finalize`). There is no separate Finalize stage between codegen and BTF.
 
-`llc` already emits `.BTF` and `.BTF.ext` from the IR's debug info, including
-the `.maps` `DATASEC` that libbpf reads map definitions from. `--btf` runs
-`pahole -J` only when that section is missing, because pahole would replace
-it with DWARF-derived BTF that lacks the `DATASEC`.
+`llc` emits `.BTF` and `.BTF.ext` from the IR's debug info, including
+the `.maps` `DATASEC` that libbpf reads map definitions from.
 
 kfunc augmentation always runs: `tinybpf` scans the ELF for undefined function
 symbols (kfunc externs), adds an extern `FUNC` for each, copied from the
@@ -64,8 +59,7 @@ Finalize also removes the object's DWARF sections with their relocations and
 symbols. DWARF is most of an object llc writes, and loaders ignore it: the BTF
 holds what they use of it, the types and the line information, which names
 each line's source file and holds its text, so the verifier's log and
-`llvm-objdump -S` show Go lines without the source. `pahole -J` reads the
-DWARF, so this comes after it. tinybpf rewrites the ELF itself, in the same
+`llvm-objdump -S` show Go lines without the source. tinybpf rewrites the ELF itself, in the same
 rewrite that replaces `.BTF` for kfuncs (`internal/object/rewrite.go`).
 
 ### Cache keys
@@ -157,7 +151,7 @@ TinyGo-output drift the user needs to know about.
   operate on structure, not text.
 - **Unknown helpers suggest alternatives.** Levenshtein-based "did you mean?"
   hints on the generated helper table.
-- **One tool runner.** Every tool, TinyGo and pahole as well as LLVM's, runs
+- **One tool runner.** Every tool, TinyGo as well as LLVM's, runs
   through `llvm.Run`, in tinybpf's environment with `LC_ALL=C`, so the
   messages hints match are in English, and with the variables its stage sets,
   such as TinyGo's `GOOS` and `GOARCH`, which the command in an error shows.

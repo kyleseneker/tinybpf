@@ -33,9 +33,6 @@ type Request struct {
 	// of its build, and otherwise to the host's.
 	Arch string
 
-	// EnableBTF injects BTF type information via pahole.
-	EnableBTF bool
-
 	// ProgramType constrains section validation to a specific BPF program
 	// type (e.g. "kprobe", "xdp", "tracepoint").
 	ProgramType string

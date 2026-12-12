@@ -60,7 +60,7 @@ internal/
     tinygo.go              Compiling the package with TinyGo, the first stage of a package build
     normalize.go           Input normalization (.a expansion, .o bitcode extraction)
     progtype.go            BPF program type validation and section name mapping
-    btf.go                 pahole's BTF, and the kfuncs' from the kernel's vmlinux BTF
+    btf.go                 The kfuncs' BTF, from the kernel's vmlinux BTF
     pipelinetest/          The IR fixtures built into objects, for the tests of packages that read objects
 ```
 

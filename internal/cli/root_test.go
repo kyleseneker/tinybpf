@@ -279,7 +279,6 @@ func TestRegisterBuildFlags(t *testing.T) {
 		{"opt-profile", "default"},
 		{"timeout", "30s"},
 		{"tmpdir", ""},
-		{"btf", "false"},
 		{"dump-ir", "false"},
 		{"program-type", ""},
 		{"program", ""},
@@ -288,7 +287,6 @@ func TestRegisterBuildFlags(t *testing.T) {
 		{"opt", ""},
 		{"llc", ""},
 		{"llvm-ar", ""},
-		{"pahole", ""},
 	}
 	for _, tt := range expected {
 		t.Run(tt.name, func(t *testing.T) {

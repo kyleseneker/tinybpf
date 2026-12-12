@@ -30,8 +30,8 @@ func TestErrorFormat(t *testing.T) {
 		},
 		{
 			name: "error with a hint",
-			err:  &Error{Stage: StageBTF, Err: errors.New("pahole not found"), Hint: "install pahole"},
-			want: "pahole not found\nhint: install pahole",
+			err:  &Error{Stage: StageLink, Err: errors.New("llvm-link not found"), Hint: "install LLVM"},
+			want: "llvm-link not found\nhint: install LLVM",
 		},
 		{
 			name: "error alone",

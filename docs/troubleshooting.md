@@ -188,14 +188,12 @@ BPF code generation failed. llc reports the Go file and line, and the hint says 
 
 ### BTF
 
-`pahole -J` could not add BTF, or adding the BTF of the program's kfuncs failed.
+Adding the BTF of the program's kfuncs failed.
 
 **Common causes:**
 - The program calls kfuncs but the object has no `.BTF` section. `llc` emits
   it from debug info, so this means debug info was stripped (for example
   TinyGo's `-no-debug`).
-- `--btf` was passed, the object had no `.BTF`, and `pahole` is missing or
-  older than the version that supports `-J`. Run `tinybpf doctor` to confirm.
 - A kfunc is missing from the kernel's BTF, see
   [kfunc not found](#kfunc-not-found-in-kernel-btf).
 

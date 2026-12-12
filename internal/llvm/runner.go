@@ -31,7 +31,6 @@ var allowedToolBases = map[string]bool{
 	"opt":       true,
 	"llc":       true,
 	"llvm-ar":   true,
-	"pahole":    true,
 	"tinygo":    true,
 }
 
@@ -96,7 +95,6 @@ type Tools struct {
 	Opt      string
 	LLC      string
 	LLVMAr   string // optional; needed for .a input expansion
-	Pahole   string // optional; needed for --btf
 }
 
 // ToolOverrides allows callers to specify explicit binary paths,
@@ -106,7 +104,6 @@ type ToolOverrides struct {
 	Opt      string
 	LLC      string
 	LLVMAr   string
-	Pahole   string
 }
 
 // FoundTool is a tool FindTools looked for.
@@ -134,7 +131,6 @@ func FindTools(o ToolOverrides) []FoundTool {
 		{o.Opt, "opt", "--opt", true, ""},
 		{o.LLC, "llc", "--llc", true, ""},
 		{o.LLVMAr, "llvm-ar", "--llvm-ar", false, "needed for .a inputs"},
-		{o.Pahole, "pahole", "--pahole", false, "needed for --btf"},
 	}
 	found := make([]FoundTool, len(specs))
 	for i, s := range specs {
@@ -170,7 +166,6 @@ func DiscoverTools(o ToolOverrides) (Tools, error) {
 		Opt:      found[1].Path,
 		LLC:      found[2].Path,
 		LLVMAr:   found[3].Path,
-		Pahole:   found[4].Path,
 	}
 	return tools, nil
 }

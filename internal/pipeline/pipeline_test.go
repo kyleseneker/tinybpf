@@ -214,16 +214,6 @@ echo "not-an-elf" > "$out"; exit 0`)
 			wantStage: diag.StageFinalize,
 		},
 		{
-			name: "BTF failure",
-			setup: func(t *testing.T, env *pipelineEnv, cfg *Config) {
-				t.Helper()
-				makeFakeTool(t, env.ToolDir, "pahole", "echo btf-fail >&2; exit 1")
-				cfg.EnableBTF = true
-				cfg.Tools.Pahole = filepath.Join(env.ToolDir, "pahole")
-			},
-			wantStage: diag.StageBTF,
-		},
-		{
 			name: "invalid custom passes",
 			setup: func(t *testing.T, _ *pipelineEnv, cfg *Config) {
 				t.Helper()
@@ -316,15 +306,6 @@ func TestRunSuccess(t *testing.T) {
 				if _, err := os.Stat(filepath.Dir(a.LinkedLL)); !errors.Is(err, fs.ErrNotExist) {
 					t.Fatalf("the work dir is left: %v", err)
 				}
-			},
-		},
-		{
-			name: "pipeline with BTF",
-			setup: func(t *testing.T, env *pipelineEnv, cfg *Config) {
-				t.Helper()
-				makeFakeTool(t, env.ToolDir, "pahole", "exit 0")
-				cfg.EnableBTF = true
-				cfg.Tools.Pahole = filepath.Join(env.ToolDir, "pahole")
 			},
 		},
 		{

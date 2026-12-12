@@ -21,7 +21,7 @@ func (f *File) KfuncBTF(kernelSpec *btf.Spec, kfuncs []string) ([]byte, int, err
 	}
 	if raw == nil {
 		return nil, 0, fail.Wrap(diag.StageBTF, fmt.Errorf("object calls kfuncs %v but has no .BTF section", kfuncs),
-			"llc emits .BTF from debug info; build without stripping debug info (TinyGo emits it unless -no-debug is set), or pass --btf to generate it with pahole")
+			"llc emits .BTF from debug info; build without stripping debug info (TinyGo emits it unless -no-debug is set)")
 	}
 	return appendKfuncBTF(raw, kernelSpec, kfuncs)
 }
