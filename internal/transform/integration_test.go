@@ -47,17 +47,12 @@ func TestFullTransform(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			fixture := testutil.Fixture("tinygo_probe.ll")
-			data, err := os.ReadFile(fixture)
-			if err != nil {
-				t.Fatal(err)
-			}
-
 			opts := Options{
 				Programs: tt.programs,
 				Stdout:   io.Discard,
 			}
-			got, err := transformLines(t, context.Background(), strings.Split(string(data), "\n"), opts)
+			lines := strings.Split(testutil.ReadFixture(t, "tinygo_probe.ll"), "\n")
+			got, err := transformLines(t, context.Background(), lines, opts)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -153,12 +148,7 @@ func TestAllOptProfilesProduceValidBPF(t *testing.T) {
 }
 
 func BenchmarkTransformLines(b *testing.B) {
-	fixture := testutil.Fixture("tinygo_probe.ll")
-	data, err := os.ReadFile(fixture)
-	if err != nil {
-		b.Fatal(err)
-	}
-	srcLines := strings.Split(string(data), "\n")
+	srcLines := strings.Split(testutil.ReadFixture(b, "tinygo_probe.ll"), "\n")
 	opts := Options{
 		Programs: map[string]string{"handle_connect": "kprobe/sys_connect"},
 		Stdout:   io.Discard,
@@ -176,13 +166,7 @@ func BenchmarkTransformLines(b *testing.B) {
 }
 
 func FuzzTransformLines(f *testing.F) {
-	f.Add(`target datalayout = "e-m:o-p270:32:32-p271:32:32"
-target triple = "arm64-apple-macosx11.0.0"
-
-define i32 @my_program(ptr %ctx) {
-entry:
-  ret i32 0
-}`)
+	f.Add(testutil.SampleIR("my_program"))
 	f.Add(`target triple = "x86_64-unknown-linux-gnu"
 
 @main.events = global %"github.com/kyleseneker/tinybpf/bpf.MapDef" { i32 27, i32 0, i32 0, i32 16777216, i32 0, i32 0 }, align 4

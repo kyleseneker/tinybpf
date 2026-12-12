@@ -13,16 +13,10 @@ import (
 
 // addressArithmeticMeta is the debug information of the function each TestAddressArithmeticModule case defines.
 const addressArithmeticMeta = `
-!llvm.dbg.cu = !{!0}
-!llvm.module.flags = !{!2}
-
-!0 = distinct !DICompileUnit(language: DW_LANG_C99, file: !1, emissionKind: FullDebug)
-!1 = !DIFile(filename: "f.go", directory: "/src")
-!2 = !{i32 2, !"Debug Info Version", i32 3}
 !3 = !DISubroutineType(types: !{})
-!4 = distinct !DISubprogram(name: "f", scope: !1, file: !1, line: 1, type: !3, unit: !0, spFlags: DISPFlagDefinition)
+!4 = distinct !DISubprogram(name: "f", scope: !102, file: !102, line: 1, type: !3, unit: !100, spFlags: DISPFlagDefinition)
 !5 = !DILocation(line: 2, column: 1, scope: !4)
-`
+` + debugUnit
 
 func TestAddressArithmeticModule(t *testing.T) {
 	tests := []struct {

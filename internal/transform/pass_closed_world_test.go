@@ -13,20 +13,14 @@ import (
 // closedWorldMeta is the debug information of the calls and variables in the closed-world tests: !5 is line 9 of
 // prog.go, !6 line 11, and !7 the variable declared on line 12.
 const closedWorldMeta = `
-!llvm.dbg.cu = !{!0}
-!llvm.module.flags = !{!2}
-
-!0 = distinct !DICompileUnit(language: DW_LANG_C99, file: !1, emissionKind: FullDebug)
-!1 = !DIFile(filename: "prog.go", directory: "/src")
-!2 = !{i32 2, !"Debug Info Version", i32 3}
 !3 = !DISubroutineType(types: !{})
-!4 = distinct !DISubprogram(name: "main.probe", scope: !1, file: !1, type: !3, unit: !0, spFlags: DISPFlagDefinition)
+!4 = distinct !DISubprogram(name: "main.probe", scope: !102, file: !102, type: !3, unit: !100, spFlags: DISPFlagDefinition)
 !5 = !DILocation(line: 9, column: 5, scope: !4)
 !6 = !DILocation(line: 11, column: 5, scope: !4)
 !7 = !DIGlobalVariableExpression(var: !8, expr: !DIExpression())
-!8 = distinct !DIGlobalVariable(name: "main.x", scope: !1, file: !1, line: 12, type: !9, isLocal: true, isDefinition: true)
+!8 = distinct !DIGlobalVariable(name: "main.x", scope: !102, file: !102, line: 12, type: !9, isLocal: true, isDefinition: true)
 !9 = !DIBasicType(name: "uint32", size: 32, encoding: DW_ATE_unsigned)
-`
+` + debugUnit
 
 func TestClosedWorldModule(t *testing.T) {
 	const unclaimedCall = "declare i1 @main.bpfCoreFieldExist(ptr)\n\n" +

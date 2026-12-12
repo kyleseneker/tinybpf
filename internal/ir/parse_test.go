@@ -5,24 +5,9 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/kyleseneker/tinybpf/internal/testutil"
 )
-
-const minimalIR = `target triple = "bpf"
-
-define i64 @xdp_prog(ptr %ctx) section "xdp" {
-entry:
-  ret i64 2
-}
-`
-
-const transformSeedIR = `target datalayout = "e-m:o-p270:32:32-p271:32:32"
-target triple = "arm64-apple-macosx11.0.0"
-
-define i32 @my_program(ptr %ctx) {
-entry:
-  ret i32 0
-}
-`
 
 const mapAndHelperIR = `target triple = "x86_64-unknown-linux-gnu"
 
@@ -196,8 +181,8 @@ func TestParseHeaders(t *testing.T) {
 			},
 		},
 		{
-			name:  "minimalIR",
-			input: minimalIR,
+			name:  "minimal.ll",
+			input: testutil.ReadFixture(t, "minimal.ll"),
 			check: func(t *testing.T, m *Module) {
 				t.Helper()
 				if m.Triple != "bpf" {
@@ -219,11 +204,11 @@ func TestParseHeaders(t *testing.T) {
 			},
 		},
 		{
-			name:  "transformSeedIR",
-			input: transformSeedIR,
+			name:  "SampleIR",
+			input: testutil.SampleIR("my_program"),
 			check: func(t *testing.T, m *Module) {
 				t.Helper()
-				if m.DataLayout != "e-m:o-p270:32:32-p271:32:32" {
+				if m.DataLayout != "e-m:o-p270:32:32" {
 					t.Errorf("DataLayout = %q", m.DataLayout)
 				}
 				if m.Triple != "arm64-apple-macosx11.0.0" {
@@ -1491,7 +1476,7 @@ func TestExtractMetadataID(t *testing.T) {
 // FuzzParse checks that Serialize writes what Parse reads so that Parse reads it again, and Serialize writes it the
 // same.
 func FuzzParse(f *testing.F) {
-	f.Add(minimalIR)
+	f.Add(testutil.ReadFixture(f, "minimal.ll"))
 	f.Add(mapAndHelperIR)
 	f.Add(coreGEPIR)
 	f.Add(coreFieldExistsIR)
@@ -1499,7 +1484,7 @@ func FuzzParse(f *testing.F) {
 	f.Add(datasectionsIR)
 	f.Add(runtimeAndAllocIR)
 	f.Add(cleanupIR)
-	f.Add(transformSeedIR)
+	f.Add(testutil.SampleIR("my_program"))
 	f.Add("this is not llvm ir\n")
 	f.Add("")
 	f.Add("define @0\n}")

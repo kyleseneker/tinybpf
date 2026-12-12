@@ -839,14 +839,14 @@ func snapshotPath(t *testing.T) string {
 	return filepath.Join(t.TempDir(), "01-x.ll")
 }
 
-// debugUnit is a compile unit, !100, and the debug info version, which TinyGo's modules have, and without which opt
-// drops a module's debug info. A fixture's subprograms name the unit.
+// debugUnit is a compile unit, !100, of the file prog.go, !102, and the debug info version, which TinyGo's modules
+// have, and without which opt drops a module's debug info. A fixture's subprograms name the unit and the file.
 const debugUnit = `
 !llvm.dbg.cu = !{!100}
 !llvm.module.flags = !{!101}
 !100 = distinct !DICompileUnit(language: DW_LANG_Go, file: !102, producer: "TinyGo", emissionKind: FullDebug)
 !101 = !{i32 2, !"Debug Info Version", i32 3}
-!102 = !DIFile(filename: "main.go", directory: "/src")
+!102 = !DIFile(filename: "prog.go", directory: "/src")
 `
 
 // testOpt returns an Options.Opt that runs the opt a build finds, for the stages that run LLVM's passes.

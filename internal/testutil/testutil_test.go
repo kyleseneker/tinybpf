@@ -48,6 +48,25 @@ func TestMakeFakeTool(t *testing.T) {
 
 func TestFixture(t *testing.T) {
 	tests := []struct {
+		name  string
+		isDir bool
+	}{
+		{"minimal.ll", false},
+		{"examples", true},
+		{"examples/minimal.manifest", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			info, err := os.Stat(Fixture(tt.name))
+			if err != nil || info.IsDir() != tt.isDir {
+				t.Errorf("Fixture(%q) = %s, %v; want a directory: %v", tt.name, Fixture(tt.name), err, tt.isDir)
+			}
+		})
+	}
+}
+
+func TestReadFixture(t *testing.T) {
+	tests := []struct {
 		name string
 		want string // a substring of the fixture
 	}{
@@ -56,13 +75,13 @@ func TestFixture(t *testing.T) {
 		{"tinygo_kitchensink.ll", `filename: "kitchensink.go"`},
 		{"tinygo_probe.ll", `filename: "probe.go"`},
 		{"tinygo_core.ll", "handle_exec"},
+		{"minimal.ll", `section "xdp"`},
 		{"examples/minimal.manifest", "program handle_tp"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			data, err := os.ReadFile(Fixture(tt.name))
-			if err != nil || !strings.Contains(string(data), tt.want) {
-				t.Errorf("Fixture(%q) holds %d bytes, %v; want %q in them", tt.name, len(data), err, tt.want)
+			if got := ReadFixture(t, tt.name); !strings.Contains(got, tt.want) {
+				t.Errorf("ReadFixture(%q) holds %d bytes; want %q in them", tt.name, len(got), tt.want)
 			}
 		})
 	}

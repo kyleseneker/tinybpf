@@ -1,7 +1,6 @@
 package codegen
 
 import (
-	"bytes"
 	"go/format"
 	"maps"
 	"os"
@@ -543,14 +542,10 @@ func runLoaderTest(t *testing.T, loaders map[string][]byte, test, object string)
 // and compat to each lane's architecture, from its target triple.
 func kitchenSinkArch(t *testing.T) string {
 	t.Helper()
-	ir, err := os.ReadFile(testutil.Fixture("tinygo_kitchensink.ll"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	switch {
-	case bytes.Contains(ir, []byte(`target triple = "x86_64-`)):
+	switch ir := testutil.ReadFixture(t, "tinygo_kitchensink.ll"); {
+	case strings.Contains(ir, `target triple = "x86_64-`):
 		return "amd64"
-	case bytes.Contains(ir, []byte(`target triple = "aarch64-`)):
+	case strings.Contains(ir, `target triple = "aarch64-`):
 		return "arm64"
 	}
 	t.Fatal("the kitchen-sink fixture is for neither amd64 nor arm64")

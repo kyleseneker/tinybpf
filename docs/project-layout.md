@@ -118,7 +118,7 @@ internal/
 
 ```
 testdata/
-  minimal.ll, invalid.ll   Hand-written IR for the parser and serializer tests
+  minimal.ll, invalid.ll   Hand-written IR, valid and not, for the IR and pipeline tests
   tinygo_*.ll              Real TinyGo output, which make fixtures regenerates in a pinned TinyGo image; CI fails on a diff
   probe/, kitchensink/     The Go sources of tinygo_probe.ll and tinygo_kitchensink.ll
   kitchensink.manifest     What the kitchen sink's object holds, which the pipeline tests compare it with

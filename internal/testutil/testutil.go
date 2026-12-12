@@ -54,6 +54,16 @@ func Fixture(name string) string {
 	return filepath.Join(filepath.Dir(file), "..", "..", "testdata", name)
 }
 
+// ReadFixture returns what the fixture name in testdata holds.
+func ReadFixture(tb testing.TB, name string) string {
+	tb.Helper()
+	data, err := os.ReadFile(Fixture(name))
+	if err != nil {
+		tb.Fatal(err)
+	}
+	return string(data)
+}
+
 // KitchenSinkSections are the sections of the programs of the kitchen-sink fixture, tinygo_kitchensink.ll, real
 // TinyGo output that uses every feature of the bpf package. Its other functions aren't programs: struct_ops gives
 // countRunning its section, and double, which handle_exec calls, is exported without being one.

@@ -13,17 +13,11 @@ import (
 // initializersMeta is the debug information of the stores in TestInitializersModule's cases: !5 is line 13 of
 // prog.go, and !6 line 15.
 const initializersMeta = `
-!llvm.dbg.cu = !{!0}
-!llvm.module.flags = !{!2}
-
-!0 = distinct !DICompileUnit(language: DW_LANG_C99, file: !1, emissionKind: FullDebug)
-!1 = !DIFile(filename: "prog.go", directory: "/src")
-!2 = !{i32 2, !"Debug Info Version", i32 3}
 !3 = !DISubroutineType(types: !{})
-!4 = distinct !DISubprogram(name: "main.init", scope: !1, file: !1, type: !3, unit: !0, spFlags: DISPFlagDefinition)
+!4 = distinct !DISubprogram(name: "main.init", scope: !102, file: !102, type: !3, unit: !100, spFlags: DISPFlagDefinition)
 !5 = !DILocation(line: 13, column: 5, scope: !4)
 !6 = !DILocation(line: 15, column: 5, scope: !4)
-`
+` + debugUnit
 
 func TestInitializersModule(t *testing.T) {
 	const globals = "@main.shift = internal global i32 0, align 4\n" +

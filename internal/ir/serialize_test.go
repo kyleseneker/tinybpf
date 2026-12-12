@@ -1,7 +1,6 @@
 package ir
 
 import (
-	"os"
 	"strings"
 	"testing"
 
@@ -1002,8 +1001,7 @@ func TestRoundTrip(t *testing.T) {
 		file string // testdata filename; used only when ir is empty
 		opt  bool   // also round-trip opt -O2's output for file
 	}{
-		{name: "minimal", ir: minimalIR},
-		{name: "transformSeed", ir: transformSeedIR},
+		{name: "SampleIR", ir: testutil.SampleIR("my_program")},
 		{name: "mapAndHelper", ir: mapAndHelperIR},
 		{name: "coreGEP", ir: coreGEPIR},
 		{name: "coreFieldExists", ir: coreFieldExistsIR},
@@ -1021,11 +1019,7 @@ func TestRoundTrip(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			input := tt.ir
 			if input == "" {
-				data, err := os.ReadFile(testutil.Fixture(tt.file))
-				if err != nil {
-					t.Fatal(err)
-				}
-				input = string(data)
+				input = testutil.ReadFixture(t, tt.file)
 			}
 			testRoundTrip(t, tt.name, input)
 			if !tt.opt {

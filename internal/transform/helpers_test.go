@@ -1,8 +1,9 @@
 package transform
 
 import (
-	"os"
-	"regexp"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"testing"
 )
 
@@ -90,17 +91,36 @@ func TestCalleeHelperID(t *testing.T) {
 		})
 	}
 }
-func TestBPFPackageMatchesHelperTable(t *testing.T) {
-	src, err := os.ReadFile("../../bpf/helpers.go")
+
+// bpfPackageHelpers parses the bpf package's helpers.go, and returns the helpers it declares, by their helperKey, each
+// with its result's type: the type's name for one named result, and "" otherwise.
+func bpfPackageHelpers(t *testing.T) map[string]string {
+	t.Helper()
+	file, err := parser.ParseFile(token.NewFileSet(), "../../bpf/helpers.go", nil, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	declared := make(map[string]bool)
-	for _, m := range regexp.MustCompile(`(?m)^func (\w+)\(`).FindAllStringSubmatch(string(src), -1) {
-		declared[helperKey("bpf"+m[1])] = true
+	helpers := make(map[string]string)
+	for _, decl := range file.Decls {
+		fn, ok := decl.(*ast.FuncDecl)
+		if !ok || fn.Recv != nil {
+			continue
+		}
+		result := ""
+		if r := fn.Type.Results; r != nil && len(r.List) == 1 {
+			if id, ok := r.List[0].Type.(*ast.Ident); ok {
+				result = id.Name
+			}
+		}
+		helpers[helperKey("bpf"+fn.Name.Name)] = result
 	}
+	return helpers
+}
+
+func TestBPFPackageMatchesHelperTable(t *testing.T) {
+	declared := bpfPackageHelpers(t)
 	for id, name := range bpfHelperNames {
-		if name != "" && !declared[helperKey(helperGoName(id))] {
+		if _, ok := declared[helperKey(helperGoName(id))]; name != "" && !ok {
 			t.Errorf("helper %d (bpf_%s) has no declaration in bpf/helpers.go; run go generate in internal/transform", id, name)
 		}
 	}
