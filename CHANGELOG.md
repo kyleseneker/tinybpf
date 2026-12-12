@@ -9,6 +9,7 @@ All notable changes to tinybpf are documented in this file. Format follows [Keep
 
 ### Removed
 - `diag.Wrap`, `diag.WrapCmd`, `diag.WrapErrors`, and `diag.Errors.PassName`, which only tinybpf used
+- The `elfcheck` package, which only tinybpf used; `tinybpf verify` checks objects as it did
 
 ### Fixed
 - A struct_ops member's BTF prototype matches its program's
@@ -27,6 +28,7 @@ All notable changes to tinybpf are documented in this file. Format follows [Keep
 - Map errors hint at how to declare a map, not at missing debug information
 - Errors no longer quote LLVM IR
 - A helper suggestion counts two swapped letters as one typo, as a section suggestion does
+- `tinybpf verify` names the variable that holds an address in a big-endian object
 
 ## [0.11.0] - 2026-12-07
 

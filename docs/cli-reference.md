@@ -99,7 +99,7 @@ tinybpf verify --input <file>
 |------|-------|---------|-------------|
 | `--input` | `-i` | *(required)* | Path to the BPF ELF object to validate |
 
-Checks (from `elfcheck`): ELF64 format and `EM_BPF` machine type; no variable holds an address, which loaders don't relocate; every name in `.BTF` passes the BTF name checks of every supported kernel; cilium/ebpf's `LoadCollectionSpec`, which generated loaders load objects with, reads the object and gives every program a type, without which loaders skip the program; and it holds a program or a struct_ops map. So an object a loader or the kernel would reject at load fails here instead. `tinybpf build` runs the same checks on every object it writes.
+Checks: ELF64 format and `EM_BPF` machine type; no variable holds an address, which loaders don't relocate; every name in `.BTF` passes the BTF name checks of every supported kernel; cilium/ebpf's `LoadCollectionSpec`, which generated loaders load objects with, reads the object and gives every program a type, without which loaders skip the program; and it holds a program or a struct_ops map. So an object a loader or the kernel would reject at load fails here instead. `tinybpf build` runs the same checks on every object it writes.
 
 ---
 

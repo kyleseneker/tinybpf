@@ -1,13 +1,8 @@
 package pipeline
 
 import (
-	"bytes"
-	"context"
-	"debug/elf"
-	"errors"
 	"fmt"
 	"io"
-	"path/filepath"
 	"strings"
 
 	"github.com/cilium/ebpf/btf"
@@ -15,66 +10,61 @@ import (
 	"github.com/kyleseneker/tinybpf/diag"
 	"github.com/kyleseneker/tinybpf/internal/fail"
 	"github.com/kyleseneker/tinybpf/internal/llvm"
+	"github.com/kyleseneker/tinybpf/internal/object"
 )
 
-// injectBTF runs pahole -J on the object obj to embed BTF type information unless llc already emitted it.
-func injectBTF(ctx context.Context, cfg Config, tools llvm.Tools, obj string) error {
-	if raw, err := readELFBTF(obj); err == nil && raw != nil && validBTF(raw) {
-		if cfg.Verbose && cfg.Stdout != nil {
-			fmt.Fprintln(cfg.Stdout, "[btf] .BTF already present (emitted by llc from debug info); skipping pahole -J")
-		}
-		return nil
+// injectBTF returns f, the codegen object, or, if llc emitted no BTF that loaders read, the object pahole -J makes of a
+// copy of it in the work directory.
+func (rc *runContext) injectBTF(f *object.File) (*object.File, error) {
+	if f.HasBTF() {
+		fmt.Fprintln(rc.verboseLog(), "[btf] .BTF already present (emitted by llc from debug info); skipping pahole -J")
+		return f, nil
 	}
-	if tools.Pahole == "" {
-		return fail.Wrap(diag.StageBTF, fmt.Errorf("pahole not found"),
+	if rc.tools.Pahole == "" {
+		return nil, fail.Wrap(diag.StageBTF, fmt.Errorf("pahole not found"),
 			"install pahole or pass --pahole when using --btf")
 	}
-
-	res, err := llvm.Run(ctx, cfg.Timeout, tools.Pahole, "-J", obj)
-	if cfg.Verbose && strings.TrimSpace(res.Stderr) != "" {
-		fmt.Fprintf(cfg.Stderr, "%s\n", res.Stderr)
+	obj := rc.artifacts.FinalObj
+	if err := copyFile(rc.artifacts.CodegenObj, obj); err != nil {
+		return nil, fail.Wrap(diag.StageBTF, fmt.Errorf("writing %s: %w", obj, err), "")
+	}
+	res, err := llvm.Run(rc.ctx, rc.cfg.Timeout, rc.tools.Pahole, "-J", obj)
+	if rc.cfg.Verbose && strings.TrimSpace(res.Stderr) != "" {
+		fmt.Fprintf(rc.cfg.Stderr, "%s\n", res.Stderr)
 	}
 	if err != nil {
-		return fail.WrapCmd(diag.StageBTF, err, res.Command, res.Stderr, "")
+		return nil, fail.WrapCmd(diag.StageBTF, err, res.Command, res.Stderr, "")
 	}
-	return nil
+	f, err = object.Read(obj)
+	if err != nil {
+		return nil, fail.Wrap(diag.StageBTF, err, "")
+	}
+	return f, nil
 }
 
-// injectKfuncBTF augments the .BTF section of the object obj with FUNC entries for kfunc
-// externs, copying signatures from the kernel's vmlinux BTF. Without these
-// entries libbpf cannot resolve the kfunc at load time (BTF FUNC lookup fails
-// with -ENOENT). pahole generates BTF from DWARF, which TinyGo does not emit
+// kfuncBTF returns f's .BTF section with an extern FUNC for each kfunc f calls, copying its signature from the
+// kernel's BTF, or nil if f calls none or the host has no kernel BTF. Without these entries libbpf cannot resolve the
+// kfunc at load time (BTF FUNC lookup fails with -ENOENT). pahole generates BTF from DWARF, which TinyGo does not emit
 // for extern-only declarations, so we have to add them ourselves.
-func (rc *runContext) injectKfuncBTF(obj string) error {
-	kfuncs, err := findUndefinedFuncSymbols(obj)
+func (rc *runContext) kfuncBTF(f *object.File) ([]byte, error) {
+	kfuncs, err := f.Kfuncs()
 	if err != nil {
-		return fail.Wrap(diag.StageBTF, fmt.Errorf("reading the object's kfunc calls: %w", err), "")
+		return nil, fail.Wrap(diag.StageBTF, fmt.Errorf("reading the object's kfunc calls: %w", err), "")
 	}
 	if len(kfuncs) == 0 {
-		return nil
+		return nil, nil
 	}
 	kernelSpec := loadKernelBTFOrSkip(rc.cfg.Stderr, kfuncs)
 	if kernelSpec == nil {
-		return nil
+		return nil, nil
 	}
-	raw, err := readELFBTF(obj)
-	if err != nil {
-		return fail.Wrap(diag.StageBTF, fmt.Errorf("reading the object's .BTF section: %w", err), "")
-	}
-	if raw == nil {
-		return fail.Wrap(diag.StageBTF, fmt.Errorf("object calls kfuncs %v but has no .BTF section", kfuncs),
-			"llc emits .BTF from debug info; build without stripping debug info (TinyGo emits it unless -no-debug is set), or pass --btf to generate it with pahole")
-	}
-	newBTF, added, err := appendKfuncBTF(raw, kernelSpec, kfuncs)
+	newBTF, added, err := f.KfuncBTF(kernelSpec, kfuncs)
 	if err != nil || newBTF == nil {
-		return err
-	}
-	if err := rewriteELFFile(obj, nil, map[string][]byte{".BTF": newBTF}); err != nil {
-		return fail.Wrap(diag.StageBTF, fmt.Errorf("writing the object's .BTF section: %w", err), "")
+		return nil, err
 	}
 	fmt.Fprintf(rc.verboseLog(), "[btf] injected %d kfunc FUNC entries from kernel BTF (%s)\n",
 		added, strings.Join(kfuncs, ", "))
-	return nil
+	return newBTF, nil
 }
 
 // loadKernelBTFOrSkip returns the kernel BTF spec, or nil with a warning on w when the host cannot provide one, as on
@@ -90,74 +80,4 @@ func loadKernelBTFOrSkip(w io.Writer, kfuncs []string) *btf.Spec {
 		return nil
 	}
 	return spec
-}
-
-// externKfunc copies a kfunc's signature from kernel BTF as an extern FUNC.
-func externKfunc(kernelSpec *btf.Spec, name string) (*btf.Func, error) {
-	var kernelFn *btf.Func
-	if err := kernelSpec.TypeByName(name, &kernelFn); err != nil {
-		return nil, fail.Wrap(diag.StageBTF, fmt.Errorf("kfunc %q not found in kernel BTF: %w", name, err),
-			"ensure the kernel registers it (kernel >= 6.1 for task kfuncs)")
-	}
-	return &btf.Func{
-		Name:    kernelFn.Name,
-		Type:    kernelFn.Type,
-		Linkage: btf.ExternFunc,
-		Tags:    []string{"kfunc"},
-	}, nil
-}
-
-// findUndefinedFuncSymbols returns the names of undefined function symbols in
-// the ELF. In a tinybpf-compiled program these are kfunc externs -- helpers
-// are lowered to inttoptr calls during transform and don't appear as symbols.
-func findUndefinedFuncSymbols(elfPath string) ([]string, error) {
-	f, err := elf.Open(filepath.Clean(elfPath))
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = f.Close() }()
-	syms, err := f.Symbols()
-	if err != nil {
-		// SHT_SYMTAB may be absent on stripped objects; not fatal for our purposes.
-		if errors.Is(err, elf.ErrNoSymbols) {
-			return nil, nil
-		}
-		return nil, err
-	}
-	var out []string
-	seen := map[string]bool{}
-	for _, s := range syms {
-		if s.Section != elf.SHN_UNDEF {
-			continue
-		}
-		if elf.ST_TYPE(s.Info) != elf.STT_NOTYPE && elf.ST_TYPE(s.Info) != elf.STT_FUNC {
-			continue
-		}
-		if s.Name == "" || seen[s.Name] {
-			continue
-		}
-		seen[s.Name] = true
-		out = append(out, s.Name)
-	}
-	return out, nil
-}
-
-// validBTF reports whether raw is BTF that cilium/ebpf can read.
-func validBTF(raw []byte) bool {
-	_, err := btf.LoadSpecFromReader(bytes.NewReader(raw))
-	return err == nil
-}
-
-// readELFBTF returns the contents of the ELF's .BTF section, or nil if it has none.
-func readELFBTF(elfPath string) ([]byte, error) {
-	f, err := elf.Open(filepath.Clean(elfPath))
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = f.Close() }()
-	sec := f.Section(".BTF")
-	if sec == nil {
-		return nil, nil
-	}
-	return sec.Data()
 }

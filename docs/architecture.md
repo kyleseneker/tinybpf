@@ -34,14 +34,12 @@ graph TD
 After opt, the transform's [post-opt stages](#post-opt-stages) rewrite `03-optimized.ll` in place. The opt cache
 holds opt's output from before them, so they run on every build, and llc's cache key holds the source they embed.
 
-Finalize copies the codegen object to `05-final.o` in the work directory,
-edits its BTF in place, validates it, and removes its DWARF: cilium/ebpf's `LoadCollectionSpec`,
-which generated loaders load objects with, must read it and give every program a type, and `elfcheck` adds
-the kernel's BTF name rules and rejects variables holding addresses, naming each at its Go line from the DWARF. Only an
-object that passes is
-written beside the output path and renamed over it, so a failed or interrupted
-build leaves the output path as it was (`internal/pipeline/pipeline.go`'s
-`finalizeOutput`). There is no separate Finalize stage between codegen and BTF.
+Finalize reads the codegen object once and writes it, with its BTF edited and without its DWARF, to `05-final.o` in
+the work directory. It then validates it: cilium/ebpf's `LoadCollectionSpec`, which generated loaders load objects
+with, must read it and give every program a type, and `internal/object` adds the kernel's BTF name rules and rejects
+variables holding addresses, naming each at its Go line from the DWARF it dropped. Only an object that passes is
+written beside the output path and renamed over it, so a failed or interrupted build leaves the output path as it was
+(`internal/pipeline/pipeline.go`'s `finalizeOutput`). There is no separate Finalize stage between codegen and BTF.
 
 `llc` already emits `.BTF` and `.BTF.ext` from the IR's debug info, including
 the `.maps` `DATASEC` that libbpf reads map definitions from. `--btf` runs
@@ -57,16 +55,16 @@ after the section's own, which keeps the type IDs and string offsets that
 `.BTF.ext`, the object's function and line information, refers to. The kernel
 BTF is read from `/sys/kernel/btf/vmlinux`; on hosts where it is unavailable
 (e.g. macOS), the step prints a warning and is skipped. See
-`internal/pipeline/btf.go` and `internal/pipeline/btf_append.go`.
+`internal/pipeline/btf.go` and `internal/object/kfuncs.go`.
 
-Last, finalize removes the object's DWARF sections with their relocations and
+Finalize also removes the object's DWARF sections with their relocations and
 symbols. DWARF is most of an object llc writes, and loaders ignore it: the BTF
 holds what they use of it, the types and the line information, which names
 each line's source file and holds its text, so the verifier's log and
 `llvm-objdump -S` show Go lines without the source. `pahole -J` reads the
-DWARF, so this comes after it. tinybpf rewrites the ELF itself, as it replaces
-`.BTF` for kfuncs (`internal/pipeline/elf_rewrite.go`), so neither needs
-`llvm-objcopy`.
+DWARF, so this comes after it. tinybpf rewrites the ELF itself, in the same
+rewrite that replaces `.BTF` for kfuncs (`internal/object/rewrite.go`), so it
+needs no `llvm-objcopy`.
 
 ### Cache keys
 

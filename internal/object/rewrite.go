@@ -1,4 +1,4 @@
-package pipeline
+package object
 
 import (
 	"bytes"
@@ -6,14 +6,12 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
 	"strings"
 )
 
-// isDWARF reports whether an ELF section holds DWARF, which loaders ignore: the object's BTF carries what they use of
+// IsDWARF reports whether an ELF section holds DWARF, which loaders ignore: the object's BTF carries what they use of
 // it, its types and line information, and llvm-objdump -S shows a program's source from BTF's line information.
-func isDWARF(name string) bool {
+func IsDWARF(name string) bool {
 	return strings.HasPrefix(name, ".debug_")
 }
 
@@ -29,21 +27,17 @@ const (
 	elf64RelaSize    = 24
 )
 
-// droppedSym marks a symbol rewriteELF drops, in the map from old symbol indexes to new.
+// droppedSym marks a symbol Rewrite drops, in the map from old symbol indexes to new.
 const droppedSym = ^uint32(0)
 
-// rewriteELF returns the ELF64 relocatable object data without the sections drop reports, and with the contents of
-// each section that replace names, as llvm-objcopy --remove-section and --update-section do: a dropped section's
-// relocation sections and symbols go with it, and the section and symbol indexes the rest refer to are renumbered.
-func rewriteELF(data []byte, drop func(name string) bool, replace map[string][]byte) ([]byte, error) {
-	f, err := elf.NewFile(bytes.NewReader(data))
-	if err != nil {
-		return nil, err
+// Rewrite returns f without the sections drop reports, and with the contents of each section that replace names, as
+// llvm-objcopy --remove-section and --update-section make it: a dropped section's relocation sections and symbols go
+// with it, and the section and symbol indexes the rest refer to are renumbered.
+func (f *File) Rewrite(drop func(name string) bool, replace map[string][]byte) (*File, error) {
+	if f.elf.Class != elf.ELFCLASS64 || f.elf.Type != elf.ET_REL {
+		return nil, fmt.Errorf("not an ELF64 relocatable object: %s %s", f.elf.Class, f.elf.Type)
 	}
-	if f.Class != elf.ELFCLASS64 || f.Type != elf.ET_REL {
-		return nil, fmt.Errorf("not an ELF64 relocatable object: %s %s", f.Class, f.Type)
-	}
-	e := elfRewrite{data: data, order: f.ByteOrder, sections: f.Sections}
+	e := elfRewrite{data: f.data, order: f.elf.ByteOrder, sections: f.elf.Sections}
 	if err := e.readHeaders(); err != nil {
 		return nil, err
 	}
@@ -59,16 +53,20 @@ func rewriteELF(data []byte, drop func(name string) bool, replace map[string][]b
 	if err := e.replace(replace); err != nil {
 		return nil, err
 	}
-	return e.write()
+	data, err := e.write()
+	if err != nil {
+		return nil, err
+	}
+	return Parse(data)
 }
 
-// elfRewrite is an object rewriteELF rewrites.
+// elfRewrite is an object Rewrite rewrites.
 type elfRewrite struct {
 	data     []byte
 	order    binary.ByteOrder
 	sections []*elf.Section
 	hdr      elf.Header64
-	shdrs    []elf.Section64 // the section headers, as rewriteELF changes them
+	shdrs    []elf.Section64 // the section headers, as Rewrite changes them
 	removed  []bool
 	newIndex []uint16 // each kept section's new index, below SHN_LORESERVE as readHeaders checks the count is
 	kept     uint16   // the number of kept sections
@@ -196,11 +194,6 @@ func (e *elfRewrite) symbols() ([]elf.Sym64, error) {
 	return syms, nil
 }
 
-// isRelocation reports whether a section of type t holds relocations, whose sh_info is the section they apply to.
-func isRelocation(t elf.SectionType) bool {
-	return t == elf.SHT_REL || t == elf.SHT_RELA
-}
-
 // sectionData returns the contents of section i in the object.
 func (e *elfRewrite) sectionData(i int) ([]byte, error) {
 	sh := e.shdrs[i]
@@ -260,18 +253,17 @@ func (e *elfRewrite) renumberRelocations() error {
 		if err != nil {
 			return err
 		}
-		size := elf64RelSize
-		if s.Type == elf.SHT_RELA {
-			size = elf64RelaSize
+		rels, err := readRelocations(raw, s.Type, e.order)
+		if err != nil {
+			return fmt.Errorf("%s: %w", s.Name, err)
 		}
+		size := relocationSize(s.Type)
 		out := bytes.Clone(raw)
-		for off := 0; off+size <= len(out); off += size {
-			info := e.order.Uint64(out[off+8:])
-			sym := info >> 32
-			if sym >= uint64(len(e.symIndex)) || e.symIndex[sym] == droppedSym {
-				return fmt.Errorf("relocation in %s refers to symbol %d, of a removed section", s.Name, sym)
+		for j, r := range rels {
+			if int(r.sym) >= len(e.symIndex) || e.symIndex[r.sym] == droppedSym {
+				return fmt.Errorf("relocation in %s refers to symbol %d, of a removed section", s.Name, r.sym)
 			}
-			e.order.PutUint64(out[off+8:], uint64(e.symIndex[sym])<<32|info&0xffffffff)
+			e.order.PutUint64(out[j*size+8:], uint64(e.symIndex[r.sym])<<32|uint64(r.typ))
 		}
 		e.contents[i] = out
 	}
@@ -359,22 +351,4 @@ func pad(out *bytes.Buffer, align uint64) {
 	if r := bufLen(out) % align; r != 0 {
 		out.Write(make([]byte, align-r))
 	}
-}
-
-// rewriteELFFile rewrites the ELF object at path as rewriteELF does.
-func rewriteELFFile(path string, drop func(name string) bool, replace map[string][]byte) error {
-	path = filepath.Clean(path)
-	info, err := os.Stat(path)
-	if err != nil {
-		return err
-	}
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return err
-	}
-	out, err := rewriteELF(data, drop, replace)
-	if err != nil {
-		return err
-	}
-	return os.WriteFile(path, out, info.Mode().Perm()) //nolint:gosec // path is the build's object, just read
 }

@@ -116,22 +116,30 @@ func TestSampleIR(t *testing.T) {
 }
 
 func TestLLCObject(t *testing.T) {
+	const prog = "define i32 @prog(ptr %ctx) section \"xdp\" {\n  ret i32 2\n}\n"
 	tests := []struct {
-		name    string
-		ir      string
-		program string
-		want    ebpf.ProgramType
+		name      string
+		ir        string
+		llcArgs   []string
+		program   string
+		want      ebpf.ProgramType
+		wantOrder binary.ByteOrder
 	}{
-		{name: "a program", ir: "define i32 @prog(ptr %ctx) section \"xdp\" {\n  ret i32 2\n}\n", program: "prog", want: ebpf.XDP},
+		{name: "a program", ir: prog, program: "prog", want: ebpf.XDP, wantOrder: binary.LittleEndian},
+		{name: "a big-endian program", ir: prog, llcArgs: []string{"-march=bpfeb"}, program: "prog", want: ebpf.XDP,
+			wantOrder: binary.BigEndian},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			spec, err := ebpf.LoadCollectionSpec(LLCObject(t, tt.ir))
+			spec, err := ebpf.LoadCollectionSpec(LLCObject(t, tt.ir, tt.llcArgs...))
 			if err != nil {
 				t.Fatal(err)
 			}
 			if p := spec.Programs[tt.program]; p == nil || p.Type != tt.want {
 				t.Fatalf("program %s = %+v, want type %v", tt.program, p, tt.want)
+			}
+			if spec.ByteOrder != tt.wantOrder {
+				t.Errorf("byte order = %v, want %v", spec.ByteOrder, tt.wantOrder)
 			}
 		})
 	}

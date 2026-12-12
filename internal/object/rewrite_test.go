@@ -1,4 +1,4 @@
-package pipeline
+package object
 
 import (
 	"bytes"
@@ -96,7 +96,10 @@ func sourceLines(t *testing.T, obj string) string {
 // objcopyLayout returns the names of the sections and symbols of the object llvm-objcopy makes of obj with args.
 func objcopyLayout(t *testing.T, obj string, args []string) (sections, symbols []string) {
 	t.Helper()
-	objcopy := lookPathOrSkip(t, "llvm-objcopy")
+	objcopy, err := exec.LookPath("llvm-objcopy")
+	if err != nil {
+		t.Skip("llvm-objcopy not on PATH")
+	}
 	ref := obj + ".objcopy"
 	if out, err := exec.Command(objcopy, append(slices.Clone(args), obj, ref)...).CombinedOutput(); err != nil {
 		t.Fatalf("llvm-objcopy: %v\n%s", err, out)
@@ -141,7 +144,7 @@ func corruptFile(t *testing.T, obj string, corrupt func(t *testing.T, data []byt
 	}
 }
 
-// checkRewritten checks that the object at obj, which rewriteELFFile rewrote with drop, has the sections and symbols
+// checkRewritten checks that the object at obj, which Rewrite rewrote with drop, has the sections and symbols
 // it had, before, but those drop removes, and the source lines of debugObject's program.
 func checkRewritten(t *testing.T, obj string, drop func(name string) bool, beforeSections, beforeSymbols []string) {
 	t.Helper()
@@ -157,21 +160,38 @@ func checkRewritten(t *testing.T, obj string, drop func(name string) bool, befor
 	}
 }
 
-// kfuncBTF returns the object at obj's .BTF section with bpf_task_release's BTF appended, as rewriteELF replaces it.
+// kfuncBTF returns the object at obj's .BTF section with bpf_task_release's BTF appended, as Rewrite replaces it.
 func kfuncBTF(t *testing.T, obj string) map[string][]byte {
 	t.Helper()
-	raw, err := readELFBTF(obj)
-	if err != nil || raw == nil {
-		t.Fatalf("llc emitted no .BTF: %v", err)
+	f, err := Read(obj)
+	if err != nil {
+		t.Fatal(err)
 	}
-	newBTF, _, err := appendKfuncBTF(raw, kfuncKernel(t), []string{"bpf_task_release"})
+	newBTF, _, err := f.KfuncBTF(kfuncKernel(t), []string{"bpf_task_release"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	return map[string][]byte{".BTF": newBTF}
 }
 
-func TestRewriteELF(t *testing.T) {
+// rewriteFile rewrites the object at obj with Rewrite, writes the result over it, and returns it.
+func rewriteFile(t *testing.T, obj string, drop func(name string) bool, replace map[string][]byte) (*File, error) {
+	t.Helper()
+	f, err := Read(obj)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := f.Rewrite(drop, replace)
+	if err != nil {
+		return nil, err
+	}
+	if err := os.WriteFile(obj, got.Bytes(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return got, nil
+}
+
+func TestFileRewrite(t *testing.T) {
 	tests := []struct {
 		name      string
 		corrupt   func(t *testing.T, data []byte) // changes the object before the rewrite
@@ -186,7 +206,7 @@ func TestRewriteELF(t *testing.T) {
 		},
 		{
 			name:    "DWARF, with its relocations and symbols, as llvm-objcopy --remove-section drops it",
-			drop:    isDWARF,
+			drop:    IsDWARF,
 			objcopy: []string{"--wildcard", "--remove-section=.debug_*"},
 		},
 		{
@@ -196,7 +216,7 @@ func TestRewriteELF(t *testing.T) {
 		},
 		{
 			name:      "DWARF dropped and a section replaced",
-			drop:      isDWARF,
+			drop:      IsDWARF,
 			replace:   kfuncBTF,
 			wantKsyms: true,
 		},
@@ -227,7 +247,7 @@ func TestRewriteELF(t *testing.T) {
 				t.Helper()
 				setSectionType(t, data, ".BTF.ext", elf.SHT_GROUP)
 			},
-			drop:    isDWARF,
+			drop:    IsDWARF,
 			wantErr: "section .BTF.ext is a group",
 		},
 	}
@@ -246,15 +266,20 @@ func TestRewriteELF(t *testing.T) {
 			if tt.replace != nil {
 				replace = tt.replace(t, obj)
 			}
-			if err := rewriteELFFile(obj, tt.drop, replace); tt.wantErr != "" || err != nil {
+			got, err := rewriteFile(t, obj, tt.drop, replace)
+			if tt.wantErr != "" || err != nil {
 				if tt.wantErr == "" || err == nil || !strings.Contains(err.Error(), tt.wantErr) {
-					t.Fatalf("rewriteELFFile error = %v, want %q", err, tt.wantErr)
+					t.Fatalf("Rewrite error = %v, want %q", err, tt.wantErr)
 				}
 				return
 			}
 			checkRewritten(t, obj, tt.drop, beforeSections, beforeSymbols)
 			if tt.wantKsyms {
-				requireKsyms(t, obj, "bpf_task_release")
+				raw, err := got.section(".BTF")
+				if err != nil {
+					t.Fatal(err)
+				}
+				requireExternKsyms(t, raw, []string{"bpf_task_release"})
 			}
 			if tt.objcopy != nil {
 				if sections, symbols := elfLayout(t, obj); !slices.Equal(sections, refSections) || !slices.Equal(symbols, refSymbols) {

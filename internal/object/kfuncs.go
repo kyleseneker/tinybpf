@@ -1,11 +1,9 @@
-package pipeline
+package object
 
 import (
 	"bytes"
-	"encoding/binary"
 	"errors"
 	"fmt"
-	"math"
 	"reflect"
 
 	"github.com/cilium/ebpf/btf"
@@ -14,188 +12,18 @@ import (
 	"github.com/kyleseneker/tinybpf/internal/fail"
 )
 
-// btfMagic is the first field of a BTF header.
-const btfMagic = 0xeB9F
-
-// btfHeaderLen is the length of the BTF header this file reads and writes: magic, version, flags, hdr_len, type_off,
-// type_len, str_off, and str_len.
-const btfHeaderLen = 24
-
-// BTF type kinds, as the kernel's btf.h numbers them.
-const (
-	btfKindInt       = 1
-	btfKindPtr       = 2
-	btfKindArray     = 3
-	btfKindStruct    = 4
-	btfKindUnion     = 5
-	btfKindEnum      = 6
-	btfKindFwd       = 7
-	btfKindTypedef   = 8
-	btfKindVolatile  = 9
-	btfKindConst     = 10
-	btfKindRestrict  = 11
-	btfKindFunc      = 12
-	btfKindFuncProto = 13
-	btfKindVar       = 14
-	btfKindDatasec   = 15
-	btfKindFloat     = 16
-	btfKindDeclTag   = 17
-	btfKindTypeTag   = 18
-	btfKindEnum64    = 19
-)
-
-// rawBTF is a .BTF section split into its parts.
-type rawBTF struct {
-	order   binary.ByteOrder
-	header  []byte
-	types   []byte
-	strings []byte
-}
-
-// parseRawBTF splits a .BTF section into its header, type section, and string section.
-func parseRawBTF(raw []byte) (*rawBTF, error) {
-	if len(raw) < btfHeaderLen {
-		return nil, errors.New("BTF is shorter than its header")
+// KfuncBTF returns f's .BTF section with BTF for kfuncs, the kfuncs f calls, as appendKfuncBTF adds it, or nil if it
+// needs none, and how many FUNCs it added.
+func (f *File) KfuncBTF(kernelSpec *btf.Spec, kfuncs []string) ([]byte, int, error) {
+	raw, err := f.section(".BTF")
+	if err != nil {
+		return nil, 0, fail.Wrap(diag.StageBTF, fmt.Errorf("reading the object's .BTF section: %w", err), "")
 	}
-	var order binary.ByteOrder = binary.LittleEndian
-	if binary.LittleEndian.Uint16(raw) != btfMagic {
-		if binary.BigEndian.Uint16(raw) != btfMagic {
-			return nil, errors.New("BTF has no magic number")
-		}
-		order = binary.BigEndian
+	if raw == nil {
+		return nil, 0, fail.Wrap(diag.StageBTF, fmt.Errorf("object calls kfuncs %v but has no .BTF section", kfuncs),
+			"llc emits .BTF from debug info; build without stripping debug info (TinyGo emits it unless -no-debug is set), or pass --btf to generate it with pahole")
 	}
-	hdrLen := order.Uint32(raw[4:])
-	typeOff, typeLen := order.Uint32(raw[8:]), order.Uint32(raw[12:])
-	strOff, strLen := order.Uint32(raw[16:]), order.Uint32(raw[20:])
-	body := uint64(len(raw)) - uint64(hdrLen)
-	if hdrLen < btfHeaderLen || uint64(hdrLen) > uint64(len(raw)) ||
-		uint64(typeOff)+uint64(typeLen) > body || uint64(strOff)+uint64(strLen) > body {
-		return nil, errors.New("BTF header has sections outside it")
-	}
-	data := raw[hdrLen:]
-	return &rawBTF{
-		order:   order,
-		header:  raw[:hdrLen],
-		types:   data[typeOff : typeOff+typeLen],
-		strings: data[strOff : strOff+strLen],
-	}, nil
-}
-
-// encode returns the BTF section of r's header, with its sections' offsets and lengths updated, types, and strings.
-func (r *rawBTF) encode() ([]byte, error) {
-	size := uint64(len(r.types)) + uint64(len(r.strings))
-	if size > math.MaxUint32 {
-		return nil, errors.New("BTF is larger than its header can describe")
-	}
-	typeLen, strLen := btfLen(len(r.types)), btfLen(len(r.strings))
-	hdr := bytes.Clone(r.header)
-	r.order.PutUint32(hdr[8:], 0)
-	r.order.PutUint32(hdr[12:], typeLen)
-	r.order.PutUint32(hdr[16:], typeLen)
-	r.order.PutUint32(hdr[20:], strLen)
-	return append(append(hdr, r.types...), r.strings...), nil
-}
-
-// btfLen returns n, the length of part of a BTF section or an offset into it, as the 32-bit value BTF holds. A length
-// that does not fit makes the whole section too large, which encode rejects.
-func btfLen(n int) uint32 {
-	return uint32(n) //nolint:gosec // encode rejects a section too large for 32-bit lengths and offsets
-}
-
-// btfRecordLayout returns, for a type record of kind with vlen entries, the length of the data after its common
-// fields and whether its third common field refers to a type rather than giving a size.
-func btfRecordLayout(kind, vlen int) (extra int, refersToType bool, err error) {
-	switch kind {
-	case btfKindPtr, btfKindTypedef, btfKindVolatile, btfKindConst, btfKindRestrict, btfKindFunc, btfKindTypeTag:
-		return 0, true, nil
-	case btfKindVar, btfKindDeclTag:
-		return 4, true, nil
-	case btfKindFuncProto:
-		return 8 * vlen, true, nil
-	case btfKindInt:
-		return 4, false, nil
-	case btfKindArray:
-		return 12, false, nil
-	case btfKindStruct, btfKindUnion, btfKindDatasec, btfKindEnum64:
-		return 12 * vlen, false, nil
-	case btfKindEnum:
-		return 8 * vlen, false, nil
-	case btfKindFwd, btfKindFloat:
-		return 0, false, nil
-	}
-	return 0, false, fmt.Errorf("unknown kind %d", kind)
-}
-
-// relocateBTFData relocates the type references and name offsets in the extra bytes of data that follow a type
-// record's common fields, for a record of kind, with typeRef and nameRef, which each relocate the field at an offset.
-func relocateBTFData(kind, data, extra int, typeRef, nameRef func(at int)) {
-	switch kind {
-	case btfKindArray:
-		typeRef(data)
-		typeRef(data + 4)
-	case btfKindStruct, btfKindUnion:
-		for m := data; m < data+extra; m += 12 {
-			nameRef(m)
-			typeRef(m + 4)
-		}
-	case btfKindEnum, btfKindEnum64:
-		step := 8
-		if kind == btfKindEnum64 {
-			step = 12
-		}
-		for m := data; m < data+extra; m += step {
-			nameRef(m)
-		}
-	case btfKindFuncProto:
-		for p := data; p < data+extra; p += 8 {
-			nameRef(p)
-			typeRef(p + 4)
-		}
-	case btfKindDatasec:
-		for v := data; v < data+extra; v += 12 {
-			typeRef(v)
-		}
-	}
-}
-
-// relocateBTFTypes walks the type records in types, replaces each reference to a type other than void with typeID's
-// result for it and adds strShift to each name offset other than the empty name's, and returns the offset of each
-// record.
-func relocateBTFTypes(types []byte, order binary.ByteOrder, typeID func(btf.TypeID) btf.TypeID, strShift uint32) ([]int, error) {
-	typeRef := func(at int) {
-		if v := order.Uint32(types[at:]); v != 0 {
-			order.PutUint32(types[at:], uint32(typeID(btf.TypeID(v))))
-		}
-	}
-	nameRef := func(at int) {
-		if v := order.Uint32(types[at:]); v != 0 {
-			order.PutUint32(types[at:], v+strShift)
-		}
-	}
-	var offsets []int
-	for off := 0; off < len(types); {
-		if off+12 > len(types) {
-			return nil, errors.New("BTF type record is truncated")
-		}
-		offsets = append(offsets, off)
-		info := order.Uint32(types[off+4:])
-		kind, vlen := int(info>>24&0x1f), int(info&0xffff)
-		extra, refersToType, err := btfRecordLayout(kind, vlen)
-		if err != nil {
-			return nil, fmt.Errorf("BTF type record %d has %w", len(offsets), err)
-		}
-		data := off + 12
-		if data+extra > len(types) {
-			return nil, errors.New("BTF type record is truncated")
-		}
-		nameRef(off)
-		if refersToType {
-			typeRef(off + 8)
-		}
-		relocateBTFData(kind, data, extra, typeRef, nameRef)
-		off = data + extra
-	}
-	return offsets, nil
+	return appendKfuncBTF(raw, kernelSpec, kfuncs)
 }
 
 // appendKfuncBTF returns raw, a program's .BTF section, with an extern FUNC for each of kfuncs that it does not
@@ -212,7 +40,7 @@ func appendKfuncBTF(raw []byte, kernelSpec *btf.Spec, kfuncs []string) ([]byte, 
 	if err != nil {
 		return nil, 0, fail.Wrap(diag.StageBTF, fmt.Errorf("reading the object's .BTF section: %w", err), "")
 	}
-	records, err := relocateBTFTypes(bytes.Clone(orig.types), orig.order, func(id btf.TypeID) btf.TypeID { return id }, 0)
+	records, err := btfRecords(orig.types, orig.order)
 	if err != nil {
 		return nil, 0, fail.Wrap(diag.StageBTF, fmt.Errorf("reading the object's .BTF section: %w", err), "")
 	}
@@ -277,6 +105,21 @@ func sortKfuncs(progSpec, kernelSpec *btf.Spec, kfuncs []string, listed map[stri
 	return declared, added, nil
 }
 
+// externKfunc copies a kfunc's signature from kernel BTF as an extern FUNC.
+func externKfunc(kernelSpec *btf.Spec, name string) (*btf.Func, error) {
+	var kernelFn *btf.Func
+	if err := kernelSpec.TypeByName(name, &kernelFn); err != nil {
+		return nil, fail.Wrap(diag.StageBTF, fmt.Errorf("kfunc %q not found in kernel BTF: %w", name, err),
+			"ensure the kernel registers it (kernel >= 6.1 for task kfuncs)")
+	}
+	return &btf.Func{
+		Name:    kernelFn.Name,
+		Type:    kernelFn.Type,
+		Linkage: btf.ExternFunc,
+		Tags:    []string{"kfunc"},
+	}, nil
+}
+
 // ksymsFuncNames returns the names of the FUNCs that the program's .ksyms DATASEC lists, or nil if it has none.
 func ksymsFuncNames(progSpec *btf.Spec) (map[string]bool, error) {
 	var ds *btf.Datasec
@@ -339,7 +182,7 @@ func appendTypes(out *rawBTF, count uint32, fns []*btf.Func, prog *btf.Spec) ([]
 	if len(records) <= len(reused) {
 		return nil, fail.Wrap(diag.StageBTF, errors.New("encoding the BTF of the object's kfuncs: no FUNC records"), fail.BugHint)
 	}
-	out.types = append(out.types, types[records[len(reused)]:]...)
+	out.types = append(out.types, types[records[len(reused)].off:]...)
 	out.strings = append(out.strings, add.strings...)
 	for i, id := range ids {
 		ids[i] = typeID(id)

@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"io"
 
-	"github.com/kyleseneker/tinybpf/elfcheck"
+	"github.com/kyleseneker/tinybpf/internal/object"
 )
 
 // runVerify validates a BPF ELF object offline.
@@ -24,7 +24,11 @@ func runVerify(_ context.Context, args []string, stdout, stderr io.Writer) int {
 		return usageErrorf(fs, stderr, "--input is required")
 	}
 
-	if err := elfcheck.Validate(input); err != nil {
+	f, err := object.Read(input)
+	if err != nil {
+		return cliErrorf(stderr, "%v", err)
+	}
+	if _, err := object.Validate(f, f); err != nil {
 		return cliErrorf(stderr, "%v", err)
 	}
 

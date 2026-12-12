@@ -37,8 +37,6 @@ config/                    Project config loading (tinybpf.json), validation, an
   convert.go               Config-to-Request conversion, tool resolution
 
 diag/                      Structured error types with stage context, hints, and snippets
-
-elfcheck/                  Post-link ELF validation (class, machine, variables holding addresses, BTF names, cilium/ebpf's reading)
 ```
 
 ## CLI
@@ -61,10 +59,7 @@ internal/
     pipeline.go            Stage sequencing, caching, verbose logging, BTF injection
     normalize.go           Input normalization (.a expansion, .o bitcode extraction)
     progtype.go            BPF program type validation and section name mapping
-    btf.go                 Kfunc BTF augmentation (resolves kfunc externs against kernel vmlinux BTF)
-    btf_append.go          Appends the kfuncs' BTF to the object's, keeping the IDs and offsets .BTF.ext refers to
-    elf_rewrite.go         Removes and replaces ELF sections, renumbering the rest: DWARF stripping, kfunc .BTF
-    abort_scrub.go         Post-opt passes on the optimized IR: TinyGo abort and trap paths, unused atomic adds
+    btf.go                 pahole's BTF, and the kfuncs' from the kernel's vmlinux BTF
     pipelinetest/          The IR fixtures built into objects, for the tests of packages that read objects
 ```
 
@@ -112,6 +107,7 @@ internal/
   codegen/                 Go loader code generation from BPF ELF objects (tinybpf generate)
   doctor/                  Toolchain diagnostic subcommand (tool discovery, version checks)
   fail/                    Constructors of the diag errors tinybpf's packages return, and the tinybpf-bug hint
+  object/                  BPF ELF objects, each read once: validation, section rewriting, and their BTF
   scaffold/                Project scaffolding (tinybpf init)
   suggest/                 Edit distance, for "did you mean" suggestions of helpers and sections
   testutil/                Test helpers (fake LLVM tools, sample IR fixtures)
@@ -171,7 +167,7 @@ container that mounts tracefs, so programs load in it.
 | Add a config field | `tinybpf.go` (Request field), `config/config.go` (struct), `config/convert.go` (to Request), `internal/cli/root.go` (flag + merge logic) |
 | Add a transform stage | `internal/transform/stages.go` (the list), a new `pass_<stage>.go` file, and the stage's row in `docs/architecture.md`, which a test holds to the list |
 | Change optimization profiles | `internal/llvm/passes.go` |
-| Change ELF validation | `elfcheck/validate.go`, `elfcheck/btf.go` (BTF name rules) |
+| Change ELF validation | `internal/object/validate.go`, `internal/object/btf_names.go` (BTF name rules) |
 | Change doctor checks | `internal/doctor/doctor.go` |
 | Change scaffolded output | `internal/scaffold/scaffold.go` |
 | Add a new example | Copy an existing `examples/` directory and adapt |

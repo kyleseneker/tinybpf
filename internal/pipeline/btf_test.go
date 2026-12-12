@@ -12,48 +12,11 @@ import (
 
 	"github.com/cilium/ebpf/btf"
 
+	"github.com/kyleseneker/tinybpf/diag"
 	"github.com/kyleseneker/tinybpf/internal/llvm"
+	"github.com/kyleseneker/tinybpf/internal/object"
 	"github.com/kyleseneker/tinybpf/internal/testutil"
 )
-
-func TestFakeELFsHaveNoExterns(t *testing.T) {
-	dir := t.TempDir()
-	minimal := filepath.Join(dir, "minimal.o")
-	if err := os.WriteFile(minimal, testutil.MinimalBPFELF(), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	llc := testutil.MakeFakeTool(t, dir, "llc", testutil.LLCELFScript)
-	scripted := filepath.Join(dir, "scripted.o")
-	if out, err := exec.Command(llc, "-o", scripted).CombinedOutput(); err != nil {
-		t.Fatalf("fake llc: %v\n%s", err, out)
-	}
-	for _, p := range []string{minimal, scripted} {
-		syms, err := findUndefinedFuncSymbols(p)
-		if err != nil {
-			t.Fatalf("%s: %v", filepath.Base(p), err)
-		}
-		if len(syms) != 0 {
-			t.Errorf("%s: fixture has undefined function symbols %v", filepath.Base(p), syms)
-		}
-	}
-}
-
-func specFrom(t *testing.T, types ...btf.Type) *btf.Spec {
-	t.Helper()
-	b, err := btf.NewBuilder(types, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	raw, err := b.Marshal(nil, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	spec, err := btf.LoadSpecFromReader(bytes.NewReader(raw))
-	if err != nil {
-		t.Fatal(err)
-	}
-	return spec
-}
 
 // lookPathOrSkip returns the path of an LLVM tool or skips the test when it is not installed.
 func lookPathOrSkip(t *testing.T, name string) string {
@@ -85,13 +48,9 @@ func addBTFSection(t *testing.T, objcopy, obj string, types ...btf.Type) {
 	}
 }
 
-// requireKsyms asserts that obj's .BTF has a .ksyms DATASEC listing exactly the named funcs.
-func requireKsyms(t *testing.T, obj string, want ...string) {
+// requireKsyms asserts that raw, a .BTF section, has a .ksyms DATASEC listing exactly the named funcs.
+func requireKsyms(t *testing.T, raw []byte, want ...string) {
 	t.Helper()
-	raw, err := readELFBTF(obj)
-	if err != nil || raw == nil {
-		t.Fatalf("read .BTF: raw=%v err=%v", raw, err)
-	}
 	spec, err := btf.LoadSpecFromReader(bytes.NewReader(raw))
 	if err != nil {
 		t.Fatal(err)
@@ -112,40 +71,7 @@ func requireKsyms(t *testing.T, obj string, want ...string) {
 var progFunc = &btf.Func{Name: "main_prog", Linkage: btf.GlobalFunc,
 	Type: &btf.FuncProto{Return: &btf.Int{Name: "int", Size: 4, Encoding: btf.Signed}}}
 
-func TestKfuncBTFELFRoundTrip(t *testing.T) {
-	objcopy := lookPathOrSkip(t, "llvm-objcopy")
-	obj := filepath.Join(t.TempDir(), "prog.o")
-	if err := os.WriteFile(obj, testutil.MinimalBPFELF(), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if raw, err := readELFBTF(obj); err != nil || raw != nil {
-		t.Fatalf("object without .BTF: raw=%v err=%v, want nil, nil", raw, err)
-	}
-	addBTFSection(t, objcopy, obj, progFunc)
-
-	raw, err := readELFBTF(obj)
-	if err != nil || raw == nil {
-		t.Fatalf("read .BTF: raw=%v err=%v", raw, err)
-	}
-	kernel := specFrom(t, &btf.Func{Name: "bpf_rcu_read_lock", Linkage: btf.GlobalFunc,
-		Type: &btf.FuncProto{Return: &btf.Void{}}})
-	newBTF, added, err := appendKfuncBTF(raw, kernel, []string{"bpf_rcu_read_lock"})
-	if err != nil || added != 1 {
-		t.Fatalf("appendKfuncBTF: added=%d err=%v", added, err)
-	}
-	if err := rewriteELFFile(obj, nil, map[string][]byte{".BTF": newBTF}); err != nil {
-		t.Fatalf("replace .BTF: %v", err)
-	}
-
-	requireKsyms(t, obj, "bpf_rcu_read_lock")
-	final, err := readELFBTF(obj)
-	if err != nil {
-		t.Fatal(err)
-	}
-	requireAppendedTo(t, raw, final)
-}
-
-func TestInjectKfuncBTF(t *testing.T) {
+func TestKfuncBTF(t *testing.T) {
 	llc := lookPathOrSkip(t, "llc")
 	objcopy := lookPathOrSkip(t, "llvm-objcopy")
 	const kfunc = "bpf_rcu_read_lock"
@@ -160,63 +86,104 @@ func TestInjectKfuncBTF(t *testing.T) {
 	if out, err := exec.Command(llc, "-march=bpf", "-filetype=obj", "-o", obj, ll).CombinedOutput(); err != nil {
 		t.Fatalf("llc: %v\n%s", err, out)
 	}
-	if syms, err := findUndefinedFuncSymbols(obj); err != nil || len(syms) != 1 || syms[0] != kfunc {
-		t.Fatalf("undefined symbols = %v, %v; want [%s]", syms, err, kfunc)
-	}
 	addBTFSection(t, objcopy, obj, progFunc)
+	f, err := object.Read(obj)
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	var stdout, stderr bytes.Buffer
 	rc := &runContext{
-		ctx:   context.Background(),
-		cfg:   Config{Stdout: &stdout, Stderr: &stderr, Timeout: 10 * time.Second},
-		tools: llvm.Tools{Objcopy: objcopy},
+		ctx: context.Background(),
+		cfg: Config{Stdout: &stdout, Stderr: &stderr, Timeout: 10 * time.Second},
 	}
-	err := rc.injectKfuncBTF(obj)
+	raw, err := rc.kfuncBTF(f)
 	if err != nil && strings.Contains(err.Error(), "not found in kernel BTF") {
 		t.Skipf("host kernel lacks %s: %v", kfunc, err)
 	}
 	if err != nil {
-		t.Fatalf("injectKfuncBTF: %v", err)
+		t.Fatalf("kfuncBTF: %v", err)
 	}
 	if _, kerr := btf.LoadKernelSpec(); kerr != nil {
 		if want := "warning: the object calls kfuncs (" + kfunc + ") but has no BTF for them"; !strings.Contains(stderr.String(), want) {
 			t.Errorf("no kernel BTF: stderr = %q, want a warning containing %q", stderr.String(), want)
+		}
+		if raw != nil {
+			t.Errorf("no kernel BTF: kfuncBTF = %d bytes, want none", len(raw))
 		}
 		return
 	}
 	if stdout.Len() > 0 {
 		t.Errorf("without verbose, stdout = %q, want nothing", stdout.String())
 	}
-	requireKsyms(t, obj, kfunc)
+	requireKsyms(t, raw, kfunc)
 }
 
-func TestInjectBTFKeepsLLCBTF(t *testing.T) {
-	objcopy := lookPathOrSkip(t, "llvm-objcopy")
-	dir := t.TempDir()
-	obj := filepath.Join(dir, "prog.o")
-	if err := os.WriteFile(obj, testutil.MinimalBPFELF(), 0o600); err != nil {
+// writeCodegenObject writes testutil's object to path, with BTF if withBTF, and returns it.
+func writeCodegenObject(t *testing.T, objcopy, path string, withBTF bool) *object.File {
+	t.Helper()
+	if err := os.WriteFile(path, testutil.MinimalBPFELF(), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	addBTFSection(t, objcopy, obj, progFunc)
-	before, err := os.ReadFile(obj)
+	if withBTF {
+		addBTFSection(t, objcopy, path, progFunc)
+	}
+	f, err := object.Read(path)
 	if err != nil {
 		t.Fatal(err)
 	}
+	return f
+}
 
-	pahole := testutil.MakeFakeTool(t, dir, "pahole", "echo 'pahole must not run' >&2\nexit 1\n")
-	var stdout bytes.Buffer
-	cfg := Config{Timeout: 10 * time.Second, Verbose: true, Stdout: &stdout}
-	if err := injectBTF(context.Background(), cfg, llvm.Tools{Pahole: pahole}, obj); err != nil {
-		t.Fatalf("injectBTF ran pahole on an object that already has .BTF: %v", err)
+func TestInjectBTF(t *testing.T) {
+	objcopy := lookPathOrSkip(t, "llvm-objcopy")
+	tests := []struct {
+		name       string
+		btf        bool   // whether the codegen object has BTF
+		pahole     string // the fake pahole's script; "" for none
+		wantPahole bool   // whether the result is pahole's copy
+		wantLog    string
+		wantErr    string
+	}{
+		{name: "llc's BTF", btf: true, pahole: "echo 'pahole must not run' >&2\nexit 1\n", wantLog: "skipping pahole"},
+		{name: "pahole's BTF", pahole: "echo 'pahole says' >&2\ntouch \"$2.ran\"\n", wantPahole: true, wantLog: "pahole says"},
+		{name: "no pahole", wantErr: "pahole not found"},
+		{name: "pahole fails", pahole: "echo 'no DWARF' >&2\nexit 1\n", wantErr: "no DWARF"},
 	}
-	after, err := os.ReadFile(obj)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !bytes.Equal(before, after) {
-		t.Error("object changed although .BTF was already present")
-	}
-	if !strings.Contains(stdout.String(), "skipping pahole") {
-		t.Errorf("expected skip notice, got %q", stdout.String())
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			codegen := filepath.Join(dir, "04-codegen.o")
+			f := writeCodegenObject(t, objcopy, codegen, tt.btf)
+			var tools llvm.Tools
+			if tt.pahole != "" {
+				tools.Pahole = testutil.MakeFakeTool(t, dir, "pahole", tt.pahole)
+			}
+			var stdout bytes.Buffer
+			rc := &runContext{
+				ctx:       context.Background(),
+				cfg:       Config{Timeout: 10 * time.Second, Verbose: true, Stdout: &stdout, Stderr: &stdout},
+				tools:     tools,
+				artifacts: &Artifacts{CodegenObj: codegen, FinalObj: filepath.Join(dir, "05-final.o")},
+			}
+			got, err := rc.injectBTF(f)
+			if tt.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tt.wantErr) || !diag.IsStage(err, diag.StageBTF) {
+					t.Fatalf("injectBTF error = %v, want one of stage btf containing %q", err, tt.wantErr)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, statErr := os.Stat(rc.artifacts.FinalObj + ".ran")
+			if ranPahole := statErr == nil && got != f; ranPahole != tt.wantPahole || !ranPahole && got != f {
+				t.Errorf("injectBTF returned pahole's copy: %v, want %v; the codegen object itself: %v", ranPahole,
+					tt.wantPahole, got == f)
+			}
+			if !strings.Contains(stdout.String(), tt.wantLog) {
+				t.Errorf("log = %q, want one containing %q", stdout.String(), tt.wantLog)
+			}
+		})
 	}
 }

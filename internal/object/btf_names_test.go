@@ -1,6 +1,7 @@
-package elfcheck
+package object
 
 import (
+	"bytes"
 	"encoding/binary"
 	"strings"
 	"testing"
@@ -10,7 +11,7 @@ import (
 // rest of its kind-specific data is zero.
 type btfTestType struct {
 	name    string
-	kind    uint32
+	kind    int
 	members []string
 }
 
@@ -29,9 +30,9 @@ func buildBTF(types ...btfTestType) []byte {
 	var typ []byte
 	for _, t := range types {
 		typ = le.AppendUint32(typ, addStr(t.name))
-		typ = le.AppendUint32(typ, t.kind<<24|uint32(len(t.members)))
+		typ = le.AppendUint32(typ, uint32(t.kind<<24|len(t.members)))
 		typ = le.AppendUint32(typ, 0)
-		n, _ := btfTrailerLen(t.kind, len(t.members))
+		n, _, _ := btfRecordLayout(t.kind, len(t.members))
 		trailer := make([]byte, n)
 		if len(t.members) > 0 && t.kind != btfKindDatasec {
 			size := n / len(t.members)
@@ -52,9 +53,11 @@ func buildBTF(types ...btfTestType) []byte {
 }
 
 func TestCheckBTFNames(t *testing.T) {
+	valid := buildBTF(btfTestType{name: "x", kind: btfKindVar})
 	tests := []struct {
 		name    string
 		types   []btfTestType
+		raw     []byte // the BTF, in place of types'
 		wantErr string
 	}{
 		{
@@ -116,10 +119,26 @@ func TestCheckBTFNames(t *testing.T) {
 			types:   []btfTestType{{name: ".data bad", kind: btfKindDatasec}},
 			wantErr: `DATASEC has name ".data bad"`,
 		},
+		{
+			name:    "name outside the string section",
+			raw:     append(bytes.Clone(valid[:btfHeaderLen]), append([]byte{9, 0, 0, 0}, valid[btfHeaderLen+4:]...)...),
+			wantErr: "name offset 9 is outside the string section",
+		},
+		{name: "truncated header", raw: valid[:10], wantErr: "shorter than its header"},
+		{name: "bad magic", raw: append([]byte{0, 0}, valid[2:]...), wantErr: "no magic number"},
+		{
+			name:    "truncated type",
+			raw:     buildBTF(btfTestType{name: "s", kind: btfKindStruct, members: []string{"a"}})[:btfHeaderLen+14],
+			wantErr: "sections outside it",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			err := checkBTFNames(buildBTF(tt.types...))
+			raw := tt.raw
+			if raw == nil {
+				raw = buildBTF(tt.types...)
+			}
+			err := checkBTFNames(raw)
 			if tt.wantErr == "" {
 				if err != nil {
 					t.Fatalf("unexpected error: %v", err)
@@ -127,26 +146,6 @@ func TestCheckBTFNames(t *testing.T) {
 				return
 			}
 			if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
-				t.Fatalf("error %v, want %q", err, tt.wantErr)
-			}
-		})
-	}
-}
-
-func TestCheckBTFNamesMalformed(t *testing.T) {
-	valid := buildBTF(btfTestType{name: "x", kind: btfKindVar})
-	tests := []struct {
-		name    string
-		data    []byte
-		wantErr string
-	}{
-		{"truncated header", valid[:10], "truncated header"},
-		{"bad magic", append([]byte{0, 0}, valid[2:]...), "bad magic"},
-		{"truncated type", buildBTF(btfTestType{name: "s", kind: btfKindStruct, members: []string{"a"}})[:btfHeaderLen+14], "out of bounds"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			if err := checkBTFNames(tt.data); err == nil || !strings.Contains(err.Error(), tt.wantErr) {
 				t.Fatalf("error %v, want %q", err, tt.wantErr)
 			}
 		})

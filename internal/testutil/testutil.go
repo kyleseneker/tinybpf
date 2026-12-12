@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -77,8 +78,9 @@ entry:
 `, funcName)
 }
 
-// LLCObject compiles ir to a BPF object with llc, or skips the test without llc, and returns the object's path.
-func LLCObject(t *testing.T, ir string) string {
+// LLCObject compiles ir to a BPF object with llc, or skips the test without llc, and returns the object's path. It
+// passes llc llcArgs, or -march=bpf -mcpu=v3 without them.
+func LLCObject(t *testing.T, ir string, llcArgs ...string) string {
 	t.Helper()
 	llc, err := exec.LookPath("llc")
 	if err != nil {
@@ -90,7 +92,11 @@ func LLCObject(t *testing.T, ir string) string {
 		t.Fatal(err)
 	}
 	obj := filepath.Join(dir, "prog.o")
-	if out, err := exec.Command(llc, "-march=bpf", "-mcpu=v3", "-filetype=obj", "-o", obj, ll).CombinedOutput(); err != nil {
+	if len(llcArgs) == 0 {
+		llcArgs = []string{"-march=bpf", "-mcpu=v3"}
+	}
+	args := slices.Concat(llcArgs, []string{"-filetype=obj", "-o", obj, ll})
+	if out, err := exec.Command(llc, args...).CombinedOutput(); err != nil {
 		t.Fatalf("llc: %v\n%s", err, out)
 	}
 	return obj

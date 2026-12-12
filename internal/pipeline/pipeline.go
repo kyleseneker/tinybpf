@@ -16,10 +16,10 @@ import (
 	"time"
 
 	"github.com/kyleseneker/tinybpf/diag"
-	"github.com/kyleseneker/tinybpf/elfcheck"
 	"github.com/kyleseneker/tinybpf/internal/cache"
 	"github.com/kyleseneker/tinybpf/internal/fail"
 	"github.com/kyleseneker/tinybpf/internal/llvm"
+	"github.com/kyleseneker/tinybpf/internal/object"
 	"github.com/kyleseneker/tinybpf/internal/transform"
 )
 
@@ -327,31 +327,40 @@ var reSoftFloat = regexp.MustCompile(`built-in function '__(?:float\w*|fix\w*|\w
 // not a small constant becomes.
 var reMemCall = regexp.MustCompile(`built-in function 'mem(?:move|cpy|set)'`)
 
-// finalizeOutput assembles the object in the work directory, from the codegen object with BTF from pahole when --btf
-// asks for it and kfunc BTF, validates it while its DWARF still names each variable's Go line, drops the DWARF, and
-// only then installs it at the output path, so a failed build leaves the output path as it was.
+// finalizeOutput assembles the object from the codegen object, with BTF from pahole when --btf asks for it and llc
+// emitted none, with kfunc BTF, and without its DWARF, which loaders ignore: the BTF holds what they use of it. It
+// writes the object to the work directory, validates it, naming each variable at its Go line from the DWARF it
+// dropped, and only then installs it at the output path, so a failed build leaves the output path as it was.
 func (rc *runContext) finalizeOutput() error {
-	final := rc.artifacts.FinalObj
-	if err := copyFile(rc.artifacts.CodegenObj, final); err != nil {
-		return fail.Wrap(diag.StageFinalize, fmt.Errorf("writing %s: %w", final, err), "")
+	f, err := object.Read(rc.artifacts.CodegenObj)
+	if err != nil {
+		return fail.Wrap(diag.StageFinalize, err, "")
 	}
 	if rc.cfg.EnableBTF {
-		if err := injectBTF(rc.ctx, rc.cfg, rc.tools, final); err != nil {
+		if f, err = rc.injectBTF(f); err != nil {
 			return err
 		}
 	}
-	// kfunc BTF is needed with or without --btf; this is a no-op for objects without kfuncs.
-	if err := rc.injectKfuncBTF(final); err != nil {
+	kfuncBTF, err := rc.kfuncBTF(f)
+	if err != nil {
 		return err
 	}
-	if err := elfcheck.Validate(final); err != nil {
+	var replace map[string][]byte
+	if kfuncBTF != nil {
+		replace = map[string][]byte{".BTF": kfuncBTF}
+	}
+	final, err := f.Rewrite(object.IsDWARF, replace)
+	if err != nil {
+		return fail.Wrap(diag.StageFinalize, fmt.Errorf("assembling the object: %w", err), "")
+	}
+	path := rc.artifacts.FinalObj
+	if err := os.WriteFile(path, final.Bytes(), 0o600); err != nil {
+		return fail.Wrap(diag.StageFinalize, fmt.Errorf("writing %s: %w", path, err), "")
+	}
+	if _, err := object.Validate(final, f); err != nil {
 		return err
 	}
-	// pahole and validation have read the DWARF, which loaders ignore: the BTF holds what they use of it.
-	if err := rewriteELFFile(final, isDWARF, nil); err != nil {
-		return fail.Wrap(diag.StageFinalize, fmt.Errorf("stripping DWARF from %s: %w", final, err), "")
-	}
-	if err := installOutput(final, rc.cfg.Output); err != nil {
+	if err := installOutput(path, rc.cfg.Output); err != nil {
 		return fail.Wrap(diag.StageFinalize, fmt.Errorf("writing %s: %w", rc.cfg.Output, err), "")
 	}
 	return nil

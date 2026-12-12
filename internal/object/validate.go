@@ -1,10 +1,9 @@
-// Package elfcheck validates that a file is a BPF ELF object that loaders can load.
-package elfcheck
+package object
 
 import (
+	"bytes"
 	"debug/dwarf"
 	"debug/elf"
-	"encoding/binary"
 	"errors"
 	"fmt"
 	"maps"
@@ -18,33 +17,32 @@ import (
 	"github.com/kyleseneker/tinybpf/internal/fail"
 )
 
-// Validate checks that the ELF at path is a BPF object that loaders can load: cilium/ebpf's LoadCollectionSpec, which
-// generated loaders load objects with, reads it, gives each program a type, and finds a program or a struct_ops map. It also checks what
-// loaders leave to the kernel and to the programs: the kernel rejects BTF names that aren't C identifiers, and a
-// program would read the addresses in a variable without the relocations loaders don't apply.
-func Validate(path string) error {
-	f, err := elf.Open(path)
-	if err != nil {
-		return fail.Wrap(diag.StageValidate, fmt.Errorf("reading %s as an ELF object: %w", path, err), "")
-	}
-	defer func() { _ = f.Close() }()
-
+// Validate checks that f is a BPF object that loaders can load, and returns the spec cilium/ebpf reads from it:
+// cilium/ebpf's LoadCollectionSpec, which generated loaders load objects with, reads it, gives each program a type, and
+// finds a program or a struct_ops map. It also checks what loaders leave to the kernel and to the programs: the kernel
+// rejects BTF names that aren't C identifiers, and a program would read the addresses in a variable without the
+// relocations loaders don't apply. It names such a variable at its Go line from the DWARF of debug: f, or the object
+// f was rewritten from without it.
+func Validate(f, debug *File) (*ebpf.CollectionSpec, error) {
 	if err := validateClassAndMachine(f); err != nil {
-		return err
+		return nil, err
 	}
-	if err := validateDataRelocations(f); err != nil {
-		return err
+	if err := validateDataRelocations(f, debug); err != nil {
+		return nil, err
 	}
 	if err := validateBTFNames(f); err != nil {
-		return err
+		return nil, err
 	}
-	spec, err := ebpf.LoadCollectionSpec(path)
+	spec, err := ebpf.LoadCollectionSpecFromReader(bytes.NewReader(f.data))
 	if err != nil {
-		return fail.Wrap(diag.StageValidate, fmt.Errorf("loaders can't read the object: %w", err),
+		return nil, fail.Wrap(diag.StageValidate, fmt.Errorf("loaders can't read the object: %w", err),
 			"cilium/ebpf, which generated loaders load objects with, rejects the object; if tinybpf built it from Go, "+
 				fail.BugHint)
 	}
-	return validateSpec(spec)
+	if err := validateSpec(spec); err != nil {
+		return nil, err
+	}
+	return spec, nil
 }
 
 // validateSpec checks that each of spec's programs has a type, which cilium/ebpf gives a program by its section and
@@ -80,22 +78,30 @@ const dataAddressHint = "a loader sets a variable's bytes but does not relocate 
 	"would read an address the kernel never set: use a const for a string, and a fixed-size array, such as [4]byte or " +
 	"[2]uint16, for a string or slice"
 
-// validateDataRelocations rejects relocations in a data section, which a variable whose value holds an address, as a
-// Go string, slice, or pointer does, needs: loaders set a variable's bytes without applying them. It names each such
-// variable, at its Go line when the object's debug information has it.
-func validateDataRelocations(f *elf.File) error {
+// validateDataRelocations rejects relocations in a data section of f, which a variable whose value holds an address,
+// as a Go string, slice, or pointer does, needs: loaders set a variable's bytes without applying them. It names each
+// such variable, at its Go line when debug's DWARF has it.
+func validateDataRelocations(f, debug *File) error {
+	syms, err := f.symbols()
+	if err != nil {
+		return fail.Wrap(diag.StageValidate, fmt.Errorf("reading the symbol table: %w", err), "")
+	}
+	sections := f.elf.Sections
 	var named, generated []string
-	for _, rel := range f.Sections {
-		if (rel.Type != elf.SHT_REL && rel.Type != elf.SHT_RELA) || int(rel.Info) >= len(f.Sections) ||
-			!isDataSection(f.Sections[rel.Info].Name) {
+	for _, rel := range sections {
+		if !isRelocation(rel.Type) || int(rel.Info) >= len(sections) || !isDataSection(sections[rel.Info].Name) {
 			continue
 		}
-		offsets, err := relocationOffsets(rel)
+		data, err := rel.Data()
 		if err != nil {
 			return fail.Wrap(diag.StageValidate, fmt.Errorf("reading %s: %w", rel.Name, err), "")
 		}
-		for _, off := range offsets {
-			name := variableAt(f, elf.SectionIndex(rel.Info), off)
+		rels, err := readRelocations(data, rel.Type, f.elf.ByteOrder)
+		if err != nil {
+			return fail.Wrap(diag.StageValidate, fmt.Errorf("reading %s: %w", rel.Name, err), "")
+		}
+		for _, r := range rels {
+			name := variableAt(syms, sections, elf.SectionIndex(rel.Info), r.off)
 			if strings.Contains(name, "$") {
 				generated = append(generated, name)
 			} else {
@@ -111,7 +117,7 @@ func validateDataRelocations(f *elf.File) error {
 	if len(named) == 0 {
 		return nil
 	}
-	lines := declLines(f)
+	lines := debug.declLines()
 	var errs []error
 	for _, name := range compactSorted(named) {
 		where := ""
@@ -131,43 +137,23 @@ func isDataSection(sec string) bool {
 		strings.HasPrefix(sec, ".data.") || strings.HasPrefix(sec, ".rodata.")
 }
 
-// relocationOffsets returns the offset each relocation in rel, a REL or RELA section, applies to.
-func relocationOffsets(rel *elf.Section) ([]uint64, error) {
-	data, err := rel.Data()
-	if err != nil {
-		return nil, err
-	}
-	size := 16
-	if rel.Type == elf.SHT_RELA {
-		size = 24
-	}
-	if len(data)%size != 0 {
-		return nil, errors.New("truncated relocation entries")
-	}
-	offsets := make([]uint64, 0, len(data)/size)
-	for i := 0; i < len(data); i += size {
-		offsets = append(offsets, binary.LittleEndian.Uint64(data[i:]))
-	}
-	return offsets, nil
-}
-
-// variableAt returns the name of the symbol of section sec that holds offset off, or the section and offset if no
-// symbol does.
-func variableAt(f *elf.File, sec elf.SectionIndex, off uint64) string {
-	syms, _ := f.Symbols()
+// variableAt returns the name of the symbol of syms in section sec that holds offset off, or the section and offset
+// if no symbol does.
+func variableAt(syms []elf.Symbol, sections []*elf.Section, sec elf.SectionIndex, off uint64) string {
 	for _, sym := range syms {
 		if sym.Section == sec && sym.Name != "" && elf.ST_TYPE(sym.Info) == elf.STT_OBJECT &&
 			off >= sym.Value && off < sym.Value+sym.Size {
 			return sym.Name
 		}
 	}
-	return fmt.Sprintf("%s+%#x", f.Sections[sec].Name, off)
+	return fmt.Sprintf("%s+%#x", sections[sec].Name, off)
 }
 
-// declLines returns the "<file>:<line>", with the file's base name, each package-level variable in f's debug information is declared at, by name.
-func declLines(f *elf.File) map[string]string {
+// declLines returns the "<file>:<line>", with the file's base name, each package-level variable in f's debug
+// information is declared at, by name.
+func (f *File) declLines() map[string]string {
 	lines := make(map[string]string)
-	d, err := rawDWARF(f)
+	d, err := f.rawDWARF()
 	if err != nil {
 		return lines
 	}
@@ -212,13 +198,9 @@ func declLine(e *dwarf.Entry, files []*dwarf.LineFile) (string, string, bool) {
 // rawDWARF returns f's debug information from its sections as they are. debug/elf's DWARF applies an object's
 // relocations first, which it can't for BPF; llc's relocations in debug sections are against section symbols, whose
 // value is 0, so the offsets in place are already the ones they would give.
-func rawDWARF(f *elf.File) (*dwarf.Data, error) {
+func (f *File) rawDWARF() (*dwarf.Data, error) {
 	section := func(name string) []byte {
-		s := f.Section(name)
-		if s == nil {
-			return nil
-		}
-		data, _ := s.Data()
+		data, _ := f.section(name)
 		return data
 	}
 	d, err := dwarf.New(section(".debug_abbrev"), nil, nil, section(".debug_info"), section(".debug_line"), nil,
@@ -243,15 +225,15 @@ func compactSorted(names []string) []string {
 }
 
 // validateClassAndMachine checks for 64-bit class and EM_BPF machine type.
-func validateClassAndMachine(f *elf.File) error {
-	if f.Class != elf.ELFCLASS64 {
+func validateClassAndMachine(f *File) error {
+	if f.elf.Class != elf.ELFCLASS64 {
 		return fail.Wrap(diag.StageValidate,
-			fmt.Errorf("expected ELFCLASS64, got %s", f.Class),
+			fmt.Errorf("expected ELFCLASS64, got %s", f.elf.Class),
 			"use llc with BPF target")
 	}
-	if f.Machine != elf.EM_BPF {
+	if f.elf.Machine != elf.EM_BPF {
 		return fail.Wrap(diag.StageValidate,
-			fmt.Errorf("expected machine %s, got %s", elf.EM_BPF, f.Machine),
+			fmt.Errorf("expected machine %s, got %s", elf.EM_BPF, f.elf.Machine),
 			"ensure llc uses -march=bpf")
 	}
 	return nil

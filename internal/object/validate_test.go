@@ -1,4 +1,4 @@
-package elfcheck
+package object
 
 import (
 	"encoding/binary"
@@ -213,21 +213,13 @@ func llcObject(t *testing.T, ir string) string {
 	return testutil.LLCObject(t, ir+"\n"+prog)
 }
 
-func nonELFFile(t *testing.T) string {
-	t.Helper()
-	p := filepath.Join(t.TempDir(), "not-elf.o")
-	if err := os.WriteFile(p, []byte("not an elf"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	return p
-}
-
 func TestValidate(t *testing.T) {
 	tests := []struct {
-		name     string
-		path     func(t *testing.T) string
-		wantErr  string // substring in error message; empty = expect success
-		wantHint string // substring in diag.Error.Hint
+		name       string
+		path       func(t *testing.T) string
+		stripDWARF bool   // validates the object Rewrite makes of it without its DWARF
+		wantErr    string // substring in error message; empty = expect success
+		wantHint   string // substring in diag.Error.Hint
 	}{
 		{
 			name: "valid BPF ELF",
@@ -235,11 +227,6 @@ func TestValidate(t *testing.T) {
 				t.Helper()
 				return llcObject(t, "@target = global i32 0, section \".data\", align 4\n")
 			},
-		},
-		{
-			name:    "non-ELF file",
-			path:    nonELFFile,
-			wantErr: "as an ELF object",
 		},
 		{
 			name: "wrong class (32-bit)",
@@ -287,14 +274,6 @@ func TestValidate(t *testing.T) {
 			wantHint: "tinybpf bug",
 		},
 		{
-			name: "missing file",
-			path: func(t *testing.T) string {
-				t.Helper()
-				return testutil.BadPath("input.o")
-			},
-			wantErr: "input.o as an ELF object",
-		},
-		{
 			name: "variable holding an address",
 			path: func(t *testing.T) string {
 				t.Helper()
@@ -318,6 +297,28 @@ func TestValidate(t *testing.T) {
 				return testutil.LLCObject(t, testutil.AddressVariableIR(5))
 			},
 			wantErr: "which loaders do not relocate (prog.go:12)",
+		},
+		{
+			name: "variable holding an address, with its line from the DWARF of the object it was rewritten from",
+			path: func(t *testing.T) string {
+				t.Helper()
+				return testutil.LLCObject(t, testutil.AddressVariableIR(5))
+			},
+			stripDWARF: true,
+			wantErr:    "which loaders do not relocate (prog.go:12)",
+		},
+		{
+			name: "variable holding an address, in a big-endian object",
+			path: func(t *testing.T) string {
+				t.Helper()
+				// target follows another variable: a relocation at offset 0 reads the same in either byte order.
+				ir := "@s = internal constant [4 x i8] c\"bash\", align 1\n" +
+					"@before = global i64 1, section \".data\", align 8\n" +
+					"@target = global { ptr, i64 } { ptr @s, i64 4 }, section \".data\", align 8\n" +
+					"define i32 @prog(ptr %ctx) section \"xdp\" {\n  %v = load i32, ptr @target, align 4\n  ret i32 %v\n}\n"
+				return testutil.LLCObject(t, ir, "-march=bpfeb")
+			},
+			wantErr: "variable target holds an address",
 		},
 		{
 			name: "read-only variable holding an address",
@@ -361,10 +362,20 @@ func TestValidate(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			err := Validate(tt.path(t))
+			debug, err := Read(tt.path(t))
+			if err != nil {
+				t.Fatal(err)
+			}
+			f := debug
+			if tt.stripDWARF {
+				if f, err = debug.Rewrite(IsDWARF, nil); err != nil {
+					t.Fatal(err)
+				}
+			}
+			spec, err := Validate(f, debug)
 			if tt.wantErr == "" {
-				if err != nil {
-					t.Fatalf("expected success, got: %v", err)
+				if err != nil || spec == nil {
+					t.Fatalf("Validate = %v, %v; want a spec", spec, err)
 				}
 				return
 			}
