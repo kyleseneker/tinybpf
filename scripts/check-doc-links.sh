@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Check that every relative Markdown link in the repo resolves to an existing file.
+# Check that every relative Markdown link in the repo resolves to an existing file. Code, fenced or inline, has no
+# links: Go's f[T](x) is no link.
 set -euo pipefail
 
 broken=0
@@ -11,6 +12,7 @@ while IFS= read -r md; do
       echo "::error file=$md::broken link: $link"
       broken=1
     fi
-  done < <(grep -oE '\]\([^)]+\)' "$md" | sed -E 's/^\]\(//;s/\)$//' | grep -v '^http' | grep -v '^#')
+  done < <(awk '/^ *```/ { code = !code; next } !code' "$md" | sed -E "s/\`[^\`]*\`//g" | grep -oE '\]\([^)]+\)' |
+    sed -E 's/^\]\(//;s/\)$//' | grep -v '^http' | grep -v '^#' || true)
 done < <(find . -name '*.md' -not -path './.git/*')
 exit $broken
