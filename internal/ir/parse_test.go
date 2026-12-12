@@ -1130,51 +1130,6 @@ func TestExtractQuoted(t *testing.T) {
 	}
 }
 
-func TestExtractSection(t *testing.T) {
-	tests := []struct {
-		name string
-		line string
-		want string
-	}{
-		{"found", `@x = global i32 0, section "license", align 1`, "license"},
-		{"dot maps", `@x = global i32 0, section ".maps"`, ".maps"},
-		{"missing", `@x = global i32 0, align 1`, ""},
-		{"missing closing quote", `@x = global i32 0, section "oops`, ""},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got := extractSection(tt.line)
-			if got != tt.want {
-				t.Errorf("extractSection(%q) = %q, want %q", tt.line, got, tt.want)
-			}
-		})
-	}
-}
-
-func TestExtractAlign(t *testing.T) {
-	tests := []struct {
-		name string
-		line string
-		want int
-	}{
-		{"found 8", "@x = global i32 0, align 8", 8},
-		{"found 1", "@x = global i32 0, align 1", 1},
-		{"missing", "@x = global i32 0", 0},
-		{"no digits after align", "@x = global i32 0, align ", 0},
-		{"uses last occurrence", "@x align 4 = global i32 0, align 16", 16},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got := extractAlign(tt.line)
-			if got != tt.want {
-				t.Errorf("extractAlign(%q) = %d, want %d", tt.line, got, tt.want)
-			}
-		})
-	}
-}
-
 func TestExtractAttrRef(t *testing.T) {
 	tests := []struct {
 		name  string

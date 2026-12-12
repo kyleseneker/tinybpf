@@ -1,6 +1,7 @@
 package ir
 
 import (
+	"slices"
 	"strings"
 	"testing"
 )
@@ -133,6 +134,7 @@ func TestWordEnd(t *testing.T) {
 		{"range(i32 0, 5) i32", 15},
 		{`"frame-pointer"="all" nounwind`, 21},
 		{"{ i32, i32 } @f", 12},
+		{"%a, %b", 2},
 		{"void", 4},
 		{"", 0},
 	}
@@ -140,6 +142,94 @@ func TestWordEnd(t *testing.T) {
 		t.Run(tt.s, func(t *testing.T) {
 			if got := wordEnd(tt.s); got != tt.want {
 				t.Errorf("wordEnd(%q) = %d, want %d", tt.s, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestNextWord(t *testing.T) {
+	tests := []struct {
+		s                  string
+		i                  int
+		wantStart, wantEnd int
+	}{
+		{"i32 0, align 4", 0, 0, 3},
+		{"i32 0, align 4", 5, 7, 12},
+		{"a ,  ", 1, 5, 5},
+		{"", 0, 0, 0},
+	}
+	for _, tt := range tests {
+		if start, end := nextWord(tt.s, tt.i); start != tt.wantStart || end != tt.wantEnd {
+			t.Errorf("nextWord(%q, %d) = %d, %d, want %d, %d", tt.s, tt.i, start, end, tt.wantStart, tt.wantEnd)
+		}
+	}
+}
+
+func TestWords(t *testing.T) {
+	tests := []struct {
+		name string
+		s    string
+		want []string
+	}{
+		{"attributes from TinyGo",
+			` allockind("alloc,zeroed") allocsize(0) "alloc-family"="runtime.alloc" "target-features"="+ete,+fp-armv8" `,
+			[]string{`allockind("alloc,zeroed")`, `allocsize(0)`, `"alloc-family"="runtime.alloc"`,
+				`"target-features"="+ete,+fp-armv8"`}},
+		{"bare words", "nounwind cold noreturn", []string{"nounwind", "cold", "noreturn"}},
+		{"nested parentheses", "nounwind memory(readwrite, inaccessiblemem: write)",
+			[]string{"nounwind", "memory(readwrite, inaccessiblemem: write)"}},
+		{"a quoted value with a space", `"a b"="c d" nounwind`, []string{`"a b"="c d"`, "nounwind"}},
+		{"operands", "i32 0, section \".maps\", align 4", []string{"i32", "0", "section", `".maps"`, "align", "4"}},
+		{"an aggregate", "{ i32 1, i32 2 } zeroinitializer", []string{"{ i32 1, i32 2 }", "zeroinitializer"}},
+		{"empty", "", nil},
+		{"only separators", " , ", nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := Words(tt.s); !slices.Equal(got, tt.want) {
+				t.Errorf("Words(%q) = %q, want %q", tt.s, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestClause(t *testing.T) {
+	tests := []struct {
+		name, s, key, want string
+	}{
+		{"section", `@x = global i32 0, section "license", align 1`, "section", `"license"`},
+		{"align", "@x = global i32 0, align 8", "align", "8"},
+		{"missing", "@x = global i32 0, align 1", "section", ""},
+		{"key at the end", "@x = global i32 0, align", "align", ""},
+		{"inside brackets", "@x = global { i32 } { i32 align 4 }", "align", ""},
+		{"inside a quoted string", `@x = global i32 0, section "a align 4"`, "align", ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := clause(tt.s, tt.key); got != tt.want {
+				t.Errorf("clause(%q, %q) = %q, want %q", tt.s, tt.key, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestAlign(t *testing.T) {
+	tests := []struct {
+		s    string
+		want int
+	}{
+		{"@x = global i32 0, align 8", 8},
+		{"i32, align 4", 4},
+		{" align 16, !dbg !5", 16},
+		{"noalias nonnull align 8 dereferenceable(16) ptr", 8},
+		{"@x = global i32 0", 0},
+		{" align ", 0},
+		{" align abc", 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.s, func(t *testing.T) {
+			if got := Align(tt.s); got != tt.want {
+				t.Errorf("Align(%q) = %d, want %d", tt.s, got, tt.want)
 			}
 		})
 	}

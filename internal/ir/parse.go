@@ -2,7 +2,6 @@ package ir
 
 import (
 	"fmt"
-	"strconv"
 	"strings"
 )
 
@@ -190,8 +189,8 @@ func parseGlobal(line, trimmed string) *Global {
 	g := &Global{Name: name}
 
 	g.Linkage, g.Type, g.Initializer = parseGlobalBody(rest)
-	g.Section = extractSection(line)
-	g.Align = extractAlign(line)
+	g.Section = extractQuoted(clause(line, "section"))
+	g.Align = Align(line)
 	g.Metadata, _ = parseAttachments(line)
 	return g
 }
@@ -294,7 +293,7 @@ func (p *parser) parseFunction() (*Function, error) {
 		}
 	}
 
-	fn.Section = extractSection(trimmed)
+	fn.Section = extractQuoted(clause(trimmed, "section"))
 	fn.AttrRef = extractAttrRef(fn.Attrs)
 	fn.Metadata, _ = parseAttachments(trimmed)
 
@@ -368,51 +367,11 @@ func extractQuoted(line string) string {
 	return line[idx+1 : idx+1+end]
 }
 
-// extractSection returns the section name from a 'section "name"' clause, or empty.
-func extractSection(line string) string {
-	const marker = `section "`
-	idx := strings.Index(line, marker)
-	if idx < 0 {
-		return ""
-	}
-	start := idx + len(marker)
-	end := strings.IndexByte(line[start:], '"')
-	if end < 0 {
-		return ""
-	}
-	return line[start : start+end]
-}
-
-// extractAlign returns the alignment value from an 'align N' clause, or 0.
-func extractAlign(line string) int {
-	const marker = "align "
-	idx := strings.LastIndex(line, marker)
-	if idx < 0 {
-		return 0
-	}
-	start := idx + len(marker)
-	end := start
-	for end < len(line) && line[end] >= '0' && line[end] <= '9' {
-		end++
-	}
-	if end == start {
-		return 0
-	}
-	n, _ := strconv.Atoi(line[start:end])
-	return n
-}
-
-// extractAttrRef returns the first #N attribute group reference found in attrs, or empty.
+// extractAttrRef returns the first attribute group reference, such as #3, in attrs, or "".
 func extractAttrRef(attrs string) string {
-	for i := range len(attrs) {
-		if attrs[i] == '#' {
-			end := i + 1
-			for end < len(attrs) && attrs[end] >= '0' && attrs[end] <= '9' {
-				end++
-			}
-			if end > i+1 {
-				return attrs[i:end]
-			}
+	for _, w := range Words(attrs) {
+		if len(w) > 1 && w[0] == '#' && strings.Trim(w[1:], "0123456789") == "" {
+			return w
 		}
 	}
 	return ""

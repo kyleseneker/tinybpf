@@ -132,20 +132,14 @@ func parseAttachments(s string) (Attachments, int) {
 	var as Attachments
 	first := len(s)
 	prev, prevStart := "", 0
-	for i := 0; i < len(s); {
-		if c := s[i]; c == ' ' || c == '\t' || c == ',' {
-			i++
-			continue
-		}
-		start := i
-		i += wordEnd(s[i:])
-		tok := strings.TrimSuffix(s[start:i], ",")
-		if id, rest := metadataID(tok); id >= 0 && rest == "" && isMetadataKind(prev) {
-			as = append(as, MetaAttach{Key: prev[1:], Value: tok})
+	for start, end := nextWord(s, 0); start < len(s); start, end = nextWord(s, end) {
+		word := s[start:end]
+		if id, rest := metadataID(word); id >= 0 && rest == "" && isMetadataKind(prev) {
+			as = append(as, MetaAttach{Key: prev[1:], Value: word})
 			first = min(first, prevStart)
-			tok = ""
+			word = ""
 		}
-		prev, prevStart = tok, start
+		prev, prevStart = word, start
 	}
 	return as, first
 }

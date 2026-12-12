@@ -2,8 +2,6 @@ package transform
 
 import (
 	"fmt"
-	"regexp"
-	"strconv"
 	"strings"
 
 	"github.com/kyleseneker/tinybpf/diag"
@@ -26,9 +24,6 @@ const bugHint = "this is a tinybpf bug; please report it with the Go source"
 // defaultAllocAlign is the alignment of an alloca whose runtime.alloc call gives none: BPF's largest access size, as
 // the verifier rejects misaligned stack accesses.
 const defaultAllocAlign = 8
-
-// reRetAlign matches the alignment attribute of a call's return value, such as "align 8 ptr".
-var reRetAlign = regexp.MustCompile(`\balign (\d+)\b`)
 
 // replaceAllocModule converts runtime.alloc calls to stack allocas zeroed by memset.
 func replaceAllocModule(m *ir.Module) error {
@@ -87,9 +82,9 @@ func tryParseAllocSite(inst *ir.Instruction, bi, ii int) (*allocSite, error) {
 	if len(parts) < 2 || parts[0] != "i64" || !isDecimal(parts[1]) || inst.SSAName == "" {
 		return nil, allocErr()
 	}
-	align := defaultAllocAlign
-	if m := reRetAlign.FindStringSubmatch(inst.Call.RetType); m != nil {
-		align, _ = strconv.Atoi(m[1])
+	align := ir.Align(inst.Call.RetType)
+	if align == 0 {
+		align = defaultAllocAlign
 	}
 	return &allocSite{blockIdx: bi, instIdx: ii, varName: inst.SSAName, size: parts[1], align: align}, nil
 }

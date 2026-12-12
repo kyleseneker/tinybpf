@@ -2,6 +2,7 @@ package transform
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/kyleseneker/tinybpf/diag"
@@ -81,12 +82,7 @@ func isAggregateType(t string) bool {
 		strings.HasPrefix(t, "%")
 }
 
-// hasAttr reports whether a space-separated attribute list contains attr.
+// hasAttr reports whether attrs, an attribute list such as "nounwind noinline", has attr.
 func hasAttr(attrs, attr string) bool {
-	for _, a := range strings.Fields(attrs) {
-		if a == attr {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(ir.Words(attrs), attr)
 }

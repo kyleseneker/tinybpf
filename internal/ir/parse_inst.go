@@ -1,7 +1,6 @@
 package ir
 
 import (
-	"strconv"
 	"strings"
 )
 
@@ -186,23 +185,5 @@ func tryParseGEP(operands string) *GEPInst {
 // parseAlloca parses operands, an alloca's.
 func parseAlloca(operands string) *AllocaInst {
 	end := typeEnd(operands)
-	return &AllocaInst{Type: operands[:end], Align: parseAlignFromRest(operands[end:])}
-}
-
-// parseAlignFromRest extracts an alignment value from a trailing "align N" clause.
-func parseAlignFromRest(rest string) int {
-	idx := strings.Index(rest, "align ")
-	if idx < 0 {
-		return 0
-	}
-	start := idx + 6
-	end := start
-	for end < len(rest) && rest[end] >= '0' && rest[end] <= '9' {
-		end++
-	}
-	if end == start {
-		return 0
-	}
-	n, _ := strconv.Atoi(rest[start:end])
-	return n
+	return &AllocaInst{Type: operands[:end], Align: Align(operands[end:])}
 }
