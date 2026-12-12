@@ -113,3 +113,22 @@ func blockContainsTrap(fn *ir.Function) bool {
 	}
 	return false
 }
+
+func TestDefaultRet(t *testing.T) {
+	tests := []struct {
+		retType string
+		want    string
+	}{
+		{"", "ret void"},
+		{"void", "ret void"},
+		{"i32", "ret i32 zeroinitializer"},
+		{"{ ptr, i64 }", "ret { ptr, i64 } zeroinitializer"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.retType, func(t *testing.T) {
+			if got := defaultRet(tt.retType); got.String() != tt.want {
+				t.Errorf("defaultRet(%q) = %q, want %q", tt.retType, got.String(), tt.want)
+			}
+		})
+	}
+}

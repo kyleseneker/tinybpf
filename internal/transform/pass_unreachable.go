@@ -47,7 +47,6 @@ func rewriteUnreachableModule(m *ir.Module, w io.Writer) error {
 func rewriteUnreachableInFunction(fn *ir.Function) (int, int, *ir.Instruction) {
 	count, panics := 0, 0
 	var first *ir.Instruction
-	retStmt := defaultRetForType(fn.RetType)
 	for _, block := range fn.Blocks {
 		kept := block.Instructions[:0]
 		for _, inst := range block.Instructions {
@@ -63,7 +62,7 @@ func rewriteUnreachableInFunction(fn *ir.Function) (int, int, *ir.Instruction) {
 				continue
 			}
 			if inst.Op == "unreachable" {
-				inst.SetText(retStmt)
+				*inst = defaultRet(fn.RetType)
 				count++
 			}
 			kept = append(kept, inst)
@@ -73,10 +72,10 @@ func rewriteUnreachableInFunction(fn *ir.Function) (int, int, *ir.Instruction) {
 	return count, panics, first
 }
 
-// defaultRetForType returns a ret instruction that returns the zero value of retType, a function's return type.
-func defaultRetForType(retType string) string {
+// defaultRet returns a ret instruction that returns the zero value of retType, a function's return type.
+func defaultRet(retType string) ir.Instruction {
 	if retType == "" || retType == "void" {
-		return "ret void"
+		return ir.Instruction{Op: "ret"}
 	}
-	return "ret " + retType + " zeroinitializer"
+	return ir.Instruction{Op: "ret", Operands: []ir.Operand{{Type: retType, Value: "zeroinitializer"}}}
 }
