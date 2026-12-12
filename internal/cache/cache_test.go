@@ -96,6 +96,7 @@ func TestLookup(t *testing.T) {
 		setup   func(t *testing.T)
 		key     string
 		wantHit bool
+		check   func(t *testing.T, path string)
 	}{
 		{
 			name:    "miss on empty cache",
@@ -115,6 +116,33 @@ func TestLookup(t *testing.T) {
 			},
 			wantHit: true,
 		},
+		{
+			name: "an entry stored long ago, which it marks used, so Evict keeps it",
+			key:  "ef" + strings.Repeat("2", 62),
+			setup: func(t *testing.T) {
+				t.Helper()
+				src := filepath.Join(t.TempDir(), "src")
+				os.WriteFile(src, []byte("data"), 0o600)
+				key := "ef" + strings.Repeat("2", 62)
+				if err := s.Put(key, src); err != nil {
+					t.Fatal(err)
+				}
+				old := time.Now().Add(-60 * 24 * time.Hour)
+				if err := os.Chtimes(s.path(key), old, old); err != nil {
+					t.Fatal(err)
+				}
+			},
+			wantHit: true,
+			check: func(t *testing.T, path string) {
+				t.Helper()
+				if n, err := s.Evict(DefaultMaxAge); err != nil || n != 0 {
+					t.Fatalf("Evict = %d, %v; want the entry kept", n, err)
+				}
+				if _, err := os.Stat(path); err != nil {
+					t.Fatal(err)
+				}
+			},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -122,14 +150,11 @@ func TestLookup(t *testing.T) {
 				tt.setup(t)
 			}
 			path, hit := s.Lookup(tt.key)
-			if hit != tt.wantHit {
-				t.Errorf("hit = %v, want %v", hit, tt.wantHit)
+			if hit != tt.wantHit || (path != "") != tt.wantHit {
+				t.Fatalf("Lookup = %q, %v; want a path only with a hit, %v", path, hit, tt.wantHit)
 			}
-			if tt.wantHit && path == "" {
-				t.Error("expected non-empty path on hit")
-			}
-			if !tt.wantHit && path != "" {
-				t.Error("expected empty path on miss")
+			if tt.check != nil {
+				tt.check(t, path)
 			}
 		})
 	}
@@ -235,54 +260,37 @@ func TestPut(t *testing.T) {
 
 func TestKey(t *testing.T) {
 	tests := []struct {
-		name  string
-		parts []string
-		check func(t *testing.T, key string)
+		name     string
+		a, b     []any
+		wantSame bool
+		wantErr  bool
 	}{
+		{name: "the same parts", a: []any{"hello", "world"}, b: []any{"hello", "world"}, wantSame: true},
+		{name: "a part and the two either side of a separator", a: []any{[]string{"a,b"}}, b: []any{[]string{"a", "b"}}},
+		{name: "two parts and their concatenation", a: []any{"ab"}, b: []any{"a", "b"}},
+		{name: "a list and the parts it holds", a: []any{[]string{"a", "b"}}, b: []any{"a", "b"}},
 		{
-			name:  "single part produces 64 hex chars",
-			parts: []string{"hello"},
-			check: func(t *testing.T, key string) {
-				t.Helper()
-				if len(key) != 64 {
-					t.Errorf("key length = %d, want 64", len(key))
-				}
-			},
+			name: "maps with their entries in any order", wantSame: true,
+			a: []any{map[string]string{"a": "1", "b": "2"}}, b: []any{map[string]string{"b": "2", "a": "1"}},
 		},
-		{
-			name:  "multiple parts",
-			parts: []string{"a", "b", "c"},
-			check: func(t *testing.T, key string) {
-				t.Helper()
-				if len(key) != 64 {
-					t.Errorf("key length = %d, want 64", len(key))
-				}
-			},
-		},
-		{
-			name:  "deterministic",
-			parts: []string{"hello", "world"},
-			check: func(t *testing.T, key string) {
-				t.Helper()
-				if key != Key("hello", "world") {
-					t.Error("same inputs produced different keys")
-				}
-			},
-		},
-		{
-			name:  "separator prevents collisions",
-			parts: []string{"ab"},
-			check: func(t *testing.T, key string) {
-				t.Helper()
-				if key == Key("a", "b") {
-					t.Error("Key(\"ab\") should differ from Key(\"a\", \"b\")")
-				}
-			},
-		},
+		{name: "a part no key can hold", a: []any{func() {}}, wantErr: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			tt.check(t, Key(tt.parts...))
+			a, err := Key(tt.a...)
+			if tt.wantErr {
+				if err == nil {
+					t.Fatalf("Key(%v) = %q, want an error", tt.a, a)
+				}
+				return
+			}
+			b, errB := Key(tt.b...)
+			if err != nil || errB != nil || len(a) != 64 || len(b) != 64 {
+				t.Fatalf("Key = %q, %v and %q, %v; want SHA-256s", a, err, b, errB)
+			}
+			if same := a == b; same != tt.wantSame {
+				t.Errorf("Key(%v) == Key(%v): %v, want %v", tt.a, tt.b, same, tt.wantSame)
+			}
 		})
 	}
 }
@@ -563,31 +571,6 @@ func TestEvict(t *testing.T) {
 			}
 			if n != tt.wantRemove {
 				t.Errorf("Evict() removed %d, want %d", n, tt.wantRemove)
-			}
-		})
-	}
-}
-
-func TestSortedSections(t *testing.T) {
-	tests := []struct {
-		name string
-		m    map[string]string
-		want string
-	}{
-		{"nil map", nil, ""},
-		{"empty map", map[string]string{}, ""},
-		{"single entry", map[string]string{"a": "1"}, "a=1"},
-		{
-			name: "deterministic order",
-			m:    map[string]string{"b": "2", "a": "1"},
-			want: "a=1,b=2",
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got := SortedSections(tt.m)
-			if got != tt.want {
-				t.Errorf("SortedSections() = %q, want %q", got, tt.want)
 			}
 		})
 	}

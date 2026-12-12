@@ -2,6 +2,7 @@ package pipeline
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -253,7 +254,7 @@ func TestRunSuccess(t *testing.T) {
 	tests := []struct {
 		name  string
 		setup func(t *testing.T, env *pipelineEnv, cfg *Config)
-		check func(t *testing.T, artifacts *Artifacts, stdout string)
+		check func(t *testing.T, env *pipelineEnv, artifacts *Artifacts, stdout string)
 	}{
 		{
 			name: "full pipeline fake tools",
@@ -262,7 +263,7 @@ func TestRunSuccess(t *testing.T) {
 				cfg.Sections = map[string]string{"handle_connect": "kprobe/sys_connect"}
 				cfg.Verbose = true
 			},
-			check: func(t *testing.T, a *Artifacts, stdout string) {
+			check: func(t *testing.T, _ *pipelineEnv, a *Artifacts, stdout string) {
 				t.Helper()
 				if !strings.Contains(stdout, "[llvm-link]") {
 					t.Errorf("expected verbose stage output, got: %q", stdout)
@@ -278,7 +279,7 @@ func TestRunSuccess(t *testing.T) {
 				cfg.Package, cfg.Arch, cfg.Inputs = "./bpf", "arm64", nil
 				cfg.TempDir, cfg.Verbose = filepath.Join(env.Dir, "work"), true
 			},
-			check: func(t *testing.T, a *Artifacts, stdout string) {
+			check: func(t *testing.T, _ *pipelineEnv, a *Artifacts, stdout string) {
 				t.Helper()
 				if !strings.Contains(stdout, "[tinygo-compile] GOOS=linux GOARCH=arm64 ") {
 					t.Errorf("stdout = %q, want TinyGo's command for linux/arm64", stdout)
@@ -292,8 +293,22 @@ func TestRunSuccess(t *testing.T) {
 			},
 		},
 		{
+			name: "no tool's version read without the cache",
+			setup: func(t *testing.T, env *pipelineEnv, cfg *Config) {
+				t.Helper()
+				cfg.Tools.LLC = makeFakeTool(t, env.ToolDir, "llc",
+					fmt.Sprintf(`[ "$1" = --version ] && touch %q`, filepath.Join(env.Dir, "versioned"))+"\n"+llcElfScript)
+			},
+			check: func(t *testing.T, env *pipelineEnv, _ *Artifacts, _ string) {
+				t.Helper()
+				if _, err := os.Stat(filepath.Join(env.Dir, "versioned")); err == nil {
+					t.Fatal("llc --version ran")
+				}
+			},
+		},
+		{
 			name: "no work dir, which the build removes",
-			check: func(t *testing.T, a *Artifacts, _ string) {
+			check: func(t *testing.T, _ *pipelineEnv, a *Artifacts, _ string) {
 				t.Helper()
 				if a.TempDir != "" {
 					t.Fatalf("TempDir = %q, want none", a.TempDir)
@@ -339,7 +354,7 @@ func TestRunSuccess(t *testing.T) {
 				t.Fatalf("output not created: %v", err)
 			}
 			if tt.check != nil {
-				tt.check(t, artifacts, stdout.String())
+				tt.check(t, env, artifacts, stdout.String())
 			}
 		})
 	}
@@ -855,39 +870,31 @@ func TestLLCHint(t *testing.T) {
 	}
 }
 
-func TestBuildLLCArgs(t *testing.T) {
+func TestCodegen(t *testing.T) {
 	tests := []struct {
-		name   string
-		cpu    string
-		input  string
-		output string
-		want   []string
+		cpu string
 	}{
-		{
-			name:   "v4",
-			cpu:    "v4",
-			input:  "in.ll",
-			output: "out.o",
-			want:   []string{"-march=bpf", "-mcpu=v4", "-filetype=obj", "in.ll", "-o", "out.o"},
-		},
-		{
-			name:   "v3",
-			cpu:    "v3",
-			input:  "prog.ll",
-			output: "prog.o",
-			want:   []string{"-march=bpf", "-mcpu=v3", "-filetype=obj", "prog.ll", "-o", "prog.o"},
-		},
+		{"v3"},
+		{"v4"},
 	}
 	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got := buildLLCArgs(tt.cpu, tt.input, tt.output)
-			if len(got) != len(tt.want) {
-				t.Fatalf("arg count: got=%d want=%d", len(got), len(tt.want))
+		t.Run(tt.cpu, func(t *testing.T) {
+			dir := t.TempDir()
+			argsFile := filepath.Join(dir, "args")
+			llc := makeFakeTool(t, dir, "llc", fmt.Sprintf(`printf '%%s\n' "$@" > %q`, argsFile))
+			in, out := filepath.Join(dir, "03-optimized.ll"), filepath.Join(dir, "04-codegen.o")
+			rc := &runContext{ctx: context.Background(), cfg: Config{CPU: tt.cpu, Timeout: 5 * time.Second},
+				tools: llvm.Tools{LLC: llc}, artifacts: &Artifacts{OptimizedLL: in, CodegenObj: out}}
+			if err := rc.codegen(); err != nil {
+				t.Fatal(err)
 			}
-			for i := range tt.want {
-				if got[i] != tt.want[i] {
-					t.Errorf("args[%d]: got=%q want=%q", i, got[i], tt.want[i])
-				}
+			data, err := os.ReadFile(argsFile)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := []string{"-march=bpf", "-mcpu=" + tt.cpu, "-filetype=obj", in, "-o", out}
+			if got := strings.Fields(string(data)); !slices.Equal(got, want) {
+				t.Fatalf("llc args = %q, want %q", got, want)
 			}
 		})
 	}
@@ -978,7 +985,7 @@ func TestRunCache(t *testing.T) {
 		return cfg.Stdout.(*bytes.Buffer).String()
 	}
 
-	stages := []string{"link", "transform", "opt", "codegen"}
+	stages := []string{"llvm-link", "transform", "opt", "llc"}
 	first := run(filepath.Join(env.Dir, "work1"))
 	for _, s := range stages {
 		if !strings.Contains(first, "[cache] miss stage="+s) {
@@ -1015,7 +1022,7 @@ func TestRunCache(t *testing.T) {
 		t.Fatal(err)
 	}
 	third := run(workDir)
-	if !strings.Contains(third, "[cache] miss stage=link") {
+	if !strings.Contains(third, "[cache] miss stage=llvm-link") {
 		t.Errorf("changed input: expected link miss:\n%s", third)
 	}
 }
@@ -1028,34 +1035,48 @@ func TestStageKey(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	keyOf := func(store *cache.Store, name string, inputs []string, parts ...string) string {
-		rc := &runContext{store: store, tools: llvm.Tools{VersionHash: "v"}}
-		return rc.stageKey(name, inputs, parts...)
+	keyOf := func(store *cache.Store, stage diag.Stage, inputs []string, parts ...any) string {
+		rc := &runContext{store: store, versions: "v"}
+		return rc.stageKey(stage, inputs, parts...)
 	}
-	base := keyOf(store, "transform", []string{input}, "main", "main=xdp")
+	sections := map[string]string{"main": "xdp"}
+	base := keyOf(store, diag.StageTransform, []string{input}, []string{"main"}, sections)
 	if base == "" {
 		t.Fatal("stageKey() = \"\" with a cache and a readable input")
 	}
 	tests := []struct {
 		name      string
 		key       string
+		vs        string // the key to compare with, if not the base's
 		wantSame  bool
 		wantEmpty bool
 	}{
-		{name: "same", key: keyOf(store, "transform", []string{input}, "main", "main=xdp"), wantSame: true},
-		{name: "another part", key: keyOf(store, "transform", []string{input}, "main", "main=tc")},
-		{name: "another stage", key: keyOf(store, "opt", []string{input}, "main", "main=xdp")},
-		{name: "another input", key: keyOf(store, "transform", []string{input, input}, "main", "main=xdp")},
-		{name: "no cache", key: keyOf(nil, "transform", []string{input}), wantEmpty: true},
-		{name: "missing input", key: keyOf(store, "transform", []string{filepath.Join(root, "missing.ll")}), wantEmpty: true},
+		{name: "same", key: keyOf(store, diag.StageTransform, []string{input}, []string{"main"}, sections), wantSame: true},
+		{name: "another part", key: keyOf(store, diag.StageTransform, []string{input}, []string{"main"},
+			map[string]string{"main": "tc"})},
+		{name: "another stage", key: keyOf(store, diag.StageOpt, []string{input}, []string{"main"}, sections)},
+		{name: "another input", key: keyOf(store, diag.StageTransform, []string{input, input}, []string{"main"}, sections)},
+		{
+			name: "programs whose names hold a comma",
+			key:  keyOf(store, diag.StageTransform, []string{input}, []string{"a,b"}, sections),
+			vs:   keyOf(store, diag.StageTransform, []string{input}, []string{"a", "b"}, sections),
+		},
+		{
+			name: "a section whose name holds the others'",
+			key:  keyOf(store, diag.StageTransform, []string{input}, nil, map[string]string{"a": "xdp,b=tc"}),
+			vs:   keyOf(store, diag.StageTransform, []string{input}, nil, map[string]string{"a": "xdp", "b": "tc"}),
+		},
+		{name: "no cache", key: keyOf(nil, diag.StageTransform, []string{input}), wantEmpty: true},
+		{name: "missing input", key: keyOf(store, diag.StageTransform, []string{filepath.Join(root, "missing.ll")}),
+			wantEmpty: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			if empty := tt.key == ""; empty != tt.wantEmpty {
 				t.Fatalf("key = %q, want empty %v", tt.key, tt.wantEmpty)
 			}
-			if same := tt.key == base; !tt.wantEmpty && same != tt.wantSame {
-				t.Errorf("key equal to the base's = %v, want %v", same, tt.wantSame)
+			if same := tt.key == cmp.Or(tt.vs, base); !tt.wantEmpty && same != tt.wantSame {
+				t.Errorf("key equal to the other's = %v, want %v", same, tt.wantSame)
 			}
 		})
 	}
@@ -1077,9 +1098,9 @@ func TestToolKey(t *testing.T) {
 		}
 		os.MkdirAll(filepath.Dir(path), 0o700)
 		os.WriteFile(path, []byte(content), 0o600)
-		rc := &runContext{workDir: workDir, store: store, tools: llvm.Tools{VersionHash: "v"}}
+		rc := &runContext{workDir: workDir, store: store, versions: "v"}
 		args := append(slices.Clone(flags), "-S", path, "-o", filepath.Join(workDir, "03-optimized.ll"))
-		return rc.toolKey("opt", bin, args, []string{path})
+		return rc.toolKey(toolStage{stage: diag.StageOpt, bin: bin, args: args, inputs: []string{path}})
 	}
 	base := keyOf("a", "work:02-transformed.ll", "ir", "opt", "-passes=default<O2>", "-unroll-threshold=300")
 	tests := []struct {
@@ -1151,7 +1172,7 @@ func TestCachedStage(t *testing.T) {
 			}
 
 			ran := false
-			err = rc.cachedStage("test", diag.StageOpt, tt.key, path, func() error {
+			err = rc.cachedStage(diag.StageOpt, tt.key, path, func() error {
 				ran = true
 				if _, err := os.Stat(path); err == nil {
 					t.Error("produce found the output path already there")
@@ -1230,7 +1251,7 @@ func TestFinalizeOutput(t *testing.T) {
 			}
 			os.WriteFile(rc.artifacts.CodegenObj, codegen, 0o600)
 
-			err := rc.finalizeOutput()
+			err := rc.finalize()
 			if tt.wantErr == "" && err != nil || tt.wantErr != "" && (err == nil || !strings.Contains(err.Error(), tt.wantErr)) {
 				t.Fatalf("err = %v, want one containing %q", err, tt.wantErr)
 			}

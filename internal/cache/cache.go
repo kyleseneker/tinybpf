@@ -4,14 +4,13 @@ package cache
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"runtime/debug"
-	"slices"
-	"strings"
 	"sync"
 	"time"
 )
@@ -57,10 +56,12 @@ func (s *Store) Dir() string {
 	return s.dir
 }
 
-// Lookup returns the path to a cached artifact and true if the key exists.
+// Lookup returns the path of the artifact cached under key, and true if there is one. It marks the artifact used, so
+// Evict, which removes the artifacts unused longest, keeps it.
 func (s *Store) Lookup(key string) (string, bool) {
 	p := s.path(key)
-	if _, err := os.Stat(p); err != nil {
+	now := time.Now()
+	if err := os.Chtimes(p, now, now); err != nil {
 		return "", false
 	}
 	return p, true
@@ -107,14 +108,15 @@ func cleanupTempFile(path string) {
 	_ = os.Remove(path)
 }
 
-// Key computes a SHA-256 cache key from the concatenation of all parts.
-func Key(parts ...string) string {
-	h := sha256.New()
-	for _, p := range parts {
-		h.Write([]byte(p))
-		h.Write([]byte{0})
+// Key returns the cache key of what parts describe: the SHA-256 of their JSON encoding, which tells apart any two
+// lists of parts that differ, such as a string that holds a separator and the two strings either side of it.
+func Key(parts ...any) (string, error) {
+	data, err := json.Marshal(parts)
+	if err != nil {
+		return "", fmt.Errorf("cache: encoding a key: %w", err)
 	}
-	return hex.EncodeToString(h.Sum(nil))
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:]), nil
 }
 
 // modulePath is tinybpf's module path.
@@ -221,7 +223,7 @@ func (s *Store) Clean() error {
 	return nil
 }
 
-// Evict removes cached artifacts that have not been accessed within maxAge.
+// Evict removes the cached artifacts that have not been stored or looked up within maxAge.
 func (s *Store) Evict(maxAge time.Duration) (int, error) {
 	cutoff := time.Now().Add(-maxAge)
 	removed := 0
@@ -273,27 +275,4 @@ func (s *Store) Evict(maxAge time.Duration) (int, error) {
 func (s *Store) path(key string) string {
 	shard := key[:2]
 	return filepath.Join(s.dir, shard, key)
-}
-
-// SortedSections returns a deterministic string representation of a
-// section map for use in cache keys.
-func SortedSections(m map[string]string) string {
-	if len(m) == 0 {
-		return ""
-	}
-	keys := make([]string, 0, len(m))
-	for k := range m {
-		keys = append(keys, k)
-	}
-	slices.Sort(keys)
-	var b strings.Builder
-	for i, k := range keys {
-		if i > 0 {
-			b.WriteByte(',')
-		}
-		b.WriteString(k)
-		b.WriteByte('=')
-		b.WriteString(m[k])
-	}
-	return b.String()
 }

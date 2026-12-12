@@ -12,10 +12,13 @@ import (
 	"github.com/kyleseneker/tinybpf/internal/transform"
 )
 
-// compile compiles the package with TinyGo, for Linux on the architecture to build for, as the object's kernels run,
-// to the IR the pipeline links. The target sets the layout of bpf.PtRegs and the values of the syscall package's
-// constants.
+// compile compiles the package, if the build is of one, with TinyGo, for Linux on the architecture to build for, as the
+// object's kernels run, to the IR the pipeline links. The target sets the layout of bpf.PtRegs and the values of the
+// syscall package's constants.
 func (rc *runContext) compile() error {
+	if rc.cfg.Package == "" {
+		return nil
+	}
 	tinygo, err := resolveTinyGo(rc.cfg.TinyGo)
 	if err != nil {
 		return err

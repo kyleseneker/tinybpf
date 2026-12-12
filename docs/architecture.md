@@ -72,16 +72,16 @@ rewrite that replaces `.BTF` for kfuncs (`internal/object/rewrite.go`).
 
 Each cached stage computes a SHA-256 key from its inputs and tool configuration. A stage first removes its output, which a reused `--tmpdir` may hold from another build, and stores it only when the stage succeeds. A cancelled or timed-out tool gets SIGTERM, which lets it remove the output it was writing, and is killed five seconds later.
 
-Every key holds the stage's input files' contents, the `--version` output of `llvm-link`, `opt`, and `llc`, and tinybpf's identity. That identity is the tinybpf module's version and checksum from the build info when it has them, as builds from the module cache do, whether `go install` of a version or a program that depends on tinybpf. Otherwise, as in a build from a working tree, whose edits the build info can't tell apart, it is a digest of the running executable. A stage that runs a tool also holds the tool's path and every argument, with the paths of its inputs and of the work directory replaced by placeholders, so a change to any flag misses.
+Every key holds the stage's name and input files' contents, the `--version` output of `llvm-link`, `opt`, and `llc`, which a build reads only when it uses the cache, and tinybpf's identity. That identity is the tinybpf module's version and checksum from the build info when it has them, as builds from the module cache do, whether `go install` of a version or a program that depends on tinybpf. Otherwise, as in a build from a working tree, whose edits the build info can't tell apart, it is a digest of the running executable. A stage that runs a tool also holds the tool's path and every argument, with the paths of its inputs and of the work directory replaced by placeholders, so a change to any flag misses. A key is the SHA-256 of these parts encoded as JSON, so no two different lists of parts make the same key.
 
 | Stage | Key also holds |
 |-------|---------------|
 | Link | `llvm-link` path and arguments |
-| Transform | programs + sorted sections |
+| Transform | the programs and their sections |
 | Opt | `opt` path and arguments: the pass pipeline, the profile's flags, custom passes |
 | Codegen | `llc` path and arguments, including `-mcpu` |
 
-Cache is stored under `$XDG_CACHE_HOME/tinybpf/v1/` in two-character hex shard directories.
+Cache is stored under `$XDG_CACHE_HOME/tinybpf/v1/` in two-character hex shard directories. A build that finds an entry marks it used, and evicts the entries no build has stored or used in 30 days.
 
 ## IR transformation pipeline
 

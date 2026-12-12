@@ -73,11 +73,14 @@ type runContext struct {
 	workDir   string
 	artifacts *Artifacts
 	store     *cache.Store
+	versions  string     // the LLVM tools' VersionHash, which the cache's keys hold, once a key has read it
+	modules   []string   // the LLVM modules normalize resolved the inputs to
 	logMu     sync.Mutex // serializes the -v log of the tools normalization runs at once
 }
 
-// Run executes the full linking pipeline: compile the package with TinyGo, or normalize the inputs -> llvm-link ->
-// IR transform -> opt -> llc -> finalize -> optional BTF -> ELF validation.
+// Run builds the object in its steps, in order: compile the package with TinyGo, or normalize the inputs; link them;
+// transform the IR; optimize it with opt and run the transform's post-opt stages; generate code with llc; and finalize
+// the object, with its BTF, validate it, and install it.
 func Run(ctx context.Context, cfg Config) (*Artifacts, error) {
 	rc, cleanup, err := prepareRunContext(ctx, cfg)
 	if err != nil {
@@ -86,22 +89,12 @@ func Run(ctx context.Context, cfg Config) (*Artifacts, error) {
 	if cleanup != nil {
 		defer cleanup()
 	}
-
-	inputs := rc.cfg.Inputs
-	if rc.cfg.Package != "" {
-		if err := rc.compile(); err != nil {
+	for _, step := range []func() error{
+		rc.compile, rc.normalize, rc.link, rc.transform, rc.optimize, rc.postOptimize, rc.codegen, rc.finalize,
+	} {
+		if err := step(); err != nil {
 			return nil, err
 		}
-		inputs = []string{rc.artifacts.CompiledLL}
-	}
-	if err := rc.linkInputs(inputs); err != nil {
-		return nil, err
-	}
-	if err := rc.transformAndOptimize(); err != nil {
-		return nil, err
-	}
-	if err := rc.finalizeAndValidate(); err != nil {
-		return nil, err
 	}
 	return rc.artifacts, nil
 }
@@ -160,60 +153,51 @@ func prepareRunContext(ctx context.Context, cfg Config) (*runContext, func(), er
 	return rc, cleanup, nil
 }
 
-// linkInputs normalizes the input files and links them into a single IR module.
-func (rc *runContext) linkInputs(inputs []string) error {
-	modules, err := rc.normalizeInputs(inputs)
-	if err != nil {
-		return err
+// normalize resolves the inputs, or the IR TinyGo compiled the package to, to the LLVM modules link links.
+func (rc *runContext) normalize() error {
+	inputs := rc.cfg.Inputs
+	if rc.cfg.Package != "" {
+		inputs = []string{rc.artifacts.CompiledLL}
 	}
+	modules, err := rc.normalizeInputs(inputs)
+	rc.modules = modules
+	return err
+}
 
-	linkArgs := append(append([]string{}, modules...), "-S", "-o", rc.artifacts.LinkedLL)
-	key := rc.toolKey("link", rc.tools.LLVMLink, linkArgs, modules)
-	return rc.cachedStage("link", diag.StageLink, key, rc.artifacts.LinkedLL, func() error {
-		_, err := rc.runTool(diag.StageLink, nil, rc.tools.LLVMLink, linkArgs,
-			fixedHint("validate your IR files and ensure they are LLVM .ll/.bc modules"))
-		return err
+// link links the modules into one.
+func (rc *runContext) link() error {
+	out := rc.artifacts.LinkedLL
+	return rc.runToolStage(toolStage{
+		stage: diag.StageLink, bin: rc.tools.LLVMLink, args: slices.Concat(rc.modules, []string{"-S", "-o", out}),
+		inputs: rc.modules, output: out,
+		hint: fixedHint("validate your IR files and ensure they are LLVM .ll/.bc modules"),
 	})
 }
 
-// transformAndOptimize runs the transform, then opt and the transform's post-opt stages.
-func (rc *runContext) transformAndOptimize() error {
-	if err := rc.runTransformStage(); err != nil {
-		return err
-	}
-	return rc.runOptStage()
-}
-
-// runTransformStage applies the IR transform pass with optional caching.
-func (rc *runContext) runTransformStage() error {
+// transform applies the transform's stages to the linked module. With --dump-ir it writes a snapshot after each,
+// which a cached transform, which runs none, would not, so it runs uncached.
+func (rc *runContext) transform() error {
 	dumpDir, err := setupDumpIR(rc.cfg, rc.workDir)
 	if err != nil {
 		return err
 	}
 	rc.artifacts.DumpIRDir = dumpDir
-
-	// A cached transform runs no passes, so it would write no snapshots.
+	in, out := rc.artifacts.LinkedLL, rc.artifacts.TransformedLL
 	var key string
 	if dumpDir == "" {
-		key = rc.stageKey("transform", []string{rc.artifacts.LinkedLL},
-			strings.Join(slices.Sorted(slices.Values(rc.cfg.Programs)), ","), cache.SortedSections(rc.cfg.Sections))
+		key = rc.stageKey(diag.StageTransform, []string{in}, slices.Sorted(slices.Values(rc.cfg.Programs)),
+			rc.cfg.Sections)
 	}
-	return rc.cachedStage("transform", diag.StageTransform, key, rc.artifacts.TransformedLL, func() error {
-		return rc.transform(dumpDir)
+	return rc.cachedStage(diag.StageTransform, key, out, func() error {
+		return transform.Run(rc.ctx, in, out, transform.Options{
+			Programs: rc.cfg.Programs,
+			Sections: rc.cfg.Sections,
+			Verbose:  rc.cfg.Verbose,
+			Stdout:   rc.cfg.Stdout,
+			DumpDir:  dumpDir,
+			Opt:      rc.transformOpt,
+		})
 	})
-}
-
-// transform applies the IR transform passes to the linked module, writing their snapshots to dumpDir when it is set.
-func (rc *runContext) transform(dumpDir string) error {
-	transformOpts := transform.Options{
-		Programs: rc.cfg.Programs,
-		Sections: rc.cfg.Sections,
-		Verbose:  rc.cfg.Verbose,
-		Stdout:   rc.cfg.Stdout,
-		DumpDir:  dumpDir,
-		Opt:      rc.transformOpt,
-	}
-	return transform.Run(rc.ctx, rc.artifacts.LinkedLL, rc.artifacts.TransformedLL, transformOpts)
 }
 
 // transformOpt runs opt with args on the module text ir, for the transform's stages that run LLVM's passes, and returns
@@ -223,7 +207,7 @@ func (rc *runContext) transformOpt(ir string, args ...string) (string, error) {
 	if err := os.WriteFile(in, []byte(ir), 0o600); err != nil {
 		return "", err
 	}
-	if _, err := rc.runTool(diag.StageTransform, nil, rc.tools.Opt, append(args, "-S", in, "-o", out),
+	if _, err := rc.runTool(diag.StageTransform, nil, rc.tools.Opt, slices.Concat(args, []string{"-S", in, "-o", out}),
 		fixedHint(fail.BugHint)); err != nil {
 		return "", err
 	}
@@ -231,20 +215,25 @@ func (rc *runContext) transformOpt(ir string, args ...string) (string, error) {
 	return string(data), err
 }
 
-// finalizeAndValidate runs code generation, then assembles, validates, and installs the output.
-func (rc *runContext) finalizeAndValidate() error {
-	if err := rc.runCodegen(); err != nil {
-		return err
+// optimize runs opt's pass pipeline, with the custom passes, on the transformed module.
+func (rc *runContext) optimize() error {
+	in, out := rc.artifacts.TransformedLL, rc.artifacts.OptimizedLL
+	args := llvm.BuildOptArgs(in, out, rc.cfg.PassPipeline, rc.cfg.OptProfile)
+	if len(rc.cfg.CustomPasses) > 0 {
+		var err error
+		if args, err = llvm.AppendCustomPasses(args, rc.cfg.CustomPasses); err != nil {
+			return fail.Wrap(diag.StageOpt, err, "check custom_passes in tinybpf.json")
+		}
 	}
-	return rc.finalizeOutput()
+	return rc.runToolStage(toolStage{
+		stage: diag.StageOpt, bin: rc.tools.Opt, args: args, inputs: []string{in}, output: out,
+		hint: fixedHint("try a less aggressive --pass-pipeline or inspect linked IR"),
+	})
 }
 
-// runOptStage runs the opt pass with optional custom passes, then the transform's post-opt stages on its output. The
-// cache holds opt's output from before them, so a cached entry stays valid when they change.
-func (rc *runContext) runOptStage() error {
-	if err := rc.runOpt(); err != nil {
-		return err
-	}
+// postOptimize runs the transform's post-opt stages on opt's output, in place. The cache holds opt's output from
+// before them, so a cached entry stays valid when they change.
+func (rc *runContext) postOptimize() error {
 	opts := transform.Options{Verbose: rc.cfg.Verbose, Stdout: rc.cfg.Stdout, DumpDir: rc.artifacts.DumpIRDir}
 	return transform.RunPostOpt(rc.ctx, rc.artifacts.OptimizedLL, rc.artifacts.OptimizedLL, opts)
 }
@@ -257,29 +246,54 @@ func (rc *runContext) verboseLog() io.Writer {
 	return io.Discard
 }
 
-// runOpt runs the opt pass with optional custom passes, or copies its cached output.
-func (rc *runContext) runOpt() error {
-	optArgs := llvm.BuildOptArgs(rc.artifacts.TransformedLL, rc.artifacts.OptimizedLL, rc.cfg.PassPipeline, rc.cfg.OptProfile)
-	if len(rc.cfg.CustomPasses) > 0 {
-		validated, vErr := llvm.AppendCustomPasses(optArgs, rc.cfg.CustomPasses)
-		if vErr != nil {
-			return fail.Wrap(diag.StageOpt, vErr, "check custom_passes in tinybpf.json")
-		}
-		optArgs = validated
-	}
+// codegen generates the BPF object from the optimized module with llc.
+func (rc *runContext) codegen() error {
+	in, out := rc.artifacts.OptimizedLL, rc.artifacts.CodegenObj
+	return rc.runToolStage(toolStage{
+		stage: diag.StageCodegen, bin: rc.tools.LLC,
+		args:   []string{"-march=bpf", "-mcpu=" + rc.cfg.CPU, "-filetype=obj", in, "-o", out},
+		inputs: []string{in}, output: out, hint: llcHint,
+	})
+}
 
-	key := rc.toolKey("opt", rc.tools.Opt, optArgs, []string{rc.artifacts.TransformedLL})
-	return rc.cachedStage("opt", diag.StageOpt, key, rc.artifacts.OptimizedLL, func() error {
-		_, err := rc.runTool(diag.StageOpt, nil, rc.tools.Opt, optArgs,
-			fixedHint("try a less aggressive --pass-pipeline or inspect linked IR"))
+// toolStage is a stage that runs a tool, bin with args, which makes output from the files inputs, and whose failure
+// hint explains.
+type toolStage struct {
+	stage  diag.Stage
+	bin    string
+	args   []string
+	inputs []string
+	output string
+	hint   func(stderr string) string
+}
+
+// runToolStage runs s, or copies the cache's output for it.
+func (rc *runContext) runToolStage(s toolStage) error {
+	return rc.cachedStage(s.stage, rc.toolKey(s), s.output, func() error {
+		_, err := rc.runTool(s.stage, nil, s.bin, s.args, s.hint)
 		return err
 	})
 }
 
-// stageKey returns the cache key of the output of the stage the cache calls name, made from the files inputs as parts
-// describe: it holds the inputs' contents, parts, the LLVM tools' versions, and tinybpf's identity. It is "" when
-// there is no cache or an input can't be read.
-func (rc *runContext) stageKey(name string, inputs []string, parts ...string) string {
+// toolKey returns the cache key of s's output. It holds the tool and each argument, with the inputs' paths, whose
+// contents it holds instead, and the work directory's, which differ from build to build, replaced by placeholders.
+func (rc *runContext) toolKey(s toolStage) string {
+	argv := []string{s.bin}
+	for _, arg := range s.args {
+		if slices.Contains(s.inputs, arg) {
+			arg = "<input>"
+		} else if rc.workDir != "" {
+			arg = strings.ReplaceAll(arg, rc.workDir, "<work>")
+		}
+		argv = append(argv, arg)
+	}
+	return rc.stageKey(s.stage, s.inputs, argv)
+}
+
+// stageKey returns the cache key of stage's output, made from the files inputs and what parts describe: it holds the
+// inputs' contents, parts, the LLVM tools' versions, and tinybpf's identity. It is "" when there is no cache or an
+// input can't be read.
+func (rc *runContext) stageKey(stage diag.Stage, inputs []string, parts ...any) string {
 	if rc.store == nil {
 		return ""
 	}
@@ -287,33 +301,14 @@ func (rc *runContext) stageKey(name string, inputs []string, parts ...string) st
 	if err != nil {
 		return ""
 	}
-	return cache.Key(append([]string{name, inputHash, rc.tools.VersionHash, cache.BuildIdentity()}, parts...)...)
-}
-
-// toolKey returns the cache key of the output of the stage the cache calls name, which runs the tool bin with args on
-// the files inputs. It holds the tool and each argument, with the inputs' paths, whose contents it holds instead, and
-// the work directory's, which differ from build to build, replaced by placeholders.
-func (rc *runContext) toolKey(name, bin string, args, inputs []string) string {
-	argv := []string{bin}
-	for _, arg := range args {
-		if slices.Contains(inputs, arg) {
-			arg = "<input>"
-		} else if rc.workDir != "" {
-			arg = strings.ReplaceAll(arg, rc.workDir, "<work>")
-		}
-		argv = append(argv, arg)
+	if rc.versions == "" {
+		rc.versions = rc.tools.VersionHash(rc.ctx, rc.cfg.Timeout)
 	}
-	return rc.stageKey(name, inputs, argv...)
-}
-
-// runCodegen runs llc code generation, or copies its cached output.
-func (rc *runContext) runCodegen() error {
-	llcArgs := buildLLCArgs(rc.cfg.CPU, rc.artifacts.OptimizedLL, rc.artifacts.CodegenObj)
-	key := rc.toolKey("codegen", rc.tools.LLC, llcArgs, []string{rc.artifacts.OptimizedLL})
-	return rc.cachedStage("codegen", diag.StageCodegen, key, rc.artifacts.CodegenObj, func() error {
-		_, err := rc.runTool(diag.StageCodegen, nil, rc.tools.LLC, llcArgs, llcHint)
-		return err
-	})
+	key, err := cache.Key(stage, inputHash, rc.versions, cache.BuildIdentity(), parts)
+	if err != nil {
+		return ""
+	}
+	return key
 }
 
 // llcHint returns the hint for an llc failure with stderr: what the program used that BPF lacks, which llc reports at
@@ -343,11 +338,11 @@ var reSoftFloat = regexp.MustCompile(`built-in function '__(?:float\w*|fix\w*|\w
 // not a small constant becomes.
 var reMemCall = regexp.MustCompile(`built-in function 'mem(?:move|cpy|set)'`)
 
-// finalizeOutput assembles the object from the codegen object, with BTF from pahole when --btf asks for it and llc
+// finalize assembles the object from the codegen object, with BTF from pahole when --btf asks for it and llc
 // emitted none, with kfunc BTF, and without its DWARF, which loaders ignore: the BTF holds what they use of it. It
 // writes the object to the work directory, validates it, naming each variable at its Go line from the DWARF it
 // dropped, and only then installs it at the output path, so a failed build leaves the output path as it was.
-func (rc *runContext) finalizeOutput() error {
+func (rc *runContext) finalize() error {
 	f, err := object.Read(rc.artifacts.CodegenObj)
 	if err != nil {
 		return fail.Wrap(diag.StageFinalize, err, "")
@@ -537,20 +532,8 @@ func makeWorkDir(baseDir string, keepTemp bool) (string, func(), error) {
 	return dir, func() { _ = os.RemoveAll(dir) }, nil
 }
 
-// buildLLCArgs constructs the argument list for llc BPF code generation.
-func buildLLCArgs(cpu, inputPath, outputPath string) []string {
-	return []string{
-		"-march=bpf",
-		"-mcpu=" + cpu,
-		"-filetype=obj",
-		inputPath,
-		"-o",
-		outputPath,
-	}
-}
-
 // logCache logs a cache hit or miss when verbose mode is enabled.
-func (rc *runContext) logCache(stage, key string, hit bool) {
+func (rc *runContext) logCache(stage diag.Stage, key string, hit bool) {
 	if !rc.cfg.Verbose {
 		return
 	}
@@ -561,20 +544,20 @@ func (rc *runContext) logCache(stage, key string, hit bool) {
 	fmt.Fprintf(rc.cfg.Stdout, "[cache] %s stage=%s key=%s\n", status, stage, key[:12])
 }
 
-// cachedStage makes path, the output of the stage the cache calls name, from the cache's entry for key when it has
-// one. Otherwise it removes path, which a reused work directory may hold from another build, runs produce, and caches
-// path only when produce succeeds. An empty key leaves the stage uncached.
-func (rc *runContext) cachedStage(name string, stage diag.Stage, key, path string, produce func() error) error {
+// cachedStage makes path, the output of stage, from the cache's entry for key when it has one. Otherwise it removes
+// path, which a reused work directory may hold from another build, runs produce, and caches path only when produce
+// succeeds. An empty key leaves the stage uncached.
+func (rc *runContext) cachedStage(stage diag.Stage, key, path string, produce func() error) error {
 	cached := rc.store != nil && key != ""
 	if cached {
 		if entry, hit := rc.store.Lookup(key); hit {
-			rc.logCache(name, key, true)
+			rc.logCache(stage, key, true)
 			if err := copyFile(entry, path); err != nil {
-				return fail.Wrap(stage, fmt.Errorf("copying the cached %s output: %w", name, err), "")
+				return fail.Wrap(stage, fmt.Errorf("copying the cached %s output: %w", stage, err), "")
 			}
 			return nil
 		}
-		rc.logCache(name, key, false)
+		rc.logCache(stage, key, false)
 	}
 	if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return fail.Wrap(stage, fmt.Errorf("removing %s: %w", path, err), "")

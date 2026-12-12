@@ -92,12 +92,11 @@ func toolEnv(env []string) []string {
 
 // Tools holds resolved paths to all required and optional LLVM binaries.
 type Tools struct {
-	LLVMLink    string
-	Opt         string
-	LLC         string
-	LLVMAr      string // optional; needed for .a input expansion
-	Pahole      string // optional; needed for --btf
-	VersionHash string
+	LLVMLink string
+	Opt      string
+	LLC      string
+	LLVMAr   string // optional; needed for .a input expansion
+	Pahole   string // optional; needed for --btf
 }
 
 // ToolOverrides allows callers to specify explicit binary paths,
@@ -173,7 +172,6 @@ func DiscoverTools(o ToolOverrides) (Tools, error) {
 		LLVMAr:   found[3].Path,
 		Pahole:   found[4].Path,
 	}
-	tools.VersionHash = toolVersionHash(tools)
 	return tools, nil
 }
 
@@ -226,15 +224,15 @@ func lookPath(name string) (string, error) {
 	return "", err
 }
 
-// toolVersionHash produces a short fingerprint of the required tools' --version
-// output so that cache keys change when LLVM is upgraded in-place.
-func toolVersionHash(t Tools) string {
+// VersionHash returns a fingerprint of the --version output of the tools whose output the cache holds, so its keys
+// change when LLVM is upgraded in place.
+func (t Tools) VersionHash(ctx context.Context, timeout time.Duration) string {
 	h := sha256.New()
 	for _, bin := range []string{t.LLVMLink, t.Opt, t.LLC} {
 		if bin == "" {
 			continue
 		}
-		res, err := Run(context.Background(), 5*time.Second, nil, bin, "--version")
+		res, err := Run(ctx, timeout, nil, bin, "--version")
 		if err != nil {
 			h.Write([]byte(bin))
 		} else {

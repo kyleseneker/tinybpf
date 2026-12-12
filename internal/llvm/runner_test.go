@@ -340,6 +340,39 @@ func TestDiscoverTools(t *testing.T) {
 	}
 }
 
+func TestToolsVersionHash(t *testing.T) {
+	// tools returns tools whose --version prints llc's version, version, or fails if version is "".
+	tools := func(t *testing.T, version string) Tools {
+		t.Helper()
+		dir := t.TempDir()
+		script := "echo LLVM version " + version
+		if version == "" {
+			script = "exit 1"
+		}
+		return Tools{LLVMLink: makeTool(t, dir, "llvm-link"), Opt: makeTool(t, dir, "opt"),
+			LLC: testutil.MakeFakeTool(t, dir, "llc", script)}
+	}
+	ctx := context.Background()
+	base := tools(t, "22.1.0")
+	tests := []struct {
+		name     string
+		tools    Tools
+		wantSame bool
+	}{
+		{name: "the same versions, of tools elsewhere", tools: tools(t, "22.1.0"), wantSame: true},
+		{name: "an upgraded llc", tools: tools(t, "22.1.1")},
+		{name: "an llc that prints no version, which its path identifies", tools: tools(t, "")},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, want := tt.tools.VersionHash(ctx, 5*time.Second), base.VersionHash(ctx, 5*time.Second)
+			if same := got == want; same != tt.wantSame {
+				t.Errorf("VersionHash = %s, base's %s; same %v, want %v", got, want, same, tt.wantSame)
+			}
+		})
+	}
+}
+
 func TestResolveOptional(t *testing.T) {
 	tests := []struct {
 		name      string

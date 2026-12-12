@@ -9,6 +9,7 @@ All notable changes to tinybpf are documented in this file. Format follows [Keep
 - `tinybpf generate` checks the object as `tinybpf verify` does
 - Every input that cannot be read is reported at once, with one job as with many
 - Every tool runs in tinybpf's environment with `LC_ALL=C`, as TinyGo did, and `-v` logs each one's command and stderr
+- A build without the cache runs no LLVM tool's `--version`
 
 ### Removed
 - `diag.Wrap`, `diag.WrapCmd`, `diag.WrapErrors`, and `diag.Errors.PassName`, which only tinybpf used
@@ -16,6 +17,8 @@ All notable changes to tinybpf are documented in this file. Format follows [Keep
 - `--llvm-objcopy`, `toolchain.llvm_objcopy`, and `Toolchain.Objcopy`: tinybpf reads `.llvmbc` itself
 
 ### Fixed
+- Cache entries in use are no longer evicted 30 days after they were stored
+- Programs or sections whose names hold `,` or `=` no longer share cached output with others
 - `--keep-temp` keeps TinyGo's IR with the other intermediates, and `Result.TempDir` is empty when they are not kept
 - A `.o` that `clang -flto` wrote, which is bitcode, links
 - Two archives of the same name each link their own members, not one's twice
