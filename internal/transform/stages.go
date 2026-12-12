@@ -13,20 +13,16 @@ type moduleStage struct {
 // preOptStages returns the stages Run runs, in order, on the module TinyGo's IR was linked into. Each stage is the
 // file pass_<name>.go.
 func preOptStages(opts Options) []moduleStage {
-	var tailCallTargets []string
+	programs := make(programSet)
 	return []moduleStage{
 		{"module-rewrite", moduleRewriteModule},
 		{"atomics", infallible(atomicsModule)},
 		{"func-btf", infallible(funcBTFModule)},
-		{"struct-ops", structOpsModule},
-		{"prog-arrays", func(m *ir.Module) error {
-			var err error
-			tailCallTargets, err = progArraysModule(m)
-			return err
-		}},
+		{"struct-ops", func(m *ir.Module) error { return structOpsModule(m, programs) }},
+		{"prog-arrays", func(m *ir.Module) error { return progArraysModule(m, programs) }},
 		{"initializers", initializersModule},
 		{"extract-programs", func(m *ir.Module) error {
-			return extractProgramsModule(m, opts, tailCallTargets)
+			return extractProgramsModule(m, opts, programs)
 		}},
 		{"unsupported", unsupportedModule},
 		{"panics", infallible(panicsModule)},
@@ -40,9 +36,6 @@ func preOptStages(opts Options) []moduleStage {
 		{"address-arithmetic", addressArithmeticModule},
 		{"data-sections", assignDataSectionsModule},
 		{"place-maps", placeMapsModule},
-		{"program-sections", func(m *ir.Module) error {
-			return assignProgramSectionsModule(m, opts.Sections)
-		}},
 		{"export-variables", exportUserGlobalsModule},
 		{"map-btf", mapBTFPassModule},
 		{"string-debug-info", infallible(stripStringDebugInfoModule)},

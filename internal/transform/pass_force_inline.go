@@ -42,8 +42,8 @@ func mustInline(m *ir.Module, fn *ir.Function) string {
 	if reason := bpfCallUnsupported(fn); reason != "" {
 		return reason + ", which a BPF call cannot do,"
 	}
-	if fn.Section != ".text" {
-		return "" // a program, where a panic returns
+	if isProgram(fn) {
+		return "" // a panic returns from a program
 	}
 	for _, block := range fn.Blocks {
 		for _, inst := range block.Instructions {

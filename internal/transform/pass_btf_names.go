@@ -43,7 +43,7 @@ func sanitizeBTFNamesModule(m *ir.Module) {
 // function matches the program's symbol, by which freplace programs and fentry programs on BPF programs find it.
 func nameProgramSubprograms(m *ir.Module) {
 	for _, fn := range m.Functions {
-		if fn.Section == "" || fn.Section == ".text" {
+		if !isProgram(fn) {
 			continue
 		}
 		if sp := subprogram(m, fn); sp != nil && sp.Fields["name"] != fn.Name {

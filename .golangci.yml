@@ -45,7 +45,7 @@ linters:
       - path-except: internal/transform/pass_[^/]+\.go$
         linters:
           - forbidigo
-      - path: internal/transform/pass_(btf_names|struct_ops)\.go$ # regexes on names, not IR
+      - path: internal/transform/pass_btf_names\.go$ # a regex on Go type names, not IR
         linters:
           - forbidigo
 

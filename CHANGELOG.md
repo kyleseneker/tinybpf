@@ -14,6 +14,9 @@ All notable changes to tinybpf are documented in this file. Format follows [Keep
 - An unknown helper's suggestion ignores case, as helper names do
 - Only a struct whose name starts with `bpfCore` is a CO-RE struct, not one whose name contains it
 - `new` of a type of size zero, such as `new(struct{})`, builds
+- A program that takes more than its context fails the build, as the verifier would reject it
+- A tail-call or struct_ops program that takes no context builds, as an exported one does
+- A function that is no program fails the build when `//go:section` gives it a section of its own
 
 ## [0.11.0] - 2026-12-07
 

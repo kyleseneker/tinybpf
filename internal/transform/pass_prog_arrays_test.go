@@ -2,7 +2,9 @@ package transform
 
 import (
 	"errors"
+	"maps"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -76,7 +78,7 @@ func TestProgArraysModule(t *testing.T) {
 		{
 			name:    "function with more than its context",
 			src:     progArraySrc(`{ ptr @"main$alloc.1", i64 2, i64 2 }`, "@main.parse", "i64 %x, ptr %context"),
-			wantErr: "Programs[1]: main.parse takes 2 arguments",
+			wantErr: "Programs[1]: program parse takes 2 arguments",
 		},
 		{
 			name: "function whose program name another symbol has",
@@ -91,7 +93,8 @@ func TestProgArraysModule(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			programs, err := progArraysModule(m)
+			programs := make(programSet)
+			err = progArraysModule(m, programs)
 			if tt.wantErr != "" {
 				var de *diag.Errors
 				if !errors.As(err, &de) || !strings.Contains(err.Error(), tt.wantErr) {
@@ -102,8 +105,8 @@ func TestProgArraysModule(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if !reflect.DeepEqual(programs, tt.wantPrograms) {
-				t.Errorf("programs = %v, want %v", programs, tt.wantPrograms)
+			if got := slices.Sorted(maps.Keys(programs)); !reflect.DeepEqual(got, tt.wantPrograms) {
+				t.Errorf("programs = %v, want %v", got, tt.wantPrograms)
 			}
 			requireText(t, ir.Serialize(m), tt.want, nil)
 		})
@@ -172,7 +175,7 @@ func TestLowerProgArray(t *testing.T) {
 			programs: `{ ptr @"main$alloc.1", i64 2, i64 2 }`,
 			fn:       "@main.parse",
 			params:   "i64 %x, ptr %context",
-			wantErr:  "Programs[1]: main.parse takes 2 arguments; a program takes its context",
+			wantErr:  "Programs[1]: program parse takes 2 arguments; a program takes only its context",
 		},
 	}
 	for _, tt := range tests {
@@ -183,7 +186,7 @@ func TestLowerProgArray(t *testing.T) {
 			}
 			globals := m.GlobalsByName()
 			funcs := m.FunctionsByName()
-			renames, err := lowerProgArray(globals["main.progs"], globals, funcs)
+			renames, err := lowerProgArray(globals["main.progs"], globals, funcs, make(programSet))
 			if tt.wantErr != "" {
 				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
 					t.Fatalf("lowerProgArray error = %v, want it to contain %q", err, tt.wantErr)

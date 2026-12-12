@@ -2,7 +2,6 @@ package transform
 
 import (
 	"fmt"
-	"regexp"
 	"strconv"
 	"strings"
 
@@ -20,8 +19,9 @@ const structOpsCallee = bpfPackage + ".StructOps"
 // structOpsModule places each variable whose address is passed to bpf.StructOps in the .struct_ops.link section,
 // and removes the calls. TinyGo emits a package-level variable only if code takes its address, which no BPF program
 // does for a struct_ops map, so main, which tinybpf discards, declares it with the call. The variable's debug type
-// is pointed past its typedef to the struct, which libbpf and cilium/ebpf match with the kernel's by name.
-func structOpsModule(m *ir.Module) error {
+// is pointed past its typedef to the struct, which libbpf and cilium/ebpf match with the kernel's by name. The
+// functions the variables hold become programs, which it adds to programs.
+func structOpsModule(m *ir.Module, programs programSet) error {
 	globals := m.GlobalsByName()
 	var errs []error
 	var opsVars []*ir.Global
@@ -54,7 +54,7 @@ func structOpsModule(m *ir.Module) error {
 	}
 	var renames []symbolRename
 	for _, g := range opsVars {
-		r, err := lowerStructOpsFuncs(m, g)
+		r, err := lowerStructOpsFuncs(m, g, programs)
 		if err != nil {
 			errs = append(errs, fmt.Errorf("struct_ops variable %s: %w", g.Name, err))
 		}
@@ -83,8 +83,8 @@ func funcValue(val string) string {
 
 // lowerStructOpsFuncs gives each function member of struct_ops variable g one pointer, to the function, as a C
 // struct_ops variable has, in place of TinyGo's closure context and function, and makes each function a struct_ops
-// program. It returns the renames of the functions' symbols, which drop the main. prefix.
-func lowerStructOpsFuncs(m *ir.Module, g *ir.Global) ([]symbolRename, error) {
+// program, which it adds to programs. It returns the renames of the functions' symbols, which drop the main. prefix.
+func lowerStructOpsFuncs(m *ir.Module, g *ir.Global, programs programSet) ([]symbolRename, error) {
 	gv, err := globalVar(m, g)
 	if err != nil || gv == nil {
 		return nil, err
@@ -113,7 +113,7 @@ func lowerStructOpsFuncs(m *ir.Module, g *ir.Global) ([]symbolRename, error) {
 			continue
 		}
 		types[i] = "ptr"
-		lowered, rename, err := lowerFuncMember(m, members[i], op.Value, funcs)
+		lowered, rename, err := lowerFuncMember(m, members[i], op.Value, funcs, programs)
 		if err != nil {
 			return nil, err
 		}
@@ -139,10 +139,11 @@ func structMembers(m *ir.Module, comp *ir.MetadataNode) []*ir.MetadataNode {
 }
 
 // lowerFuncMember returns the initializer of function member member, a pointer to the function of TinyGo value val
-// or null, makes the function a struct_ops program, and gives the member the debug type of a pointer to the
-// function's prototype. It also returns the rename of the function's symbol.
-func lowerFuncMember(m *ir.Module, member *ir.MetadataNode, val string, funcs map[string]*ir.Function) (string,
-	*symbolRename, error) {
+// or null, makes the function a struct_ops program, in section struct_ops/<name>, which it adds to programs, and gives
+// the member the debug type of a pointer to the function's prototype. It also returns the rename of the function's
+// symbol.
+func lowerFuncMember(m *ir.Module, member *ir.MetadataNode, val string, funcs map[string]*ir.Function,
+	programs programSet) (string, *symbolRename, error) {
 	elem, subroutine := "ptr null", ""
 	var rename *symbolRename
 	if old := funcValue(val); old != "" {
@@ -151,10 +152,11 @@ func lowerFuncMember(m *ir.Module, member *ir.MetadataNode, val string, funcs ma
 			return "", nil, fmt.Errorf("member %s: %s is not a function defined in the program", member.Fields["name"],
 				ir.Ref(old))
 		}
-		name, err := makeStructOpsProgram(fn)
+		name, err := programs.add(fn)
 		if err != nil {
 			return "", nil, err
 		}
+		fn.Section = "struct_ops/" + name
 		rename = &symbolRename{old: old, new: name}
 		elem = "ptr " + ir.Ref(name)
 		if sp := subprogram(m, fn); sp != nil {
@@ -197,49 +199,12 @@ func isFuncFree(m *ir.Module, members []*ir.MetadataNode) bool {
 	return true
 }
 
-// makeStructOpsProgram makes fn a struct_ops program, in section struct_ops/<name>, and returns its name.
-func makeStructOpsProgram(fn *ir.Function) (string, error) {
-	name, err := makeProgram(fn)
-	if err != nil {
-		return "", err
-	}
-	fn.Section = "struct_ops/" + name
-	return name, nil
-}
-
-// makeProgram makes fn, a function a variable holds as a value, a program, with the global linkage and the one
-// context argument of a BPF program, as an exported function has, and returns the name the caller renames it to:
-// fn's without the main. prefix.
-func makeProgram(fn *ir.Function) (string, error) {
-	name := strings.TrimPrefix(fn.Name, "main.")
-	if !reIdentifier.MatchString(name) {
-		return "", fmt.Errorf("%s is not a package-level function of package main", fn.Name)
-	}
-	fn.Linkage = ""
-	if params := fn.ParamList(); len(params) > 0 && isContextParam(params[len(params)-1]) {
-		kept := strings.Join(params[:len(params)-1], ", ")
-		fn.Params = kept
-		for _, block := range fn.Blocks {
-			for _, inst := range block.Instructions {
-				inst.ReplaceValue("%context", "undef")
-			}
-		}
-	}
-	if len(fn.ParamList()) != 1 {
-		return "", fmt.Errorf("%s takes %d arguments; a program takes its context", fn.Name, len(fn.ParamList()))
-	}
-	return name, nil
-}
-
 // isContextParam reports whether param is TinyGo's closure context parameter, a ptr named %context, with any
 // attributes, such as the readnone captures(none) TinyGo 0.45 adds.
 func isContextParam(param string) bool {
 	op := ir.ParseOperand(param)
 	return op.Type == "ptr" && op.Value == "%context"
 }
-
-// reIdentifier matches a Go identifier that is also a valid BPF program and BTF name.
-var reIdentifier = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
 // layOutMembers sets the offsets of members, and the size of comp, as LLVM lays out the struct: each member at the
 // next multiple of its alignment, and the struct padded to a multiple of its largest.

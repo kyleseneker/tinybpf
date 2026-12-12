@@ -2,6 +2,7 @@ package transform
 
 import (
 	"bytes"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -84,6 +85,7 @@ func TestExtractProgramsModule(t *testing.T) {
 		{
 			name:     "named program keeps what it reaches",
 			programs: []string{"entry"},
+			sections: map[string]string{"entry": "xdp"},
 			verbose:  true,
 			wantLog: "[transform] keeping program: entry\n[transform] keeping subprogram: dead_fn\n" +
 				"[transform] keeping subprogram: main.(*event).fill\n[transform] keeping subprogram: main.nested\n" +
@@ -92,8 +94,9 @@ func TestExtractProgramsModule(t *testing.T) {
 			wantRemoved:  []string{"main.unusedFunc", "other_prog", "timer_fn"},
 		},
 		{
-			name:    "exported functions are the programs, reported in name order",
-			verbose: true,
+			name:     "exported functions are the programs, reported in name order",
+			sections: map[string]string{"entry": "xdp", "other_prog": "tc"},
+			verbose:  true,
 			wantLog: "[transform] auto-detected 2 programs: [entry other_prog] (use --program to select explicitly)\n" +
 				"[transform] keeping program: entry\n[transform] keeping program: other_prog\n",
 			wantPrograms: []string{"entry", "other_prog"},
@@ -101,6 +104,7 @@ func TestExtractProgramsModule(t *testing.T) {
 		},
 		{
 			name:         "quiet without verbose",
+			sections:     map[string]string{"entry": "xdp", "other_prog": "tc"},
 			wantPrograms: []string{"entry", "other_prog"},
 			wantRemoved:  []string{"main.unusedFunc", "timer_fn"},
 		},
@@ -117,6 +121,11 @@ func TestExtractProgramsModule(t *testing.T) {
 			sections: map[string]string{"entry": "xdp", "entyr": "tc"},
 			wantErr:  "section tc is mapped to entyr, which is not a function of the program's package",
 		},
+		{
+			name:     "program without a section",
+			programs: []string{"entry"},
+			wantErr:  "program entry has no section",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -126,7 +135,7 @@ func TestExtractProgramsModule(t *testing.T) {
 			}
 			var log bytes.Buffer
 			opts := Options{Programs: tt.programs, Sections: tt.sections, Verbose: tt.verbose, Stdout: &log, Opt: testOpt(t)}
-			err = extractProgramsModule(m, opts, nil)
+			err = extractProgramsModule(m, opts, make(programSet))
 			if tt.wantErr != "" || err != nil {
 				if err == nil || tt.wantErr == "" || !strings.Contains(err.Error(), tt.wantErr) {
 					t.Fatalf("extractProgramsModule error = %v, want %q", err, tt.wantErr)
@@ -147,14 +156,14 @@ func TestExtractProgramsModule(t *testing.T) {
 	}
 }
 
-// requireFunctions fails t unless m defines each of programs, with no section yet, and each of subprograms, in .text,
-// and none of removed.
+// requireFunctions fails t unless m defines each of programs, in a section of its own, and each of subprograms, in
+// .text, and none of removed.
 func requireFunctions(t *testing.T, m *ir.Module, programs, subprograms, removed []string) {
 	t.Helper()
 	defined := m.FunctionsByName()
 	for _, name := range programs {
-		if fn := defined[name]; fn == nil || fn.Section != "" {
-			t.Errorf("program %s: want kept, with no section yet, got %+v", name, fn)
+		if fn := defined[name]; fn == nil || !isProgram(fn) {
+			t.Errorf("program %s: want kept, in its section, got %+v", name, fn)
 		}
 	}
 	for _, name := range subprograms {
@@ -166,95 +175,6 @@ func requireFunctions(t *testing.T, m *ir.Module, programs, subprograms, removed
 		if defined[name] != nil {
 			t.Errorf("%s: want removed", name)
 		}
-	}
-}
-
-func TestBuildProgramSet(t *testing.T) {
-	tests := []struct {
-		name     string
-		funcs    []*ir.Function
-		globals  []*ir.Global
-		programs []string
-		targets  []string
-		wantSet  map[string]bool
-		wantErr  string
-	}{
-		{
-			name:     "explicit valid names",
-			funcs:    []*ir.Function{{Name: "my_prog"}, {Name: "runtime.run"}},
-			programs: []string{"my_prog"},
-			wantSet:  map[string]bool{"my_prog": true},
-		},
-		{
-			name: "explicit missing name lists the exported functions",
-			funcs: []*ir.Function{
-				{Name: "zeta"}, {Name: "my_prog"}, {Name: "runtime.run"},
-				{Name: "main.helper", Linkage: "internal", RetType: "i32", Params: "ptr %context"},
-			},
-			programs: []string{"my_porg"},
-			wantErr:  "program my_porg is not a function of the package; its exported functions are my_prog, zeta",
-		},
-		{
-			name:     "explicit missing name in a package without exports",
-			funcs:    []*ir.Function{{Name: "runtime.run"}},
-			programs: []string{"my_prog"},
-			wantErr:  "program my_prog is not a function of the package; it exports no functions",
-		},
-		{
-			name:    "auto-detect skips runtime",
-			funcs:   []*ir.Function{{Name: "handle"}, {Name: "runtime.run"}},
-			wantSet: map[string]bool{"handle": true},
-		},
-		{
-			name:    "all runtime returns error",
-			funcs:   []*ir.Function{{Name: "runtime.run"}},
-			wantErr: "the package exports no functions, so it has no programs",
-		},
-		{
-			name:     "explicit names with struct_ops programs",
-			funcs:    []*ir.Function{{Name: "my_prog"}, {Name: "running", Section: "struct_ops/running"}, {Name: "main.helper"}},
-			programs: []string{"my_prog"},
-			wantSet:  map[string]bool{"my_prog": true, "running": true},
-		},
-		{
-			name:     "explicit names without a tail-call target",
-			funcs:    []*ir.Function{{Name: "tracker"}, {Name: "parse"}},
-			programs: []string{"tracker"},
-			targets:  []string{"parse"},
-			wantSet:  map[string]bool{"tracker": true, "parse": true},
-		},
-		{
-			name:    "auto-detect with a tail-call target",
-			funcs:   []*ir.Function{{Name: "tracker"}, {Name: "parse"}},
-			targets: []string{"parse"},
-			wantSet: map[string]bool{"tracker": true, "parse": true},
-		},
-		{
-			name:    "no programs with a struct_ops map",
-			funcs:   []*ir.Function{{Name: "runtime.run"}},
-			globals: []*ir.Global{{Name: "main.minimalSched", Section: structOpsSection}},
-			wantSet: map[string]bool{},
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			m := &ir.Module{Functions: tt.funcs, Globals: tt.globals}
-			got, err := buildProgramSet(m, tt.programs, tt.targets)
-			if tt.wantErr != "" {
-				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
-					t.Fatalf("buildProgramSet error = %v, want one containing %q", err, tt.wantErr)
-				}
-				return
-			}
-			if err != nil {
-				t.Fatalf("unexpected error: %v", err)
-			}
-			for k := range tt.wantSet {
-				if !got[k] {
-					t.Errorf("missing program %q in set", k)
-				}
-			}
-		})
 	}
 }
 
@@ -302,32 +222,182 @@ func TestInternalizeGlobals(t *testing.T) {
 	}
 }
 
-func TestPlaceSubprograms(t *testing.T) {
-	m, err := ir.Parse(`define i32 @prog(ptr %ctx) {
-entry:
-  ret i32 0
+func TestPlaceFunctions(t *testing.T) {
+	tests := []struct {
+		name            string
+		funcs           []*ir.Function
+		sections        map[string]string
+		wantSections    []string
+		wantSubprograms []string
+		wantErr         string
+	}{
+		{
+			name: "programs in their sections and the rest in .text",
+			funcs: []*ir.Function{
+				{Name: "prog"}, {Name: "running", Section: "struct_ops/running"}, {Name: "main.helper"},
+				{Name: "main.placed", Section: ".text"},
+			},
+			sections:        map[string]string{"prog": "xdp"},
+			wantSections:    []string{"xdp", "struct_ops/running", ".text", ".text"},
+			wantSubprograms: []string{"main.helper", "main.placed"},
+		},
+		{
+			name:    "program without a section",
+			funcs:   []*ir.Function{{Name: "prog"}, {Name: "running", Section: "struct_ops/running"}},
+			wantErr: "program prog has no section",
+		},
+		{
+			name: "function in a section of its own that is no program",
+			funcs: []*ir.Function{
+				{Name: "prog"}, {Name: "running", Section: "struct_ops/running"},
+				{Name: "main.hot", Section: ".text.hot"},
+			},
+			sections: map[string]string{"prog": "xdp"},
+			wantErr:  "function main.hot is in section .text.hot, but it is no program",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m := &ir.Module{Functions: tt.funcs}
+			got, err := placeFunctions(m, programSet{"prog": true, "running": true}, tt.sections)
+			if tt.wantErr != "" || err != nil {
+				if err == nil || tt.wantErr == "" || !strings.Contains(err.Error(), tt.wantErr) {
+					t.Fatalf("placeFunctions error = %v, want %q", err, tt.wantErr)
+				}
+				return
+			}
+			if want := tt.wantSubprograms; !slices.Equal(slices.Sorted(maps.Keys(got)), want) {
+				t.Errorf("placeFunctions() = %v, want %v", got, want)
+			}
+			for i, fn := range m.Functions {
+				if fn.Section != tt.wantSections[i] {
+					t.Errorf("%s in section %q, want %q", fn.Name, fn.Section, tt.wantSections[i])
+				}
+			}
+		})
+	}
 }
 
-define internal i32 @main.helper(ptr %context) {
-entry:
-  ret i32 0
+func TestAssignProgramSection(t *testing.T) {
+	tests := []struct {
+		name        string
+		section     string
+		sec         string
+		wantSection string
+		wantErr     string
+	}{
+		{name: "section from map", sec: "kprobe/sys_connect", wantSection: "kprobe/sys_connect"},
+		{name: "program without a section", wantErr: "program prog has no section"},
+		{name: "program keeps its section", section: "struct_ops/prog", wantSection: "struct_ops/prog"},
+		{name: "mapped to the section it has", section: "xdp", sec: "xdp", wantSection: "xdp"},
+		{
+			name: "mapped to a section other than the one it has", section: "xdp", sec: "xdp/other", wantSection: "xdp",
+			wantErr: "program prog is in section xdp, so it cannot be mapped to xdp/other",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			fn := &ir.Function{Name: "prog", Section: tt.section}
+			err := assignProgramSection(fn, tt.sec)
+			if tt.wantErr == "" && err != nil || tt.wantErr != "" && (err == nil || !strings.Contains(err.Error(), tt.wantErr)) {
+				t.Fatalf("assignProgramSection error = %v, want %q", err, tt.wantErr)
+			}
+			if fn.Section != tt.wantSection {
+				t.Errorf("Section = %q, want %q", fn.Section, tt.wantSection)
+			}
+		})
+	}
 }
 
-define internal i32 @main.placed(ptr %context) section ".text.hot" {
-entry:
-  ret i32 0
-}
-`)
-	if err != nil {
-		t.Fatal(err)
+func TestAddPrograms(t *testing.T) {
+	tests := []struct {
+		name    string
+		funcs   []*ir.Function
+		globals []*ir.Global
+		names   []string
+		held    []string // the programs variables hold
+		wantSet programSet
+		wantErr string
+	}{
+		{
+			name:    "explicit valid names",
+			funcs:   []*ir.Function{{Name: "my_prog"}, {Name: "runtime.run"}},
+			names:   []string{"my_prog"},
+			wantSet: programSet{"my_prog": true},
+		},
+		{
+			name: "explicit missing name lists the exported functions",
+			funcs: []*ir.Function{
+				{Name: "zeta"}, {Name: "my_prog"}, {Name: "runtime.run"},
+				{Name: "main.helper", Linkage: "internal", RetType: "i32", Params: "ptr %context"},
+			},
+			names:   []string{"my_porg"},
+			wantErr: "program my_porg is not an exported function of the package; its exported functions are my_prog, zeta",
+		},
+		{
+			name:    "explicit missing name in a package without exports",
+			funcs:   []*ir.Function{{Name: "runtime.run"}},
+			names:   []string{"my_prog"},
+			wantErr: "program my_prog is not an exported function of the package; it exports no functions",
+		},
+		{
+			name:    "explicit name of a function that is not exported",
+			funcs:   []*ir.Function{{Name: "my_prog"}, {Name: "main.helper", Linkage: "internal", Params: "ptr %context"}},
+			names:   []string{"main.helper"},
+			wantErr: "program main.helper is not an exported function of the package; its exported functions are my_prog",
+		},
+		{
+			name:    "auto-detect skips runtime",
+			funcs:   []*ir.Function{{Name: "handle"}, {Name: "runtime.run"}},
+			wantSet: programSet{"handle": true},
+		},
+		{
+			name:    "all runtime returns error",
+			funcs:   []*ir.Function{{Name: "runtime.run"}},
+			wantErr: "the package exports no functions, so it has no programs",
+		},
+		{
+			name:    "explicit names keep the programs variables hold",
+			funcs:   []*ir.Function{{Name: "my_prog"}, {Name: "running", Section: "struct_ops/running"}, {Name: "main.helper"}},
+			names:   []string{"my_prog"},
+			held:    []string{"running"},
+			wantSet: programSet{"my_prog": true, "running": true},
+		},
+		{
+			name:    "auto-detect with a program a variable holds",
+			funcs:   []*ir.Function{{Name: "tracker"}, {Name: "parse"}},
+			held:    []string{"parse"},
+			wantSet: programSet{"tracker": true, "parse": true},
+		},
+		{
+			name:    "no programs with a struct_ops map",
+			funcs:   []*ir.Function{{Name: "runtime.run"}},
+			globals: []*ir.Global{{Name: "main.minimalSched", Section: structOpsSection}},
+			wantSet: programSet{},
+		},
+		{
+			name:    "exported function with more than its context",
+			funcs:   []*ir.Function{{Name: "prog", Params: "ptr %ctx, i64 %extra"}},
+			wantErr: "program prog takes 2 arguments; a program takes only its context",
+		},
 	}
-	got := placeSubprograms(m, map[string]bool{"prog": true})
-	if len(got) != 2 || !got["main.helper"] || !got["main.placed"] {
-		t.Errorf("placeSubprograms() = %v, want main.helper and main.placed", got)
-	}
-	for fn, want := range map[string]string{"prog": "", "main.helper": ".text", "main.placed": ".text.hot"} {
-		if i := slices.IndexFunc(m.Functions, func(f *ir.Function) bool { return f.Name == fn }); m.Functions[i].Section != want {
-			t.Errorf("%s in section %q, want %q", fn, m.Functions[i].Section, want)
-		}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m := &ir.Module{Functions: tt.funcs, Globals: tt.globals}
+			programs := make(programSet)
+			for _, name := range tt.held {
+				programs[name] = true
+			}
+			err := addPrograms(m, tt.names, programs)
+			if tt.wantErr != "" || err != nil {
+				if err == nil || tt.wantErr == "" || !strings.Contains(err.Error(), tt.wantErr) {
+					t.Fatalf("addPrograms error = %v, want one containing %q", err, tt.wantErr)
+				}
+				return
+			}
+			if !maps.Equal(programs, tt.wantSet) {
+				t.Errorf("programs = %v, want %v", programs, tt.wantSet)
+			}
+		})
 	}
 }

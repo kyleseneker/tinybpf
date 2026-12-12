@@ -13,15 +13,14 @@ import (
 )
 
 // extractProgramsModule keeps the BPF programs and what they reference, and removes the rest, with LLVM's dead-code
-// passes. The programs are opts.Programs, or the exported functions if it is empty, the struct_ops programs, and
-// tailCallTargets, those of bpf.ProgArrays. Maps and package main's variables are kept whether or not a program uses
-// them, as a loader creates and sets them. A runtime function's body is never kept, so a call to one is left for the
-// stages after to rewrite, as panics does a panic's, or to reject, as unsupported does a Go map's. Each function kept
-// that is not a program is placed in .text. A program or section the build names for a function the package lacks
-// fails it.
-func extractProgramsModule(m *ir.Module, opts Options, tailCallTargets []string) error {
-	programSet, err := buildProgramSet(m, opts.Programs, tailCallTargets)
-	if err != nil {
+// passes. The programs are those of programs, the functions variables hold, and those it adds: opts.Programs, or the
+// exported functions if it is empty. Maps and package main's variables are kept whether or not a program uses them,
+// as a loader creates and sets them. A runtime function's body is never kept, so a call to one is
+// left for the stages after to rewrite, as panics does a panic's, or to reject, as unsupported does a Go map's. It
+// places each program in its section, and each other function kept in .text. A program or section the build names
+// for a function the package lacks fails it.
+func extractProgramsModule(m *ir.Module, opts Options, programs programSet) error {
+	if err := addPrograms(m, opts.Programs, programs); err != nil {
 		return err
 	}
 	if err := diag.WrapErrors(diag.StageTransform, "extract-programs", unknownSectionFuncs(m, opts.Sections),
@@ -29,19 +28,22 @@ func extractProgramsModule(m *ir.Module, opts Options, tailCallTargets []string)
 		return err
 	}
 	for _, fn := range m.Functions {
-		if !programSet[fn.Name] && isRuntimeFuncInModule(m, fn) {
+		if !programs[fn.Name] && isRuntimeFuncInModule(m, fn) {
 			fn.Linkage = "available_externally" // elim-avail-extern makes it a declaration
 		}
 	}
 	kept, internal := exportKeptGlobals(m)
-	keep := append(slices.Sorted(maps.Keys(programSet)), kept...)
+	keep := append(slices.Sorted(maps.Keys(programs)), kept...)
 	if err := optModule(m, opts.Opt, "-passes=elim-avail-extern,internalize,globaldce,strip-dead-prototypes",
 		"-internalize-public-api-list="+strings.Join(keep, ",")); err != nil {
 		return err
 	}
 	internalizeGlobals(m, internal)
-	subprograms := placeSubprograms(m, programSet)
-	logProgramSelection(opts.log(), opts.Programs, programSet, subprograms)
+	subprograms, err := placeFunctions(m, programs, opts.Sections)
+	if err != nil {
+		return err
+	}
+	logProgramSelection(opts.log(), opts.Programs, programs, subprograms)
 	return nil
 }
 
@@ -72,22 +74,6 @@ func internalizeGlobals(m *ir.Module, names []string) {
 	}
 }
 
-// placeSubprograms places each function of m that is not a program, and has no section, in .text, and returns the
-// names of those functions.
-func placeSubprograms(m *ir.Module, programSet map[string]bool) map[string]bool {
-	subprograms := make(map[string]bool)
-	for _, fn := range m.Functions {
-		if programSet[fn.Name] {
-			continue
-		}
-		subprograms[fn.Name] = true
-		if fn.Section == "" {
-			fn.Section = ".text"
-		}
-	}
-	return subprograms
-}
-
 // logProgramSelection reports to w, the progress log, the kept programs and subprograms, and the programs it detected.
 func logProgramSelection(w io.Writer, programNames []string, programSet, subprograms map[string]bool) {
 	programs := slices.Sorted(maps.Keys(programSet))
@@ -103,40 +89,70 @@ func logProgramSelection(w io.Writer, programNames []string, programSet, subprog
 	}
 }
 
-// buildProgramSet resolves which functions to keep based on explicit names or auto-detection. The tail-call targets
-// of bpf.ProgArrays are programs either way, as the arrays refer to them: one a build's names leave out would
-// otherwise become a subprogram, which a loader cannot put in an array.
-func buildProgramSet(m *ir.Module, programNames, tailCallTargets []string) (map[string]bool, error) {
-	exported := exportedFuncs(m)
-	programSet := make(map[string]bool)
-	for _, name := range tailCallTargets {
-		programSet[name] = true
-	}
-	if len(programNames) == 0 {
-		for _, name := range exported {
-			programSet[name] = true
+// placeFunctions places each program of m in its section, the one sections maps it to or the one it has, and each
+// other function in .text, and returns the names of those other functions. It fails for a program without a section,
+// and for another function in a section of its own, which a loader would take for a program.
+func placeFunctions(m *ir.Module, programs programSet, sections map[string]string) (map[string]bool, error) {
+	subprograms := make(map[string]bool)
+	var errs []error
+	for _, fn := range m.Functions {
+		switch {
+		case programs[fn.Name]:
+			if err := assignProgramSection(fn, sections[fn.Name]); err != nil {
+				errs = append(errs, err)
+			}
+		case fn.Section == "" || fn.Section == ".text":
+			fn.Section = ".text"
+			subprograms[fn.Name] = true
+		default:
+			errs = append(errs, fmt.Errorf("function %s is in section %s, but it is no program", fn.Name, fn.Section))
 		}
-		if len(programSet) == 0 && !hasStructOps(m) {
-			return nil, diag.WrapErrors(diag.StageTransform, "extract-programs",
+	}
+	return subprograms, diag.WrapErrors(diag.StageTransform, "extract-programs", errs,
+		"a program's section, such as kprobe/<function> or xdp, comes from build.programs in tinybpf.json or from "+
+			"--section <program>=<section>, which a bpf.ProgArray's programs need too; a struct_ops program's comes "+
+			"from the bpf.StructOps variable that holds it; a function that is no program stays in .text")
+}
+
+// assignProgramSection places program fn in sec, the section it is mapped to, or keeps the section it has.
+func assignProgramSection(fn *ir.Function, sec string) error {
+	switch {
+	case fn.Section == "" && sec == "":
+		return fmt.Errorf("program %s has no section", fn.Name)
+	case fn.Section == "":
+		fn.Section = sec
+	case sec != "" && sec != fn.Section:
+		return fmt.Errorf("program %s is in section %s, so it cannot be mapped to %s", fn.Name, fn.Section, sec)
+	}
+	return nil
+}
+
+// addPrograms adds to programs, as programSet.add does, the functions names names, or, if it is empty, those the
+// package exports. A name that is not an exported function fails, as does a package without programs, unless it
+// has a struct_ops variable, which needs none.
+func addPrograms(m *ir.Module, names []string, programs programSet) error {
+	exported := exportedFuncs(m)
+	if len(names) == 0 {
+		names = exported
+		if len(names) == 0 && len(programs) == 0 && !hasStructOps(m) {
+			return diag.WrapErrors(diag.StageTransform, "extract-programs",
 				[]error{errors.New("the package exports no functions, so it has no programs")}, programHint)
 		}
-		return programSet, nil
 	}
 	defined := m.FunctionsByName()
 	var errs []error
-	for _, n := range programNames {
-		if defined[n] == nil {
-			errs = append(errs, fmt.Errorf("program %s is not a function of the package; %s", n, exportedList(exported)))
+	for _, name := range names {
+		fn := defined[name]
+		if fn == nil || !slices.Contains(exported, name) {
+			errs = append(errs, fmt.Errorf("program %s is not an exported function of the package; %s", name,
+				exportedList(exported)))
+			continue
 		}
-		programSet[n] = true
-	}
-	// The struct-ops pass made the functions a struct_ops variable holds programs; the config does not list them.
-	for _, fn := range m.Functions {
-		if strings.HasPrefix(fn.Section, "struct_ops/") {
-			programSet[fn.Name] = true
+		if _, err := programs.add(fn); err != nil {
+			errs = append(errs, err)
 		}
 	}
-	return programSet, diag.WrapErrors(diag.StageTransform, "extract-programs", errs, programHint)
+	return diag.WrapErrors(diag.StageTransform, "extract-programs", errs, programHint)
 }
 
 // unknownSectionFuncs returns an error for each function sections maps that m does not define.
