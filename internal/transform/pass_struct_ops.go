@@ -43,7 +43,6 @@ func structOpsModule(m *ir.Module) error {
 					continue
 				}
 				g.Section = structOpsSection
-				g.Modified = true
 				if err := pointVarAtStruct(m, g); err != nil {
 					errs = append(errs, fmt.Errorf("struct_ops variable %s: %w", g.Name, err))
 					continue
@@ -115,7 +114,6 @@ func lowerStructOpsFuncs(m *ir.Module, g *ir.Global) ([]symbolRename, error) {
 	}
 	g.Type = "{ " + strings.Join(types, ", ") + " }"
 	g.Initializer = "{ " + strings.Join(elems, ", ") + " }"
-	g.Modified = true
 	return renames, layOutMembers(comp, members)
 }
 

@@ -183,63 +183,54 @@ func TestCheckDataLayout(t *testing.T) {
 
 func TestStripAttributesModule(t *testing.T) {
 	tests := []struct {
-		name         string
-		attrBody     string
-		wantAbsent   []string
-		wantPresent  []string
-		wantModified bool
+		name        string
+		attrBody    string
+		wantAbsent  []string
+		wantPresent []string
 	}{
 		{
-			name:         "strips target-cpu and target-features",
-			attrBody:     ` "target-cpu"="generic" "target-features"="+neon" nounwind `,
-			wantAbsent:   []string{"target-cpu", "target-features"},
-			wantPresent:  []string{"nounwind"},
-			wantModified: true,
+			name:        "strips target-cpu and target-features",
+			attrBody:    ` "target-cpu"="generic" "target-features"="+neon" nounwind `,
+			wantAbsent:  []string{"target-cpu", "target-features"},
+			wantPresent: []string{"nounwind"},
 		},
 		{
-			name:         "no target attrs leaves body unchanged",
-			attrBody:     ` nounwind `,
-			wantAbsent:   []string{"target-cpu", "target-features"},
-			wantModified: false,
+			name:       "no target attrs leaves body unchanged",
+			attrBody:   ` nounwind `,
+			wantAbsent: []string{"target-cpu", "target-features"},
 		},
 		{
-			name:         "strips uwtable",
-			attrBody:     ` nounwind uwtable(sync) "target-cpu"="x86-64" `,
-			wantAbsent:   []string{"uwtable", "target-cpu"},
-			wantPresent:  []string{"nounwind"},
-			wantModified: true,
+			name:        "strips uwtable",
+			attrBody:    ` nounwind uwtable(sync) "target-cpu"="x86-64" `,
+			wantAbsent:  []string{"uwtable", "target-cpu"},
+			wantPresent: []string{"nounwind"},
 		},
 		{
-			name:         "strips alloc attributes",
-			attrBody:     ` allockind("alloc,zeroed") allocsize(0) "alloc-family"="runtime.alloc" "target-cpu"="generic" "target-features"="+ete,+fp-armv8,+neon,+trbe,+v8a" `,
-			wantAbsent:   []string{"allockind", "allocsize", "alloc-family", "target-cpu", "target-features"},
-			wantPresent:  []string{"nounwind"},
-			wantModified: true,
+			name:        "strips alloc attributes",
+			attrBody:    ` allockind("alloc,zeroed") allocsize(0) "alloc-family"="runtime.alloc" "target-cpu"="generic" "target-features"="+ete,+fp-armv8,+neon,+trbe,+v8a" `,
+			wantAbsent:  []string{"allockind", "allocsize", "alloc-family", "target-cpu", "target-features"},
+			wantPresent: []string{"nounwind"},
 		},
 		{
-			name:         "empty after stripping substitutes nounwind",
-			attrBody:     ` "target-cpu"="generic" "target-features"="+neon" `,
-			wantAbsent:   []string{"target-cpu", "target-features"},
-			wantPresent:  []string{"nounwind"},
-			wantModified: true,
+			name:        "empty after stripping substitutes nounwind",
+			attrBody:    ` "target-cpu"="generic" "target-features"="+neon" `,
+			wantAbsent:  []string{"target-cpu", "target-features"},
+			wantPresent: []string{"nounwind"},
 		},
 		{
-			name:         "preserves memory and other attrs",
-			attrBody:     ` nounwind memory(readwrite, inaccessiblemem: write) "target-cpu"="generic" "target-features"="+neon" `,
-			wantAbsent:   []string{"target-cpu", "target-features"},
-			wantPresent:  []string{"nounwind", "memory(readwrite, inaccessiblemem: write)"},
-			wantModified: true,
+			name:        "preserves memory and other attrs",
+			attrBody:    ` nounwind memory(readwrite, inaccessiblemem: write) "target-cpu"="generic" "target-features"="+neon" `,
+			wantAbsent:  []string{"target-cpu", "target-features"},
+			wantPresent: []string{"nounwind", "memory(readwrite, inaccessiblemem: write)"},
 		},
 		{
-			name:         "preserves cold noreturn attrs",
-			attrBody:     ` cold noreturn nounwind memory(inaccessiblemem: write) `,
-			wantPresent:  []string{"cold", "noreturn", "nounwind", "memory(inaccessiblemem: write)"},
-			wantModified: false,
+			name:        "preserves cold noreturn attrs",
+			attrBody:    ` cold noreturn nounwind memory(inaccessiblemem: write) `,
+			wantPresent: []string{"cold", "noreturn", "nounwind", "memory(inaccessiblemem: write)"},
 		},
 		{
-			name:         "empty body",
-			attrBody:     "",
-			wantModified: false,
+			name:     "empty body",
+			attrBody: "",
 		},
 	}
 	for _, tt := range tests {
@@ -259,9 +250,6 @@ func TestStripAttributesModule(t *testing.T) {
 				if !strings.Contains(ag.Body, present) {
 					t.Errorf("%s missing from %q", present, ag.Body)
 				}
-			}
-			if ag.Modified != tt.wantModified {
-				t.Errorf("Modified = %v, want %v", ag.Modified, tt.wantModified)
 			}
 		})
 	}

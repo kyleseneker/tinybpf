@@ -112,7 +112,6 @@ func stripAttributesModule(m *ir.Module) {
 				filtered = []string{"nounwind"}
 			}
 			ag.Body = strings.Join(filtered, " ")
-			ag.Modified = true
 		}
 	}
 }

@@ -29,7 +29,6 @@ func assignDataSectionsModule(m *ir.Module) error {
 		case g.Section == "":
 			if section := dataSection(g); section != "" {
 				g.Section = section
-				g.Modified = true
 			}
 		default:
 			if err := checkVariableSection(g); err != nil {

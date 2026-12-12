@@ -785,6 +785,7 @@ func TestParserParseHeader(t *testing.T) {
 		{name: "source file name", line: `source_filename = "main.go"`, wantKind: TopSourceFilename, want: Module{}},
 		{name: "data layout", line: `target datalayout = "e-m:e"`, wantKind: TopDataLayout, want: Module{DataLayout: "e-m:e"}},
 		{name: "triple", line: `target triple = "bpf"`, wantKind: TopTriple, want: Module{Triple: "bpf"}},
+		{name: "data layout with text after it", line: `target datalayout = "e-m:e" x`, wantNone: true},
 		{name: "module asm, which parseModuleAsm reads", line: `module asm ".section .comment"`, wantNone: true},
 		{name: "not a header line", line: `@x = global i32 0`, wantNone: true},
 	}
@@ -800,7 +801,10 @@ func TestParserParseHeader(t *testing.T) {
 				}
 				return
 			}
-			want := []TopLevelEntry{{Kind: tt.wantKind, Raw: "  " + tt.line}}
+			want := []TopLevelEntry{{Kind: tt.wantKind}}
+			if tt.wantKind == TopSourceFilename {
+				want[0].Raw = "  " + tt.line
+			}
 			if !reflect.DeepEqual(p.mod.Entries, want) {
 				t.Errorf("entries = %+v, want %+v", p.mod.Entries, want)
 			}
@@ -886,7 +890,6 @@ func TestParseTypeDef(t *testing.T) {
 func TestParseGlobal(t *testing.T) {
 	tests := []struct {
 		name        string
-		line        string
 		trimmed     string
 		wantErr     bool
 		wantName    string
@@ -896,32 +899,27 @@ func TestParseGlobal(t *testing.T) {
 	}{
 		{
 			name:    "error for single @",
-			line:    "@",
 			trimmed: "@",
 			wantErr: true,
 		},
 		{
 			name:    "error for name only no equals",
-			line:    "@foo",
 			trimmed: "@foo",
 			wantErr: true,
 		},
 		{
 			name:    "error for missing equals",
-			line:    "@foo global i32 0",
 			trimmed: "@foo global i32 0",
 			wantErr: true,
 		},
 		{
 			name:      "simple global",
-			line:      "@main.counter = global i64 42, align 8",
 			trimmed:   "@main.counter = global i64 42, align 8",
 			wantName:  "main.counter",
 			wantAlign: 8,
 		},
 		{
 			name:        "global with section",
-			line:        `@_license = global [4 x i8] c"GPL\00", section "license", align 1`,
 			trimmed:     `@_license = global [4 x i8] c"GPL\00", section "license", align 1`,
 			wantName:    "_license",
 			wantSection: "license",
@@ -929,7 +927,6 @@ func TestParseGlobal(t *testing.T) {
 		},
 		{
 			name:        "global with metadata",
-			line:        `@main.events = global %main.bpfMapDef { i32 27 }, section ".maps", align 4 !dbg !5`,
 			trimmed:     `@main.events = global %main.bpfMapDef { i32 27 }, section ".maps", align 4 !dbg !5`,
 			wantName:    "main.events",
 			wantSection: ".maps",
@@ -938,26 +935,44 @@ func TestParseGlobal(t *testing.T) {
 		},
 		{
 			name:      "quoted name, as TinyGo gives the data it generates",
-			line:      `@"main$alloc.1" = internal global [2 x ptr] [ptr null, ptr @main.parse], align 8`,
 			trimmed:   `@"main$alloc.1" = internal global [2 x ptr] [ptr null, ptr @main.parse], align 8`,
 			wantName:  "main$alloc.1",
 			wantAlign: 8,
 		},
 		{
 			name:    "error for an empty name after @",
-			line:    "@ = global i32 0",
 			trimmed: "@ = global i32 0",
 			wantErr: true,
 		},
 		{
+			name:      "declaration",
+			trimmed:   `@x = external global i32, align 4`,
+			wantName:  "x",
+			wantAlign: 4,
+		},
+		{
+			name:        "CO-RE relocation, as LLVM's BPF passes give it",
+			trimmed:     `@"llvm.task_struct:0:0$0:0" = external global i64, !llvm.preserve.access.index !140 #0`,
+			wantName:    "llvm.task_struct:0:0$0:0",
+			wantMetaLen: 1,
+		},
+		{
+			name:    "error for a type it does not read",
+			trimmed: "@x = global 0",
+			wantErr: true,
+		},
+		{
+			name:    "error for a clause it does not read",
+			trimmed: `@x = global i32 0, comdat`,
+			wantErr: true,
+		},
+		{
 			name:    "error for an alias",
-			line:    "@a = alias i32, ptr @b",
 			trimmed: "@a = alias i32, ptr @b",
 			wantErr: true,
 		},
 		{
 			name:    "error for an ifunc",
-			line:    "@f = ifunc void (), ptr @resolver",
 			trimmed: "@f = ifunc void (), ptr @resolver",
 			wantErr: true,
 		},
@@ -965,7 +980,7 @@ func TestParseGlobal(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			g, err := parseGlobal(tt.line, tt.trimmed)
+			g, err := parseGlobal(tt.trimmed)
 			if (err != nil) != tt.wantErr {
 				t.Fatalf("parseGlobal(%q) error = %v, want error %v", tt.trimmed, err, tt.wantErr)
 			}
@@ -995,6 +1010,7 @@ func TestParseGlobalBody(t *testing.T) {
 		wantLinkage string
 		wantType    string
 		wantInit    string
+		wantTail    string
 	}{
 		{
 			name:        "empty",
@@ -1016,6 +1032,7 @@ func TestParseGlobalBody(t *testing.T) {
 			wantLinkage: "internal global",
 			wantType:    "%main.ops",
 			wantInit:    `{ [4 x i8] c"a,}\00" }`,
+			wantTail:    `, section ".struct_ops.link"`,
 		},
 		{
 			name:        "literal struct type",
@@ -1023,6 +1040,7 @@ func TestParseGlobalBody(t *testing.T) {
 			wantLinkage: "global",
 			wantType:    "{ ptr, ptr }",
 			wantInit:    "zeroinitializer",
+			wantTail:    ", align 8",
 		},
 		{
 			name:        "braces initializer",
@@ -1051,6 +1069,7 @@ func TestParseGlobalBody(t *testing.T) {
 			wantLinkage: "global",
 			wantType:    "i64",
 			wantInit:    "42",
+			wantTail:    ", align 8",
 		},
 		{
 			name:        "simple value no comma",
@@ -1065,6 +1084,7 @@ func TestParseGlobalBody(t *testing.T) {
 			wantLinkage: "global",
 			wantType:    "i1",
 			wantInit:    "true",
+			wantTail:    ", align 1",
 		},
 		{
 			name:        "constant expression with commas",
@@ -1072,6 +1092,7 @@ func TestParseGlobalBody(t *testing.T) {
 			wantLinkage: "global",
 			wantType:    "ptr",
 			wantInit:    "getelementptr inbounds (i8, ptr @buf, i64 4)",
+			wantTail:    ", align 8",
 		},
 		{
 			name:        "packed struct",
@@ -1100,6 +1121,14 @@ func TestParseGlobalBody(t *testing.T) {
 			wantLinkage: "external global",
 			wantType:    "i64",
 			wantInit:    "",
+			wantTail:    ", align 8",
+		},
+		{
+			name:        "declaration with an attribute group",
+			input:       "external global i64 #0",
+			wantLinkage: "external global",
+			wantType:    "i64",
+			wantTail:    "#0",
 		},
 		{
 			name:        "declaration",
@@ -1112,7 +1141,7 @@ func TestParseGlobalBody(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			linkage, typeName, init := parseGlobalBody(tt.input)
+			linkage, typeName, init, tail := parseGlobalBody(tt.input)
 			if linkage != tt.wantLinkage {
 				t.Errorf("linkage = %q, want %q", linkage, tt.wantLinkage)
 			}
@@ -1121,6 +1150,51 @@ func TestParseGlobalBody(t *testing.T) {
 			}
 			if init != tt.wantInit {
 				t.Errorf("init = %q, want %q", init, tt.wantInit)
+			}
+			if tail != tt.wantTail {
+				t.Errorf("tail = %q, want %q", tail, tt.wantTail)
+			}
+		})
+	}
+}
+
+func TestParseGlobalTail(t *testing.T) {
+	tests := []struct {
+		name string
+		tail string
+		want *Global
+		ok   bool
+	}{
+		{name: "empty", tail: "", want: &Global{}, ok: true},
+		{name: "align", tail: ", align 8", want: &Global{Align: 8}, ok: true},
+		{
+			name: "section, align, and metadata",
+			tail: `, section ".maps", align 4, !dbg !5`,
+			want: &Global{Section: ".maps", Align: 4, Metadata: Attachments{{Key: "dbg", Value: "!5"}}},
+			ok:   true,
+		},
+		{name: "unquoted section", tail: ", section maps", want: &Global{}},
+		{name: "align without a value", tail: ", align", want: &Global{}},
+		{name: "align not a number", tail: ", align x", want: &Global{}},
+		{name: "a clause it does not read", tail: ", comdat", want: &Global{}},
+		{
+			name: "attribute group after the metadata",
+			tail: ", !llvm.preserve.access.index !140 #0",
+			want: &Global{Metadata: Attachments{{Key: "llvm.preserve.access.index", Value: "!140"}}, Attrs: "#0"},
+			ok:   true,
+		},
+		{name: "attribute group alone", tail: "#0", want: &Global{Attrs: "#0"}, ok: true},
+		{name: "text after the metadata", tail: ", !dbg !5 x", want: &Global{Metadata: Attachments{{Key: "dbg", Value: "!5"}}}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			g := &Global{}
+			if ok := parseGlobalTail(g, tt.tail); ok != tt.ok {
+				t.Fatalf("parseGlobalTail(%q) = %v, want %v", tt.tail, ok, tt.ok)
+			}
+			if tt.ok && !reflect.DeepEqual(g, tt.want) {
+				t.Errorf("got %+v, want %+v", g, tt.want)
 			}
 		})
 	}
@@ -1170,6 +1244,7 @@ func TestParseDeclare(t *testing.T) {
 		wantRet      string
 		wantParams   string
 		wantAttrs    string
+		wantErr      bool
 	}{
 		{
 			name:       "normal with params",
@@ -1198,6 +1273,7 @@ func TestParseDeclare(t *testing.T) {
 		{
 			name:    "missing @ sign",
 			trimmed: "declare void something()",
+			wantErr: true,
 		},
 		{
 			name:       "void return type",
@@ -1228,11 +1304,27 @@ func TestParseDeclare(t *testing.T) {
 			wantParams: "ptr dereferenceable(8), i64",
 			wantAttrs:  "#1",
 		},
+		{
+			name:    "no return type",
+			trimmed: "declare @f()",
+			wantErr: true,
+		},
+		{
+			name:    "no parameter list",
+			trimmed: "declare void @f",
+			wantErr: true,
+		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			d := parseDeclare(tt.trimmed)
+			d, err := parseDeclare(tt.trimmed)
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("parseDeclare(%q) error = %v, want error %v", tt.trimmed, err, tt.wantErr)
+			}
+			if err != nil {
+				return
+			}
 			if d.Name != tt.wantName {
 				t.Errorf("Name = %q, want %q", d.Name, tt.wantName)
 			}
@@ -1302,24 +1394,28 @@ func TestParseAttrGroup(t *testing.T) {
 	}
 }
 
-func TestExtractQuoted(t *testing.T) {
+func TestHeaderValue(t *testing.T) {
 	tests := []struct {
-		name string
-		line string
-		want string
+		name    string
+		trimmed string
+		key     string
+		want    string
+		wantOK  bool
 	}{
-		{"found", `source_filename = "hello.go"`, "hello.go"},
-		{"empty quoted string", `source_filename = ""`, ""},
-		{"missing first quote", "source_filename = hello", ""},
-		{"missing second quote", `source_filename = "hello`, ""},
-		{"target triple", `target triple = "bpf"`, "bpf"},
+		{"triple", `target triple = "bpf"`, "target triple", "bpf", true},
+		{"data layout", `target datalayout = "e-m:e-p:64:64"`, "target datalayout", "e-m:e-p:64:64", true},
+		{"empty value", `target triple = ""`, "target triple", "", true},
+		{"another key", `target triple = "bpf"`, "target datalayout", "", false},
+		{"no quotes", "target triple = bpf", "target triple", "", false},
+		{"no closing quote", `target triple = "bpf`, "target triple", "", false},
+		{"text after the value", `target triple = "bpf" x`, "target triple", "", false},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := extractQuoted(tt.line)
-			if got != tt.want {
-				t.Errorf("extractQuoted(%q) = %q, want %q", tt.line, got, tt.want)
+			var got string
+			if ok := headerValue(tt.trimmed, tt.key, &got); ok != tt.wantOK || got != tt.want {
+				t.Errorf("headerValue(%q, %q) = %q, %v, want %q, %v", tt.trimmed, tt.key, got, ok, tt.want, tt.wantOK)
 			}
 		})
 	}

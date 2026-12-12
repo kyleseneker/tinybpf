@@ -240,7 +240,7 @@ func rewriteMapGlobal(g *ir.Global, n int, refs []string) {
 		g.Initializer = "{ " + strings.TrimSuffix(strings.Repeat("ptr null, ", n), ", ") + ", " + array + " [" +
 			strings.Join(elems, ", ") + "] }"
 	}
-	g.Align, g.Modified = 8, true
+	g.Align = 8
 }
 
 // emitMapDefStruct adds a libbpf-style map definition struct to m, with a member for each field, its value as the size

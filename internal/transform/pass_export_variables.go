@@ -25,7 +25,6 @@ func exportUserGlobalsModule(m *ir.Module) error {
 	}
 	for _, g := range vars { // each named for its Go name now
 		g.Linkage = strings.Replace(g.Linkage, "internal ", "", 1)
-		g.Modified = true
 		gv, err := globalVar(m, g)
 		if err != nil {
 			return fmt.Errorf("global %s: %w", g.Name, err)

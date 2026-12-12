@@ -1,7 +1,6 @@
 package ir
 
 import (
-	"bytes"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -60,47 +59,27 @@ func TestSerialize(t *testing.T) {
 			want: "; a\n; b\n; c",
 		},
 		{
-			name: "data layout unchanged uses raw",
-			mod: &Module{
-				DataLayout: "e-m:e-p:64:64",
-				Entries: []TopLevelEntry{
-					{Kind: TopDataLayout, Raw: `target datalayout = "e-m:e-p:64:64"`},
-				},
-			},
-			want: `target datalayout = "e-m:e-p:64:64"`,
-		},
-		{
-			name: "data layout modified",
+			name: "data layout",
 			mod: &Module{
 				DataLayout: "e-m:e-p:32:32",
 				Entries: []TopLevelEntry{
-					{Kind: TopDataLayout, Raw: `target datalayout = "e-m:e-p:64:64"`},
+					{Kind: TopDataLayout},
 				},
 			},
 			want: `target datalayout = "e-m:e-p:32:32"`,
 		},
 		{
-			name: "triple unchanged uses raw",
-			mod: &Module{
-				Triple: "bpf",
-				Entries: []TopLevelEntry{
-					{Kind: TopTriple, Raw: `target triple = "bpf"`},
-				},
-			},
-			want: `target triple = "bpf"`,
-		},
-		{
-			name: "triple modified",
+			name: "triple",
 			mod: &Module{
 				Triple: "bpfel-unknown-none",
 				Entries: []TopLevelEntry{
-					{Kind: TopTriple, Raw: `target triple = "bpf"`},
+					{Kind: TopTriple},
 				},
 			},
 			want: `target triple = "bpfel-unknown-none"`,
 		},
 		{
-			name: "default kind uses raw",
+			name: "source file name",
 			mod: &Module{
 				Entries: []TopLevelEntry{
 					{Kind: TopSourceFilename, Raw: `source_filename = "test.c"`},
@@ -138,21 +117,21 @@ func TestEstimateSize(t *testing.T) {
 					{Raw: "world"},
 				},
 			},
-			want: 12,
+			want: 170,
 		},
 		{
 			name: "entry with function body",
 			mod: &Module{
 				Entries: []TopLevelEntry{
 					{
-						Raw: "define void @f() {",
+						Kind: TopFunction,
 						Function: &Function{
 							Blocks: []*BasicBlock{{Label: "entry", Instructions: []*Instruction{{Op: "ret", Operands: "void"}}}},
 						},
 					},
 				},
 			},
-			want: 94,
+			want: 155,
 		},
 	}
 	for _, tt := range tests {
@@ -160,6 +139,47 @@ func TestEstimateSize(t *testing.T) {
 			got := estimateSize(tt.mod)
 			if got != tt.want {
 				t.Errorf("estimateSize() = %d, want %d", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestSerializeTypeDef(t *testing.T) {
+	tests := []struct {
+		name string
+		td   *TypeDef
+		want string
+	}{
+		{"struct", &TypeDef{Name: "%main.event", Type: &Type{Kind: StructType, Fields: []*Type{{Kind: IntType, Bits: 32}, {Kind: PointerType}}}},
+			"%main.event = type { i32, ptr }"},
+		{"opaque", &TypeDef{Name: "%t"}, "%t = type opaque"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var b strings.Builder
+			serializeTypeDef(&b, tt.td)
+			if got := b.String(); got != tt.want {
+				t.Errorf("got %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestSerializeNamedMetadata(t *testing.T) {
+	tests := []struct {
+		name string
+		nm   *NamedMetadata
+		want string
+	}{
+		{"refs", &NamedMetadata{Name: "llvm.module.flags", Refs: []string{"!0", "!1"}}, "!llvm.module.flags = !{!0, !1}"},
+		{"no refs", &NamedMetadata{Name: "llvm.ident"}, "!llvm.ident = !{}"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var b strings.Builder
+			serializeNamedMetadata(&b, tt.nm)
+			if got := b.String(); got != tt.want {
+				t.Errorf("got %q, want %q", got, tt.want)
 			}
 		})
 	}
@@ -176,9 +196,8 @@ func TestSerializeGlobal(t *testing.T) {
 			entry: TopLevelEntry{
 				Kind: TopGlobal,
 				Global: &Global{
-					Name:     "foo",
-					Linkage:  "global",
-					Modified: true,
+					Name:    "foo",
+					Linkage: "global",
 				},
 			},
 			want: "@foo = global",
@@ -192,7 +211,6 @@ func TestSerializeGlobal(t *testing.T) {
 					Linkage:     "global",
 					Type:        "i32",
 					Initializer: "42",
-					Modified:    true,
 				},
 			},
 			want: "@bar = global i32 42",
@@ -206,7 +224,6 @@ func TestSerializeGlobal(t *testing.T) {
 					Linkage:     "internal global",
 					Type:        "[1 x ptr]",
 					Initializer: "[ptr @parse]",
-					Modified:    true,
 				},
 			},
 			want: `@"main$alloc.1" = internal global [1 x ptr] [ptr @parse]`,
@@ -221,7 +238,6 @@ func TestSerializeGlobal(t *testing.T) {
 					Type:        "i32",
 					Initializer: "0",
 					Section:     ".maps",
-					Modified:    true,
 				},
 			},
 			want: `@sec = global i32 0, section ".maps"`,
@@ -236,7 +252,6 @@ func TestSerializeGlobal(t *testing.T) {
 					Type:        "i64",
 					Initializer: "0",
 					Align:       8,
-					Modified:    true,
 				},
 			},
 			want: "@aligned = global i64 0, align 8",
@@ -251,7 +266,6 @@ func TestSerializeGlobal(t *testing.T) {
 					Type:        "i32",
 					Initializer: "0",
 					Metadata:    []MetaAttach{{Key: "dbg", Value: "!5"}},
-					Modified:    true,
 				},
 			},
 			want: "@meta = global i32 0, !dbg !5",
@@ -271,30 +285,23 @@ func TestSerializeGlobal(t *testing.T) {
 						{Key: "dbg", Value: "!0"},
 						{Key: "type", Value: "!1"},
 					},
-					Modified: true,
 				},
 			},
 			want: `@all = internal global i64 42, section ".data", align 8, !dbg !0, !type !1`,
 		},
 		{
-			name: "unmodified uses raw",
+			name: "with an attribute group",
 			entry: TopLevelEntry{
 				Kind: TopGlobal,
-				Raw:  "@raw = global i32 99",
 				Global: &Global{
-					Name:     "raw",
-					Modified: false,
+					Name:     "llvm.task_struct:0:0$0:0",
+					Linkage:  "external global",
+					Type:     "i64",
+					Metadata: []MetaAttach{{Key: "llvm.preserve.access.index", Value: "!140"}},
+					Attrs:    "#0",
 				},
 			},
-			want: "@raw = global i32 99",
-		},
-		{
-			name: "nil global uses raw",
-			entry: TopLevelEntry{
-				Kind: TopGlobal,
-				Raw:  "@x = external global i32",
-			},
-			want: "@x = external global i32",
+			want: `@"llvm.task_struct:0:0$0:0" = external global i64, !llvm.preserve.access.index !140 #0`,
 		},
 	}
 	for _, tt := range tests {
@@ -303,11 +310,6 @@ func TestSerializeGlobal(t *testing.T) {
 			got := Serialize(mod)
 			if got != tt.want {
 				t.Errorf("got %q, want %q", got, tt.want)
-			}
-			if g := tt.entry.Global; g != nil && g.Modified {
-				if got := SerializeGlobal(g); got != tt.want {
-					t.Errorf("SerializeGlobal() = %q, want %q", got, tt.want)
-				}
 			}
 		})
 	}
@@ -320,20 +322,19 @@ func TestSerializeDeclare(t *testing.T) {
 		want  string
 	}{
 		{
-			name: "modified with params",
+			name: "with params",
 			entry: TopLevelEntry{
 				Kind: TopDeclare,
 				Declare: &Declare{
-					Name:     "my_func",
-					RetType:  "i32",
-					Params:   "ptr, i64",
-					Modified: true,
+					Name:    "my_func",
+					RetType: "i32",
+					Params:  "ptr, i64",
 				},
 			},
 			want: "declare i32 @my_func(ptr, i64)",
 		},
 		{
-			name: "modified with return attributes and attributes",
+			name: "with return attributes and attributes",
 			entry: TopLevelEntry{
 				Kind: TopDeclare,
 				Declare: &Declare{
@@ -342,55 +343,33 @@ func TestSerializeDeclare(t *testing.T) {
 					RetType:  "ptr",
 					Params:   "i64, ptr, ptr",
 					Attrs:    "#0",
-					Modified: true,
 				},
 			},
 			want: "declare noalias nonnull ptr @runtime.alloc(i64, ptr, ptr) #0",
 		},
 		{
-			name: "modified void no params",
+			name: "void no params",
 			entry: TopLevelEntry{
 				Kind: TopDeclare,
 				Declare: &Declare{
-					Name:     "nop",
-					RetType:  "void",
-					Params:   "",
-					Modified: true,
+					Name:    "nop",
+					RetType: "void",
+					Params:  "",
 				},
 			},
 			want: "declare void @nop()",
 		},
 		{
-			name: "modified with a name that must be quoted",
+			name: "with a name that must be quoted",
 			entry: TopLevelEntry{
 				Kind: TopDeclare,
 				Declare: &Declare{
-					Name:     "github.com/kyleseneker/tinybpf/bpf.GetCurrentPidTgid",
-					RetType:  "i64",
-					Params:   "ptr",
-					Modified: true,
+					Name:    "github.com/kyleseneker/tinybpf/bpf.GetCurrentPidTgid",
+					RetType: "i64",
+					Params:  "ptr",
 				},
 			},
 			want: `declare i64 @"github.com/kyleseneker/tinybpf/bpf.GetCurrentPidTgid"(ptr)`,
-		},
-		{
-			name: "unmodified uses raw",
-			entry: TopLevelEntry{
-				Kind: TopDeclare,
-				Raw:  "declare void @raw_func() #3",
-				Declare: &Declare{
-					Name: "raw_func",
-				},
-			},
-			want: "declare void @raw_func() #3",
-		},
-		{
-			name: "nil declare uses raw",
-			entry: TopLevelEntry{
-				Kind: TopDeclare,
-				Raw:  "declare void @ext()",
-			},
-			want: "declare void @ext()",
 		},
 	}
 	for _, tt := range tests {
@@ -399,43 +378,6 @@ func TestSerializeDeclare(t *testing.T) {
 			got := Serialize(mod)
 			if got != tt.want {
 				t.Errorf("got %q, want %q", got, tt.want)
-			}
-		})
-	}
-}
-
-func TestSerializeFunctionEntry(t *testing.T) {
-	tests := []struct {
-		name  string
-		entry TopLevelEntry
-		want  string
-	}{
-		{
-			name: "define line and blocks",
-			entry: TopLevelEntry{
-				Kind: TopFunction,
-				Function: &Function{
-					Name: "f", RetType: "void",
-					Blocks: []*BasicBlock{{Label: "entry", Instructions: []*Instruction{{Op: "ret", Operands: "void"}}}},
-				},
-			},
-			want: "define void @f() {\nentry:\n  ret void\n}",
-		},
-		{
-			name: "nil function uses entry raw",
-			entry: TopLevelEntry{
-				Kind: TopFunction,
-				Raw:  "define void @f() {}",
-			},
-			want: "define void @f() {}",
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			mod := &Module{Entries: []TopLevelEntry{tt.entry}}
-			got := Serialize(mod)
-			if got != tt.want {
-				t.Errorf("got:\n%s\nwant:\n%s", got, tt.want)
 			}
 		})
 	}
@@ -832,13 +774,12 @@ func TestSerializeAttrGroup(t *testing.T) {
 		want  string
 	}{
 		{
-			name: "modified attr group",
+			name: "attr group",
 			entry: TopLevelEntry{
 				Kind: TopAttrGroup,
 				AttrGroup: &AttrGroup{
-					ID:       "0",
-					Body:     "nounwind",
-					Modified: true,
+					ID:   "0",
+					Body: "nounwind",
 				},
 			},
 			want: "attributes #0 = { nounwind }",
@@ -848,32 +789,11 @@ func TestSerializeAttrGroup(t *testing.T) {
 			entry: TopLevelEntry{
 				Kind: TopAttrGroup,
 				AttrGroup: &AttrGroup{
-					ID:       "4",
-					Body:     `  "target-cpu"="generic"  `,
-					Modified: true,
+					ID:   "4",
+					Body: `  "target-cpu"="generic"  `,
 				},
 			},
 			want: `attributes #4 = { "target-cpu"="generic" }`,
-		},
-		{
-			name: "unmodified uses raw",
-			entry: TopLevelEntry{
-				Kind: TopAttrGroup,
-				Raw:  `attributes #0 = { nounwind "frame-pointer"="all" }`,
-				AttrGroup: &AttrGroup{
-					ID:       "0",
-					Modified: false,
-				},
-			},
-			want: `attributes #0 = { nounwind "frame-pointer"="all" }`,
-		},
-		{
-			name: "nil attr group uses raw",
-			entry: TopLevelEntry{
-				Kind: TopAttrGroup,
-				Raw:  `attributes #1 = { optnone }`,
-			},
-			want: `attributes #1 = { optnone }`,
 		},
 	}
 	for _, tt := range tests {
@@ -899,9 +819,8 @@ func TestSerializeMetadata(t *testing.T) {
 			entry: TopLevelEntry{
 				Kind: TopMetadata,
 				Metadata: &MetadataNode{
-					ID:       0,
-					Tuple:    []string{"!1", "!2", "!3"},
-					Modified: true,
+					ID:    0,
+					Tuple: []string{"!1", "!2", "!3"},
 				},
 			},
 			want: "!0 = !{!1, !2, !3}",
@@ -911,10 +830,9 @@ func TestSerializeMetadata(t *testing.T) {
 			entry: TopLevelEntry{
 				Kind: TopMetadata,
 				Metadata: &MetadataNode{
-					ID:       1,
-					Kind:     "DICompositeType",
-					Fields:   map[string]string{"tag": "DW_TAG_structure_type"},
-					Modified: true,
+					ID:     1,
+					Kind:   "DICompositeType",
+					Fields: map[string]string{"tag": "DW_TAG_structure_type"},
 				},
 			},
 			want: "!1 = !DICompositeType(tag: DW_TAG_structure_type)",
@@ -924,10 +842,9 @@ func TestSerializeMetadata(t *testing.T) {
 			entry: TopLevelEntry{
 				Kind: TopMetadata,
 				Metadata: &MetadataNode{
-					ID:       2,
-					Kind:     "DIDerivedType",
-					Fields:   map[string]string{"baseType": "!4"},
-					Modified: true,
+					ID:     2,
+					Kind:   "DIDerivedType",
+					Fields: map[string]string{"baseType": "!4"},
 				},
 			},
 			want: "!2 = !DIDerivedType(baseType: !4)",
@@ -937,10 +854,9 @@ func TestSerializeMetadata(t *testing.T) {
 			entry: TopLevelEntry{
 				Kind: TopMetadata,
 				Metadata: &MetadataNode{
-					ID:       3,
-					Kind:     "DIBasicType",
-					Fields:   map[string]string{"size": "32"},
-					Modified: true,
+					ID:     3,
+					Kind:   "DIBasicType",
+					Fields: map[string]string{"size": "32"},
 				},
 			},
 			want: "!3 = !DIBasicType(size: 32)",
@@ -950,10 +866,9 @@ func TestSerializeMetadata(t *testing.T) {
 			entry: TopLevelEntry{
 				Kind: TopMetadata,
 				Metadata: &MetadataNode{
-					ID:       4,
-					Kind:     "DICompositeType",
-					Fields:   map[string]string{"name": "main.bpfCoreTaskStruct"},
-					Modified: true,
+					ID:     4,
+					Kind:   "DICompositeType",
+					Fields: map[string]string{"name": "main.bpfCoreTaskStruct"},
 				},
 			},
 			want: `!4 = !DICompositeType(name: "main.bpfCoreTaskStruct")`,
@@ -963,45 +878,44 @@ func TestSerializeMetadata(t *testing.T) {
 			entry: TopLevelEntry{
 				Kind: TopMetadata,
 				Metadata: &MetadataNode{
-					ID:       5,
-					Kind:     "DIDerivedType",
-					Fields:   map[string]string{"tag": "DW_TAG_member", "size": "32"},
-					Modified: true,
+					ID:     5,
+					Kind:   "DIDerivedType",
+					Fields: map[string]string{"tag": "DW_TAG_member", "size": "32"},
 				},
 			},
 			wantContains: []string{"!5 = !DIDerivedType(", "tag: DW_TAG_member", "size: 32", ")"},
 		},
 		{
-			name: "fallback to raw when no kind or tuple",
+			name: "distinct",
 			entry: TopLevelEntry{
-				Kind: TopMetadata,
-				Metadata: &MetadataNode{
-					ID:       6,
-					Raw:      "!6 = distinct !DICompileUnit(language: DW_LANG_Go)",
-					Modified: true,
-				},
+				Kind:     TopMetadata,
+				Metadata: &MetadataNode{ID: 6, Distinct: true, Kind: "DICompileUnit", Fields: map[string]string{"language": "DW_LANG_Go"}},
 			},
 			want: "!6 = distinct !DICompileUnit(language: DW_LANG_Go)",
 		},
 		{
-			name: "unmodified uses entry raw",
+			name: "positional operands",
 			entry: TopLevelEntry{
-				Kind: TopMetadata,
-				Raw:  "!0 = !{!1, !2}",
-				Metadata: &MetadataNode{
-					ID:       0,
-					Modified: false,
-				},
+				Kind:     TopMetadata,
+				Metadata: &MetadataNode{ID: 7, Kind: "DIExpression", Args: "DW_OP_deref"},
 			},
-			want: "!0 = !{!1, !2}",
+			want: "!7 = !DIExpression(DW_OP_deref)",
 		},
 		{
-			name: "nil metadata uses raw",
+			name: "no operands",
 			entry: TopLevelEntry{
-				Kind: TopMetadata,
-				Raw:  "!0 = !{null}",
+				Kind:     TopMetadata,
+				Metadata: &MetadataNode{ID: 8, Kind: "DIExpression"},
 			},
-			want: "!0 = !{null}",
+			want: "!8 = !DIExpression()",
+		},
+		{
+			name: "empty tuple",
+			entry: TopLevelEntry{
+				Kind:     TopMetadata,
+				Metadata: &MetadataNode{ID: 9, Tuple: []string{}},
+			},
+			want: "!9 = !{}",
 		},
 	}
 	for _, tt := range tests {
@@ -1098,10 +1012,10 @@ func TestNeedsQuoting(t *testing.T) {
 // from them, as a pass that edits one writes it.
 func TestRoundTrip(t *testing.T) {
 	tests := []struct {
-		name       string
-		ir         string // inline IR; empty means load from file
-		file       string // testdata filename; used only when ir is empty
-		regenerate bool
+		name string
+		ir   string // inline IR; empty means load from file
+		file string // testdata filename; used only when ir is empty
+		opt  bool   // also round-trip opt -O2's output for file
 	}{
 		{name: "minimal", ir: minimalIR},
 		{name: "transformSeed", ir: transformSeedIR},
@@ -1114,9 +1028,9 @@ func TestRoundTrip(t *testing.T) {
 		{name: "cleanup", ir: cleanupIR},
 		{name: "multi-line", ir: multiLineIR},
 		{name: "minimal.ll", file: "minimal.ll"},
-		{name: "tinygo_probe.ll", file: "tinygo_probe.ll", regenerate: true},
-		{name: "tinygo_core.ll", file: "tinygo_core.ll", regenerate: true},
-		{name: "tinygo_kitchensink.ll", file: "tinygo_kitchensink.ll", regenerate: true},
+		{name: "tinygo_probe.ll", file: "tinygo_probe.ll", opt: true},
+		{name: "tinygo_core.ll", file: "tinygo_core.ll", opt: true},
+		{name: "tinygo_kitchensink.ll", file: "tinygo_kitchensink.ll", opt: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -1129,69 +1043,16 @@ func TestRoundTrip(t *testing.T) {
 				input = string(data)
 			}
 			testRoundTrip(t, tt.name, input)
-			if !tt.regenerate {
+			if !tt.opt {
 				return
 			}
-			testRegeneratedRoundTrip(t, input)
 			opt, err := exec.Command(llvmTool(t, "opt"), "-S", "-O2", filepath.Join("testdata", tt.file), "-o", "-").Output()
 			if err != nil {
 				t.Fatalf("opt -O2: %v", err)
 			}
 			testRoundTrip(t, tt.name+" after opt -O2", string(opt))
-			testRegeneratedRoundTrip(t, string(opt))
 		})
 	}
-}
-
-// testRegeneratedRoundTrip checks that input, a module, is the same module, as llvm-dis writes it, when every node
-// with fields is written from them, as functions always are.
-func testRegeneratedRoundTrip(t *testing.T, input string) {
-	t.Helper()
-	m, err := Parse(input)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, e := range m.Entries {
-		switch {
-		case e.Global != nil:
-			e.Global.Modified = true
-		case e.Declare != nil:
-			e.Declare.Modified = true
-		case e.AttrGroup != nil:
-			e.AttrGroup.Modified = true
-		case e.Metadata != nil:
-			e.Metadata.Modified = true
-		}
-	}
-	want := strings.Split(disassemble(t, input), "\n")
-	got := strings.Split(disassemble(t, Serialize(m)), "\n")
-	for i := range min(len(want), len(got)) {
-		if got[i] != want[i] {
-			t.Fatalf("regenerated module differs at line %d of llvm-dis' output:\n  read:        %s\n  regenerated: %s", i+1,
-				want[i], got[i])
-		}
-	}
-	if len(got) != len(want) {
-		t.Fatalf("regenerated module has %d lines in llvm-dis' output, want %d", len(got), len(want))
-	}
-}
-
-// disassemble returns llvm-dis' text for ir, which llvm-as assembles.
-func disassemble(t *testing.T, ir string) string {
-	t.Helper()
-	as := exec.Command(llvmTool(t, "llvm-as"), "-o", "-", "-")
-	as.Stdin = strings.NewReader(ir)
-	bc, err := as.Output()
-	if err != nil {
-		t.Fatalf("llvm-as: %v", err)
-	}
-	dis := exec.Command(llvmTool(t, "llvm-dis"), "-o", "-", "-")
-	dis.Stdin = bytes.NewReader(bc)
-	out, err := dis.Output()
-	if err != nil {
-		t.Fatalf("llvm-dis: %v", err)
-	}
-	return string(out)
 }
 
 // llvmTool returns the path of the LLVM tool name, or skips the test without it.
@@ -1209,7 +1070,7 @@ func TestEntryText(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	m.Globals[0].Initializer, m.Globals[0].Modified = "1", true
+	m.Globals[0].Initializer = "1"
 	tests := []struct {
 		name string
 		i    int

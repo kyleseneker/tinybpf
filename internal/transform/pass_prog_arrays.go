@@ -79,6 +79,5 @@ func lowerProgArray(g *ir.Global, globals map[string]*ir.Global, funcs map[strin
 	}
 	backing.Type = fmt.Sprintf("[%d x ptr]", n)
 	backing.Initializer = "[" + strings.Join(elems, ", ") + "]"
-	backing.Modified = true
 	return renames, nil
 }

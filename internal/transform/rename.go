@@ -60,27 +60,33 @@ func applyRenames(m *ir.Module, renames []symbolRename, kind string) []error {
 		names[r.old] = r.new
 	}
 	for i := range m.Entries {
-		e := &m.Entries[i]
-		e.Raw = ir.RenameRefs(e.Raw, names)
-		switch {
-		case e.Kind == ir.TopGlobal && e.Global != nil:
-			// A modified global is written from its fields, so its initializer's references are renamed too.
-			e.Global.Initializer = ir.RenameRefs(e.Global.Initializer, names)
-			renameSymbol(&e.Global.Name, names)
-		case e.Kind == ir.TopFunction && e.Function != nil:
-			renameSymbol(&e.Function.Name, names)
-			renameInFunction(e.Function, names)
-		case e.Kind == ir.TopDeclare && e.Declare != nil:
-			renameSymbol(&e.Declare.Name, names)
+		if fn := m.Entries[i].Function; fn != nil {
+			renameInFunction(fn, names)
+			continue
+		}
+		text := m.EntryText(i)
+		if renamed := ir.RenameRefs(text, names); renamed != text {
+			if err := m.SetEntryText(i, renamed); err != nil {
+				errs = append(errs, err)
+			}
 		}
 	}
 	return errs
 }
 
-// renameSymbol sets *name to its new name, if names renames it.
-func renameSymbol(name *string, names map[string]string) {
-	if n, ok := names[*name]; ok {
-		*name = n
+// renameInFunction renames fn, by names, which maps old names to new ones, and the references in its instructions,
+// each in place, so a pass that holds one holds it renamed. Its define line refers to nothing but its name.
+func renameInFunction(fn *ir.Function, names map[string]string) {
+	if name, ok := names[fn.Name]; ok {
+		fn.Name = name
+	}
+	for _, block := range fn.Blocks {
+		for _, inst := range block.Instructions {
+			text := inst.String()
+			if renamed := ir.RenameRefs(text, names); renamed != text {
+				inst.SetText(renamed)
+			}
+		}
 	}
 }
 
@@ -102,21 +108,4 @@ func checkRenames(m *ir.Module, renames []symbolRename, kind string) ([]symbolRe
 		}
 	}
 	return checked, errs
-}
-
-// renameInFunction renames references in a function's instructions, by names, which maps old names to new ones.
-func renameInFunction(fn *ir.Function, names map[string]string) {
-	for _, block := range fn.Blocks {
-		for _, inst := range block.Instructions {
-			renameInInstruction(inst, names)
-		}
-	}
-}
-
-// renameInInstruction renames references in an instruction, by names, which maps old names to new ones.
-func renameInInstruction(inst *ir.Instruction, names map[string]string) {
-	text := inst.String()
-	if renamed := ir.RenameRefs(text, names); renamed != text {
-		inst.SetText(renamed)
-	}
 }

@@ -1,88 +1,41 @@
 package transform
 
 import (
-	"slices"
+	"strings"
 	"testing"
 
 	"github.com/kyleseneker/tinybpf/internal/ir"
 )
 
 func TestAddLicenseModule(t *testing.T) {
+	const fn = "define i32 @f() {\nentry:\n  ret i32 0\n}\n"
+	const dual = `@lic = global [13 x i8] c"Dual MIT/GPL\00", section "license", align 1`
 	tests := []struct {
-		name        string
-		globals     []*ir.Global
-		entries     []ir.TopLevelEntry
-		functions   []*ir.Function
-		wantAdded   bool
-		wantGlobals int
+		name string
+		src  string
+		want string // the module's one global in the license section
 	}{
-		{
-			name: "adds license when missing with func entry",
-			entries: []ir.TopLevelEntry{
-				{Kind: ir.TopGlobal, Raw: "@g = global i32 0"},
-				{Kind: ir.TopBlank, Raw: ""},
-				{Kind: ir.TopFunction, Function: &ir.Function{Name: "my_func", RetType: "i32"}},
-				{Kind: ir.TopBlank, Raw: ""},
-			},
-			functions:   []*ir.Function{{Name: "my_func", RetType: "i32"}},
-			wantAdded:   true,
-			wantGlobals: 1,
-		},
-		{
-			// The slice has no room beyond the function, which used to be sliced past.
-			name: "adds license before a function that is the last entry",
-			entries: slices.Clip([]ir.TopLevelEntry{
-				{Kind: ir.TopGlobal, Raw: "@g = global i32 0"},
-				{Kind: ir.TopFunction, Function: &ir.Function{Name: "my_func", RetType: "i32"}},
-			}),
-			functions:   []*ir.Function{{Name: "my_func", RetType: "i32"}},
-			wantAdded:   true,
-			wantGlobals: 1,
-		},
-		{
-			name:        "adds license when no func entry (appends)",
-			entries:     []ir.TopLevelEntry{{Kind: ir.TopGlobal, Raw: "@g = global i32 0"}},
-			wantAdded:   true,
-			wantGlobals: 1,
-		},
-		{
-			name:        "skips when license global exists",
-			globals:     []*ir.Global{{Name: "_license", Section: "license"}},
-			wantGlobals: 1,
-		},
-		{
-			name: "skips when license in entry Raw",
-			entries: []ir.TopLevelEntry{
-				{Kind: ir.TopGlobal, Global: &ir.Global{Name: "_license"}, Raw: `@_license = global [4 x i8] c"GPL\00", section "license"`},
-			},
-			wantGlobals: 0,
-		},
+		{"before the first function", "@g = global i32 0\n\n" + fn, licenseGlobal},
+		{"before a function that is the last entry", "@g = global i32 0\n" + fn, licenseGlobal},
+		{"a module without functions", "@g = global i32 0\n", licenseGlobal},
+		{"a license the module has", dual + "\n\n" + fn, dual},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			m := &ir.Module{
-				Globals:   tt.globals,
-				Entries:   tt.entries,
-				Functions: tt.functions,
-			}
-			before := len(m.Globals)
-			if err := addLicenseModule(m); err != nil {
+			m, err := ir.Parse(tt.src)
+			if err != nil {
 				t.Fatal(err)
 			}
-			if tt.wantAdded {
-				found := false
-				for _, g := range m.Globals {
-					if g.Section == "license" {
-						found = true
-					}
+			addLicenseModule(m)
+			var licenses []*ir.Global
+			for _, g := range m.Globals {
+				if g.Section == "license" {
+					licenses = append(licenses, g)
 				}
-				if !found {
-					t.Error("expected license global to be added")
-				}
-			} else if tt.wantGlobals > 0 {
-				if len(m.Globals) != before {
-					t.Error("should not add duplicate license")
-				}
+			}
+			out := ir.Serialize(m)
+			if len(licenses) != 1 || strings.Count(out, `section "license"`) != 1 || !strings.Contains(out, tt.want) {
+				t.Errorf("module has %d license globals, want one, %s:\n%s", len(licenses), tt.want, out)
 			}
 		})
 	}

@@ -20,6 +20,5 @@ func stripStringDebugInfoModule(m *ir.Module) {
 			continue
 		}
 		g.Metadata = slices.DeleteFunc(g.Metadata, func(a ir.MetaAttach) bool { return a.Key == "dbg" })
-		g.Modified = true
 	}
 }

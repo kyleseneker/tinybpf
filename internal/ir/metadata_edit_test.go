@@ -63,9 +63,6 @@ func TestMetadataEditRoundTrip(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			m, mn := parseSingleMeta(t, tt.in)
 			tt.edit(mn)
-			if !mn.Modified {
-				t.Fatal("edit did not mark node modified")
-			}
 			got := strings.TrimSpace(Serialize(m))
 			if got != tt.want {
 				t.Errorf("got:\n%s\nwant:\n%s", got, tt.want)
@@ -75,10 +72,10 @@ func TestMetadataEditRoundTrip(t *testing.T) {
 }
 
 func TestMetadataDeleteMissingFieldIsNoop(t *testing.T) {
-	_, mn := parseSingleMeta(t, `!1 = !DIBasicType(name: "int", size: 32)`)
+	m, mn := parseSingleMeta(t, `!1 = !DIBasicType(name: "int", size: 32)`)
 	mn.DeleteField("nope")
-	if mn.Modified {
-		t.Error("deleting an absent field should not mark the node modified")
+	if got, want := strings.TrimSpace(Serialize(m)), `!1 = !DIBasicType(name: "int", size: 32)`; got != want {
+		t.Errorf("got %s, want %s", got, want)
 	}
 }
 
@@ -86,7 +83,6 @@ func TestMetadataDirectFieldWriteIsDeterministic(t *testing.T) {
 	_, mn := parseSingleMeta(t, `!1 = !DIBasicType(name: "int", size: 32)`)
 	mn.Fields["zeta"] = "1"
 	mn.Fields["alpha"] = "2"
-	mn.Modified = true
 	var b strings.Builder
 	serializeMetadata(&b, mn)
 	want := `!1 = !DIBasicType(name: "int", size: 32, alpha: 2, zeta: 1)`

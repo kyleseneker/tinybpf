@@ -58,7 +58,6 @@ func exportKeptGlobals(m *ir.Module) (kept, internal []string) {
 		kept = append(kept, g.Name)
 		if linkage, ok := strings.CutPrefix(g.Linkage, "internal "); ok {
 			g.Linkage = linkage
-			g.Modified = true
 			internal = append(internal, g.Name)
 		}
 	}
@@ -70,7 +69,6 @@ func internalizeGlobals(m *ir.Module, names []string) {
 	for _, g := range m.Globals {
 		if slices.Contains(names, g.Name) {
 			g.Linkage = "internal " + g.Linkage
-			g.Modified = true
 		}
 	}
 }

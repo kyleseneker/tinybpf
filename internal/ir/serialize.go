@@ -31,7 +31,7 @@ func (m *Module) EntryText(i int) string {
 func estimateSize(m *Module) int {
 	n := 0
 	for _, e := range m.Entries {
-		n += len(e.Raw) + 1
+		n += len(e.Raw) + 80
 		if e.Function != nil {
 			for _, block := range e.Function.Blocks {
 				n += len(block.Label) + len(block.Comment) + 2
@@ -44,84 +44,47 @@ func estimateSize(m *Module) int {
 	return n
 }
 
-// serializeEntry writes a single top-level entry, regenerating modified nodes.
+// serializeEntry writes a single top-level entry from the node it holds, or its text if it holds none.
 func serializeEntry(b *strings.Builder, m *Module, entry *TopLevelEntry) {
 	switch entry.Kind {
 	case TopDataLayout:
-		if m.DataLayout != extractQuoted(entry.Raw) {
-			fmt.Fprintf(b, `target datalayout = "%s"`, m.DataLayout)
-			return
-		}
-		b.WriteString(entry.Raw)
-
+		fmt.Fprintf(b, `target datalayout = "%s"`, m.DataLayout)
 	case TopTriple:
-		if m.Triple != extractQuoted(entry.Raw) {
-			fmt.Fprintf(b, `target triple = "%s"`, m.Triple)
-			return
-		}
-		b.WriteString(entry.Raw)
-
+		fmt.Fprintf(b, `target triple = "%s"`, m.Triple)
+	case TopTypeDef:
+		serializeTypeDef(b, entry.TypeDef)
 	case TopGlobal:
-		serializeGlobalEntry(b, entry)
+		serializeGlobal(b, entry.Global)
 	case TopDeclare:
-		serializeDeclareEntry(b, entry)
+		serializeDeclare(b, entry.Declare)
 	case TopFunction:
-		serializeFunctionEntry(b, entry)
-
+		serializeFunction(b, entry.Function)
 	case TopAttrGroup:
-		if entry.AttrGroup != nil && entry.AttrGroup.Modified {
-			serializeAttrGroup(b, entry.AttrGroup)
-			return
-		}
-		b.WriteString(entry.Raw)
-
+		serializeAttrGroup(b, entry.AttrGroup)
 	case TopMetadata:
-		if entry.Metadata != nil && entry.Metadata.Modified {
-			serializeMetadata(b, entry.Metadata)
-			return
-		}
-		b.WriteString(entry.Raw)
-
+		serializeMetadata(b, entry.Metadata)
+	case TopNamedMetadata:
+		serializeNamedMetadata(b, entry.NamedMetadata)
 	default:
 		b.WriteString(entry.Raw)
 	}
 }
 
-// serializeGlobalEntry writes a global variable entry, regenerating if modified.
-func serializeGlobalEntry(b *strings.Builder, entry *TopLevelEntry) {
-	if entry.Global != nil && entry.Global.Modified {
-		serializeGlobal(b, entry.Global)
+// serializeTypeDef writes a named type's definition.
+func serializeTypeDef(b *strings.Builder, td *TypeDef) {
+	if td.Type == nil {
+		b.WriteString(td.Name + " = type opaque")
 		return
 	}
-	b.WriteString(entry.Raw)
+	b.WriteString(td.Name + " = type " + td.Type.String())
 }
 
-// serializeDeclareEntry writes a declare entry, regenerating it if modified.
-func serializeDeclareEntry(b *strings.Builder, entry *TopLevelEntry) {
-	if entry.Declare != nil && entry.Declare.Modified {
-		serializeDeclare(b, entry.Declare)
-		return
-	}
-	b.WriteString(entry.Raw)
+// serializeNamedMetadata writes a named metadata definition, such as !llvm.dbg.cu = !{!0}.
+func serializeNamedMetadata(b *strings.Builder, nm *NamedMetadata) {
+	fmt.Fprintf(b, "!%s = !{%s}", nm.Name, strings.Join(nm.Refs, ", "))
 }
 
-// serializeFunctionEntry writes a function entry, serializing the parsed form.
-func serializeFunctionEntry(b *strings.Builder, entry *TopLevelEntry) {
-	if entry.Function != nil {
-		serializeFunction(b, entry.Function)
-		return
-	}
-	b.WriteString(entry.Raw)
-}
-
-// SerializeGlobal returns the text representation of a modified global.
-func SerializeGlobal(g *Global) string {
-	var b strings.Builder
-	serializeGlobal(&b, g)
-	return b.String()
-}
-
-// serializeGlobal writes a modified global definition.
+// serializeGlobal writes a global variable's definition.
 func serializeGlobal(b *strings.Builder, g *Global) {
 	fmt.Fprintf(b, "%s = %s", Ref(g.Name), g.Linkage)
 	if g.Type != "" {
@@ -141,9 +104,12 @@ func serializeGlobal(b *strings.Builder, g *Global) {
 	for _, ma := range g.Metadata {
 		fmt.Fprintf(b, ", !%s %s", ma.Key, ma.Value)
 	}
+	if g.Attrs != "" {
+		b.WriteString(" " + g.Attrs)
+	}
 }
 
-// serializeDeclare writes a modified function declaration.
+// serializeDeclare writes a function declaration.
 func serializeDeclare(b *strings.Builder, d *Declare) {
 	b.WriteString("declare ")
 	if d.RetAttrs != "" {
@@ -284,42 +250,48 @@ func serializeAllocaInst(b *strings.Builder, inst *Instruction) {
 	serializeMetaAttachments(b, inst.Metadata)
 }
 
-// serializeAttrGroup writes a modified attribute group definition.
+// serializeAttrGroup writes an attribute group definition.
 func serializeAttrGroup(b *strings.Builder, ag *AttrGroup) {
 	fmt.Fprintf(b, "attributes #%s = { %s }", ag.ID, strings.TrimSpace(ag.Body))
 }
 
-// serializeMetadata writes a modified metadata node as either a tuple or DI definition.
+// serializeMetadata writes a numbered metadata definition.
 func serializeMetadata(b *strings.Builder, mn *MetadataNode) {
-	distinct := ""
+	fmt.Fprintf(b, "!%d = %s", mn.ID, mn.body())
+}
+
+// body returns mn as it is written after "!N = ": a tuple, such as !{!1, null}, or a specialized node, such as
+// !DIBasicType(name: "int", size: 32), either one distinct.
+func (mn *MetadataNode) body() string {
+	var b strings.Builder
 	if mn.Distinct {
-		distinct = "distinct "
+		b.WriteString("distinct ")
 	}
-	if mn.Kind == "" && len(mn.Tuple) > 0 {
-		fmt.Fprintf(b, "!%d = %s!{%s}", mn.ID, distinct, strings.Join(mn.Tuple, ", "))
-		return
+	if mn.Kind == "" {
+		fmt.Fprintf(&b, "!{%s}", strings.Join(mn.Tuple, ", "))
+		return b.String()
 	}
-	if mn.Kind != "" && len(mn.Fields) > 0 {
-		fmt.Fprintf(b, "!%d = %s!%s(", mn.ID, distinct, mn.Kind)
-		for i, k := range metadataFieldOrder(mn) {
-			if i > 0 {
-				b.WriteString(", ")
-			}
-			v := mn.Fields[k]
-			quote, known := mn.quoted[k]
-			if !known {
-				quote = needsQuoting(v)
-			}
-			if quote {
-				fmt.Fprintf(b, "%s: \"%s\"", k, v)
-			} else {
-				fmt.Fprintf(b, "%s: %s", k, v)
-			}
+	fmt.Fprintf(&b, "!%s(", mn.Kind)
+	if len(mn.Fields) == 0 {
+		b.WriteString(mn.Args)
+	}
+	for i, k := range metadataFieldOrder(mn) {
+		if i > 0 {
+			b.WriteString(", ")
 		}
-		b.WriteByte(')')
-		return
+		v := mn.Fields[k]
+		quote, known := mn.quoted[k]
+		if !known {
+			quote = needsQuoting(v)
+		}
+		if quote {
+			fmt.Fprintf(&b, "%s: \"%s\"", k, v)
+		} else {
+			fmt.Fprintf(&b, "%s: %s", k, v)
+		}
 	}
-	b.WriteString(mn.Raw)
+	b.WriteByte(')')
+	return b.String()
 }
 
 // metadataFieldOrder returns field keys in source order, followed by any other keys sorted.

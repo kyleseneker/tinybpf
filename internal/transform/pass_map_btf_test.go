@@ -286,9 +286,9 @@ func TestRewriteMapGlobal(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			g := &ir.Global{Name: "outer", Type: "%T", Initializer: "{ i32 1 }", Align: 4}
 			rewriteMapGlobal(g, tt.n, tt.refs)
-			if g.Type != tt.wantType || g.Initializer != tt.wantInit || g.Align != 8 || !g.Modified {
-				t.Errorf("rewriteMapGlobal = %s %s, align %d, modified %v, want %s %s, align 8, modified",
-					g.Type, g.Initializer, g.Align, g.Modified, tt.wantType, tt.wantInit)
+			if g.Type != tt.wantType || g.Initializer != tt.wantInit || g.Align != 8 {
+				t.Errorf("rewriteMapGlobal = %s %s, align %d, want %s %s, align 8", g.Type, g.Initializer, g.Align,
+					tt.wantType, tt.wantInit)
 			}
 		})
 	}

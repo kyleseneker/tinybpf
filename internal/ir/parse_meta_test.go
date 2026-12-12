@@ -1,25 +1,26 @@
 package ir
 
 import (
+	"reflect"
 	"slices"
 	"testing"
 )
 
 func TestParseMetadataNode(t *testing.T) {
 	tests := []struct {
-		name      string
-		line      string
-		trimmed   string
-		id        int
-		wantKind  string
-		wantTuple []string
-		wantField map[string]string
+		name         string
+		body         string
+		id           int
+		wantDistinct bool
+		wantKind     string
+		wantTuple    []string
+		wantField    map[string]string
+		wantArgs     string
+		wantErr      bool
 	}{
 		{
 			name:     "DICompositeType",
-			line:     `!0 = !DICompositeType(tag: DW_TAG_structure_type, name: "main.bpfMapDef", size: 160)`,
-			trimmed:  `!0 = !DICompositeType(tag: DW_TAG_structure_type, name: "main.bpfMapDef", size: 160)`,
-			id:       0,
+			body:     `!DICompositeType(tag: DW_TAG_structure_type, name: "main.bpfMapDef", size: 160)`,
 			wantKind: "DICompositeType",
 			wantField: map[string]string{
 				"tag":  "DW_TAG_structure_type",
@@ -29,8 +30,7 @@ func TestParseMetadataNode(t *testing.T) {
 		},
 		{
 			name:     "DIDerivedType",
-			line:     `!1 = !DIDerivedType(tag: DW_TAG_member, name: "Pid", baseType: !4, size: 32, offset: 0)`,
-			trimmed:  `!1 = !DIDerivedType(tag: DW_TAG_member, name: "Pid", baseType: !4, size: 32, offset: 0)`,
+			body:     `!DIDerivedType(tag: DW_TAG_member, name: "Pid", baseType: !4, size: 32, offset: 0)`,
 			id:       1,
 			wantKind: "DIDerivedType",
 			wantField: map[string]string{
@@ -43,89 +43,96 @@ func TestParseMetadataNode(t *testing.T) {
 		},
 		{
 			name:      "tuple",
-			line:      `!10 = !{!0, !1}`,
-			trimmed:   `!10 = !{!0, !1}`,
+			body:      `!{!0, !1}`,
 			id:        10,
-			wantKind:  "",
 			wantTuple: []string{"!0", "!1"},
 		},
 		{
-			name:     "distinct prefix",
-			line:     `!5 = distinct !DISubprogram(name: "main")`,
-			trimmed:  `!5 = distinct !DISubprogram(name: "main")`,
-			id:       5,
-			wantKind: "DISubprogram",
-			wantField: map[string]string{
-				"name": "main",
-			},
+			name:         "distinct prefix",
+			body:         `distinct !DISubprogram(name: "main")`,
+			id:           5,
+			wantDistinct: true,
+			wantKind:     "DISubprogram",
+			wantField:    map[string]string{"name": "main"},
 		},
 		{
-			name:      "distinct tuple",
-			line:      `!9 = distinct !{!3, !4}`,
-			trimmed:   `!9 = distinct !{!3, !4}`,
-			id:        9,
-			wantTuple: []string{"!3", "!4"},
+			name:         "distinct tuple",
+			body:         `distinct !{!3, !4}`,
+			id:           9,
+			wantDistinct: true,
+			wantTuple:    []string{"!3", "!4"},
 		},
 		{
-			name:     "no equals sign",
-			line:     `!0 something without equals`,
-			trimmed:  `!0 something without equals`,
-			id:       0,
-			wantKind: "",
+			name:      "DW prefix kind",
+			body:      `!DW_TAG_member(name: "x")`,
+			id:        7,
+			wantKind:  "DW_TAG_member",
+			wantField: map[string]string{"name": "x"},
 		},
 		{
-			name:     "DW prefix kind",
-			line:     `!7 = !DW_TAG_member(name: "x")`,
-			trimmed:  `!7 = !DW_TAG_member(name: "x")`,
-			id:       7,
-			wantKind: "DW_TAG_member",
-			wantField: map[string]string{
-				"name": "x",
-			},
-		},
-		{
-			name:     "empty line",
-			line:     ``,
-			trimmed:  ``,
-			id:       0,
-			wantKind: "",
-		},
-		{
-			name:      "empty tuple braces",
-			line:      `!3 = !{}`,
-			trimmed:   `!3 = !{}`,
+			name:      "empty tuple",
+			body:      `!{}`,
 			id:        3,
-			wantTuple: nil,
+			wantTuple: []string{},
 		},
 		{
-			name:     "DI kind without parens",
-			line:     `!6 = !DIFile`,
-			trimmed:  `!6 = !DIFile`,
-			id:       6,
-			wantKind: "",
+			name:     "positional operands",
+			body:     `!DIExpression(DW_OP_deref)`,
+			id:       4,
+			wantKind: "DIExpression",
+			wantArgs: "DW_OP_deref",
+		},
+		{
+			name:     "no operands",
+			body:     `!DIExpression()`,
+			wantKind: "DIExpression",
+		},
+		{
+			name:    "not metadata",
+			body:    `something without a node`,
+			wantErr: true,
+		},
+		{
+			name:    "kind without parens",
+			body:    `!DIFile`,
+			wantErr: true,
+		},
+		{
+			name:    "text after the node",
+			body:    `!DIFile(filename: "a") !5`,
+			wantErr: true,
+		},
+		{
+			name:    "kind with braces",
+			body:    `!DIFile{filename: "a"}`,
+			wantErr: true,
+		},
+		{
+			name:    "empty",
+			body:    ``,
+			wantErr: true,
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := parseMetadataNode(tt.line, tt.trimmed, tt.id)
-
-			if got.ID != tt.id {
-				t.Errorf("ID = %d, want %d", got.ID, tt.id)
+			got, err := parseMetadataNode(tt.body, tt.id)
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("err = %v, wantErr %v", err, tt.wantErr)
 			}
-			if got.Raw != tt.line {
-				t.Errorf("Raw = %q, want %q", got.Raw, tt.line)
+			if tt.wantErr {
+				return
 			}
-			if got.Kind != tt.wantKind {
-				t.Errorf("Kind = %q, want %q", got.Kind, tt.wantKind)
+			if got.ID != tt.id || got.Distinct != tt.wantDistinct || got.Kind != tt.wantKind ||
+				got.Args != tt.wantArgs {
+				t.Errorf("got ID %d, Distinct %v, Kind %q, Args %q; want %d, %v, %q, %q",
+					got.ID, got.Distinct, got.Kind, got.Args, tt.id, tt.wantDistinct, tt.wantKind, tt.wantArgs)
 			}
-			if len(got.Tuple) != len(tt.wantTuple) {
-				t.Fatalf("Tuple len = %d, want %d; got %v", len(got.Tuple), len(tt.wantTuple), got.Tuple)
+			if !reflect.DeepEqual(got.Tuple, tt.wantTuple) {
+				t.Errorf("Tuple = %#v, want %#v", got.Tuple, tt.wantTuple)
 			}
-			for i, ref := range tt.wantTuple {
-				if got.Tuple[i] != ref {
-					t.Errorf("Tuple[%d] = %q, want %q", i, got.Tuple[i], ref)
-				}
+			if len(got.Fields) != len(tt.wantField) {
+				t.Errorf("Fields = %v, want %v", got.Fields, tt.wantField)
 			}
 			for k, v := range tt.wantField {
 				if got.Fields[k] != v {
@@ -138,63 +145,61 @@ func TestParseMetadataNode(t *testing.T) {
 
 func TestParseNamedMetadata(t *testing.T) {
 	tests := []struct {
-		name     string
-		trimmed  string
-		wantName string
-		wantRefs []string
+		name    string
+		trimmed string
+		want    *NamedMetadata
+		wantErr bool
 	}{
 		{
-			name:     "single ref",
-			trimmed:  `!llvm.dbg.cu = !{!0}`,
-			wantName: "llvm.dbg.cu",
-			wantRefs: []string{"!0"},
+			name:    "single ref",
+			trimmed: `!llvm.dbg.cu = !{!0}`,
+			want:    &NamedMetadata{Name: "llvm.dbg.cu", Refs: []string{"!0"}},
 		},
 		{
-			name:     "multiple refs",
-			trimmed:  `!llvm.module.flags = !{!1, !2, !3}`,
-			wantName: "llvm.module.flags",
-			wantRefs: []string{"!1", "!2", "!3"},
+			name:    "multiple refs",
+			trimmed: `!llvm.module.flags = !{!1, !2, !3}`,
+			want:    &NamedMetadata{Name: "llvm.module.flags", Refs: []string{"!1", "!2", "!3"}},
 		},
 		{
-			name:     "no equals sign",
-			trimmed:  `!llvm.dbg.cu something`,
-			wantName: "",
-			wantRefs: nil,
+			name:    "empty tuple",
+			trimmed: `!foo = !{}`,
+			want:    &NamedMetadata{Name: "foo"},
 		},
 		{
-			name:     "equals but no tuple",
-			trimmed:  `!foo = bar`,
-			wantName: "foo",
-			wantRefs: nil,
+			name:    "no equals sign",
+			trimmed: `!llvm.dbg.cu something`,
+			wantErr: true,
 		},
 		{
-			name:     "empty tuple",
-			trimmed:  `!foo = !{}`,
-			wantName: "foo",
-			wantRefs: nil,
+			name:    "equals but no tuple",
+			trimmed: `!foo = bar`,
+			wantErr: true,
 		},
 		{
-			name:     "empty string",
-			trimmed:  ``,
-			wantName: "",
-			wantRefs: nil,
+			name:    "text after the tuple",
+			trimmed: `!foo = !{!0} !1`,
+			wantErr: true,
+		},
+		{
+			name:    "name not an identifier",
+			trimmed: `!a b = !{!0}`,
+			wantErr: true,
+		},
+		{
+			name:    "empty string",
+			trimmed: ``,
+			wantErr: true,
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := parseNamedMetadata(tt.trimmed)
-
-			if got.Name != tt.wantName {
-				t.Errorf("Name = %q, want %q", got.Name, tt.wantName)
+			got, err := parseNamedMetadata(tt.trimmed)
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("err = %v, wantErr %v", err, tt.wantErr)
 			}
-			if len(got.Refs) != len(tt.wantRefs) {
-				t.Fatalf("Refs len = %d, want %d; got %v", len(got.Refs), len(tt.wantRefs), got.Refs)
-			}
-			for i, ref := range tt.wantRefs {
-				if got.Refs[i] != ref {
-					t.Errorf("Refs[%d] = %q, want %q", i, got.Refs[i], ref)
-				}
+			if !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("got %+v, want %+v", got, tt.want)
 			}
 		})
 	}
@@ -284,87 +289,6 @@ func TestMetadataID(t *testing.T) {
 			got, rest := metadataID(tt.s)
 			if got != tt.want || rest != tt.wantRest {
 				t.Errorf("metadataID(%q) = %d, %q, want %d, %q", tt.s, got, rest, tt.want, tt.wantRest)
-			}
-		})
-	}
-}
-
-func TestParseDIFields(t *testing.T) {
-	tests := []struct {
-		name string
-		s    string
-		want map[string]string
-	}{
-		{
-			name: "normal fields",
-			s:    `!DICompositeType(tag: DW_TAG_structure_type, name: "foo", size: 64)`,
-			want: map[string]string{
-				"tag":  "DW_TAG_structure_type",
-				"name": "foo",
-				"size": "64",
-			},
-		},
-		{
-			name: "single field",
-			s:    `!DIBasicType(name: "int32")`,
-			want: map[string]string{
-				"name": "int32",
-			},
-		},
-		{
-			name: "no parens",
-			s:    `!DIFile`,
-			want: nil,
-		},
-		{
-			name: "mismatched parens - no close",
-			s:    `!DIFile(name: "x"`,
-			want: nil,
-		},
-		{
-			name: "mismatched parens - close before open",
-			s:    `)!DIFile(`,
-			want: nil,
-		},
-		{
-			name: "empty parens",
-			s:    `!DIFile()`,
-			want: map[string]string{},
-		},
-		{
-			name: "empty string",
-			s:    ``,
-			want: nil,
-		},
-		{
-			name: "metadata ref value",
-			s:    `!DIDerivedType(baseType: !4, size: 32)`,
-			want: map[string]string{
-				"baseType": "!4",
-				"size":     "32",
-			},
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got, _, _ := parseDIFields(tt.s)
-			if tt.want == nil {
-				if got != nil {
-					t.Fatalf("got %v, want nil", got)
-				}
-				return
-			}
-			if got == nil {
-				t.Fatal("got nil, want non-nil")
-			}
-			if len(got) != len(tt.want) {
-				t.Fatalf("len = %d, want %d; got %v", len(got), len(tt.want), got)
-			}
-			for k, v := range tt.want {
-				if got[k] != v {
-					t.Errorf("[%q] = %q, want %q", k, got[k], v)
-				}
 			}
 		})
 	}

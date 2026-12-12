@@ -35,7 +35,6 @@ func stripKfuncPrefixModule(m *ir.Module) error {
 		}
 		renames = append(renames, symbolRename{old: e.Declare.Name, new: kernelKfuncName(e.Declare.Name)})
 		e.Declare.Params = stripContextParam(e.Declare.Params)
-		e.Declare.Modified = true
 	}
 	errs := applyRenames(m, renames, "kfunc")
 	applyKfuncRenames(m, renames)

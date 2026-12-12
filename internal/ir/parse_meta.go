@@ -1,60 +1,49 @@
 package ir
 
 import (
+	"fmt"
 	"strconv"
 	"strings"
 )
 
-// parseMetadataNode parses a numbered metadata definition into a MetadataNode.
-func parseMetadataNode(line, trimmed string, id int) *MetadataNode {
-	mn := &MetadataNode{
-		ID:  id,
-		Raw: line,
+// parseMetadataNode parses body, what follows "!N = " in a numbered metadata definition, into node id: a tuple, such
+// as !{!1, null}, or a specialized node, such as !DIBasicType(name: "int") or !DIExpression(DW_OP_deref), either one
+// distinct. Anything else is an error.
+func parseMetadataNode(body string, id int) (*MetadataNode, error) {
+	mn := &MetadataNode{ID: id}
+	rest, distinct := strings.CutPrefix(body, "distinct ")
+	mn.Distinct = distinct
+	open := strings.IndexAny(rest, "{(")
+	if !strings.HasPrefix(rest, "!") || open < 0 || closeBracket(rest, open) != len(rest)-1 {
+		return nil, fmt.Errorf("tinybpf does not read this metadata: %s", body)
 	}
-
-	eqIdx := strings.IndexByte(trimmed, '=')
-	if eqIdx < 0 {
-		return mn
-	}
-	rhs := strings.TrimSpace(trimmed[eqIdx+1:])
-
-	if strings.HasPrefix(rhs, "distinct ") {
-		mn.Distinct = true
-		rhs = strings.TrimSpace(rhs[9:])
-	}
-
-	if strings.HasPrefix(rhs, "!{") {
-		mn.Tuple = parseTupleRefs(rhs)
+	if open == 1 && rest[1] == '{' {
+		mn.Tuple = parseTupleRefs(rest)
 		if mn.Tuple == nil {
 			mn.Tuple = []string{}
 		}
-		return mn
+		return mn, nil
 	}
-
-	if strings.HasPrefix(rhs, "!DI") || strings.HasPrefix(rhs, "!DW") {
-		parenIdx := strings.IndexByte(rhs, '(')
-		if parenIdx > 1 {
-			mn.Kind = rhs[1:parenIdx]
-		}
-		mn.Fields, mn.order, mn.quoted = parseDIFields(rhs)
+	mn.Kind = rest[1:open]
+	if identEnd(mn.Kind, 0) != len(mn.Kind) || rest[open] != '(' {
+		return nil, fmt.Errorf("tinybpf does not read this metadata: %s", body)
 	}
-
-	return mn
+	args := rest[open+1 : len(rest)-1]
+	if mn.Fields, mn.order, mn.quoted = splitDIKeyValues(args); len(mn.Fields) == 0 {
+		mn.Fields, mn.order, mn.quoted, mn.Args = nil, nil, nil, args
+	}
+	return mn, nil
 }
 
-// parseNamedMetadata parses a named metadata node into a NamedMetadata.
-func parseNamedMetadata(trimmed string) *NamedMetadata {
-	nm := &NamedMetadata{}
-	eqIdx := strings.IndexByte(trimmed, '=')
-	if eqIdx < 0 {
-		return nm
+// parseNamedMetadata parses trimmed, a named metadata definition such as !llvm.dbg.cu = !{!0}, into a NamedMetadata.
+// Anything else is an error.
+func parseNamedMetadata(trimmed string) (*NamedMetadata, error) {
+	name, tuple, ok := strings.Cut(trimmed, " = ")
+	if !ok || len(name) < 2 || identEnd(name, 1) != len(name) || !strings.HasPrefix(tuple, "!{") ||
+		closeBracket(tuple, 1) != len(tuple)-1 {
+		return nil, fmt.Errorf("tinybpf does not read this line: %s", trimmed)
 	}
-	nm.Name = strings.TrimSpace(trimmed[1:eqIdx])
-	rhs := strings.TrimSpace(trimmed[eqIdx+1:])
-	if strings.HasPrefix(rhs, "!{") {
-		nm.Refs = parseTupleRefs(rhs)
-	}
-	return nm
+	return &NamedMetadata{Name: name[1:], Refs: parseTupleRefs(tuple)}, nil
 }
 
 // parseTupleRefs returns the operands of a tuple, such as !{!0, null, !"a, b"}, or nil if s is none or has none.
@@ -87,30 +76,17 @@ func metadataID(s string) (int, string) {
 	return n, s[end:]
 }
 
-// parseDIFields extracts a DI node's fields along with their source order and quoting.
-func parseDIFields(s string) (fields map[string]string, order []string, quoted map[string]bool) {
-	parenIdx := strings.IndexByte(s, '(')
-	if parenIdx < 0 {
-		return nil, nil, nil
-	}
-	closeIdx := closeBracket(s, parenIdx)
-	if closeIdx < 0 {
-		return nil, nil, nil
-	}
-	body := s[parenIdx+1 : closeIdx]
-	return splitDIKeyValues(body)
-}
-
-// splitDIKeyValues splits comma-separated "key: value" pairs into a map, unquoting string values.
+// splitDIKeyValues splits body, comma-separated "key: value" pairs, into a map, unquoting string values, or returns
+// nil if an operand of body is not such a pair.
 func splitDIKeyValues(body string) (fields map[string]string, order []string, quoted map[string]bool) {
 	fields = make(map[string]string)
 	quoted = make(map[string]bool)
 	for _, kv := range SplitOperands(body) {
 		colonIdx := strings.IndexByte(kv, ':')
-		if colonIdx <= 0 {
-			continue
+		key := strings.TrimSpace(kv[:max(colonIdx, 0)])
+		if key == "" || identEnd(key, 0) != len(key) {
+			return nil, nil, nil
 		}
-		key := strings.TrimSpace(kv[:colonIdx])
 		val := strings.TrimSpace(kv[colonIdx+1:])
 		isQuoted := strings.HasPrefix(val, `"`) && strings.HasSuffix(val, `"`) && len(val) >= 2
 		if isQuoted {

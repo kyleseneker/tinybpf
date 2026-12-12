@@ -59,9 +59,9 @@ func TestPlaceMapsModule(t *testing.T) {
 				return
 			}
 			g := m.Globals[0]
-			if g.Section != tt.wantSection || g.Linkage != tt.wantLinkage || g.Modified != (tt.wantSection == ".maps") {
-				t.Errorf("global = section %q, linkage %q, modified %v, want %q, %q", g.Section, g.Linkage, g.Modified,
-					tt.wantSection, tt.wantLinkage)
+			if g.Section != tt.wantSection || g.Linkage != tt.wantLinkage {
+				t.Errorf("global = section %q, linkage %q, want %q, %q", g.Section, g.Linkage, tt.wantSection,
+					tt.wantLinkage)
 			}
 		})
 	}

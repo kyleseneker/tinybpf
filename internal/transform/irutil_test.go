@@ -363,7 +363,7 @@ func TestBuildModuleIdentRefs(t *testing.T) {
 		{
 			name: "tracks global and function references",
 			entries: []ir.TopLevelEntry{
-				{Kind: ir.TopGlobal, Raw: `@my_global = global i32 42`},
+				{Kind: ir.TopGlobal, Global: &ir.Global{Name: "my_global", Linkage: "global", Type: "i32", Initializer: "42"}},
 				{Kind: ir.TopFunction, Function: &ir.Function{
 					Name: "my_func", RetType: "i32", Params: "ptr %ctx",
 					Blocks: []*ir.BasicBlock{{Label: "entry", Instructions: []*ir.Instruction{

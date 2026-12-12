@@ -2,6 +2,7 @@
 package ir
 
 import (
+	"fmt"
 	"slices"
 	"strconv"
 	"strings"
@@ -58,17 +59,19 @@ func (m *Module) Tuple(ref string) ([]string, bool) {
 
 // AddMetadata adds node, a metadata node such as !DIBasicType(name: "int", size: 32, encoding: DW_ATE_signed), after
 // m's others and returns a reference to it, such as !42. LLVM makes one node of uniqued nodes with the same text, so
-// if m has one with node's text, unchanged since it was parsed or added, AddMetadata returns a reference to it
-// instead.
+// if m has one with node's text, AddMetadata returns a reference to it instead. It panics if node is not a node
+// tinybpf reads, which only a bug in its caller gives it.
 func (m *Module) AddMetadata(node string) string {
 	x := m.metaIndex()
-	if mn := x.byText[node]; mn != nil && !mn.Modified {
+	if mn := x.byText[node]; mn != nil && mn.body() == node {
 		return mn.Ref()
 	}
-	line := "!" + strconv.Itoa(x.next) + " = " + node
-	mn := parseMetadataNode(line, line, x.next)
+	mn, err := parseMetadataNode(node, x.next)
+	if err != nil {
+		panic("ir: AddMetadata: " + err.Error())
+	}
 	m.MetadataNodes = append(m.MetadataNodes, mn)
-	m.Entries = append(m.Entries, TopLevelEntry{Kind: TopMetadata, Raw: line, Metadata: mn})
+	m.Entries = append(m.Entries, TopLevelEntry{Kind: TopMetadata, Metadata: mn})
 	x.add(mn)
 	return mn.Ref()
 }
@@ -88,11 +91,11 @@ func (m *Module) metaIndex() *metaIndex {
 func (x *metaIndex) add(mn *MetadataNode) {
 	x.byID[mn.ID] = mn
 	x.next = max(x.next, mn.ID+1)
-	if _, text, ok := strings.Cut(mn.Raw, "="); ok && !mn.Distinct {
-		text = strings.TrimSpace(text)
-		if prev := x.byText[text]; prev == nil || prev.Modified {
-			x.byText[text] = mn
-		}
+	if mn.Distinct {
+		return
+	}
+	if text := mn.body(); x.byText[text] == nil || x.byText[text].body() != text {
+		x.byText[text] = mn
 	}
 }
 
@@ -115,26 +118,66 @@ func (m *Module) FunctionsByName() map[string]*Function {
 }
 
 // AddDeclaration adds decl, a function declaration such as "declare void @llvm.trap()", to m before its first
-// function or declaration, unless m declares or defines that function already.
+// function or declaration, unless m declares or defines that function already. It panics if decl is not a declaration
+// tinybpf reads, which only a bug in its caller gives it.
 func (m *Module) AddDeclaration(decl string) {
-	d := parseDeclare(decl)
+	d, err := parseDeclare(decl)
+	if err != nil {
+		panic("ir: AddDeclaration: " + err.Error())
+	}
 	for _, e := range m.Entries {
 		if e.Declare != nil && e.Declare.Name == d.Name || e.Function != nil && e.Function.Name == d.Name {
 			return
 		}
 	}
-	m.insertBeforeCode(TopLevelEntry{Kind: TopDeclare, Raw: decl, Declare: d})
+	m.insertBeforeCode(TopLevelEntry{Kind: TopDeclare, Declare: d})
 }
 
 // AddGlobal adds def, a global variable's definition such as "@x = global i32 0", to m before its first function or
-// declaration, or returns an error if def is not one.
-func (m *Module) AddGlobal(def string) error {
-	g, err := parseGlobal(def, def)
+// declaration. It panics if def is not a definition tinybpf reads, which only a bug in its caller gives it.
+func (m *Module) AddGlobal(def string) {
+	g, err := parseGlobal(def)
+	if err != nil {
+		panic("ir: AddGlobal: " + err.Error())
+	}
+	m.Globals = append(m.Globals, g)
+	m.insertBeforeCode(TopLevelEntry{Kind: TopGlobal, Global: g})
+}
+
+// SetEntryText makes m's i-th entry the one text is, parsed into the node the entry holds, so that m's lists of nodes
+// hold it still, or returns an error if text is not one entry of its kind.
+func (m *Module) SetEntryText(i int, text string) error {
+	parsed, err := Parse(text)
 	if err != nil {
 		return err
 	}
-	m.Globals = append(m.Globals, g)
-	m.insertBeforeCode(TopLevelEntry{Kind: TopGlobal, Raw: def, Global: g})
+	e := &m.Entries[i]
+	if len(parsed.Entries) != 1 || parsed.Entries[0].Kind != e.Kind {
+		return fmt.Errorf("tinybpf does not read this as one entry of its kind: %s", text)
+	}
+	p := parsed.Entries[0]
+	switch e.Kind {
+	case TopTypeDef:
+		*e.TypeDef = *p.TypeDef
+	case TopGlobal:
+		*e.Global = *p.Global
+	case TopDeclare:
+		*e.Declare = *p.Declare
+	case TopFunction:
+		*e.Function = *p.Function
+	case TopAttrGroup:
+		*e.AttrGroup = *p.AttrGroup
+	case TopMetadata:
+		*e.Metadata = *p.Metadata
+	case TopNamedMetadata:
+		*e.NamedMetadata = *p.NamedMetadata
+	case TopDataLayout:
+		m.DataLayout = parsed.DataLayout
+	case TopTriple:
+		m.Triple = parsed.Triple
+	default:
+		e.Raw = p.Raw
+	}
 	return nil
 }
 
@@ -178,10 +221,10 @@ const (
 	TopModuleAsm
 )
 
-// TopLevelEntry preserves a single top-level item in source order.
+// TopLevelEntry is a single top-level item, in source order, and is written from the node it holds.
 type TopLevelEntry struct {
 	Kind          TopLevelKind
-	Raw           string
+	Raw           string // the text of an entry without a node: a comment, blank line, source file name, or module asm
 	TypeDef       *TypeDef
 	Global        *Global
 	Declare       *Declare
@@ -206,7 +249,7 @@ type Global struct {
 	Section     string      // ".maps", "license", ".data", etc. (empty if none)
 	Align       int         // 0 if unspecified
 	Metadata    Attachments // !dbg !N, etc.
-	Modified    bool
+	Attrs       string      // the attribute group it refers to, such as #0 (empty if none)
 }
 
 // Declare represents a function declaration: declare retType @name(params)
@@ -216,7 +259,6 @@ type Declare struct {
 	RetType  string
 	Params   string // raw parameter list text
 	Attrs    string // what follows the parameter list, such as #0
-	Modified bool
 }
 
 // Function represents a function definition: the parts of its define line, and its body, from which it is written.
@@ -334,20 +376,18 @@ type MetaAttach struct {
 
 // AttrGroup represents an attribute group definition: attributes #N = { ... }
 type AttrGroup struct {
-	ID       string // "0", "4", etc. (the number after #)
-	Body     string // everything inside the braces
-	Modified bool
+	ID   string // "0", "4", etc. (the number after #)
+	Body string // everything inside the braces
 }
 
 // MetadataNode represents a numbered metadata definition: !N = ...
 type MetadataNode struct {
 	ID       int               // numeric ID
-	Kind     string            // "DICompositeType", "DIDerivedType", "DIBasicType", "" (for tuples)
+	Kind     string            // a specialized node's kind, such as DICompositeType, or "" for a tuple
 	Distinct bool              // true for "!N = distinct !..." definitions
-	Fields   map[string]string // parsed key-value fields: "name" -> "main.bpfCoreTaskStruct"
+	Fields   map[string]string // a specialized node's key: value operands: "name" -> "main.bpfCoreTaskStruct"
+	Args     string            // a specialized node's operands as written, if they are not key: value pairs, as DIExpression's are
 	Tuple    []string          // a tuple's operands, such as !1 and null for !{!1, null}; nil for any other node
-	Raw      string
-	Modified bool
 
 	order  []string        // field keys in source order
 	quoted map[string]bool // keys whose values were (or must be) double-quoted
@@ -358,17 +398,17 @@ func (mn *MetadataNode) Ref() string {
 	return "!" + strconv.Itoa(mn.ID)
 }
 
-// SetString sets a quoted string field (name, linkageName, filename, ...) and marks the node modified.
+// SetString sets a quoted string field (name, linkageName, filename, ...).
 func (mn *MetadataNode) SetString(key, value string) {
 	mn.setField(key, value, true)
 }
 
-// SetValue sets an unquoted field (metadata refs, integers, DW_* and DIFlag* enums) and marks the node modified.
+// SetValue sets an unquoted field (metadata refs, integers, DW_* and DIFlag* enums).
 func (mn *MetadataNode) SetValue(key, value string) {
 	mn.setField(key, value, false)
 }
 
-// DeleteField removes a field if present and marks the node modified.
+// DeleteField removes a field if present.
 func (mn *MetadataNode) DeleteField(key string) {
 	if _, ok := mn.Fields[key]; !ok {
 		return
@@ -381,10 +421,9 @@ func (mn *MetadataNode) DeleteField(key string) {
 			break
 		}
 	}
-	mn.Modified = true
 }
 
-// setField sets a field with the given quoting, preserving field order, and marks the node modified.
+// setField sets a field with the given quoting, preserving field order.
 func (mn *MetadataNode) setField(key, value string, quoted bool) {
 	if mn.Fields == nil {
 		mn.Fields = make(map[string]string)
@@ -397,7 +436,6 @@ func (mn *MetadataNode) setField(key, value string, quoted bool) {
 	}
 	mn.Fields[key] = value
 	mn.quoted[key] = quoted
-	mn.Modified = true
 }
 
 // NamedMetadata represents a named metadata node: !llvm.dbg.cu = !{!0}
@@ -414,9 +452,14 @@ func (fn *Function) ParamList() []string {
 // AttrRef returns the attribute group fn's define line refers to, such as #4, or "" if it refers to none.
 func (fn *Function) AttrRef() string {
 	for _, w := range Words(fn.Attrs) {
-		if len(w) > 1 && w[0] == '#' && strings.Trim(w[1:], "0123456789") == "" {
+		if isAttrGroupRef(w) {
 			return w
 		}
 	}
 	return ""
+}
+
+// isAttrGroupRef reports whether w is a reference to an attribute group, such as #4.
+func isAttrGroupRef(w string) bool {
+	return len(w) > 1 && w[0] == '#' && strings.Trim(w[1:], "0123456789") == ""
 }

@@ -29,7 +29,6 @@ func placeMapsModule(m *ir.Module) error {
 		case isMap:
 			g.Linkage = strings.Replace(g.Linkage, "internal ", "", 1)
 			g.Section = ".maps"
-			g.Modified = true
 		}
 	}
 	return diag.WrapErrors(diag.StageTransform, "place-maps", errs,

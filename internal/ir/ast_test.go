@@ -53,6 +53,27 @@ func TestFunctionAttrRef(t *testing.T) {
 	}
 }
 
+func TestIsAttrGroupRef(t *testing.T) {
+	tests := []struct {
+		w    string
+		want bool
+	}{
+		{"#0", true},
+		{"#12", true},
+		{"#", false},
+		{"#a", false},
+		{"0", false},
+		{"", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.w, func(t *testing.T) {
+			if got := isAttrGroupRef(tt.w); got != tt.want {
+				t.Errorf("isAttrGroupRef(%q) = %v, want %v", tt.w, got, tt.want)
+			}
+		})
+	}
+}
+
 func TestInstructionString(t *testing.T) {
 	tests := []struct {
 		name string
@@ -234,28 +255,35 @@ func entryKinds(m *Module) []string {
 func TestAddDeclaration(t *testing.T) {
 	const fn = "define void @f() {\nentry:\n  ret void\n}\n"
 	tests := []struct {
-		name string
-		src  string
-		decl string
-		want []string
+		name      string
+		src       string
+		decl      string
+		want      []string
+		wantPanic bool
 	}{
 		{"before the first function", "@x = global i32 0\n\n" + fn, "declare void @llvm.trap()",
-			[]string{"global x", "declare llvm.trap", "define f"}},
+			[]string{"global x", "declare llvm.trap", "define f"}, false},
 		{"before the first declaration", "declare void @a()\n\n" + fn, "declare void @llvm.trap()",
-			[]string{"declare llvm.trap", "declare a", "define f"}},
+			[]string{"declare llvm.trap", "declare a", "define f"}, false},
 		{"after the last entry of a module without code", "@x = global i32 0\n", "declare void @llvm.trap()",
-			[]string{"global x", "declare llvm.trap"}},
+			[]string{"global x", "declare llvm.trap"}, false},
 		{"declared already", "declare void @llvm.trap()\n\n" + fn, "declare void @llvm.trap()",
-			[]string{"declare llvm.trap", "define f"}},
-		{"defined already", fn, "declare void @f()", []string{"define f"}},
+			[]string{"declare llvm.trap", "define f"}, false},
+		{"defined already", fn, "declare void @f()", []string{"define f"}, false},
 		{"another function whose name starts with its name",
 			"declare i32 @llvm.bpf.preserve.field.info.p0.p0(ptr, i64)\n",
 			"declare i32 @llvm.bpf.preserve.field.info.p0(ptr, i64 immarg)",
-			[]string{"declare llvm.bpf.preserve.field.info.p0", "declare llvm.bpf.preserve.field.info.p0.p0"}},
+			[]string{"declare llvm.bpf.preserve.field.info.p0", "declare llvm.bpf.preserve.field.info.p0.p0"}, false},
+		{"a declaration it does not read", fn, "declare @f()", nil, true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			m := mustParse(t, tt.src)
+			defer func() {
+				if r := recover(); (r != nil) != tt.wantPanic {
+					t.Errorf("AddDeclaration(%q) panicked with %v, want a panic %v", tt.decl, r, tt.wantPanic)
+				}
+			}()
 			m.AddDeclaration(tt.decl)
 			if got := entryKinds(m); !slices.Equal(got, tt.want) {
 				t.Errorf("entries = %q, want %q", got, tt.want)
@@ -268,30 +296,84 @@ func TestAddDeclaration(t *testing.T) {
 }
 
 func TestAddGlobal(t *testing.T) {
-	const def = `@_license = global [4 x i8] c"GPL\00", section "license", align 1`
+	const license = `@_license = global [4 x i8] c"GPL\00", section "license", align 1`
 	tests := []struct {
-		name string
-		src  string
-		want []string
+		name      string
+		src       string
+		def       string
+		want      []string
+		wantPanic bool
 	}{
-		{"before the first function", "@x = global i32 0\n\ndefine void @f() {\nentry:\n  ret void\n}\n",
-			[]string{"global x", "global _license", "define f"}},
-		{"after the last entry of a module without code", "@x = global i32 0\n", []string{"global x", "global _license"}},
+		{"before the first function", "@x = global i32 0\n\ndefine void @f() {\nentry:\n  ret void\n}\n", license,
+			[]string{"global x", "global _license", "define f"}, false},
+		{"after the last entry of a module without code", "@x = global i32 0\n", license,
+			[]string{"global x", "global _license"}, false},
+		{"a definition it does not read", "", "@x = alias i32, ptr @y", nil, true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			m := mustParse(t, tt.src)
-			if err := m.AddGlobal(def); err != nil {
-				t.Fatal(err)
-			}
+			defer func() {
+				if r := recover(); (r != nil) != tt.wantPanic {
+					t.Errorf("AddGlobal(%q) panicked with %v, want a panic %v", tt.def, r, tt.wantPanic)
+				}
+			}()
+			m.AddGlobal(tt.def)
 			if got := entryKinds(m); !slices.Equal(got, tt.want) {
 				t.Errorf("entries = %q, want %q", got, tt.want)
 			}
 			if g := m.GlobalsByName()["_license"]; g == nil || g.Section != "license" {
 				t.Errorf("m.Globals has _license %+v, want it in the license section", g)
 			}
-			if out := Serialize(m); !strings.Contains(out, def) {
-				t.Errorf("output lacks %q:\n%s", def, out)
+			if out := Serialize(m); !strings.Contains(out, tt.def) {
+				t.Errorf("output lacks %q:\n%s", tt.def, out)
+			}
+		})
+	}
+}
+
+func TestSetEntryText(t *testing.T) {
+	const src = "; a\ntarget datalayout = \"e\"\ntarget triple = \"bpf\"\n%t = type { i32 }\n@x = global i32 0\n" +
+		"declare void @a()\n\ndefine void @f() {\nentry:\n  ret void\n}\n\nattributes #0 = { nounwind }\n" +
+		"!llvm.module.flags = !{!0}\n!0 = !{}\n"
+	tests := []struct {
+		name    string
+		i       int
+		text    string
+		wantErr bool
+	}{
+		{"comment", 0, "; b", false},
+		{"data layout", 1, `target datalayout = "E"`, false},
+		{"triple", 2, `target triple = "bpfel"`, false},
+		{"type definition", 3, "%t = type { i64 }", false},
+		{"global", 4, "@y = global i32 1", false},
+		{"declaration", 5, "declare void @b()", false},
+		{"function", 7, "define void @g() {\nentry:\n  ret void\n}", false},
+		{"attribute group", 9, "attributes #0 = { nounwind readonly }", false},
+		{"named metadata", 10, "!llvm.module.flags = !{!0, !0}", false},
+		{"metadata node", 11, "!0 = !{!0}", false},
+		{"another kind", 4, "declare void @b()", true},
+		{"two entries", 4, "@y = global i32 1\n@z = global i32 2", true},
+		{"text it does not read", 4, "@y = alias i32, ptr @x", true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m := mustParse(t, src)
+			before := m.Entries[tt.i]
+			err := m.SetEntryText(tt.i, tt.text)
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("SetEntryText(%d, %q) error = %v, want error %v", tt.i, tt.text, err, tt.wantErr)
+			}
+			after := m.Entries[tt.i]
+			if after.Raw = before.Raw; after != before {
+				t.Errorf("entry = %+v, want the nodes it held", m.Entries[tt.i])
+			}
+			want := tt.text
+			if tt.wantErr {
+				want = strings.Split(src, "\n")[tt.i]
+			}
+			if got := m.EntryText(tt.i); got != want {
+				t.Errorf("EntryText(%d) = %q, want %q", tt.i, got, want)
 			}
 		})
 	}
@@ -356,20 +438,22 @@ func TestAddMetadata(t *testing.T) {
 	const src = "@x = global i32 0\n\n!3 = !DIBasicType(name: \"int\", size: 32, encoding: DW_ATE_signed)\n" +
 		"!7 = distinct !DISubprogram(name: \"f\")\n!8 = !DIBasicType(name: \"bool\", size: 8, encoding: DW_ATE_boolean)\n"
 	tests := []struct {
-		name    string
-		modify  bool // change !8 before adding
-		node    string
-		want    string
-		wantOut string // the line the module ends with
+		name      string
+		modify    bool // change !8 before adding
+		node      string
+		want      string
+		wantOut   string // the line the module ends with
+		wantPanic bool
 	}{
-		{"a new node after the module's last", false, `!DISubrange(count: 4)`, "!9", `!9 = !DISubrange(count: 4)`},
+		{"a new node after the module's last", false, `!DISubrange(count: 4)`, "!9", `!9 = !DISubrange(count: 4)`, false},
 		{"a node the module has", false, `!DIBasicType(name: "int", size: 32, encoding: DW_ATE_signed)`, "!3",
-			`!8 = !DIBasicType(name: "bool", size: 8, encoding: DW_ATE_boolean)`},
+			`!8 = !DIBasicType(name: "bool", size: 8, encoding: DW_ATE_boolean)`, false},
 		{"a node the module has, changed since", true, `!DIBasicType(name: "bool", size: 8, encoding: DW_ATE_boolean)`,
-			"!9", `!9 = !DIBasicType(name: "bool", size: 8, encoding: DW_ATE_boolean)`},
+			"!9", `!9 = !DIBasicType(name: "bool", size: 8, encoding: DW_ATE_boolean)`, false},
 		{"a distinct node the module has", false, `distinct !DISubprogram(name: "f")`, "!9",
-			`!9 = distinct !DISubprogram(name: "f")`},
-		{"a tuple", false, `!{!3, !8}`, "!9", `!9 = !{!3, !8}`},
+			`!9 = distinct !DISubprogram(name: "f")`, false},
+		{"a tuple", false, `!{!3, !8}`, "!9", `!9 = !{!3, !8}`, false},
+		{"a node it does not read", false, `!DIFile`, "", "", true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -377,6 +461,11 @@ func TestAddMetadata(t *testing.T) {
 			if tt.modify {
 				m.Meta("!8").SetString("name", "boolean")
 			}
+			defer func() {
+				if r := recover(); (r != nil) != tt.wantPanic {
+					t.Errorf("AddMetadata(%q) panicked with %v, want a panic %v", tt.node, r, tt.wantPanic)
+				}
+			}()
 			got := m.AddMetadata(tt.node)
 			if got != tt.want {
 				t.Errorf("AddMetadata(%q) = %s, want %s", tt.node, got, tt.want)
