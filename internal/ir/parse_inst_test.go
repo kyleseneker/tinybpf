@@ -306,6 +306,7 @@ func TestTryParseCall(t *testing.T) {
 		wantRetAttrs string
 		wantRet      string
 		wantArgs     string
+		wantAttrs    string
 		wantTail     string
 	}{
 		{
@@ -314,6 +315,14 @@ func TestTryParseCall(t *testing.T) {
 			wantCallee: "main.bpfGetCurrentPidTgid",
 			wantRet:    "i64",
 			wantArgs:   "ptr undef",
+		},
+		{
+			name:       "function attributes and an operand bundle after the arguments",
+			work:       `call void @f(i32 1) #6 [ "deopt"(i32 0) ]`,
+			wantCallee: "f",
+			wantRet:    "void",
+			wantArgs:   "i32 1",
+			wantAttrs:  `#6 [ "deopt"(i32 0) ]`,
 		},
 		{
 			name:       "quoted function",
@@ -460,8 +469,8 @@ func TestTryParseCall(t *testing.T) {
 			if ci.RetAttrs != tt.wantRetAttrs || ci.RetType != tt.wantRet {
 				t.Errorf("RetAttrs, RetType = %q, %q, want %q, %q", ci.RetAttrs, ci.RetType, tt.wantRetAttrs, tt.wantRet)
 			}
-			if ci.Args != tt.wantArgs {
-				t.Errorf("Args = %q, want %q", ci.Args, tt.wantArgs)
+			if ci.Args != tt.wantArgs || ci.Attrs != tt.wantAttrs {
+				t.Errorf("Args, Attrs = %q, %q, want %q, %q", ci.Args, ci.Attrs, tt.wantArgs, tt.wantAttrs)
 			}
 			if ci.Tail != tt.wantTail {
 				t.Errorf("Tail = %q, want %q", ci.Tail, tt.wantTail)

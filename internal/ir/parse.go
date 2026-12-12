@@ -247,13 +247,16 @@ func parseDeclare(trimmed string) *Declare {
 		d.Name = ""
 		return d
 	}
-	d.RetType = strings.TrimSpace(trimmed[len("declare "):atIdx])
+	ret := trimmed[len("declare "):atIdx]
+	end := prefixEnd(ret)
+	d.RetAttrs, d.RetType = strings.TrimSpace(ret[:end]), strings.TrimSpace(ret[end:])
 	nameStart := atIdx + 1
 	nameEnd := identEnd(trimmed, nameStart)
 	d.Name = unquoteIdent(trimmed[nameStart:nameEnd])
 	if nameEnd < len(trimmed) && trimmed[nameEnd] == '(' {
 		if parenEnd := closeBracket(trimmed, nameEnd); parenEnd > nameEnd {
 			d.Params = trimmed[nameEnd+1 : parenEnd]
+			d.Attrs = strings.TrimSpace(trimmed[parenEnd+1:])
 		}
 	}
 	return d
@@ -289,21 +292,24 @@ func (p *parser) parseFunction() (*Function, error) {
 	fn.AttrRef = extractAttrRef(fn.Attrs)
 	fn.Metadata, _ = parseAttachments(trimmed)
 
-	if strings.HasSuffix(trimmed, "{") {
-		p.parseFunctionBody(fn)
+	if !strings.HasSuffix(trimmed, "{") {
+		return nil, fmt.Errorf("line %d: define without a body: %s", p.pos, trimmed)
 	}
-
+	if !p.parseFunctionBody(fn) {
+		return nil, fmt.Errorf("function %s has no closing }", Ref(fn.Name))
+	}
 	return fn, nil
 }
 
-// parseFunctionBody parses the body lines of a function definition into basic blocks, up to the line that closes it.
-func (p *parser) parseFunctionBody(fn *Function) {
+// parseFunctionBody parses the body lines of a function definition into basic blocks, up to the line that closes it,
+// and reports whether it found that line.
+func (p *parser) parseFunctionBody(fn *Function) bool {
 	var curBlock *BasicBlock
 	for !p.atEnd() {
 		bline := p.advance()
 		btrimmed := strings.TrimSpace(bline)
 		if btrimmed == "}" {
-			break
+			return true
 		}
 
 		if btrimmed == "" || strings.HasPrefix(btrimmed, ";") || strings.HasPrefix(btrimmed, "#dbg_") {
@@ -326,6 +332,7 @@ func (p *parser) parseFunctionBody(fn *Function) {
 		}
 		curBlock.Instructions = append(curBlock.Instructions, inst)
 	}
+	return false
 }
 
 // parseAttrGroup parses an attribute group definition into an AttrGroup node.

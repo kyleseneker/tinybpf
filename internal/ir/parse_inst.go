@@ -92,6 +92,7 @@ func tryParseCall(body string) *CallInst {
 		return nil
 	}
 	ci.Args = afterCall[argsStart+1 : argsEnd]
+	ci.Attrs = strings.TrimSpace(afterCall[argsEnd+1:])
 	return ci
 }
 

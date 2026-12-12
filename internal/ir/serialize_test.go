@@ -1,7 +1,9 @@
 package ir
 
 import (
+	"bytes"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -329,6 +331,21 @@ func TestSerializeDeclare(t *testing.T) {
 				},
 			},
 			want: "declare i32 @my_func(ptr, i64)",
+		},
+		{
+			name: "modified with return attributes and attributes",
+			entry: TopLevelEntry{
+				Kind: TopDeclare,
+				Declare: &Declare{
+					Name:     "runtime.alloc",
+					RetAttrs: "noalias nonnull",
+					RetType:  "ptr",
+					Params:   "i64, ptr, ptr",
+					Attrs:    "#0",
+					Modified: true,
+				},
+			},
+			want: "declare noalias nonnull ptr @runtime.alloc(i64, ptr, ptr) #0",
 		},
 		{
 			name: "modified void no params",
@@ -660,6 +677,15 @@ func TestSerializeCallInst(t *testing.T) {
 				Call:     &CallInst{RetType: "i32", Callee: "bar", Args: "i32 1"},
 			},
 			wantLine: "  %0 = call i32 @bar(i32 1)",
+		},
+		{
+			name: "with attributes after the arguments",
+			inst: &Instruction{
+				Modified: true,
+				Call:     &CallInst{RetType: "void", Callee: "foo", Args: "i32 1", Attrs: "#6"},
+				Metadata: Attachments{{Key: "dbg", Value: "!5"}},
+			},
+			wantLine: "  call void @foo(i32 1) #6, !dbg !5",
 		},
 		{
 			name: "with Tail",
@@ -1128,11 +1154,15 @@ func TestNeedsQuoting(t *testing.T) {
 	}
 }
 
+// TestRoundTrip checks that each module is written back as it was read. For a fixture with regenerate set, it also
+// checks that the module, and opt -O2's output for it, are the same module when every node with fields is written
+// from them, as a pass that edits one writes it.
 func TestRoundTrip(t *testing.T) {
 	tests := []struct {
-		name string
-		ir   string // inline IR; empty means load from file
-		file string // testdata filename; used only when ir is empty
+		name       string
+		ir         string // inline IR; empty means load from file
+		file       string // testdata filename; used only when ir is empty
+		regenerate bool
 	}{
 		{name: "minimal", ir: minimalIR},
 		{name: "transformSeed", ir: transformSeedIR},
@@ -1144,7 +1174,9 @@ func TestRoundTrip(t *testing.T) {
 		{name: "runtimeAndAlloc", ir: runtimeAndAllocIR},
 		{name: "cleanup", ir: cleanupIR},
 		{name: "minimal.ll", file: "minimal.ll"},
-		{name: "tinygo_probe.ll", file: "tinygo_probe.ll"},
+		{name: "tinygo_probe.ll", file: "tinygo_probe.ll", regenerate: true},
+		{name: "tinygo_core.ll", file: "tinygo_core.ll", regenerate: true},
+		{name: "tinygo_kitchensink.ll", file: "tinygo_kitchensink.ll", regenerate: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -1152,13 +1184,90 @@ func TestRoundTrip(t *testing.T) {
 			if input == "" {
 				data, err := os.ReadFile(filepath.Join("testdata", tt.file))
 				if err != nil {
-					t.Skipf("testdata/%s not found: %v", tt.file, err)
+					t.Fatal(err)
 				}
 				input = string(data)
 			}
 			testRoundTrip(t, tt.name, input)
+			if !tt.regenerate {
+				return
+			}
+			testRegeneratedRoundTrip(t, input)
+			opt, err := exec.Command(llvmTool(t, "opt"), "-S", "-O2", filepath.Join("testdata", tt.file), "-o", "-").Output()
+			if err != nil {
+				t.Fatalf("opt -O2: %v", err)
+			}
+			testRoundTrip(t, tt.name+" after opt -O2", string(opt))
+			testRegeneratedRoundTrip(t, string(opt))
 		})
 	}
+}
+
+// testRegeneratedRoundTrip checks that input, a module, is the same module, as llvm-dis writes it, when every node
+// with fields is written from them.
+func testRegeneratedRoundTrip(t *testing.T, input string) {
+	t.Helper()
+	m, err := Parse(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range m.Entries {
+		switch {
+		case e.Global != nil:
+			e.Global.Modified = true
+		case e.Declare != nil:
+			e.Declare.Modified = true
+		case e.AttrGroup != nil:
+			e.AttrGroup.Modified = true
+		case e.Metadata != nil:
+			e.Metadata.Modified = true
+		case e.Function != nil:
+			for _, block := range e.Function.Blocks {
+				for _, inst := range block.Instructions {
+					inst.Modified = inst.Call != nil || inst.GEP != nil || inst.Alloca != nil
+				}
+			}
+		}
+	}
+	want := strings.Split(disassemble(t, input), "\n")
+	got := strings.Split(disassemble(t, Serialize(m)), "\n")
+	for i := range min(len(want), len(got)) {
+		if got[i] != want[i] {
+			t.Fatalf("regenerated module differs at line %d of llvm-dis' output:\n  read:        %s\n  regenerated: %s", i+1,
+				want[i], got[i])
+		}
+	}
+	if len(got) != len(want) {
+		t.Fatalf("regenerated module has %d lines in llvm-dis' output, want %d", len(got), len(want))
+	}
+}
+
+// disassemble returns llvm-dis' text for ir, which llvm-as assembles.
+func disassemble(t *testing.T, ir string) string {
+	t.Helper()
+	as := exec.Command(llvmTool(t, "llvm-as"), "-o", "-", "-")
+	as.Stdin = strings.NewReader(ir)
+	bc, err := as.Output()
+	if err != nil {
+		t.Fatalf("llvm-as: %v", err)
+	}
+	dis := exec.Command(llvmTool(t, "llvm-dis"), "-o", "-", "-")
+	dis.Stdin = bytes.NewReader(bc)
+	out, err := dis.Output()
+	if err != nil {
+		t.Fatalf("llvm-dis: %v", err)
+	}
+	return string(out)
+}
+
+// llvmTool returns the path of the LLVM tool name, or skips the test without it.
+func llvmTool(t *testing.T, name string) string {
+	t.Helper()
+	path, err := exec.LookPath(name)
+	if err != nil {
+		t.Skipf("%s not on PATH", name)
+	}
+	return path
 }
 
 func TestEntryText(t *testing.T) {

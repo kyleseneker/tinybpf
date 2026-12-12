@@ -139,12 +139,12 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/go-build/fuzz
-          key: fuzz-${{ runner.os }}-${{ hashFiles('internal/transform/*_test.go') }}
+          key: fuzz-${{ runner.os }}-${{ hashFiles('internal/**/*_test.go') }}
           restore-keys: fuzz-${{ runner.os }}-
 
       - name: Fuzz smoke
         run: |
-          fuzz_targets=$(grep -r '^func Fuzz' internal/transform/ --include='*_test.go' -l | sort -u)
+          fuzz_targets=$(grep -r '^func Fuzz' internal/ --include='*_test.go' -l | sort -u)
           for file in $fuzz_targets; do
             dir=$(dirname "$file")
             for target in $(grep -oP '^func \KFuzz\w+' "$file"); do

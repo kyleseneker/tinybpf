@@ -144,7 +144,14 @@ func serializeGlobal(b *strings.Builder, g *Global) {
 
 // serializeDeclare writes a modified function declaration.
 func serializeDeclare(b *strings.Builder, d *Declare) {
-	fmt.Fprintf(b, "declare %s %s(%s)", d.RetType, Ref(d.Name), d.Params)
+	b.WriteString("declare ")
+	if d.RetAttrs != "" {
+		b.WriteString(d.RetAttrs + " ")
+	}
+	fmt.Fprintf(b, "%s %s(%s)", d.RetType, Ref(d.Name), d.Params)
+	if d.Attrs != "" {
+		b.WriteString(" " + d.Attrs)
+	}
 }
 
 // serializeFunction writes a function definition: its define line, then its blocks.
@@ -266,6 +273,9 @@ func serializeCallInst(b *strings.Builder, inst *Instruction) {
 		b.WriteByte(' ')
 	}
 	fmt.Fprintf(b, "%s %s(%s)", ci.RetType, callee, ci.Args)
+	if ci.Attrs != "" {
+		b.WriteString(" " + ci.Attrs)
+	}
 	serializeMetaAttachments(b, inst.Metadata)
 }
 

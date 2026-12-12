@@ -208,8 +208,10 @@ type Global struct {
 // Declare represents a function declaration: declare retType @name(params)
 type Declare struct {
 	Name     string
+	RetAttrs string // the words before the return type, such as noalias nonnull
 	RetType  string
 	Params   string // raw parameter list text
+	Attrs    string // what follows the parameter list, such as #0
 	Modified bool
 }
 
@@ -253,6 +255,7 @@ type CallInst struct {
 	Callee   string // the called function's name, e.g. "main.bpfGetCurrentPidTgid", or the called value if Indirect
 	Indirect bool   // the call is through a value, such as %fp or inttoptr (i64 35 to ptr), not to a function by name
 	Args     string // raw argument list text
+	Attrs    string // what follows the argument list: function attributes and operand bundles, such as #6
 	Tail     string // the call's marker, such as tail or musttail
 }
 

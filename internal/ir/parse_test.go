@@ -592,6 +592,16 @@ func TestParseEdgeCases(t *testing.T) {
 			wantErr: true,
 		},
 		{
+			name:    "define without a body",
+			input:   "define void @f()\n}\n",
+			wantErr: true,
+		},
+		{
+			name:    "body without its closing brace",
+			input:   "define void @f() {\nentry:\n  ret void\n",
+			wantErr: true,
+		},
+		{
 			name:  "blank lines",
 			input: "\n\n\n",
 			check: func(t *testing.T, m *Module) {
@@ -971,11 +981,13 @@ func TestConsumeLinkage(t *testing.T) {
 
 func TestParseDeclare(t *testing.T) {
 	tests := []struct {
-		name       string
-		trimmed    string
-		wantName   string
-		wantRet    string
-		wantParams string
+		name         string
+		trimmed      string
+		wantName     string
+		wantRetAttrs string
+		wantRet      string
+		wantParams   string
+		wantAttrs    string
 	}{
 		{
 			name:       "normal with params",
@@ -990,6 +1002,16 @@ func TestParseDeclare(t *testing.T) {
 			wantName:   "github.com/kyleseneker/tinybpf/bpf.GetCurrentPidTgid",
 			wantRet:    "i64",
 			wantParams: "ptr",
+			wantAttrs:  "#0",
+		},
+		{
+			name:         "return attributes",
+			trimmed:      "declare noalias nonnull ptr @runtime.alloc(i64, ptr, ptr) #0",
+			wantName:     "runtime.alloc",
+			wantRetAttrs: "noalias nonnull",
+			wantRet:      "ptr",
+			wantParams:   "i64, ptr, ptr",
+			wantAttrs:    "#0",
 		},
 		{
 			name:    "missing @ sign",
@@ -1014,6 +1036,7 @@ func TestParseDeclare(t *testing.T) {
 			wantName:   "f",
 			wantRet:    "void",
 			wantParams: "ptr",
+			wantAttrs:  "memory(none)",
 		},
 		{
 			name:       "param attribute with parentheses",
@@ -1021,6 +1044,7 @@ func TestParseDeclare(t *testing.T) {
 			wantName:   "f",
 			wantRet:    "ptr",
 			wantParams: "ptr dereferenceable(8), i64",
+			wantAttrs:  "#1",
 		},
 	}
 
@@ -1030,11 +1054,11 @@ func TestParseDeclare(t *testing.T) {
 			if d.Name != tt.wantName {
 				t.Errorf("Name = %q, want %q", d.Name, tt.wantName)
 			}
-			if d.RetType != tt.wantRet {
-				t.Errorf("RetType = %q, want %q", d.RetType, tt.wantRet)
+			if d.RetAttrs != tt.wantRetAttrs || d.RetType != tt.wantRet {
+				t.Errorf("RetAttrs, RetType = %q, %q, want %q, %q", d.RetAttrs, d.RetType, tt.wantRetAttrs, tt.wantRet)
 			}
-			if d.Params != tt.wantParams {
-				t.Errorf("Params = %q, want %q", d.Params, tt.wantParams)
+			if d.Params != tt.wantParams || d.Attrs != tt.wantAttrs {
+				t.Errorf("Params, Attrs = %q, %q, want %q, %q", d.Params, d.Attrs, tt.wantParams, tt.wantAttrs)
 			}
 		})
 	}
@@ -1242,6 +1266,7 @@ func FuzzParse(f *testing.F) {
 	f.Add(transformSeedIR)
 	f.Add("this is not llvm ir\n")
 	f.Add("")
+	f.Add("define @0\n}")
 
 	f.Fuzz(func(t *testing.T, input string) {
 		m, err := Parse(input)
