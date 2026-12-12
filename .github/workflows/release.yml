@@ -26,10 +26,9 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Setup Go
+      # GoReleaser's hooks run the tests, which run LLVM's tools on TinyGo's IR.
+      - name: Setup toolchain
         uses: ./.github/actions/setup-toolchain
-        with:
-          go-only: "true"
 
       - name: Install Syft
         uses: anchore/sbom-action/download-syft@e22c389904149dbc22b58101806040fa8d37a610 # v0.24.0
