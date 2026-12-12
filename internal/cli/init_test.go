@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/kyleseneker/tinybpf/internal/testutil"
 )
 
 func TestRunInit(t *testing.T) {
@@ -57,15 +59,12 @@ func TestRunInit(t *testing.T) {
 			wantCode: 0,
 		},
 		{
-			name: "scaffold error (read-only dir)",
+			name: "scaffold error (bpf is a file)",
 			setup: func(t *testing.T) []string {
 				t.Helper()
 				dir := t.TempDir()
 				t.Chdir(dir)
-				if err := os.Chmod(dir, 0o500); err != nil {
-					t.Fatal(err)
-				}
-				t.Cleanup(func() { os.Chmod(dir, 0o700) })
+				testutil.WriteFile(t, dir, "bpf", "")
 				return []string{"init", "myproject"}
 			},
 			wantCode: 1,

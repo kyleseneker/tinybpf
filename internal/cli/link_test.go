@@ -220,11 +220,9 @@ func TestStartProfiling(t *testing.T) {
 			setup: func(t *testing.T) string { t.Helper(); return filepath.Join(t.TempDir(), "test") },
 			preCleanup: func(t *testing.T, basePath string) {
 				t.Helper()
-				dir := filepath.Dir(basePath)
-				if err := os.Chmod(dir, 0o500); err != nil {
+				if err := os.Mkdir(basePath+".mem.prof", 0o700); err != nil {
 					t.Fatal(err)
 				}
-				t.Cleanup(func() { os.Chmod(dir, 0o700) })
 			},
 			wantOutput: "warning: memory profile:",
 		},

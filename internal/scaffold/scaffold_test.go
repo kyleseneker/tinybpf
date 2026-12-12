@@ -120,24 +120,6 @@ func TestRun(t *testing.T) {
 			cfg:     func(_ string) Config { return Config{Dir: testutil.BadPath(), Program: "test"} },
 			wantErr: "creating bpf directory",
 		},
-		{
-			name: "write error on read-only dir",
-			cfg: func(dir string) Config {
-				return Config{Dir: dir, Program: "test"}
-			},
-			setup: func(t *testing.T, dir string) {
-				t.Helper()
-				bpf := filepath.Join(dir, "bpf")
-				if err := os.MkdirAll(bpf, 0o755); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.Chmod(bpf, 0o555); err != nil {
-					t.Fatal(err)
-				}
-				t.Cleanup(func() { os.Chmod(bpf, 0o755) })
-			},
-			wantErr: "writing",
-		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -270,6 +252,35 @@ func TestCheckCollisions(t *testing.T) {
 			}
 			if !strings.Contains(err.Error(), tt.wantErr) {
 				t.Fatalf("error %q does not contain %q", err, tt.wantErr)
+			}
+		})
+	}
+}
+
+func TestWritePlannedFiles(t *testing.T) {
+	tests := []struct {
+		name    string
+		files   []string // the planned files, relative to the directory
+		want    string   // what's logged
+		wantErr string
+	}{
+		{name: "each file, logged", files: []string{"a.go", "sub/b.go"}, want: "  create a.go\n  create sub/b.go\n"},
+		{name: "a file under a file", files: []string{"a.go", "a.go/b.go"}, want: "  create a.go\n", wantErr: "writing"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			var plan []plannedFile
+			for _, f := range tt.files {
+				plan = append(plan, plannedFile{path: filepath.Join(dir, f), content: f})
+			}
+			var out bytes.Buffer
+			err := writePlannedFiles(dir, &out, plan)
+			if tt.wantErr == "" && err != nil || tt.wantErr != "" && (err == nil || !strings.Contains(err.Error(), tt.wantErr)) {
+				t.Fatalf("writePlannedFiles() = %v, want an error with %q", err, tt.wantErr)
+			}
+			if out.String() != tt.want {
+				t.Errorf("logged %q, want %q", out.String(), tt.want)
 			}
 		})
 	}
