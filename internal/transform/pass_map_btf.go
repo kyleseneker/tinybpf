@@ -116,7 +116,8 @@ func rewriteMapForBTFModule(m *ir.Module) error {
 	}
 
 	return fail.WrapErrors(diag.StageTransform, errs,
-		"a map needs the debug information TinyGo emits; build the IR with TinyGo, without -no-debug")
+		"declare each map as a package-level variable of a bpf package map type with constant fields, as "+
+			"docs/writing-go-for-ebpf.md#maps shows")
 }
 
 // typedMapFields are the libbpf names of a bpf.Map's integer fields, in their order in the struct.
@@ -202,7 +203,7 @@ func readTypedMap(m *ir.Module, g *ir.Global, fields []string) (typedMap, error)
 		return tm, err
 	}
 	if gv == nil {
-		return tm, errors.New("it has no debug information")
+		return tm, errors.New("it has no debug information, which TinyGo emits unless -no-debug turns it off")
 	}
 	members := compositeMembers(m, gv.Fields["type"])
 	tm.key, tm.value = members["key"], members["value"]

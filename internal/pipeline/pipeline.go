@@ -194,14 +194,7 @@ func (rc *runContext) transform(dumpDir string) error {
 		DumpDir:  dumpDir,
 		Opt:      rc.transformOpt,
 	}
-	if err := transform.Run(rc.ctx, rc.artifacts.LinkedLL, rc.artifacts.TransformedLL, transformOpts); err != nil {
-		if diag.IsStage(err, diag.StageTransform) || rc.ctx.Err() != nil {
-			return err
-		}
-		return fail.Wrap(diag.StageTransform, err,
-			"check that the input IR was produced by TinyGo with -gc=none -scheduler=none -panic=trap -opt=0")
-	}
-	return nil
+	return transform.Run(rc.ctx, rc.artifacts.LinkedLL, rc.artifacts.TransformedLL, transformOpts)
 }
 
 // transformOpt runs opt with args on the module text ir, for the transform's stages that run LLVM's passes, and returns
@@ -234,13 +227,7 @@ func (rc *runContext) runOptStage() error {
 		return err
 	}
 	opts := transform.Options{Verbose: rc.cfg.Verbose, Stdout: rc.cfg.Stdout, DumpDir: rc.artifacts.DumpIRDir}
-	if err := transform.RunPostOpt(rc.ctx, rc.artifacts.OptimizedLL, rc.artifacts.OptimizedLL, opts); err != nil {
-		if diag.IsStage(err, diag.StageOpt) || rc.ctx.Err() != nil {
-			return err
-		}
-		return fail.Wrap(diag.StageOpt, err, fail.BugHint)
-	}
-	return nil
+	return transform.RunPostOpt(rc.ctx, rc.artifacts.OptimizedLL, rc.artifacts.OptimizedLL, opts)
 }
 
 // verboseLog returns the writer for progress messages: stdout in verbose mode, and otherwise none.

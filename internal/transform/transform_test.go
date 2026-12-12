@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kyleseneker/tinybpf/diag"
+	"github.com/kyleseneker/tinybpf/internal/fail"
 	"github.com/kyleseneker/tinybpf/internal/ir"
 	"github.com/kyleseneker/tinybpf/internal/llvm"
 	"github.com/kyleseneker/tinybpf/internal/testutil"
@@ -55,17 +57,45 @@ func TestRun(t *testing.T) {
 			},
 			wantErr: "context canceled",
 		},
+		{
+			name: "IR it cannot read",
+			setup: func(t *testing.T) (context.Context, string, string, Options) {
+				t.Helper()
+				tmp := t.TempDir()
+				input := filepath.Join(tmp, "in.ll")
+				os.WriteFile(input, []byte("define i32 @f(\n"), 0o600)
+				return context.Background(), input, filepath.Join(tmp, "out.ll"), Options{}
+			},
+			wantErr: "hint: check that the input IR was produced by TinyGo",
+		},
+		{
+			name: "a stage's error that is no diagnosis of the program",
+			setup: func(t *testing.T) (context.Context, string, string, Options) {
+				t.Helper()
+				tmp := t.TempDir()
+				input := filepath.Join(tmp, "in.ll")
+				os.WriteFile(input, []byte("define i32 @my_func(ptr %ctx) {\nentry:\n  ret i32 0\n}\n"), 0o600)
+				opt := func(string, ...string) (string, error) { return "", errors.New("opt crashed") }
+				return context.Background(), input, filepath.Join(tmp, "out.ll"), Options{Sections: myFuncSections, Opt: opt}
+			},
+			wantErr: "extract-programs: opt crashed\nhint: " + fail.BugHint,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			ctx, in, out, opts := tt.setup(t)
-			opts.Opt = testOpt(t)
+			if opts.Opt == nil {
+				opts.Opt = testOpt(t)
+			}
 			err := Run(ctx, in, out, opts)
 			if err == nil {
 				t.Fatal("expected error")
 			}
 			if !strings.Contains(err.Error(), tt.wantErr) {
 				t.Fatalf("expected %q in error, got: %v", tt.wantErr, err)
+			}
+			if !errors.Is(err, context.Canceled) && !diag.IsStage(err, diag.StageTransform) {
+				t.Errorf("error %v is not the transform stage's", err)
 			}
 		})
 	}
@@ -893,7 +923,7 @@ func transformLines(tb testing.TB, ctx context.Context, lines []string, opts Opt
 	if err != nil {
 		return nil, fmt.Errorf("parse IR: %w", err)
 	}
-	if err := runStages(ctx, module, preOptStages(opts), 0, opts); err != nil {
+	if err := runStages(ctx, module, preOptStages(opts), 0, opts, diag.StageTransform); err != nil {
 		return nil, err
 	}
 	return strings.Split(ir.Serialize(module), "\n"), nil

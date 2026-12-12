@@ -3,12 +3,15 @@ package transform
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"strings"
 
+	"github.com/kyleseneker/tinybpf/diag"
+	"github.com/kyleseneker/tinybpf/internal/fail"
 	"github.com/kyleseneker/tinybpf/internal/ir"
 )
 
@@ -24,40 +27,55 @@ type Options struct {
 	Opt func(ir string, args ...string) (string, error)
 }
 
-// Run transforms the IR in inputLL, the module TinyGo's IR was linked into, for opt, and writes it to outputLL.
+// Run transforms the IR in inputLL, the module TinyGo's IR was linked into, for opt, and writes it to outputLL. Its
+// errors are the transform stage's.
 func Run(ctx context.Context, inputLL, outputLL string, opts Options) error {
-	return runFile(ctx, inputLL, outputLL, preOptStages(opts), 0, opts)
+	return runFile(ctx, inputLL, outputLL, preOptStages(opts), 0, opts, diag.StageTransform,
+		"check that the input IR was produced by TinyGo with -gc=none -scheduler=none -panic=trap -opt=0")
 }
 
 // RunPostOpt transforms the IR in inputLL, opt's output, for llc, and writes it to outputLL. Its --dump-ir snapshots
-// are numbered after Run's.
+// are numbered after Run's, and its errors are the opt stage's.
 func RunPostOpt(ctx context.Context, inputLL, outputLL string, opts Options) error {
-	return runFile(ctx, inputLL, outputLL, postOptStages(opts), len(preOptStages(opts)), opts)
+	return runFile(ctx, inputLL, outputLL, postOptStages(opts), len(preOptStages(opts)), opts, diag.StageOpt,
+		fail.BugHint)
 }
 
 // runFile runs stages on the IR in inputLL and writes the result to outputLL, numbering their snapshots after the
-// dumped snapshots an earlier run wrote.
-func runFile(ctx context.Context, inputLL, outputLL string, stages []moduleStage, dumped int, opts Options) error {
+// dumped snapshots an earlier run wrote. Its errors are stage's, with parseHint for IR it cannot read.
+func runFile(ctx context.Context, inputLL, outputLL string, stages []moduleStage, dumped int, opts Options,
+	stage diag.Stage, parseHint string) error {
 	data, err := os.ReadFile(filepath.Clean(inputLL))
 	if err != nil {
-		return fmt.Errorf("read input: %w", err)
+		return fail.Wrap(stage, fmt.Errorf("read input: %w", err), "")
 	}
 	m, err := ir.Parse(string(data))
 	if err != nil {
-		return fmt.Errorf("parse IR: %w", err)
+		return fail.Wrap(stage, fmt.Errorf("parse IR: %w", err), parseHint)
 	}
-	if err := runStages(ctx, m, stages, dumped, opts); err != nil {
+	if err := runStages(ctx, m, stages, dumped, opts, stage); err != nil {
 		return err
 	}
-	return os.WriteFile(filepath.Clean(outputLL), []byte(ir.Serialize(m)), 0o600) //nolint:gosec // outputLL is a CLI-supplied build artifact path
+	if err := os.WriteFile(filepath.Clean(outputLL), []byte(ir.Serialize(m)), 0o600); err != nil { //nolint:gosec // outputLL is a CLI-supplied build artifact path
+		return fail.Wrap(stage, err, "")
+	}
+	return nil
 }
 
 // runStages runs stages on m in order, stopping at the first error or when ctx is done, and writes a snapshot of m
-// after each to opts.DumpDir when it is set, numbered after the dumped snapshots an earlier run wrote.
-func runStages(ctx context.Context, m *ir.Module, stages []moduleStage, dumped int, opts Options) error {
+// after each to opts.DumpDir when it is set, numbered after the dumped snapshots an earlier run wrote. An error a
+// stage returns without a diagnosis of the program, such as one of the IR's shape, becomes stage's, as tinybpf's bug,
+// unless ctx is done, which caused it.
+func runStages(ctx context.Context, m *ir.Module, stages []moduleStage, dumped int, opts Options,
+	stage diag.Stage) error {
 	for i, s := range stages {
 		if err := s.fn(m); err != nil {
-			return err
+			var one *diag.Error
+			var many *diag.Errors
+			if errors.As(err, &one) || errors.As(err, &many) || ctx.Err() != nil {
+				return err
+			}
+			return fail.Wrap(stage, fmt.Errorf("%s: %w", s.name, err), fail.BugHint)
 		}
 		if err := ctx.Err(); err != nil {
 			return err

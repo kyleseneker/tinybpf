@@ -122,7 +122,7 @@ func readMapOfMaps(m *ir.Module, g *ir.Global, globals map[string]*ir.Global) (v
 		return valuesMap{}, err
 	}
 	if gv == nil {
-		return valuesMap{}, errors.New("it has no debug information")
+		return valuesMap{}, errors.New("it has no debug information, which TinyGo emits unless -no-debug turns it off")
 	}
 	members := compositeMembers(m, gv.Fields["type"])
 	if members["key"] == "" || members["Inner"] == "" {

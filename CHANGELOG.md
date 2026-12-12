@@ -23,6 +23,8 @@ All notable changes to tinybpf are documented in this file. Format follows [Keep
 - A program that takes more than its context fails the build, as the verifier would reject it
 - A tail-call or struct_ops program that takes no context builds, as an exported one does
 - A function that is no program fails the build when `//go:section` gives it a section of its own
+- An unexpected transform error is reported as a tinybpf bug, not as wrong TinyGo flags
+- Map errors hint at how to declare a map, not at missing debug information
 
 ## [0.11.0] - 2026-12-07
 
