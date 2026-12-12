@@ -45,19 +45,22 @@ TINYGO_FLAGS := -gc=none -scheduler=none -panic=trap -opt=0
 
 # The IR fixtures are TinyGo's output for linux/amd64 from toolchain.env's TinyGo image, so they are the same wherever
 # they are made: the image fixes TinyGo, Go, and the paths in their debug information. CI regenerates them and fails on
-# a diff.
+# a diff. CONTAINER=none makes them with the TinyGo on PATH instead, for Linux on the host's architecture, as compat
+# does to test each lane's TinyGo on what it makes.
 FIXTURE_IMAGE := docker.io/tinygo/tinygo:$(TINYGO_VERSION)
 CONTAINER ?= $(shell command -v docker || command -v podman)
-FIXTURE_TINYGO = $(CONTAINER) run --rm --platform linux/amd64 -v "$(CURDIR):/src:ro" -e GOWORK=off -e GOOS=linux -e GOARCH=amd64 \
-	$(FIXTURE_IMAGE) sh -c 'cd /src/$(1) && tinygo build $(TINYGO_FLAGS) -o /tmp/out.ll $(2) && cat /tmp/out.ll'
+ifeq ($(CONTAINER),none)
+FIXTURE = cd $(1) && GOWORK=off GOOS=linux tinygo build $(TINYGO_FLAGS) -o $(CURDIR)/$(3) $(2)
+else
+FIXTURE = $(CONTAINER) run --rm --platform linux/amd64 -v "$(CURDIR):/src:ro" -e GOWORK=off -e GOOS=linux -e GOARCH=amd64 \
+	$(FIXTURE_IMAGE) sh -c 'cd /src/$(1) && tinygo build $(TINYGO_FLAGS) -o /tmp/out.ll $(2) && cat /tmp/out.ll' > $(3).tmp \
+	&& mv $(3).tmp $(3)
+endif
 
 fixtures:
-	$(call FIXTURE_TINYGO,.,./testdata/probe) > testdata/tinygo_probe.ll.tmp
-	mv testdata/tinygo_probe.ll.tmp testdata/tinygo_probe.ll
-	$(call FIXTURE_TINYGO,examples/bootstrap,./bpf) > testdata/tinygo_core.ll.tmp
-	mv testdata/tinygo_core.ll.tmp testdata/tinygo_core.ll
-	$(call FIXTURE_TINYGO,.,./testdata/kitchensink) > testdata/tinygo_kitchensink.ll.tmp
-	mv testdata/tinygo_kitchensink.ll.tmp testdata/tinygo_kitchensink.ll
+	$(call FIXTURE,.,./testdata/probe,testdata/tinygo_probe.ll)
+	$(call FIXTURE,examples/bootstrap,./bpf,testdata/tinygo_core.ll)
+	$(call FIXTURE,.,./testdata/kitchensink,testdata/tinygo_kitchensink.ll)
 
 # go generate's output, which CI regenerates and fails on a diff: the helper tables, from the kernel's bpf.h, and each
 # example's loader, from its object.
