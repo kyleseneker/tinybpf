@@ -9,6 +9,7 @@ All notable changes to tinybpf are documented in this file. Format follows [Keep
 - A tail-call or struct_ops program, or a kfunc, whose name another symbol has fails with an error naming both
 - Errors name a source file whose name has a non-ASCII letter as it is, not as LLVM escapes it
 - A bool variable without a value goes in `.bss`, as other such variables do, not `.data`
+- IR that tinybpf cannot read fails with its line number instead of passing through unread
 
 ## [0.11.0] - 2026-12-07
 

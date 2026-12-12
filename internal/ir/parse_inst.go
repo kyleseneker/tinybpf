@@ -1,6 +1,7 @@
 package ir
 
 import (
+	"fmt"
 	"strings"
 )
 
@@ -26,6 +27,34 @@ func ParseInstruction(line string) *Instruction {
 	return inst
 }
 
+// llvmOpcodes are the opcodes of LLVM's instructions.
+var llvmOpcodes = map[string]bool{
+	"ret": true, "br": true, "switch": true, "indirectbr": true, "invoke": true, "resume": true, "unreachable": true,
+	"cleanupret": true, "catchret": true, "catchswitch": true, "callbr": true, "fneg": true, "add": true,
+	"fadd": true, "sub": true, "fsub": true, "mul": true, "fmul": true, "udiv": true, "sdiv": true, "fdiv": true,
+	"urem": true, "srem": true, "frem": true, "shl": true, "lshr": true, "ashr": true, "and": true, "or": true,
+	"xor": true, "extractelement": true, "insertelement": true, "shufflevector": true, "extractvalue": true,
+	"insertvalue": true, "alloca": true, "load": true, "store": true, "fence": true, "cmpxchg": true,
+	"atomicrmw": true, "getelementptr": true, "trunc": true, "zext": true, "sext": true, "fptrunc": true,
+	"fpext": true, "fptoui": true, "fptosi": true, "uitofp": true, "sitofp": true, "ptrtoint": true,
+	"ptrtoaddr": true, "inttoptr": true, "bitcast": true, "addrspacecast": true, "icmp": true, "fcmp": true,
+	"phi": true, "select": true, "freeze": true, "call": true, "va_arg": true, "landingpad": true,
+	"catchpad": true, "cleanuppad": true,
+}
+
+// check returns an error if inst is not an instruction of LLVM's, or is a call, getelementptr, or alloca whose parts
+// ParseInstruction did not read.
+func (inst *Instruction) check() error {
+	switch {
+	case !llvmOpcodes[inst.Op]:
+		return fmt.Errorf("tinybpf does not read this line: %s", strings.TrimSpace(inst.Raw))
+	case inst.Op == "call" && inst.Call == nil, inst.Op == "getelementptr" && inst.GEP == nil,
+		inst.Op == "alloca" && inst.Alloca == nil:
+		return fmt.Errorf("tinybpf does not read this %s: %s", inst.Op, strings.TrimSpace(inst.Raw))
+	}
+	return nil
+}
+
 // opcode splits body, an instruction after its result's name and without its metadata attachments, into its opcode
 // and operands, such as "load" and "i32, ptr %p, align 4". A call's marker, such as tail in "tail call void @f()",
 // comes before its opcode.
@@ -38,33 +67,18 @@ func opcode(body string) (string, string) {
 	return op, strings.TrimSpace(rest)
 }
 
-// extractSSAAssign splits "%name = rest" into the SSA name and the right-hand side.
+// extractSSAAssign returns the local value that trimmed, an instruction, assigns, such as %0 or %"a:b", and the
+// instruction after its " = ", or "", "" if it assigns none.
 func extractSSAAssign(trimmed string) (string, string) {
 	if len(trimmed) < 2 || trimmed[0] != '%' {
 		return "", ""
 	}
-	eqIdx := strings.Index(trimmed, " = ")
-	if eqIdx < 0 {
+	end := identEnd(trimmed, 1)
+	after, ok := strings.CutPrefix(trimmed[end:], " = ")
+	if end == 1 || !ok {
 		return "", ""
 	}
-	name := trimmed[:eqIdx]
-	if !isValidSSAName(name) {
-		return "", ""
-	}
-	return name, strings.TrimSpace(trimmed[eqIdx+3:])
-}
-
-// isValidSSAName reports whether name is a valid SSA name (e.g. "%foo").
-func isValidSSAName(name string) bool {
-	if len(name) < 2 || name[0] != '%' {
-		return false
-	}
-	for i := 1; i < len(name); i++ {
-		if !IsIdentChar(name[i]) {
-			return false
-		}
-	}
-	return true
+	return trimmed[:end], strings.TrimSpace(after)
 }
 
 // tryParseCall parses body, a call after its result's name, as LLVM's grammar has one:
@@ -98,11 +112,16 @@ func tryParseCall(body string) *CallInst {
 
 // callOperands returns where the callee and the parenthesis of the arguments start in s, a call after its call
 // keyword, or -1, -1 if s has no callee. The arguments' parenthesis is the first, outside others, that follows the
-// callee: a function or local name, or the parenthesis of a constant expression, such as inttoptr (i64 35 to ptr). A
-// parenthesis that follows anything else belongs to an attribute, such as dereferenceable(8), or a function type.
+// callee: a function or local name, the parenthesis of a constant expression, such as inttoptr (i64 35 to ptr), or
+// inline assembly's constraint string. A parenthesis that follows anything else belongs to an attribute, such as
+// dereferenceable(8), or a function type.
 func callOperands(s string) (int, int) {
 	for i := 0; i < len(s); i++ {
 		switch s[i] {
+		case 'a':
+			if strings.HasPrefix(s[i:], "asm ") && (i == 0 || s[i-1] == ' ') {
+				return i, inlineAsmEnd(s, i)
+			}
 		case '"':
 			if end := strings.IndexByte(s[i+1:], '"'); end >= 0 {
 				i += end + 1
@@ -127,6 +146,26 @@ func callOperands(s string) (int, int) {
 		}
 	}
 	return -1, -1
+}
+
+// inlineAsmEnd returns where the arguments' parenthesis follows the inline assembly callee at s[start:], such as
+// asm sideeffect "nop", "", after its assembly and constraint strings, or -1 if none does.
+func inlineAsmEnd(s string, start int) int {
+	quoted := 0
+	for i := start; i < len(s); i++ {
+		switch {
+		case s[i] == '"':
+			end := strings.IndexByte(s[i+1:], '"')
+			if end < 0 {
+				return -1
+			}
+			i += end + 1
+			quoted++
+		case s[i] == '(' && quoted == 2:
+			return i
+		}
+	}
+	return -1
 }
 
 // nameBefore returns the start of the function or local name, such as @main.f, @"main$1", or %fp, that ends just

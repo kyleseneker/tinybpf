@@ -127,11 +127,15 @@ func (m *Module) AddDeclaration(decl string) {
 }
 
 // AddGlobal adds def, a global variable's definition such as "@x = global i32 0", to m before its first function or
-// declaration.
-func (m *Module) AddGlobal(def string) {
-	g := parseGlobal(def, def)
+// declaration, or returns an error if def is not one.
+func (m *Module) AddGlobal(def string) error {
+	g, err := parseGlobal(def, def)
+	if err != nil {
+		return err
+	}
 	m.Globals = append(m.Globals, g)
 	m.insertBeforeCode(TopLevelEntry{Kind: TopGlobal, Raw: def, Global: g})
+	return nil
 }
 
 // insertBeforeCode inserts e before m's first function or declaration, or after its last entry if it has none.

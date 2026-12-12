@@ -66,7 +66,9 @@ func TestAddLicenseModule(t *testing.T) {
 				Functions: tt.functions,
 			}
 			before := len(m.Globals)
-			addLicenseModule(m)
+			if err := addLicenseModule(m); err != nil {
+				t.Fatal(err)
+			}
 			if tt.wantAdded {
 				found := false
 				for _, g := range m.Globals {

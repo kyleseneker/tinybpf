@@ -42,67 +42,95 @@ func (p *parser) advance() string {
 	return line
 }
 
-// parseModule iterates over all lines and dispatches each to the appropriate parser.
+// parseModule iterates over all lines and dispatches each to the appropriate parser. A line it does not read, or reads
+// only in part, is an error.
 func (p *parser) parseModule() error {
 	for !p.atEnd() {
 		line := p.peek()
-		trimmed := strings.TrimSpace(line)
-
-		if p.parseHeader(line, trimmed) {
-			p.advance()
-			continue
-		}
-		switch {
-		case trimmed == "":
-			p.mod.Entries = append(p.mod.Entries, TopLevelEntry{Kind: TopBlank, Raw: line})
-			p.advance()
-
-		case strings.HasPrefix(trimmed, ";"):
-			p.mod.Entries = append(p.mod.Entries, TopLevelEntry{Kind: TopComment, Raw: line})
-			p.advance()
-
-		case strings.HasPrefix(trimmed, "%") && strings.Contains(trimmed, "= type"):
-			td := parseTypeDef(trimmed)
-			p.mod.TypeDefs = append(p.mod.TypeDefs, td)
-			p.mod.Entries = append(p.mod.Entries, TopLevelEntry{Kind: TopTypeDef, Raw: line, TypeDef: td})
-			p.advance()
-
-		case strings.HasPrefix(trimmed, "@"):
-			p.handleGlobalLine(line, trimmed)
-			p.advance()
-
-		case strings.HasPrefix(trimmed, "declare "):
-			p.mod.Entries = append(p.mod.Entries, TopLevelEntry{Kind: TopDeclare, Raw: line, Declare: parseDeclare(trimmed)})
-			p.advance()
-
-		case strings.HasPrefix(trimmed, "define "):
-			fn, err := p.parseFunction()
-			if err != nil {
-				return err
-			}
-			p.mod.Functions = append(p.mod.Functions, fn)
-			p.mod.Entries = append(p.mod.Entries, TopLevelEntry{Kind: TopFunction, Function: fn})
-
-		case strings.HasPrefix(trimmed, "attributes #"):
-			ag := parseAttrGroup(trimmed)
-			p.mod.AttrGroups = append(p.mod.AttrGroups, ag)
-			p.mod.Entries = append(p.mod.Entries, TopLevelEntry{Kind: TopAttrGroup, Raw: line, AttrGroup: ag})
-			p.advance()
-
-		case strings.HasPrefix(trimmed, "!"):
-			p.handleMetadataLine(line, trimmed)
-			p.advance()
-
-		default:
-			p.mod.Entries = append(p.mod.Entries, TopLevelEntry{Kind: TopComment, Raw: line})
-			p.advance()
+		if err := p.parseTopLevel(line, strings.TrimSpace(line)); err != nil {
+			return err
 		}
 	}
 	return nil
 }
 
+// parseTopLevel parses the module-level line, whose text is trimmed, at the parser's position, and the function body
+// that follows it if it starts one. An error names the line it is about.
+func (p *parser) parseTopLevel(line, trimmed string) error {
+	switch {
+	case strings.HasPrefix(trimmed, "define "):
+		fn, err := p.parseFunction()
+		if err != nil {
+			return err
+		}
+		p.mod.Functions = append(p.mod.Functions, fn)
+		p.mod.Entries = append(p.mod.Entries, TopLevelEntry{Kind: TopFunction, Function: fn})
+		return nil
+	case trimmed == "module asm" || strings.HasPrefix(trimmed, "module asm "):
+		return p.parseModuleAsm()
+	}
+	if err := p.parseLine(line, trimmed); err != nil {
+		return fmt.Errorf("line %d: %w", p.pos+1, err)
+	}
+	p.advance()
+	return nil
+}
+
+// parseLine parses line, a module-level line other than a define, whose text is trimmed.
+func (p *parser) parseLine(line, trimmed string) error {
+	if p.parseHeader(line, trimmed) {
+		return nil
+	}
+	switch {
+	case trimmed == "":
+		p.mod.Entries = append(p.mod.Entries, TopLevelEntry{Kind: TopBlank, Raw: line})
+
+	case strings.HasPrefix(trimmed, ";"), strings.HasPrefix(trimmed, "@llvm."):
+		// LLVM's own globals, such as @llvm.used, pass through unread, as comments do.
+		p.mod.Entries = append(p.mod.Entries, TopLevelEntry{Kind: TopComment, Raw: line})
+
+	case strings.HasPrefix(trimmed, "%") && strings.Contains(trimmed, "= type"):
+		td, err := parseTypeDef(trimmed)
+		if err != nil {
+			return err
+		}
+		p.mod.TypeDefs = append(p.mod.TypeDefs, td)
+		p.mod.Entries = append(p.mod.Entries, TopLevelEntry{Kind: TopTypeDef, Raw: line, TypeDef: td})
+
+	case strings.HasPrefix(trimmed, "@"):
+		g, err := parseGlobal(line, trimmed)
+		if err != nil {
+			return err
+		}
+		p.mod.Globals = append(p.mod.Globals, g)
+		p.mod.Entries = append(p.mod.Entries, TopLevelEntry{Kind: TopGlobal, Raw: line, Global: g})
+
+	case strings.HasPrefix(trimmed, "declare "):
+		d := parseDeclare(trimmed)
+		if d.Name == "" {
+			return fmt.Errorf("declare without a function name: %s", trimmed)
+		}
+		p.mod.Entries = append(p.mod.Entries, TopLevelEntry{Kind: TopDeclare, Raw: line, Declare: d})
+
+	case strings.HasPrefix(trimmed, "attributes #"):
+		ag, err := parseAttrGroup(trimmed)
+		if err != nil {
+			return err
+		}
+		p.mod.AttrGroups = append(p.mod.AttrGroups, ag)
+		p.mod.Entries = append(p.mod.Entries, TopLevelEntry{Kind: TopAttrGroup, Raw: line, AttrGroup: ag})
+
+	case strings.HasPrefix(trimmed, "!") && strings.Contains(trimmed, "="):
+		p.handleMetadataLine(line, trimmed)
+
+	default:
+		return fmt.Errorf("tinybpf does not read this line: %s", trimmed)
+	}
+	return nil
+}
+
 // parseHeader records line, whose text is trimmed, if it is one of the module's header lines: its source file name,
-// data layout, triple, or module-level inline assembly. It reports whether it is.
+// data layout, or triple. It reports whether it is.
 func (p *parser) parseHeader(line, trimmed string) bool {
 	var kind TopLevelKind
 	switch {
@@ -112,8 +140,6 @@ func (p *parser) parseHeader(line, trimmed string) bool {
 		kind, p.mod.DataLayout = TopDataLayout, extractQuoted(trimmed)
 	case strings.HasPrefix(trimmed, "target triple"):
 		kind, p.mod.Triple = TopTriple, extractQuoted(trimmed)
-	case strings.HasPrefix(trimmed, "module asm "):
-		kind = TopModuleAsm
 	default:
 		return false
 	}
@@ -121,27 +147,29 @@ func (p *parser) parseHeader(line, trimmed string) bool {
 	return true
 }
 
-// handleGlobalLine processes a line starting with "@" as a global variable or comment.
-func (p *parser) handleGlobalLine(line, trimmed string) {
-	if !strings.Contains(trimmed, "=") || strings.HasPrefix(trimmed, "@llvm.") {
-		p.mod.Entries = append(p.mod.Entries, TopLevelEntry{Kind: TopComment, Raw: line})
-		return
+// parseModuleAsm parses module-level inline assembly at the parser's position: module asm and its strings, which
+// LLVM 23 writes one to a line after it, and earlier versions on its line. Anything but a string is an error.
+func (p *parser) parseModuleAsm() error {
+	at := p.pos + 1
+	text := p.advance()
+	for !p.atEnd() && strings.HasPrefix(strings.TrimSpace(p.peek()), `"`) {
+		text += "\n" + p.advance()
 	}
-	g := parseGlobal(line, trimmed)
-	if g != nil {
-		p.mod.Globals = append(p.mod.Globals, g)
-		p.mod.Entries = append(p.mod.Entries, TopLevelEntry{Kind: TopGlobal, Raw: line, Global: g})
-	} else {
-		p.mod.Entries = append(p.mod.Entries, TopLevelEntry{Kind: TopComment, Raw: line})
+	strs := Words(strings.TrimPrefix(strings.TrimSpace(text), "module asm"))
+	for _, w := range strs {
+		if len(w) < 2 || w[0] != '"' || w[len(w)-1] != '"' {
+			return fmt.Errorf("line %d: tinybpf does not read this module asm: %s", at, w)
+		}
 	}
+	if len(strs) == 0 {
+		return fmt.Errorf("line %d: module asm without a string", at)
+	}
+	p.mod.Entries = append(p.mod.Entries, TopLevelEntry{Kind: TopModuleAsm, Raw: text})
+	return nil
 }
 
 // handleMetadataLine processes a line starting with "!" as metadata or a comment.
 func (p *parser) handleMetadataLine(line, trimmed string) {
-	if !strings.Contains(trimmed, "=") {
-		p.mod.Entries = append(p.mod.Entries, TopLevelEntry{Kind: TopComment, Raw: line})
-		return
-	}
 	id := extractMetadataID(trimmed)
 	if id >= 0 {
 		mn := parseMetadataNode(line, trimmed, id)
@@ -154,37 +182,36 @@ func (p *parser) handleMetadataLine(line, trimmed string) {
 	}
 }
 
-// parseTypeDef parses a named type's definition, such as %main.event = type { i32, ptr }.
-func parseTypeDef(trimmed string) *TypeDef {
+// parseTypeDef parses a named type's definition, such as %main.event = type { i32, ptr }, or %t = type opaque.
+func parseTypeDef(trimmed string) (*TypeDef, error) {
 	name, body, _ := strings.Cut(trimmed, " = type ")
-	t, _ := ParseType(body)
-	return &TypeDef{Name: name, Type: t}
+	if body == "opaque" {
+		return &TypeDef{Name: name}, nil
+	}
+	t, err := ParseType(body)
+	if err != nil {
+		return nil, fmt.Errorf("type %s: %w", name, err)
+	}
+	return &TypeDef{Name: name, Type: t}, nil
 }
 
-// parseGlobal parses a module-level global definition, returning nil if the line is not a valid global.
-func parseGlobal(line, trimmed string) *Global {
-	if len(trimmed) < 2 || trimmed[0] != '@' {
-		return nil
-	}
+// parseGlobal parses trimmed, a module-level line that starts with @, as a global variable's definition or
+// declaration, such as @main.x = global i32 0. An alias or ifunc is an error, as is any line whose type is not one.
+func parseGlobal(line, trimmed string) (*Global, error) {
 	nameEnd := identEnd(trimmed, 1)
-	if nameEnd >= len(trimmed) {
-		return nil
+	rest, ok := strings.CutPrefix(strings.TrimSpace(trimmed[nameEnd:]), "=")
+	if nameEnd == 1 || !ok {
+		return nil, fmt.Errorf("tinybpf does not read this line: %s", trimmed)
 	}
-	name := unquoteIdent(trimmed[1:nameEnd])
-
-	rest := strings.TrimSpace(trimmed[nameEnd:])
-	if !strings.HasPrefix(rest, "=") {
-		return nil
+	g := &Global{Name: unquoteIdent(trimmed[1:nameEnd])}
+	g.Linkage, g.Type, g.Initializer = parseGlobalBody(strings.TrimSpace(rest))
+	if _, err := ParseType(g.Type); err != nil {
+		return nil, fmt.Errorf("global %s: %w", Ref(g.Name), err)
 	}
-	rest = strings.TrimSpace(rest[1:])
-
-	g := &Global{Name: name}
-
-	g.Linkage, g.Type, g.Initializer = parseGlobalBody(rest)
 	g.Section = extractQuoted(clause(line, "section"))
 	g.Align = Align(line)
 	g.Metadata, _ = parseAttachments(line)
-	return g
+	return g, nil
 }
 
 // parseGlobalBody extracts the linkage, type, and initializer from the right-hand side of a global definition. A
@@ -295,21 +322,21 @@ func (p *parser) parseFunction() (*Function, error) {
 	if !strings.HasSuffix(trimmed, "{") {
 		return nil, fmt.Errorf("line %d: define without a body: %s", p.pos, trimmed)
 	}
-	if !p.parseFunctionBody(fn) {
-		return nil, fmt.Errorf("function %s has no closing }", Ref(fn.Name))
+	if err := p.parseFunctionBody(fn); err != nil {
+		return nil, err
 	}
 	return fn, nil
 }
 
-// parseFunctionBody parses the body lines of a function definition into basic blocks, up to the line that closes it,
-// and reports whether it found that line.
-func (p *parser) parseFunctionBody(fn *Function) bool {
+// parseFunctionBody parses the body lines of a function definition into basic blocks, up to the line that closes it.
+// An instruction it does not read, or reads only in part, is an error, as is a body with no closing line.
+func (p *parser) parseFunctionBody(fn *Function) error {
 	var curBlock *BasicBlock
 	for !p.atEnd() {
 		bline := p.advance()
 		btrimmed := strings.TrimSpace(bline)
 		if btrimmed == "}" {
-			return true
+			return nil
 		}
 
 		if btrimmed == "" || strings.HasPrefix(btrimmed, ";") || strings.HasPrefix(btrimmed, "#dbg_") {
@@ -325,31 +352,36 @@ func (p *parser) parseFunctionBody(fn *Function) bool {
 			continue
 		}
 
+		at := p.pos
+		for opensBracket(bline) && !p.atEnd() { // a switch's cases, one to a line
+			bline += "\n" + p.advance()
+		}
 		inst := ParseInstruction(bline)
+		if err := inst.check(); err != nil {
+			return fmt.Errorf("line %d: %w", at, err)
+		}
 		if curBlock == nil {
 			curBlock = &BasicBlock{Label: ""}
 			fn.Blocks = append(fn.Blocks, curBlock)
 		}
 		curBlock.Instructions = append(curBlock.Instructions, inst)
 	}
-	return false
+	return fmt.Errorf("function %s has no closing }", Ref(fn.Name))
 }
 
-// parseAttrGroup parses an attribute group definition into an AttrGroup node.
-func parseAttrGroup(trimmed string) *AttrGroup {
-	ag := &AttrGroup{}
+// parseAttrGroup parses an attribute group's definition, such as attributes #0 = { nounwind }.
+func parseAttrGroup(trimmed string) (*AttrGroup, error) {
 	rest := strings.TrimPrefix(trimmed, "attributes #")
 	idEnd := 0
 	for idEnd < len(rest) && rest[idEnd] >= '0' && rest[idEnd] <= '9' {
 		idEnd++
 	}
-	ag.ID = rest[:idEnd]
 	braceStart := strings.IndexByte(trimmed, '{')
 	braceEnd := strings.LastIndexByte(trimmed, '}')
-	if braceStart >= 0 && braceEnd > braceStart {
-		ag.Body = trimmed[braceStart+1 : braceEnd]
+	if idEnd == 0 || braceStart < 0 || braceEnd < braceStart {
+		return nil, fmt.Errorf("tinybpf does not read this line: %s", trimmed)
 	}
-	return ag
+	return &AttrGroup{ID: rest[:idEnd], Body: trimmed[braceStart+1 : braceEnd]}, nil
 }
 
 // extractQuoted returns the first double-quoted value found in line.

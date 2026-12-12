@@ -1173,6 +1173,7 @@ func TestRoundTrip(t *testing.T) {
 		{name: "datasections", ir: datasectionsIR},
 		{name: "runtimeAndAlloc", ir: runtimeAndAllocIR},
 		{name: "cleanup", ir: cleanupIR},
+		{name: "multi-line", ir: multiLineIR},
 		{name: "minimal.ll", file: "minimal.ll"},
 		{name: "tinygo_probe.ll", file: "tinygo_probe.ll", regenerate: true},
 		{name: "tinygo_core.ll", file: "tinygo_core.ll", regenerate: true},

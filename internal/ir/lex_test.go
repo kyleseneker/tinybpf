@@ -36,6 +36,28 @@ func TestCloseBracket(t *testing.T) {
 	}
 }
 
+func TestOpensBracket(t *testing.T) {
+	tests := []struct {
+		name string
+		s    string
+		want bool
+	}{
+		{"a switch's first line", "  switch i32 %x, label %d [", true},
+		{"a switch whose cases are written", "  switch i32 %x, label %d [\n    i32 1, label %a\n  ]", false},
+		{"an instruction", "  %1 = getelementptr inbounds { i32, [2 x i8] }, ptr %0, i32 0, i32 1", false},
+		{"a bracket in a string", `  call void asm "[", ""()`, false},
+		{"an unterminated string", `  call void asm "[`, false},
+		{"empty", "", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := opensBracket(tt.s); got != tt.want {
+				t.Errorf("opensBracket(%q) = %v, want %v", tt.s, got, tt.want)
+			}
+		})
+	}
+}
+
 func TestSplitOperands(t *testing.T) {
 	tests := []struct {
 		name string
@@ -138,6 +160,8 @@ func TestWordEnd(t *testing.T) {
 		{"{ i32, i32 } @f", 12},
 		{"%a, %b", 2},
 		{"void", 4},
+		{"\"a\"\n    \"b\"", 3},
+		{"[\n    i32 1, label %a\n  ] !dbg", 25},
 		{"", 0},
 	}
 	for _, tt := range tests {
@@ -158,6 +182,7 @@ func TestNextWord(t *testing.T) {
 		{"i32 0, align 4", 0, 0, 3},
 		{"i32 0, align 4", 5, 7, 12},
 		{"a ,  ", 1, 5, 5},
+		{"\"a\"\n    \"b\"", 3, 8, 11},
 		{"", 0, 0, 0},
 	}
 	for _, tt := range tests {
@@ -183,6 +208,9 @@ func TestWords(t *testing.T) {
 		{"a quoted value with a space", `"a b"="c d" nounwind`, []string{`"a b"="c d"`, "nounwind"}},
 		{"operands", "i32 0, section \".maps\", align 4", []string{"i32", "0", "section", `".maps"`, "align", "4"}},
 		{"an aggregate", "{ i32 1, i32 2 } zeroinitializer", []string{"{ i32 1, i32 2 }", "zeroinitializer"}},
+		{"strings a line apart", "\n    \".text\"\n    \".globl f\"", []string{`".text"`, `".globl f"`}},
+		{"a switch's cases", "label %d [\n    i32 1, label %a\n  ], !dbg !5",
+			[]string{"label", "%d", "[\n    i32 1, label %a\n  ]", "!dbg", "!5"}},
 		{"empty", "", nil},
 		{"only separators", " , ", nil},
 	}

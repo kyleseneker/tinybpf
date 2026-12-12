@@ -106,6 +106,28 @@ attributes #0 = { nounwind }
 attributes #4 = { nounwind }
 `
 
+// multiLineIR has what LLVM writes on several lines: LLVM 23's module asm, and a switch's cases.
+const multiLineIR = `target triple = "bpf"
+
+module asm
+    ".section .comment,\22MS\22,@progbits,1"
+    ".asciz \22tinybpf arch=amd64\22"
+
+define i32 @f(i16 %x) {
+entry:
+  switch i16 %x, label %d [
+    i16 2048, label %a
+    i16 2, label %d
+  ]
+
+a:                                                ; preds = %entry
+  ret i32 1
+
+d:                                                ; preds = %entry, %entry
+  ret i32 0
+}
+`
+
 func testRoundTrip(t *testing.T, name, input string) {
 	t.Helper()
 	m, err := Parse(input)
@@ -417,6 +439,19 @@ func TestParseFunctionBody(t *testing.T) {
 			wantOps:    [][]string{{"call", "br"}, {"ret"}},
 		},
 		{
+			name: "a switch, whose cases LLVM writes one to a line",
+			body: "entry:\n  switch i16 %x, label %d [\n    i16 2048, label %a\n    i16 2, label %d\n  ], !dbg !5\n" +
+				"a:\n  ret void\nd:\n  ret void",
+			wantLabels: []string{"entry", "a", "d"},
+			wantOps:    [][]string{{"switch"}, {"ret"}, {"ret"}},
+		},
+		{
+			name:       "a switch without cases",
+			body:       "entry:\n  switch i16 %x, label %d [\n  ]\nd:\n  ret void",
+			wantLabels: []string{"entry", "d"},
+			wantOps:    [][]string{{"switch"}, {"ret"}},
+		},
+		{
 			name:       "instructions before any label",
 			body:       "  ret void",
 			wantLabels: []string{""},
@@ -537,34 +572,24 @@ func TestParseEdgeCases(t *testing.T) {
 			},
 		},
 		{
-			name:  "dbg record line",
-			input: "#dbg_value(!0, !1, !2)\n",
-			check: func(t *testing.T, m *Module) {
-				t.Helper()
-				if !hasEntryWithKind(m, TopComment, "#dbg_value") {
-					t.Error("#dbg_ line not preserved as comment")
-				}
-			},
+			name:    "debug record outside a function",
+			input:   "#dbg_value(!0, !1, !2)\n",
+			wantErr: true,
 		},
 		{
-			name:  "metadata line without equals treated as comment",
-			input: "!0\n",
-			check: func(t *testing.T, m *Module) {
-				t.Helper()
-				if !hasEntryWithKind(m, TopComment, "!0") {
-					t.Error("metadata line without = not preserved as comment")
-				}
-			},
+			name:    "a switch whose cases do not end",
+			input:   "define void @f(i32 %x) {\n  switch i32 %x, label %d [\n    i32 1, label %d\n}\n",
+			wantErr: true,
 		},
 		{
-			name:  "unrecognized line preserved as comment",
-			input: "this is not valid IR\n",
-			check: func(t *testing.T, m *Module) {
-				t.Helper()
-				if !hasEntryWithKind(m, TopComment, "this is not valid IR") {
-					t.Error("unrecognized line not preserved")
-				}
-			},
+			name:    "metadata line without equals",
+			input:   "!0\n",
+			wantErr: true,
+		},
+		{
+			name:    "unrecognized line",
+			input:   "this is not valid IR\n",
+			wantErr: true,
 		},
 		{
 			name:  "llvm intrinsic global treated as comment",
@@ -577,14 +602,24 @@ func TestParseEdgeCases(t *testing.T) {
 			},
 		},
 		{
-			name:  "global returning nil treated as comment",
-			input: "@foo bar = global i32 0\n",
-			check: func(t *testing.T, m *Module) {
-				t.Helper()
-				if len(m.Globals) != 0 {
-					t.Errorf("Globals = %d, want 0", len(m.Globals))
-				}
-			},
+			name:    "global line that is not a global",
+			input:   "@foo bar = global i32 0\n",
+			wantErr: true,
+		},
+		{
+			name:    "declare without a function name",
+			input:   "declare void f()\n",
+			wantErr: true,
+		},
+		{
+			name:    "instruction that is not one of LLVM's",
+			input:   "define void @f() {\nentry:\n  frobnicate i32 0\n  ret void\n}\n",
+			wantErr: true,
+		},
+		{
+			name:    "call whose arguments tinybpf does not find",
+			input:   "define void @f() {\nentry:\n  call void @g\n  ret void\n}\n",
+			wantErr: true,
 		},
 		{
 			name:    "define without @ sign",
@@ -643,7 +678,7 @@ func TestParserParseHeader(t *testing.T) {
 		{name: "source file name", line: `source_filename = "main.go"`, wantKind: TopSourceFilename, want: Module{}},
 		{name: "data layout", line: `target datalayout = "e-m:e"`, wantKind: TopDataLayout, want: Module{DataLayout: "e-m:e"}},
 		{name: "triple", line: `target triple = "bpf"`, wantKind: TopTriple, want: Module{Triple: "bpf"}},
-		{name: "module asm", line: `module asm ".section .comment"`, wantKind: TopModuleAsm},
+		{name: "module asm, which parseModuleAsm reads", line: `module asm ".section .comment"`, wantNone: true},
 		{name: "not a header line", line: `@x = global i32 0`, wantNone: true},
 	}
 	for _, tt := range tests {
@@ -669,24 +704,67 @@ func TestParserParseHeader(t *testing.T) {
 	}
 }
 
+func TestParserParseModuleAsm(t *testing.T) {
+	tests := []struct {
+		name     string
+		input    string
+		wantRaw  string // the entry's text; "" for an error
+		wantNext int    // the line the parser goes on to
+	}{
+		{name: "a string on its line, as LLVM 22 writes it", input: "module asm \".text\"\nmodule asm \".data\"",
+			wantRaw: `module asm ".text"`, wantNext: 1},
+		{name: "strings a line each, as LLVM 23 writes them",
+			input:   "module asm\n    \".section .comment\"\n    \".asciz \\22x\\22\"\n\ndefine void @f() {",
+			wantRaw: "module asm\n    \".section .comment\"\n    \".asciz \\22x\\22\"", wantNext: 3},
+		{name: "no string", input: "module asm\n@x = global i32 0"},
+		{name: "not a string", input: "module asm .text"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			p := &parser{lines: strings.Split(tt.input, "\n"), mod: &Module{}}
+			err := p.parseModuleAsm()
+			if tt.wantRaw == "" {
+				if err == nil {
+					t.Fatalf("parseModuleAsm() read %v, want an error", p.mod.Entries)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := []TopLevelEntry{{Kind: TopModuleAsm, Raw: tt.wantRaw}}
+			if !reflect.DeepEqual(p.mod.Entries, want) || p.pos != tt.wantNext {
+				t.Errorf("entries = %v at line %d, want %v at line %d", p.mod.Entries, p.pos, want, tt.wantNext)
+			}
+		})
+	}
+}
+
 func TestParseTypeDef(t *testing.T) {
 	tests := []struct {
 		name     string
 		trimmed  string
 		wantName string
 		wantType string // "" for none
+		wantErr  bool
 	}{
-		{"struct with fields", `%main.bpfMapDef = type { i32, i32, ptr }`, "%main.bpfMapDef", "{ i32, i32, ptr }"},
-		{"opaque type", `%opaque = type opaque`, "%opaque", ""},
-		{"empty struct", `%empty = type {}`, "%empty", "{}"},
-		{"nested array field", `%s = type { i32, [16 x i8] }`, "%s", "{ i32, [16 x i8] }"},
-		{"packed struct", `%p = type <{ i8, i32 }>`, "%p", "<{ i8, i32 }>"},
-		{"quoted name", `%"bpf.Map[uint32, uint64]" = type { ptr }`, `%"bpf.Map[uint32, uint64]"`, "{ ptr }"},
-		{"a type tinybpf does not read", `%t = type { i32, token }`, "%t", ""},
+		{"struct with fields", `%main.bpfMapDef = type { i32, i32, ptr }`, "%main.bpfMapDef", "{ i32, i32, ptr }", false},
+		{"opaque type", `%opaque = type opaque`, "%opaque", "", false},
+		{"empty struct", `%empty = type {}`, "%empty", "{}", false},
+		{"nested array field", `%s = type { i32, [16 x i8] }`, "%s", "{ i32, [16 x i8] }", false},
+		{"packed struct", `%p = type <{ i8, i32 }>`, "%p", "<{ i8, i32 }>", false},
+		{"quoted name", `%"bpf.Map[uint32, uint64]" = type { ptr }`, `%"bpf.Map[uint32, uint64]"`, "{ ptr }", false},
+		{"a type tinybpf does not read", `%t = type { i32, token }`, "", "", true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			td := parseTypeDef(tt.trimmed)
+			td, err := parseTypeDef(tt.trimmed)
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("parseTypeDef(%q) error = %v, want error %v", tt.trimmed, err, tt.wantErr)
+			}
+			if err != nil {
+				return
+			}
 			got := ""
 			if td.Type != nil {
 				got = td.Type.String()
@@ -703,41 +781,29 @@ func TestParseGlobal(t *testing.T) {
 		name        string
 		line        string
 		trimmed     string
-		wantNil     bool
+		wantErr     bool
 		wantName    string
 		wantSection string
 		wantAlign   int
 		wantMetaLen int
 	}{
 		{
-			name:    "nil for empty",
-			line:    "",
-			trimmed: "",
-			wantNil: true,
-		},
-		{
-			name:    "nil for single @",
+			name:    "error for single @",
 			line:    "@",
 			trimmed: "@",
-			wantNil: true,
+			wantErr: true,
 		},
 		{
-			name:    "nil for non-@ start",
-			line:    "xyz = global i32 0",
-			trimmed: "xyz = global i32 0",
-			wantNil: true,
-		},
-		{
-			name:    "nil for name only no equals",
+			name:    "error for name only no equals",
 			line:    "@foo",
 			trimmed: "@foo",
-			wantNil: true,
+			wantErr: true,
 		},
 		{
-			name:    "nil for missing equals",
+			name:    "error for missing equals",
 			line:    "@foo global i32 0",
 			trimmed: "@foo global i32 0",
-			wantNil: true,
+			wantErr: true,
 		},
 		{
 			name:      "simple global",
@@ -771,24 +837,33 @@ func TestParseGlobal(t *testing.T) {
 			wantAlign: 8,
 		},
 		{
-			name:     "global with empty name after @",
-			line:     "@ = global i32 0",
-			trimmed:  "@ = global i32 0",
-			wantName: "",
+			name:    "error for an empty name after @",
+			line:    "@ = global i32 0",
+			trimmed: "@ = global i32 0",
+			wantErr: true,
+		},
+		{
+			name:    "error for an alias",
+			line:    "@a = alias i32, ptr @b",
+			trimmed: "@a = alias i32, ptr @b",
+			wantErr: true,
+		},
+		{
+			name:    "error for an ifunc",
+			line:    "@f = ifunc void (), ptr @resolver",
+			trimmed: "@f = ifunc void (), ptr @resolver",
+			wantErr: true,
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			g := parseGlobal(tt.line, tt.trimmed)
-			if tt.wantNil {
-				if g != nil {
-					t.Fatalf("expected nil, got %+v", g)
-				}
-				return
+			g, err := parseGlobal(tt.line, tt.trimmed)
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("parseGlobal(%q) error = %v, want error %v", tt.trimmed, err, tt.wantErr)
 			}
-			if g == nil {
-				t.Fatal("unexpected nil")
+			if err != nil {
+				return
 			}
 			if g.Name != tt.wantName {
 				t.Errorf("Name = %q, want %q", g.Name, tt.wantName)
@@ -1070,6 +1145,7 @@ func TestParseAttrGroup(t *testing.T) {
 		trimmed  string
 		wantID   string
 		wantBody string
+		wantErr  bool
 	}{
 		{
 			name:     "simple",
@@ -1088,11 +1164,27 @@ func TestParseAttrGroup(t *testing.T) {
 			trimmed: `attributes #12 = { nounwind }`,
 			wantID:  "12",
 		},
+		{
+			name:    "no braces",
+			trimmed: `attributes #1 = nounwind`,
+			wantErr: true,
+		},
+		{
+			name:    "no ID",
+			trimmed: `attributes # = { nounwind }`,
+			wantErr: true,
+		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			ag := parseAttrGroup(tt.trimmed)
+			ag, err := parseAttrGroup(tt.trimmed)
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("parseAttrGroup(%q) error = %v, want error %v", tt.trimmed, err, tt.wantErr)
+			}
+			if err != nil {
+				return
+			}
 			if ag.ID != tt.wantID {
 				t.Errorf("ID = %q, want %q", ag.ID, tt.wantID)
 			}

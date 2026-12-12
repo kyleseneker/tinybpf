@@ -190,6 +190,18 @@ func TestExtractSSAAssign(t *testing.T) {
 			wantAfter: "add i32 1, 2",
 		},
 		{
+			name:      "quoted SSA name",
+			trimmed:   `%"named:runtime.plainError.icmp" = icmp eq ptr %a, @b`,
+			wantName:  `%"named:runtime.plainError.icmp"`,
+			wantAfter: "icmp eq ptr %a, @b",
+		},
+		{
+			name:      "hyphen and dollar, which LLVM's lexer reads",
+			trimmed:   "%foo-bar$1 = add i32 1, 2",
+			wantName:  "%foo-bar$1",
+			wantAfter: "add i32 1, 2",
+		},
+		{
 			name:      "underscore SSA name",
 			trimmed:   "%my_val = add i32 1, 2",
 			wantName:  "%my_val",
@@ -270,27 +282,20 @@ func TestExtractSSAAssign(t *testing.T) {
 	}
 }
 
-func TestIsValidSSAName(t *testing.T) {
+func TestInlineAsmEnd(t *testing.T) {
 	tests := []struct {
-		name string
 		s    string
-		want bool
+		want int
 	}{
-		{name: "valid numeric", s: "%0", want: true},
-		{name: "valid alpha", s: "%foo", want: true},
-		{name: "valid dotted", s: "%my.var", want: true},
-		{name: "valid underscore", s: "%my_val", want: true},
-		{name: "too short", s: "%", want: false},
-		{name: "empty", s: "", want: false},
-		{name: "no percent", s: "foo", want: false},
-		{name: "invalid char", s: "%foo!", want: false},
-		{name: "hyphen and dollar, which LLVM's lexer reads", s: "%foo-bar$1", want: true},
+		{`asm sideeffect "nop", ""()`, 24},
+		{`asm "a(b)", "=r,r"(i64 %x)`, 18},
+		{`asm "nop"()`, -1},
+		{`asm "unclosed`, -1},
 	}
-
 	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			if got := isValidSSAName(tt.s); got != tt.want {
-				t.Errorf("isValidSSAName(%q) = %v, want %v", tt.s, got, tt.want)
+		t.Run(tt.s, func(t *testing.T) {
+			if got := inlineAsmEnd(tt.s, 0); got != tt.want {
+				t.Errorf("inlineAsmEnd(%q) = %d, want %d", tt.s, got, tt.want)
 			}
 		})
 	}
@@ -323,6 +328,22 @@ func TestTryParseCall(t *testing.T) {
 			wantRet:    "void",
 			wantArgs:   "i32 1",
 			wantAttrs:  `#6 [ "deopt"(i32 0) ]`,
+		},
+		{
+			name:         "inline assembly",
+			work:         `call void asm sideeffect "}", ""()`,
+			wantCallee:   `asm sideeffect "}", ""`,
+			wantIndirect: true,
+			wantRet:      "void",
+		},
+		{
+			name:         "inline assembly with constraints and arguments",
+			work:         `call i64 asm "mov $0, $1", "=r,r"(i64 %x) #2`,
+			wantCallee:   `asm "mov $0, $1", "=r,r"`,
+			wantIndirect: true,
+			wantRet:      "i64",
+			wantArgs:     "i64 %x",
+			wantAttrs:    "#2",
 		},
 		{
 			name:       "quoted function",

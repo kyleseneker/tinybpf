@@ -30,6 +30,28 @@ func closeBracket(s string, i int) int {
 	return -1
 }
 
+// opensBracket reports whether s opens a bracket, outside quoted text, that it does not close, as the first line of a
+// switch, whose cases follow one to a line, does.
+func opensBracket(s string) bool {
+	for i := 0; i < len(s); i++ {
+		switch s[i] {
+		case '"':
+			end := strings.IndexByte(s[i+1:], '"')
+			if end < 0 {
+				return false
+			}
+			i += end + 1
+		case '(', '[', '{', '<':
+			end := closeBracket(s, i)
+			if end < 0 {
+				return true
+			}
+			i = end
+		}
+	}
+	return false
+}
+
 // SplitOperands splits s, a list such as a call's arguments, a struct's fields, or an aggregate constant's elements,
 // at its commas outside brackets and quoted text, and trims each operand. Empty operands are dropped.
 func SplitOperands(s string) []string {
@@ -92,12 +114,12 @@ func typeEnd(s string) int {
 	return identEnd(s, 0)
 }
 
-// wordEnd returns where the word that s starts with ends: at the first space or comma outside brackets and quoted
-// text, so that dereferenceable(8) or "frame-pointer"="all" is one word.
+// wordEnd returns where the word that s starts with ends: at the first space, line break, or comma outside brackets
+// and quoted text, so that dereferenceable(8) or "frame-pointer"="all" is one word.
 func wordEnd(s string) int {
 	for i := 0; i < len(s); i++ {
 		switch s[i] {
-		case ' ', '\t', ',':
+		case ' ', '\t', '\n', ',':
 			return i
 		case '"':
 			end := strings.IndexByte(s[i+1:], '"')
@@ -116,17 +138,17 @@ func wordEnd(s string) int {
 	return len(s)
 }
 
-// nextWord returns the bounds of the first word of s at or after i, or len(s), len(s) if there is none. Spaces and
-// commas separate words.
+// nextWord returns the bounds of the first word of s at or after i, or len(s), len(s) if there is none. Spaces, line
+// breaks, and commas separate words.
 func nextWord(s string, i int) (int, int) {
-	for i < len(s) && (s[i] == ' ' || s[i] == '\t' || s[i] == ',') {
+	for i < len(s) && (s[i] == ' ' || s[i] == '\t' || s[i] == '\n' || s[i] == ',') {
 		i++
 	}
 	return i, i + wordEnd(s[i:])
 }
 
-// Words splits s, such as an attribute list or an instruction's operands, at spaces and commas outside brackets and
-// quoted text, so that dereferenceable(8), "frame-pointer"="all", and { i32 1, i32 2 } are each one word.
+// Words splits s, such as an attribute list or an instruction's operands, at spaces, line breaks, and commas outside
+// brackets and quoted text, so that dereferenceable(8), "frame-pointer"="all", and { i32 1, i32 2 } are each one word.
 func Words(s string) []string {
 	var words []string
 	for start, end := nextWord(s, 0); start < len(s); start, end = nextWord(s, end) {

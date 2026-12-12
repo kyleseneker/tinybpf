@@ -292,7 +292,9 @@ func TestAddGlobal(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			m := mustParse(t, tt.src)
-			m.AddGlobal(def)
+			if err := m.AddGlobal(def); err != nil {
+				t.Fatal(err)
+			}
 			if got := entryKinds(m); !slices.Equal(got, tt.want) {
 				t.Errorf("entries = %q, want %q", got, tt.want)
 			}

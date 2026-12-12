@@ -6,11 +6,11 @@ import "github.com/kyleseneker/tinybpf/internal/ir"
 const licenseGlobal = `@_license = global [4 x i8] c"GPL\00", section "license", align 1`
 
 // addLicenseModule adds licenseGlobal unless a global is in the license section already.
-func addLicenseModule(m *ir.Module) {
+func addLicenseModule(m *ir.Module) error {
 	for _, g := range m.Globals {
 		if g.Section == "license" {
-			return
+			return nil
 		}
 	}
-	m.AddGlobal(licenseGlobal)
+	return m.AddGlobal(licenseGlobal)
 }
