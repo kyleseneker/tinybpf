@@ -3,6 +3,7 @@ package transform
 //go:generate go run gen.go
 
 import (
+	"strconv"
 	"strings"
 
 	"github.com/kyleseneker/tinybpf/internal/ir"
@@ -48,6 +49,21 @@ func snakeToCamel(s string) string {
 		b.WriteString(p[1:])
 	}
 	return b.String()
+}
+
+// helperCallee returns the callee of a call of the helper whose ID is id, as the kernel calls it: inttoptr (i64 1 to
+// ptr).
+func helperCallee(id int64) string {
+	return "inttoptr (i64 " + strconv.FormatInt(id, 10) + " to ptr)"
+}
+
+// calleeHelperID returns the ID of the helper that callee, a call's callee, calls, and reports whether helperCallee
+// wrote it.
+func calleeHelperID(callee string) (int64, bool) {
+	s, ok := strings.CutPrefix(callee, "inttoptr (i64 ")
+	s, closed := strings.CutSuffix(s, " to ptr)")
+	id, err := strconv.ParseUint(s, 10, 63)
+	return int64(id), ok && closed && err == nil
 }
 
 // stripTrailingUndef removes the TinyGo context pointer, a last argument ptr undef, from args, a call's arguments.

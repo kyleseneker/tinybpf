@@ -393,3 +393,29 @@ func TestIsContextParam(t *testing.T) {
 		})
 	}
 }
+
+func TestFuncValue(t *testing.T) {
+	tests := []struct {
+		val  string
+		want string
+	}{
+		{"{ ptr null, ptr @main.f }", "main.f"},
+		{`{ ptr undef, ptr @"main.f$1" }`, "main.f$1"},
+		{"{ ptr @ctx, ptr @main.f }", "main.f"},
+		{"{ ptr null, ptr null }", ""},
+		{"{ ptr null, ptr %f }", ""},
+		{"{ ptr null }", ""},
+		{"{ ptr null, ptr @main.f, ptr null }", ""},
+		{"{ i64 0, ptr @main.f }", ""},
+		{"{ ptr, ptr @main.f }", ""},
+		{"zeroinitializer", ""},
+		{"ptr @main.f", ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.val, func(t *testing.T) {
+			if got := funcValue(tt.val); got != tt.want {
+				t.Errorf("funcValue(%q) = %q, want %q", tt.val, got, tt.want)
+			}
+		})
+	}
+}

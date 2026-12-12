@@ -34,6 +34,47 @@ func TestSnakeToCamel(t *testing.T) {
 	}
 }
 
+func TestHelperCallee(t *testing.T) {
+	tests := []struct {
+		id   int64
+		want string
+	}{
+		{1, "inttoptr (i64 1 to ptr)"},
+		{211, "inttoptr (i64 211 to ptr)"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.want, func(t *testing.T) {
+			if got := helperCallee(tt.id); got != tt.want {
+				t.Errorf("helperCallee(%d) = %q, want %q", tt.id, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestCalleeHelperID(t *testing.T) {
+	tests := []struct {
+		callee string
+		want   int64
+		wantOK bool
+	}{
+		{"inttoptr (i64 1 to ptr)", 1, true},
+		{"inttoptr (i64 211 to ptr)", 211, true},
+		{"main.bpfMapLookupElem", 0, false},
+		{"%fp", 0, false},
+		{"inttoptr (i64 -1 to ptr)", 0, false},
+		{"inttoptr (i64 +1 to ptr)", 0, false},
+		{"inttoptr (i64 %x to ptr)", 0, false},
+		{"inttoptr (i32 1 to ptr)", 0, false},
+		{"inttoptr (i64 1 to ptr) ", 0, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.callee, func(t *testing.T) {
+			if got, ok := calleeHelperID(tt.callee); ok != tt.wantOK || (ok && got != tt.want) {
+				t.Errorf("calleeHelperID(%q) = %d, %v, want %d, %v", tt.callee, got, ok, tt.want, tt.wantOK)
+			}
+		})
+	}
+}
 func TestStripTrailingUndef(t *testing.T) {
 	tests := []struct {
 		in, want string

@@ -65,8 +65,21 @@ func structOpsModule(m *ir.Module) error {
 		"pass bpf.StructOps the address of a package-level variable of a bpfCore struct type")
 }
 
-// reFuncValue matches TinyGo's value of a function field, its closure context and its function, capturing the function.
-var reFuncValue = regexp.MustCompile(`^\{\s*ptr \S+,\s*ptr (@\S+?)\s*\}$`)
+// funcValue returns the function that val, TinyGo's value of a function field, its closure context and its function,
+// such as { ptr null, ptr @main.f }, refers to, or "" if val is no such value.
+func funcValue(val string) string {
+	inner, open := strings.CutPrefix(val, "{ ")
+	inner, closed := strings.CutSuffix(inner, " }")
+	ops := ir.SplitOperands(inner)
+	if !open || !closed || len(ops) != 2 {
+		return ""
+	}
+	ctx, fn := ir.ParseOperand(ops[0]), ir.ParseOperand(ops[1])
+	if ctx.Type != "ptr" || ctx.Value == "" || fn.Type != "ptr" {
+		return ""
+	}
+	return ir.RefName(fn.Value)
+}
 
 // lowerStructOpsFuncs gives each function member of struct_ops variable g one pointer, to the function, as a C
 // struct_ops variable has, in place of TinyGo's closure context and function, and makes each function a struct_ops
@@ -132,11 +145,11 @@ func lowerFuncMember(m *ir.Module, member *ir.MetadataNode, val string, funcs ma
 	*symbolRename, error) {
 	elem, subroutine := "ptr null", ""
 	var rename *symbolRename
-	if mat := reFuncValue.FindStringSubmatch(val); mat != nil {
-		old := ir.RefName(mat[1])
+	if old := funcValue(val); old != "" {
 		fn := funcs[old]
 		if fn == nil {
-			return "", nil, fmt.Errorf("member %s: %s is not a function defined in the program", member.Fields["name"], mat[1])
+			return "", nil, fmt.Errorf("member %s: %s is not a function defined in the program", member.Fields["name"],
+				ir.Ref(old))
 		}
 		name, err := makeStructOpsProgram(fn)
 		if err != nil {

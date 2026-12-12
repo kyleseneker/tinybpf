@@ -2,8 +2,6 @@ package transform
 
 import (
 	"fmt"
-	"regexp"
-	"strconv"
 	"strings"
 
 	"github.com/kyleseneker/tinybpf/diag"
@@ -47,20 +45,13 @@ func mapArgumentsModule(m *ir.Module) error {
 	return diag.WrapErrors(diag.StageOpt, "map-arguments", errs, mapArgumentHint)
 }
 
-// reHelperCallee matches the callee of a helper call, as rewrite-helpers writes it, capturing the helper's ID.
-var reHelperCallee = regexp.MustCompile(`^inttoptr \(i64 (\d+) to ptr\)$`)
-
 // mapArgument returns the helper ID and map argument of inst if it calls a helper that takes a map.
 func mapArgument(inst *ir.Instruction) (int64, string, bool) {
 	if inst.Call == nil {
 		return 0, "", false
 	}
-	mat := reHelperCallee.FindStringSubmatch(inst.Call.Callee)
-	if mat == nil {
-		return 0, "", false
-	}
-	id, err := strconv.ParseInt(mat[1], 10, 64)
-	if err != nil {
+	id, ok := calleeHelperID(inst.Call.Callee)
+	if !ok {
 		return 0, "", false
 	}
 	i, ok := bpfHelperMapArgs[id]

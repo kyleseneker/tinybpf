@@ -69,7 +69,7 @@ func rewriteHelperInst(inst *ir.Instruction, fn *ir.Function, defined map[string
 		return 0, unknownHelperErr(funcName)
 	}
 	args := stripTrailingUndef(inst.Call.Args)
-	inst.Call.Callee, inst.Call.Indirect = fmt.Sprintf("inttoptr (i64 %d to ptr)", helperID), true
+	inst.Call.Callee, inst.Call.Indirect = helperCallee(helperID), true
 	inst.Call.Args = args
 	return helperID, nil
 }
