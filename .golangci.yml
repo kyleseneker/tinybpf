@@ -5,6 +5,7 @@ linters:
   enable:
     - dupword
     - errorlint
+    - forbidigo
     - gocritic
     - gocyclo
     - gosec
@@ -19,6 +20,10 @@ linters:
         - fmt.Fprint
         - fmt.Fprintf
         - fmt.Fprintln
+    forbidigo:
+      forbid:
+        - pattern: ^regexp\.
+          msg: a pass reads the IR's fields, not its text
     gocyclo:
       min-complexity: 15
     misspell:
@@ -35,7 +40,14 @@ linters:
         linters:
           - dupword
           - errcheck
+          - forbidigo
           - gosec
+      - path-except: internal/transform/pass_[^/]+\.go$
+        linters:
+          - forbidigo
+      - path: internal/transform/pass_(btf_names|string_debug_info|struct_ops)\.go$ # regexes on names, not IR
+        linters:
+          - forbidigo
 
 formatters:
   enable:
