@@ -1,15 +1,14 @@
 name: Compat Matrix
 
 # Compatibility sweep for the support policy in docs/support-matrix.md, on every
-# push to main, every pull request, and weekly:
-# the latest TinyGo release, the Go releases Go still supports, and LLVM from
-# TinyGo's bundled major to the newest stable. Every cell runs the test suite
+# push to main, every pull request, and weekly: toolchain.env's TinyGo, with each
+# of its Go releases and LLVM majors. Every cell runs the test suite
 # and builds every example; on Linux amd64 and arm64 each example is also
 # loaded through the kernel verifier, on macOS it is compile-only.
 #
 # The canary cell resolves the newest TinyGo, Go, and LLVM releases at run
 # time. When it fails while the pinned cells pass, upstream has moved: bump
-# the pinned versions (and the policy table) to match. It does not fail the
+# toolchain.env (and the policy table) to match. It does not fail the
 # workflow, so an upstream release doesn't block unrelated changes.
 #
 # Plus fuzz and benchmark runs, weekly and on manual runs only: they are too
@@ -32,27 +31,44 @@ permissions:
   contents: read
 
 jobs:
+  # The cells, from toolchain.env: each Go with each LLVM on Linux amd64 and arm64, the newer Go with TinyGo's LLVM on
+  # macOS, and the canary.
+  toolchains:
+    runs-on: ubuntu-24.04
+    outputs:
+      matrix: ${{ steps.matrix.outputs.matrix }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: List the toolchains
+        id: matrix
+        run: |
+          . ./toolchain.env
+          cell() { printf '{"runner": "%s", "toolchain": {"go": "%s.x", "llvm": "%s"}},' "$@"; }
+          cells=""
+          for runner in ubuntu-24.04 ubuntu-24.04-arm; do
+            for go in "$GO_VERSION" "$GO_NEWER"; do
+              for llvm in "$LLVM_VERSION" "$LLVM_NEWER"; do
+                cells+=$(cell "$runner" "$go" "$llvm")
+              done
+            done
+          done
+          cells+=$(cell macos-latest "$GO_NEWER" "$LLVM_VERSION")
+          cells+='{"runner": "ubuntu-24.04", "toolchain": {"canary": true}}'
+          echo "matrix={\"include\": [${cells}]}" | tee -a "$GITHUB_OUTPUT"
+
   test:
+    needs: toolchains
     timeout-minutes: 30
     env:
       GOWORK: "off"
     strategy:
       fail-fast: false
-      matrix:
-        runner: [ubuntu-24.04, ubuntu-24.04-arm]
-        toolchain:
-          - { tinygo: "0.45.0", go: "1.26.x", llvm: "22" }
-          - { tinygo: "0.45.0", go: "1.26.x", llvm: "23" }
-          - { tinygo: "0.45.0", go: "1.27.x", llvm: "22" }
-          - { tinygo: "0.45.0", go: "1.27.x", llvm: "23" }
-        include:
-          - runner: macos-latest
-            toolchain: { tinygo: "0.45.0", go: "1.27.x", llvm: "22" }
-          - runner: ubuntu-24.04
-            toolchain: { canary: true }
+      matrix: ${{ fromJSON(needs.toolchains.outputs.matrix) }}
     runs-on: ${{ matrix.runner }}
     continue-on-error: ${{ matrix.toolchain.canary == true }}
-    name: test (${{ matrix.runner }}, ${{ matrix.toolchain.canary && 'canary, latest releases' || format('go{0}, tinygo{1}, llvm{2}', matrix.toolchain.go, matrix.toolchain.tinygo, matrix.toolchain.llvm) }})
+    name: test (${{ matrix.runner }}, ${{ matrix.toolchain.canary && 'canary, latest releases' || format('go{0}, llvm{1}', matrix.toolchain.go, matrix.toolchain.llvm) }})
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -79,7 +95,7 @@ jobs:
         uses: ./.github/actions/setup-toolchain
         with:
           go-version: ${{ matrix.toolchain.go || 'stable' }}
-          tinygo-version: ${{ matrix.toolchain.tinygo || steps.latest.outputs.tinygo }}
+          tinygo-version: ${{ steps.latest.outputs.tinygo }}
           llvm-version: ${{ matrix.toolchain.llvm || steps.latest.outputs.llvm }}
           bpftool: ${{ runner.os == 'Linux' }}
 
@@ -110,7 +126,7 @@ jobs:
         run: TINYBPF="$PWD/tinybpf" ./scripts/verify-examples.sh --build-only
 
   # One check for branch protection to require: the matrix's job names change with its toolchains.
-  toolchains:
+  all-toolchains:
     name: all toolchains
     if: always()
     needs: test

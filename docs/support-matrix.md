@@ -27,7 +27,7 @@ deprecation periods or backports.
 
 A canary job in the `compat` workflow builds against the newest TinyGo,
 Go, and LLVM releases as soon as they are published. A failing canary is the
-signal to move the pinned versions below forward.
+signal to move the versions below forward, and the repository's `toolchain.env`.
 
 ## Toolchain
 

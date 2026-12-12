@@ -157,8 +157,8 @@ func printSummary(w io.Writer, warnings []string, failed int) {
 	}
 }
 
-// supportedTinyGo is the TinyGo release tinybpf supports, as docs/support-matrix.md gives it, and the Makefile's
-// FIXTURE_IMAGE has.
+// supportedTinyGo is the TinyGo release tinybpf supports: toolchain.env's TINYGO_VERSION without its patch, which a
+// test checks.
 const supportedTinyGo = "0.45"
 
 // tinygoVersionWarning returns a warning when a `tinygo version` line is of a release other than supportedTinyGo.

@@ -34,9 +34,13 @@ The contributor-facing project rules:
 ## Setup
 
 ```bash
-make setup     # installs Go, TinyGo, LLVM, golangci-lint, QEMU
+make setup     # installs Go, TinyGo, LLVM, and QEMU (on Linux, at toolchain.env's versions)
 make doctor    # verify the toolchain
 ```
+
+`toolchain.env` gives the versions of the toolchain and of golangci-lint, which `make lint` runs. A new version goes
+there alone: setup, the Dockerfile, CI, and the Makefile read it, and CI checks the support matrix and `tinybpf doctor`
+against it.
 
 macOS installs via Homebrew. Linux installs via apt (requires `sudo`).
 

@@ -2,8 +2,8 @@
 # Install tinybpf development dependencies.
 #
 # Detects the OS and runs the appropriate setup:
-#   macOS  — Homebrew (Go, TinyGo, LLVM, golangci-lint, QEMU)
-#   Linux  — apt on Debian and Ubuntu (Go, TinyGo, LLVM, bpftool); requires sudo
+#   macOS  — Homebrew (Go, TinyGo, LLVM, QEMU)
+#   Linux  — apt on Debian and Ubuntu (Go, TinyGo, LLVM, bpftool), at toolchain.env's versions; requires sudo
 #
 # Usage: ./scripts/setup.sh          (macOS)
 #        sudo ./scripts/setup.sh     (Linux)
@@ -12,6 +12,9 @@
 set -euo pipefail
 
 OS="$(uname -s)"
+
+# shellcheck source=../toolchain.env
+. "$(dirname "${BASH_SOURCE[0]}")/../toolchain.env"
 
 # ---------------------------------------------------------------------------
 # macOS
@@ -25,11 +28,11 @@ setup_macos() {
   echo "=== tinybpf setup (macOS) ==="
   echo ""
 
-  echo "[1/5] Go..."
+  echo "[1/4] Go..."
   brew list go &>/dev/null || brew install go
   echo "  $(go version)"
 
-  echo "[2/5] TinyGo..."
+  echo "[2/4] TinyGo..."
   # TinyGo's formula is in its own tap, whose formulae Homebrew 7 loads only once they are trusted.
   if ! brew list tinygo-org/tools/tinygo &>/dev/null; then
     brew tap tinygo-org/tools
@@ -41,15 +44,11 @@ setup_macos() {
   echo "  $(tinygo version)"
 
   # Homebrew's llvm is keg-only, off PATH; tinybpf finds it there.
-  echo "[3/5] LLVM..."
+  echo "[3/4] LLVM..."
   brew list llvm &>/dev/null || brew install llvm
   echo "  $(grep -m1 version <<<"$("$(brew --prefix llvm)/bin/llvm-link" --version 2>&1)")"
 
-  echo "[4/5] Dev tools (golangci-lint)..."
-  brew list golangci-lint &>/dev/null || brew install golangci-lint
-  echo "  golangci-lint: $(golangci-lint --version 2>&1 | head -1)"
-
-  echo "[5/5] QEMU (for Linux VM testing)..."
+  echo "[4/4] QEMU (for Linux VM testing)..."
   brew list qemu &>/dev/null || brew install qemu
   echo "  $(qemu-system-aarch64 --version 2>&1 | head -1)"
 
@@ -82,11 +81,6 @@ setup_linux() {
     *) echo "error: unsupported architecture: $ARCH" >&2; exit 1 ;;
   esac
 
-  GO_VERSION="1.26.11"
-  TINYGO_VERSION="0.45.0"
-  # Must be >= TinyGo's bundled LLVM major version. TinyGo 0.45.x ships LLVM 22.
-  LLVM_VERSION="22"
-
   # apt.llvm.org has a repository per Debian and Ubuntu release, named for its codename.
   if ! command -v apt-get >/dev/null 2>&1 || [[ ! -r /etc/os-release ]]; then
     echo "error: Linux setup supports Debian and Ubuntu; install the versions in docs/support-matrix.md" >&2
@@ -107,7 +101,7 @@ setup_linux() {
   echo "=== tinybpf setup (Linux) ==="
   echo "distro: ${ID:-linux} ${VERSION_CODENAME}"
   echo "arch:   $ARCH_LABEL"
-  echo "go:     $GO_VERSION"
+  echo "go:     $GO_VERSION.x"
   echo "tinygo: $TINYGO_VERSION"
   echo "llvm:   $LLVM_VERSION"
   echo ""
@@ -136,11 +130,17 @@ setup_linux() {
   export PATH="/usr/lib/llvm-${LLVM_VERSION}/bin:${PATH}"
 
   # --- Go ---
-  echo "[2/5] Go ${GO_VERSION}..."
-  if command -v go >/dev/null 2>&1 && grep -q "go${GO_VERSION}" <<<"$(go version)"; then
+  echo "[2/5] Go ${GO_VERSION}.x..."
+  if command -v go >/dev/null 2>&1 && grep -q "go${GO_VERSION}\." <<<"$(go version)"; then
     echo "  already installed"
   else
-    GO_TAR="go${GO_VERSION}.linux-${ARCH_LABEL}.tar.gz"
+    # go.dev lists every release, the newest first.
+    releases=$(curl -fsSL 'https://go.dev/dl/?mode=json&include=all')
+    if [[ ! ${releases} =~ \"(go${GO_VERSION//./\\.}\.[0-9]+)\" ]]; then
+      echo "error: go.dev lists no Go ${GO_VERSION} release" >&2
+      exit 1
+    fi
+    GO_TAR="${BASH_REMATCH[1]}.linux-${ARCH_LABEL}.tar.gz"
     curl -fsSL "https://go.dev/dl/${GO_TAR}" -o "/tmp/${GO_TAR}"
     rm -rf /usr/local/go
     tar -C /usr/local -xzf "/tmp/${GO_TAR}"

@@ -1,19 +1,21 @@
 name: Setup Toolchain
 description: Install Go, TinyGo, and LLVM (and optionally bpftool) for tinybpf CI workflows on Linux or macOS.
 
-# Defaults follow the support policy in docs/support-matrix.md: the latest
-# TinyGo release, the oldest Go release Go still supports, and the LLVM major
-# TinyGo bundles (system LLVM must be at least that version to read its IR).
+# The versions default to toolchain.env's, which the action also puts in the job's environment, as GO_VERSION and the
+# others, for its later steps.
 inputs:
   go-version:
-    description: Go version to install (any actions/setup-go version, including "stable").
-    default: "1.26.x"
+    description: Go version to install (any actions/setup-go version, including "stable"; default toolchain.env's).
+    default: ""
   tinygo-version:
-    description: TinyGo version to install.
-    default: "0.45.0"
+    description: TinyGo version to install (default toolchain.env's).
+    default: ""
   llvm-version:
-    description: LLVM major version to install (apt.llvm.org on Linux, Homebrew llvm@N on macOS; empty to skip).
-    default: "22"
+    description: LLVM major version to install, from apt.llvm.org on Linux and Homebrew's llvm@N on macOS (default toolchain.env's).
+    default: ""
+  go-only:
+    description: Install Go alone ("true"), for jobs that run no TinyGo or LLVM.
+    default: "false"
   bpftool:
     description: Build and install bpftool from source ("true" to enable; Linux only).
     default: "false"
@@ -21,34 +23,49 @@ inputs:
 runs:
   using: composite
   steps:
+    - name: Resolve versions
+      id: versions
+      shell: bash
+      env:
+        GO: ${{ inputs.go-version }}
+        TINYGO: ${{ inputs.tinygo-version }}
+        LLVM: ${{ inputs.llvm-version }}
+      run: |
+        grep '^[A-Z]' toolchain.env >> "$GITHUB_ENV"
+        . ./toolchain.env
+        echo "go=${GO:-${GO_VERSION}.x}" >> "$GITHUB_OUTPUT"
+        echo "tinygo=${TINYGO:-${TINYGO_VERSION}}" >> "$GITHUB_OUTPUT"
+        echo "llvm=${LLVM:-${LLVM_VERSION}}" >> "$GITHUB_OUTPUT"
+
     - name: Setup Go
       uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
       with:
-        go-version: ${{ inputs.go-version }}
+        go-version: ${{ steps.versions.outputs.go }}
         cache: false
 
     - name: Install TinyGo (Linux)
-      if: runner.os == 'Linux'
+      if: runner.os == 'Linux' && inputs.go-only != 'true'
       shell: bash
       run: |
+        v=${{ steps.versions.outputs.tinygo }}
         arch=$(dpkg --print-architecture)
-        wget -qO /tmp/tinygo.deb "https://github.com/tinygo-org/tinygo/releases/download/v${{ inputs.tinygo-version }}/tinygo_${{ inputs.tinygo-version }}_${arch}.deb"
+        wget -qO /tmp/tinygo.deb "https://github.com/tinygo-org/tinygo/releases/download/v${v}/tinygo_${v}_${arch}.deb"
         sudo dpkg -i /tmp/tinygo.deb
 
     - name: Install TinyGo (macOS)
-      if: runner.os == 'macOS'
+      if: runner.os == 'macOS' && inputs.go-only != 'true'
       shell: bash
       run: |
-        v=${{ inputs.tinygo-version }}
+        v=${{ steps.versions.outputs.tinygo }}
         case "$(uname -m)" in arm64) arch=arm64 ;; *) arch=amd64 ;; esac
         curl -fsSL "https://github.com/tinygo-org/tinygo/releases/download/v${v}/tinygo${v}.darwin-${arch}.tar.gz" | tar -xz -C "$RUNNER_TEMP"
         echo "$RUNNER_TEMP/tinygo/bin" >> "$GITHUB_PATH"
 
     - name: Install LLVM (Linux)
-      if: runner.os == 'Linux' && inputs.llvm-version != ''
+      if: runner.os == 'Linux' && inputs.go-only != 'true'
       shell: bash
       run: |
-        v=${{ inputs.llvm-version }}
+        v=${{ steps.versions.outputs.llvm }}
         codename=$(lsb_release -cs)
         wget -qO- https://apt.llvm.org/llvm-snapshot.gpg.key | sudo tee /etc/apt/trusted.gpg.d/apt.llvm.org.asc > /dev/null
         echo "deb http://apt.llvm.org/${codename}/ llvm-toolchain-${codename}-${v} main" | sudo tee /etc/apt/sources.list.d/llvm-${v}.list
@@ -57,11 +74,12 @@ runs:
         echo "/usr/lib/llvm-${v}/bin" >> "$GITHUB_PATH"
 
     - name: Install LLVM (macOS)
-      if: runner.os == 'macOS' && inputs.llvm-version != ''
+      if: runner.os == 'macOS' && inputs.go-only != 'true'
       shell: bash
       run: |
-        brew install "llvm@${{ inputs.llvm-version }}"
-        echo "$(brew --prefix "llvm@${{ inputs.llvm-version }}")/bin" >> "$GITHUB_PATH"
+        v=${{ steps.versions.outputs.llvm }}
+        brew install "llvm@${v}"
+        echo "$(brew --prefix "llvm@${v}")/bin" >> "$GITHUB_PATH"
 
     - name: Install bpftool
       if: runner.os == 'Linux' && inputs.bpftool == 'true'
@@ -78,6 +96,6 @@ runs:
       shell: bash
       run: |
         go version
-        tinygo version
+        if command -v tinygo >/dev/null; then tinygo version; fi
         if command -v llvm-link >/dev/null; then llvm-link --version | grep -i version | head -1; fi
         if command -v bpftool >/dev/null; then bpftool version | head -1; fi

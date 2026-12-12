@@ -9,6 +9,9 @@ LDFLAGS := -s -w -X github.com/kyleseneker/tinybpf/internal/cli.Version=$(VERSIO
 # UPDATE=1 makes the tests rewrite the golden manifests in testdata, which they otherwise compare objects with.
 export UPDATE
 
+# The toolchain's versions: TINYGO_VERSION and the others.
+include toolchain.env
+
 help:
 	@echo "tinybpf Makefile targets:"
 	@echo "  build              Build the tinybpf binary"
@@ -40,10 +43,10 @@ test-examples:
 
 TINYGO_FLAGS := -gc=none -scheduler=none -panic=trap -opt=0
 
-# The IR fixtures are TinyGo's output for linux/amd64 from a pinned image, so they are the same wherever they are
-# made: the image fixes TinyGo, Go, and the paths in their debug information. CI regenerates them and fails on a diff.
-# Keep the image's TinyGo the setup-toolchain default and internal/doctor's supportedTinyGo.
-FIXTURE_IMAGE := docker.io/tinygo/tinygo:0.45.0
+# The IR fixtures are TinyGo's output for linux/amd64 from toolchain.env's TinyGo image, so they are the same wherever
+# they are made: the image fixes TinyGo, Go, and the paths in their debug information. CI regenerates them and fails on
+# a diff.
+FIXTURE_IMAGE := docker.io/tinygo/tinygo:$(TINYGO_VERSION)
 CONTAINER ?= $(shell command -v docker || command -v podman)
 FIXTURE_TINYGO = $(CONTAINER) run --rm --platform linux/amd64 -v "$(CURDIR):/src:ro" -e GOWORK=off -e GOOS=linux -e GOARCH=amd64 \
 	$(FIXTURE_IMAGE) sh -c 'cd /src/$(1) && tinygo build $(TINYGO_FLAGS) -o /tmp/out.ll $(2) && cat /tmp/out.ll'
@@ -76,7 +79,7 @@ fmt:
 	gofmt -w .
 
 lint:
-	golangci-lint run ./...
+	go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION) run ./...
 
 check: lint test
 

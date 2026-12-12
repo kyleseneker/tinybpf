@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -472,12 +473,20 @@ func TestLLVMVersionWarning(t *testing.T) {
 }
 
 func TestTinygoVersionWarning(t *testing.T) {
+	env, err := os.ReadFile(filepath.Join(testutil.Root, "toolchain.env"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	supported := regexp.MustCompile(`(?m)^TINYGO_VERSION=(\S+)$`).FindSubmatch(env)
+	if supported == nil {
+		t.Fatal("toolchain.env gives no TINYGO_VERSION")
+	}
 	tests := []struct {
 		name string
 		line string
 		want string // in the warning; "" for none
 	}{
-		{name: "the supported release", line: "tinygo version 0.45.0 linux/amd64 (using go version go1.26.2 and LLVM version 22.1.4)"},
+		{name: "toolchain.env's release", line: "tinygo version " + string(supported[1]) + " linux/amd64 (using go version go1.26.2)"},
 		{name: "a later patch", line: "tinygo version 0.45.1 darwin/arm64"},
 		{name: "an earlier release", line: "tinygo version 0.44.0 darwin/arm64", want: "TinyGo 0.44.0 is not the TinyGo tinybpf supports, 0.45.x"},
 		{name: "a later release", line: "tinygo version 0.46.0 linux/amd64", want: "TinyGo 0.46.0"},
