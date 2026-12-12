@@ -8,7 +8,7 @@ program on_switch
 	section tp_btf/sched_switch
 	type Tracing
 	helpers FnGetSmpProcessorId FnGetStack FnGetStackid FnKtimeGetNs FnMapLookupElem FnMapUpdateElem FnPerfEventOutput FnProbeReadKernel FnTaskStorageGet
-	maps .bss .data cgroupFilter cpuFilter offCPU offcpuOutput offcpuPayload stacks taskFilter tstamp
+	maps .bss cgroupFilter cpuFilter offCPU offcpuOutput offcpuPayload stacks taskFilter tstamp
 	core CORERelocation(byte_off, Struct:"cgroup"[0:0])
 	core CORERelocation(byte_off, Struct:"css_set"[0:0])
 	core CORERelocation(byte_off, Struct:"kernfs_node"[0:0])
@@ -23,11 +23,6 @@ map .bss
 	type Array
 	key 4 Void
 	value 32 Datasec:".bss"
-	max entries 1
-map .data
-	type Array
-	key 4 Void
-	value 2 Datasec:".data"
 	max entries 1
 map cgroupFilter
 	type Hash
@@ -83,7 +78,7 @@ variable hasCgroup
 	size 4
 	type Int:"int32"[signed size=4]
 variable hasPrevState
-	section .data
+	section .bss
 	size 1
 	type Int:"bool"[bool size=1]
 variable hasTask
@@ -91,7 +86,7 @@ variable hasTask
 	size 4
 	type Int:"int32"[signed size=4]
 variable needsCgroup
-	section .data
+	section .bss
 	size 1
 	type Int:"bool"[bool size=1]
 variable offcpuThreshNs

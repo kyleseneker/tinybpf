@@ -1,0 +1,146 @@
+package ir
+
+import (
+	"strings"
+	"testing"
+)
+
+func TestCloseBracket(t *testing.T) {
+	tests := []struct {
+		name string
+		s    string
+		i    int
+		want int
+	}{
+		{"braces", "{ i32, i32 }", 0, 11},
+		{"nested braces", "{ { i32 }, i32 }", 0, 15},
+		{"brackets", "[i32 1, i32 2]", 0, 13},
+		{"parentheses", "(hello)", 0, 6},
+		{"nested parentheses", "(a(b(c))d)", 0, 9},
+		{"from the middle", "func(ptr %x, i32 %y)", 4, 19},
+		{"angle brackets of a packed struct", "<{ i8, i32 }> zeroinitializer", 0, 12},
+		{"brackets of other kinds inside", "[2 x { i32, <2 x i8> }] rest", 0, 22},
+		{"a brace in a string", `{ [4 x i8] c"a}b\00", i32 1 }`, 0, 28},
+		{"a parenthesis in a quoted name", `(ptr @"f(x", i32 1)`, 0, 18},
+		{"unmatched", "{ i32, i32", 0, -1},
+		{"an unterminated string", `{ c"a }`, 0, -1},
+		{"empty", "", 0, -1},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := closeBracket(tt.s, tt.i); got != tt.want {
+				t.Errorf("closeBracket(%q, %d) = %d, want %d", tt.s, tt.i, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestSplitOperands(t *testing.T) {
+	tests := []struct {
+		name string
+		s    string
+		want []string
+	}{
+		{"scalars", "i32 1, i64 2", []string{"i32 1", "i64 2"}},
+		{"no spaces", "i32,i64", []string{"i32", "i64"}},
+		{"surrounding spaces", "  !0 ,  !1  ", []string{"!0", "!1"}},
+		{"a trailing comma", " i32, ", []string{"i32"}},
+		{"a struct constant", "{ ptr, ptr } { ptr null, ptr @f }, i8 0", []string{"{ ptr, ptr } { ptr null, ptr @f }", "i8 0"}},
+		{"an array", "[2 x i32] [i32 1, i32 2]", []string{"[2 x i32] [i32 1, i32 2]"}},
+		{"deeply nested", "{ [2 x { i32, i32 }] }, ptr %s, i32 0", []string{"{ [2 x { i32, i32 }] }", "ptr %s", "i32 0"}},
+		{"a vector", "<2 x i32> <i32 1, i32 2>, i1 true", []string{"<2 x i32> <i32 1, i32 2>", "i1 true"}},
+		{"a function type", " i32, ptr (i32, i32)* ", []string{"i32", "ptr (i32, i32)*"}},
+		{"a constant expression", "ptr getelementptr (i8, ptr @x, i64 4), i32 0", []string{"ptr getelementptr (i8, ptr @x, i64 4)", "i32 0"}},
+		{"a string with separators", `[4 x i8] c"a,}\00", i32 3`, []string{`[4 x i8] c"a,}\00"`, "i32 3"}},
+		{"a string with an escaped quote", `name: "he said \22hi\22, ok", tag: x`, []string{`name: "he said \22hi\22, ok"`, "tag: x"}},
+		{"DI fields", `tag: DW_TAG_member, name: "Pid", elements: !{!1, !2}`, []string{"tag: DW_TAG_member", `name: "Pid"`, "elements: !{!1, !2}"}},
+		{"an unmatched bracket", "i32 1, { i32 2, i32 3", []string{"i32 1", "{ i32 2, i32 3"}},
+		{"empty", "", nil},
+		{"spaces", "   ", nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := SplitOperands(tt.s); strings.Join(got, "|") != strings.Join(tt.want, "|") || len(got) != len(tt.want) {
+				t.Errorf("SplitOperands(%q) = %q, want %q", tt.s, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestSplitTypedValue(t *testing.T) {
+	tests := []struct {
+		s, wantType, wantValue string
+	}{
+		{"i32 1", "i32", "1"},
+		{"i1 true", "i1", "true"},
+		{"  i64 noundef 5 ", "i64", "noundef 5"},
+		{"{ ptr, ptr } { ptr null, ptr @f }", "{ ptr, ptr }", "{ ptr null, ptr @f }"},
+		{`[2 x i8] c"ab"`, "[2 x i8]", `c"ab"`},
+		{"ptr", "ptr", ""},
+		{`%"bpf.Map[uint32, uint64]" { i32 1, i32 2 }`, `%"bpf.Map[uint32, uint64]"`, "{ i32 1, i32 2 }"},
+		{`%"bpf.Map[uint32, uint64]" zeroinitializer`, `%"bpf.Map[uint32, uint64]"`, "zeroinitializer"},
+		{"", "", ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.s, func(t *testing.T) {
+			typ, val := SplitTypedValue(tt.s)
+			if typ != tt.wantType || val != tt.wantValue {
+				t.Errorf("SplitTypedValue(%q) = %q, %q, want %q, %q", tt.s, typ, val, tt.wantType, tt.wantValue)
+			}
+		})
+	}
+}
+
+func TestTypeEnd(t *testing.T) {
+	tests := []struct {
+		name string
+		s    string
+		want int
+	}{
+		{"empty", "", 0},
+		{"a named type", "%main.foo rest", 9},
+		{"a named type at the end", "%abc", 4},
+		{"a quoted named type", `%"github.com/kyleseneker/tinybpf/bpf.MapDef" { i32 1 }`, 44},
+		{"an array type", "[4 x i32] rest", 9},
+		{"a struct type", "{ ptr, [2 x i8] } { ptr null, [2 x i8] zeroinitializer }", 17},
+		{"a packed struct type", "<{ i8, i32 }> zeroinitializer", 13},
+		{"a vector type", "<2 x i32> <i32 1, i32 2>", 9},
+		{"an unmatched bracket", "[4 x i32 rest", 0},
+		{"i1", "i1 true", 2},
+		{"i128", "i128 val", 4},
+		{"ptr", "ptr val", 3},
+		{"ptr at the end", "ptr", 3},
+		{"void", "void", 4},
+		{"double", "double val", 6},
+		{"half", "half 0xH3C00", 4},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := typeEnd(tt.s); got != tt.want {
+				t.Errorf("typeEnd(%q) = %d, want %d", tt.s, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestWordEnd(t *testing.T) {
+	tests := []struct {
+		s    string
+		want int
+	}{
+		{"noundef i32", 7},
+		{"dereferenceable(8) ptr", 18},
+		{"range(i32 0, 5) i32", 15},
+		{`"frame-pointer"="all" nounwind`, 21},
+		{"{ i32, i32 } @f", 12},
+		{"void", 4},
+		{"", 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.s, func(t *testing.T) {
+			if got := wordEnd(tt.s); got != tt.want {
+				t.Errorf("wordEnd(%q) = %d, want %d", tt.s, got, tt.want)
+			}
+		})
+	}
+}

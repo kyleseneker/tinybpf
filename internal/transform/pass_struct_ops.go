@@ -34,7 +34,7 @@ func structOpsModule(m *ir.Module) error {
 					continue
 				}
 				var g *ir.Global
-				if fields := strings.Fields(firstCommaArg(inst.Call.Args)); len(fields) == 2 && fields[0] == "ptr" {
+				if fields := strings.Fields(inst.Call.Arg(0)); len(fields) == 2 && fields[0] == "ptr" {
 					g = globals[ir.RefName(fields[1])]
 				}
 				if g == nil {
@@ -89,7 +89,7 @@ func lowerStructOpsFuncs(m *ir.Module, g *ir.Global) ([]symbolRename, error) {
 	if !strings.HasPrefix(init, "{") || !strings.HasSuffix(init, "}") {
 		return nil, fmt.Errorf("its initializer %q is not a struct", init)
 	}
-	elems := splitAggregate(init[1 : len(init)-1])
+	elems := ir.SplitOperands(init[1 : len(init)-1])
 	if len(elems) != len(members) {
 		return nil, fmt.Errorf("its initializer has %d fields and its type %d", len(elems), len(members))
 	}
@@ -98,7 +98,7 @@ func lowerStructOpsFuncs(m *ir.Module, g *ir.Global) ([]symbolRename, error) {
 	types := make([]string, len(elems))
 	var renames []symbolRename
 	for i, elem := range elems {
-		typ, val := splitTypedValue(elem)
+		typ, val := ir.SplitTypedValue(elem)
 		types[i] = typ
 		if !isFuncMember(m, members[i]) {
 			continue
@@ -257,59 +257,6 @@ func layOutMembers(comp *ir.MetadataNode, members []*ir.MetadataNode) error {
 	}
 	comp.SetValue("size", strconv.Itoa((off+maxAlign-1)/maxAlign*maxAlign))
 	return nil
-}
-
-// splitAggregate splits the body of an aggregate constant at its top-level commas.
-func splitAggregate(body string) []string {
-	var elems []string
-	depth, start, quoted := 0, 0, false
-	for i := range len(body) {
-		switch c := body[i]; {
-		case c == '"':
-			quoted = !quoted
-		case quoted:
-		case c == '{' || c == '[' || c == '<' || c == '(':
-			depth++
-		case c == '}' || c == ']' || c == '>' || c == ')':
-			depth--
-		case c == ',' && depth == 0:
-			elems = append(elems, strings.TrimSpace(body[start:i]))
-			start = i + 1
-		}
-	}
-	if rest := strings.TrimSpace(body[start:]); rest != "" {
-		elems = append(elems, rest)
-	}
-	return elems
-}
-
-// splitTypedValue splits an aggregate element such as "{ ptr, ptr } { ptr null, ptr @f }" into its type and value.
-func splitTypedValue(elem string) (string, string) {
-	end := strings.IndexByte(elem, ' ')
-	if strings.HasPrefix(elem, `%"`) {
-		// A quoted type name, such as %"github.com/kyleseneker/tinybpf/bpf.Map[uint32, uint64]", holds spaces.
-		if q := strings.IndexByte(elem[2:], '"'); q >= 0 {
-			end = q + 3
-		}
-	} else if elem != "" && strings.ContainsRune("{[<", rune(elem[0])) {
-		depth := 0
-		for i := range len(elem) {
-			switch elem[i] {
-			case '{', '[', '<', '(':
-				depth++
-			case '}', ']', '>', ')':
-				depth--
-			}
-			if depth == 0 {
-				end = i + 1
-				break
-			}
-		}
-	}
-	if end < 0 {
-		return elem, ""
-	}
-	return strings.TrimSpace(elem[:end]), strings.TrimSpace(elem[end:])
 }
 
 // pointVarAtStruct sets the type of the DIGlobalVariable of g, a global of m, to the struct its typedef names, as a C

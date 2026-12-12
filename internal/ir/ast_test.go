@@ -102,6 +102,28 @@ func TestFunctionAddAttribute(t *testing.T) {
 	}
 }
 
+func TestCallInstArg(t *testing.T) {
+	tests := []struct {
+		name string
+		args string
+		i    int
+		want string
+	}{
+		{"first", "ptr %0, i32 4", 0, "ptr %0"},
+		{"second, trimmed", " ptr nonnull %sa , i32 16", 1, "i32 16"},
+		{"constant expression with commas", "ptr getelementptr (i8, ptr @m, i64 8), i64 1", 1, "i64 1"},
+		{"past the last", "i64 42", 1, ""},
+		{"none", "", 0, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := (&CallInst{Args: tt.args}).Arg(tt.i); got != tt.want {
+				t.Errorf("Arg(%d) of %q = %q, want %q", tt.i, tt.args, got, tt.want)
+			}
+		})
+	}
+}
+
 func TestCalleeName(t *testing.T) {
 	tests := []struct {
 		name string

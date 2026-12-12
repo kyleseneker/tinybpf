@@ -30,7 +30,7 @@ func newIRLayout(m *ir.Module) irLayout {
 func (l irLayout) structFields(t string) ([]string, bool) {
 	t = strings.TrimSpace(t)
 	if strings.HasPrefix(t, "{") && strings.HasSuffix(t, "}") {
-		return splitAggregate(t[1 : len(t)-1]), true
+		return ir.SplitOperands(t[1 : len(t)-1]), true
 	}
 	fields, ok := l.named[t]
 	return fields, ok

@@ -94,7 +94,7 @@ func tryParseCall(work string) *CallInst {
 	} else {
 		ci.Callee, ci.Indirect = callee, true
 	}
-	argsEnd := findCloseParen(afterCall, argsStart)
+	argsEnd := closeBracket(afterCall, argsStart)
 	if argsEnd < 0 {
 		return nil
 	}
@@ -117,7 +117,7 @@ func callOperands(s string) (int, int) {
 			if start := nameBefore(s, i); start >= 0 {
 				return start, i
 			}
-			end := findCloseParen(s, i)
+			end := closeBracket(s, i)
 			if end < 0 {
 				return -1, -1
 			}
@@ -176,7 +176,7 @@ func tryParseGEP(work string) *GEPInst {
 		after = strings.TrimSpace(after[3:])
 	}
 
-	parts := splitGEPOperands(after)
+	parts := SplitOperands(after)
 	if len(parts) < 3 {
 		return nil
 	}
@@ -209,36 +209,13 @@ func tryParseGEP(work string) *GEPInst {
 
 // tryParseAlloca attempts to parse an alloca instruction, returning nil on failure.
 func tryParseAlloca(work string) *AllocaInst {
-	allocaIdx := strings.Index(work, "alloca ")
-	if allocaIdx < 0 {
+	_, after, ok := strings.Cut(work, "alloca ")
+	if !ok {
 		return nil
 	}
-
-	after := strings.TrimSpace(work[allocaIdx+7:])
-	ai := &AllocaInst{}
-
-	commaIdx := strings.IndexByte(after, ',')
-	if commaIdx >= 0 {
-		ai.Type = strings.TrimSpace(after[:commaIdx])
-		rest := after[commaIdx+1:]
-		ai.Align = parseAlignFromRest(rest)
-	} else {
-		metaIdx := strings.Index(after, "!")
-		if metaIdx > 0 {
-			ai.Type = strings.TrimSpace(after[:metaIdx])
-		} else {
-			ai.Type = after
-		}
-	}
-
-	if strings.HasPrefix(ai.Type, "[") {
-		brEnd := findMatchingBrace(ai.Type, '[', ']')
-		if brEnd >= 0 {
-			ai.Type = ai.Type[:brEnd+1]
-		}
-	}
-
-	return ai
+	after = strings.TrimSpace(after)
+	end := typeEnd(after)
+	return &AllocaInst{Type: after[:end], Align: parseAlignFromRest(after[end:])}
 }
 
 // parseAlignFromRest extracts an alignment value from a trailing "align N" clause.
@@ -257,28 +234,4 @@ func parseAlignFromRest(rest string) int {
 	}
 	n, _ := strconv.Atoi(rest[start:end])
 	return n
-}
-
-// splitGEPOperands splits a GEP operand list on commas, respecting nested delimiters.
-func splitGEPOperands(s string) []string {
-	var parts []string
-	depth := 0
-	start := 0
-	for i := range len(s) {
-		switch s[i] {
-		case '(', '[', '{':
-			depth++
-		case ')', ']', '}':
-			depth--
-		case ',':
-			if depth == 0 {
-				parts = append(parts, strings.TrimSpace(s[start:i]))
-				start = i + 1
-			}
-		}
-	}
-	if f := strings.TrimSpace(s[start:]); f != "" {
-		parts = append(parts, f)
-	}
-	return parts
 }

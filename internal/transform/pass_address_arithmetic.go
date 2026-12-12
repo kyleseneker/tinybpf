@@ -92,7 +92,7 @@ func twoOperands(s, typ string) (string, string, bool) {
 	if !ok {
 		return "", "", false
 	}
-	ops := splitAggregate(s)
+	ops := ir.SplitOperands(s)
 	if len(ops) != 2 || !isOperand(ops[0]) || !isOperand(ops[1]) {
 		return "", "", false
 	}
@@ -116,9 +116,14 @@ func phiIncoming(s string) ([]string, bool) {
 		return nil, false
 	}
 	var values []string
-	for _, pair := range splitAggregate(s) {
-		value, _, _ := strings.Cut(strings.Trim(pair, "[] "), ",")
-		values = append(values, strings.TrimSpace(value))
+	for _, pair := range ir.SplitOperands(s) {
+		inner, open := strings.CutPrefix(pair, "[")
+		inner, closed := strings.CutSuffix(inner, "]")
+		ops := ir.SplitOperands(inner)
+		if !open || !closed || len(ops) != 2 {
+			return nil, false
+		}
+		values = append(values, ops[0])
 	}
 	return values, len(values) > 0
 }

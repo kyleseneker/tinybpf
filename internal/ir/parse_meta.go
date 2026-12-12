@@ -59,11 +59,15 @@ func parseNamedMetadata(trimmed string) *NamedMetadata {
 
 // parseTupleRefs returns the operands of a tuple, such as !{!0, null, !"a, b"}, or nil if s is none or has none.
 func parseTupleRefs(s string) []string {
-	inner := extractBraced(s, '{', '}')
-	if strings.TrimSpace(inner) == "" {
+	start := strings.IndexByte(s, '{')
+	if start < 0 {
 		return nil
 	}
-	return splitDIPairs(inner)
+	end := closeBracket(s, start)
+	if end < 0 {
+		return nil
+	}
+	return SplitOperands(s[start+1 : end])
 }
 
 // metadataID returns the number of the metadata node that s, such as !42 or a definition !42 = ..., starts with a
@@ -89,8 +93,8 @@ func parseDIFields(s string) (fields map[string]string, order []string, quoted m
 	if parenIdx < 0 {
 		return nil, nil, nil
 	}
-	closeIdx := strings.LastIndexByte(s, ')')
-	if closeIdx <= parenIdx {
+	closeIdx := closeBracket(s, parenIdx)
+	if closeIdx < 0 {
 		return nil, nil, nil
 	}
 	body := s[parenIdx+1 : closeIdx]
@@ -101,7 +105,7 @@ func parseDIFields(s string) (fields map[string]string, order []string, quoted m
 func splitDIKeyValues(body string) (fields map[string]string, order []string, quoted map[string]bool) {
 	fields = make(map[string]string)
 	quoted = make(map[string]bool)
-	for _, kv := range splitDIPairs(body) {
+	for _, kv := range SplitOperands(body) {
 		colonIdx := strings.IndexByte(kv, ':')
 		if colonIdx <= 0 {
 			continue
@@ -119,50 +123,4 @@ func splitDIKeyValues(body string) (fields map[string]string, order []string, qu
 		fields[key] = val
 	}
 	return fields, order, quoted
-}
-
-// splitDIPairs splits on commas, respecting nested delimiters and quoted strings.
-func splitDIPairs(body string) []string {
-	var pairs []string
-	depth := 0
-	inQuote := false
-	start := 0
-	for i := range len(body) {
-		c := body[i]
-		if c == '"' && (i == 0 || body[i-1] != '\\') {
-			inQuote = !inQuote
-			continue
-		}
-		if inQuote {
-			continue
-		}
-		switch c {
-		case '(', '{':
-			depth++
-		case ')', '}':
-			depth--
-		case ',':
-			if depth == 0 {
-				pairs = append(pairs, strings.TrimSpace(body[start:i]))
-				start = i + 1
-			}
-		}
-	}
-	if f := strings.TrimSpace(body[start:]); f != "" {
-		pairs = append(pairs, f)
-	}
-	return pairs
-}
-
-// extractBraced returns the content between the first open and last close delimiter in s.
-func extractBraced(s string, open, close byte) string {
-	openIdx := strings.IndexByte(s, open)
-	if openIdx < 0 {
-		return ""
-	}
-	closeIdx := strings.LastIndexByte(s, close)
-	if closeIdx <= openIdx {
-		return ""
-	}
-	return s[openIdx+1 : closeIdx]
 }

@@ -98,7 +98,7 @@ func holdsMap(t string, typeDefs map[string]*ir.TypeDef, seen map[string]bool) b
 	case strings.HasPrefix(t, "<{") && strings.HasSuffix(t, "}>"):
 		return holdsMap(t[1:len(t)-1], typeDefs, seen)
 	case strings.HasPrefix(t, "{") && strings.HasSuffix(t, "}"):
-		members := splitAggregate(t[1 : len(t)-1])
+		members := ir.SplitOperands(t[1 : len(t)-1])
 		return slices.ContainsFunc(members, func(f string) bool { return holdsMap(f, typeDefs, seen) })
 	case strings.HasPrefix(t, "[") || strings.HasPrefix(t, "<"):
 		_, elem, ok := strings.Cut(t[1:len(t)-1], " x ")
