@@ -10,11 +10,11 @@ graph TD
     Q --> C
     A[".ll / .bc / .o / .a"] --> B["Normalize<br>expand archives, extract bitcode"]
     B --> C["llvm-link<br>merge into single IR module"]
-    C --> D["IR Transform<br>12-pass AST rewrite"]
+    C --> D["IR Transform<br>the stages below"]
     D --> E["opt<br>apply optimization pass pipeline"]
     E --> F["llc -march=bpf<br>BPF code generation"]
     F --> K["kfunc BTF augmentation<br>extern FUNCs + .ksyms"]
-    K --> I["ELF validation<br>verify ELF64, EM_BPF, sections, symbols, data relocations, BTF names"]
+    K --> I["ELF validation<br>tinybpf verify's checks"]
     I --> J["bpf.o"]
 ```
 
@@ -36,9 +36,8 @@ After opt, the transform's [post-opt stages](#post-opt-stages) rewrite `03-optim
 holds opt's output from before them, so they run on every build, and llc's cache key holds the source they embed.
 
 Finalize reads the codegen object once and writes it, with its BTF edited and without its DWARF, to `05-final.o` in
-the work directory. It then validates it: cilium/ebpf's `LoadCollectionSpec`, which generated loaders load objects
-with, must read it and give every program a type, and `internal/object` adds the kernel's BTF name rules and rejects
-variables holding addresses, naming each at its Go line from the DWARF it dropped. Only an object that passes is
+the work directory. It then runs [`tinybpf verify`'s checks](cli-reference.md#verify) on it, naming each variable
+that holds an address at its Go line from the DWARF it dropped. Only an object that passes is
 written beside the output path and renamed over it, so a failed or interrupted build leaves the output path as it was
 (`internal/pipeline/pipeline.go`'s `finalize`). There is no separate Finalize stage between codegen and BTF.
 

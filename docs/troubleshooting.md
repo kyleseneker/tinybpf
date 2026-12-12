@@ -6,7 +6,8 @@
 
 **Symptom:** `tinybpf` fails at the `llvm-link` or `opt` stage with parse errors, or `tinybpf doctor` warns about version.
 
-**Cause:** System LLVM must be >= TinyGo's bundled version (LLVM 22 for TinyGo 0.45). `tinygo version` prints the bundled LLVM.
+**Cause:** LLVM must be no older than the LLVM TinyGo bundles, which `tinygo version` prints; the
+[Support Matrix](support-matrix.md) gives the versions.
 
 **Fix:**
 
@@ -15,20 +16,17 @@
 llvm-link --version
 ```
 
-On Debian or Ubuntu, whose LLVM may be older, install a supported version from [apt.llvm.org](https://apt.llvm.org), whose repositories are named for the release's codename:
+On Debian or Ubuntu, whose LLVM may be older, install TinyGo's LLVM from [apt.llvm.org](https://apt.llvm.org), whose repositories are named for the release's codename:
 
 ```bash
+v=$(tinygo version | sed -n 's/.*LLVM version \([0-9]*\).*/\1/p')
 codename=$(. /etc/os-release && echo "$VERSION_CODENAME")
 wget -qO- https://apt.llvm.org/llvm-snapshot.gpg.key | sudo tee /etc/apt/trusted.gpg.d/apt.llvm.org.asc > /dev/null
-echo "deb http://apt.llvm.org/$codename/ llvm-toolchain-$codename-22 main" | sudo tee /etc/apt/sources.list.d/llvm-22.list
-sudo apt-get update && sudo apt-get install -y llvm-22
+echo "deb http://apt.llvm.org/$codename/ llvm-toolchain-$codename-$v main" | sudo tee /etc/apt/sources.list.d/llvm-$v.list
+sudo apt-get update && sudo apt-get install -y llvm-$v
 ```
 
-tinybpf finds `/usr/lib/llvm-22/bin` when the LLVM tools aren't on `PATH`. An older LLVM on `PATH` comes first, so point tinybpf at LLVM 22 in `tinybpf.json`:
-
-```json
-{"toolchain": {"llvm_dir": "/usr/lib/llvm-22/bin"}}
-```
+tinybpf finds `/usr/lib/llvm-N/bin` when the LLVM tools aren't on `PATH`. An older LLVM on `PATH` comes first, so point tinybpf at the new one in `tinybpf.json`, as `{"toolchain": {"llvm_dir": "/usr/lib/llvm-22/bin"}}` does for LLVM 22.
 
 On macOS with Homebrew:
 
@@ -71,13 +69,13 @@ error: Go maps are not supported in BPF programs (probe.go:20)
 hint: BPF programs have no Go runtime: use a bpf.Map for a Go map, ...
 ```
 
-TinyGo compiles maps, `append`, `defer`, string comparison and conversion, `print`/`println`, channels, interfaces, and a `make` or `new` of a size known only at run time to calls into the Go runtime, which a BPF program does not have. The error names the construct and its line. A use inside a library function is reported at your call to it:
+TinyGo compiles such constructs to calls into the Go runtime, which a BPF program does not have. The error names the construct and its line. A use inside a library function is reported at your call to it:
 
 ```
 error: strings.HasPrefix is not supported in BPF programs: it needs internal/stringslite.HasPrefix at strings.go:521 (probe.go:22)
 ```
 
-**Fix:** Use a `bpf.Map` instead of a Go map, a fixed-size array instead of a slice that grows, and a `[N]byte` compared byte by byte instead of a string. See [Writing Go for eBPF](writing-go-for-ebpf.md#unsupported).
+**Fix:** [Writing Go for eBPF](writing-go-for-ebpf.md#unsupported) lists the constructs, and what to use instead of each.
 
 ### Program sections
 
@@ -206,7 +204,7 @@ On a host without kernel BTF, such as macOS, a program that calls kfuncs builds 
 
 The output file is not a valid BPF ELF object, or its BTF has names the kernel rejects.
 
-**Fix:** This usually indicates a problem in an earlier step; an error that calls itself a tinybpf bug is one. Use `--keep-temp --verbose` and inspect each intermediate file. The output should be `ELF 64-bit LSB relocatable, eBPF`.
+[`tinybpf verify`](cli-reference.md#verify) lists the checks. **Fix:** This usually indicates a problem in an earlier step; an error that calls itself a tinybpf bug is one. Use `--keep-temp --verbose` and inspect each intermediate file. The output should be `ELF 64-bit LSB relocatable, eBPF`.
 
 ### kfunc not found in kernel BTF
 
@@ -259,22 +257,8 @@ sudo make e2e    # full validation
 
 ### Ubuntu 24.04
 
-Ubuntu 24.04 ships LLVM 18 by default. TinyGo 0.45.x requires LLVM 22+. See [LLVM version mismatch](#llvm-version-mismatch) for installation instructions.
+Ubuntu 24.04 ships LLVM 18, older than TinyGo's. See [LLVM version mismatch](#llvm-version-mismatch) to install TinyGo's.
 
 ## Debugging summary
 
-### Debugging flags
-
-| Flag | Purpose |
-|------|---------|
-| `--verbose` / `-v` | Print each pipeline stage with commands and timing |
-| `--dump-ir` | Write numbered `.ll` file after each transform pass, into `dump-ir/` in the intermediates directory |
-| `--keep-temp` | Preserve all intermediate files |
-| `--tmpdir <dir>` | Set a specific directory for intermediates |
-
-### Debugging commands
-
-| Command | Purpose |
-|---------|---------|
-| `tinybpf doctor` | Diagnose toolchain installation |
-| `tinybpf verify` | Validate a BPF ELF object offline |
+`--verbose`, `--keep-temp`, `--tmpdir`, and `--dump-ir` show what a build did; the [CLI Reference](cli-reference.md#shared-pipeline-flags) says what each does. `tinybpf doctor` checks the toolchain, and `tinybpf verify` an object.

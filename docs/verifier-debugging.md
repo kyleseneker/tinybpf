@@ -100,4 +100,4 @@ tinybpf build --cpu v4 ./bpf   # signed division; requires kernel 6.6+
 
 ## Inspect what tinybpf produced
 
-`--keep-temp --tmpdir ./debug` keeps the IR after each step, and `--dump-ir` the IR after each transform pass; see [Troubleshooting](troubleshooting.md#debugging-summary).
+`--keep-temp --tmpdir ./debug` keeps the IR after each step, and `--dump-ir` the IR after each transform pass; see the [CLI Reference](cli-reference.md#shared-pipeline-flags).

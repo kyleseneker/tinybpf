@@ -6,12 +6,8 @@ This page covers toolchain installation only.
 
 ## Prerequisites
 
-The canonical, version-tested prerequisites list (including platform
-support) lives in [Support Matrix](support-matrix.md). At a minimum you need
-Go 1.26+, the latest TinyGo (0.45), and LLVM (`llvm-link`, `opt`, `llc`);
-`llvm-ar` is required for archive inputs.
-System LLVM must be >= the major version bundled with TinyGo (TinyGo 0.45.x
-bundles LLVM 22).
+You need Go, TinyGo, and LLVM, at the versions the [Support Matrix](support-matrix.md) gives, with the platforms
+tinybpf supports.
 
 ## Install
 
@@ -20,7 +16,7 @@ bundles LLVM 22).
 ```bash
 git clone https://github.com/kyleseneker/tinybpf.git
 cd tinybpf
-make setup    # installs Go, TinyGo, LLVM, and tools: Homebrew on macOS; on Debian and Ubuntu, sudo make setup
+make setup    # installs the toolchain: Homebrew's on macOS; on Debian and Ubuntu, sudo make setup
 make doctor   # verify everything is working
 ```
 

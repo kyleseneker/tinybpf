@@ -34,7 +34,7 @@ The contributor-facing project rules:
 ## Setup
 
 ```bash
-make setup     # installs Go, TinyGo, LLVM, and QEMU (on Linux, at toolchain.env's versions)
+make setup     # installs the toolchain, with QEMU on macOS and bpftool on Linux
 make doctor    # verify the toolchain
 ```
 
@@ -75,7 +75,7 @@ make sync      # sync repo into the VM
 # inside the VM:
 cd ~/tinybpf
 sudo make setup
-sudo make e2e  # full TinyGo -> pipeline -> verifier -> attach validation
+sudo make e2e  # e2e.sh, then every example's smoke check
 ```
 
 After local changes, re-run `make sync` and `make e2e` inside the VM.

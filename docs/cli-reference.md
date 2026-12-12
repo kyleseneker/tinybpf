@@ -212,7 +212,7 @@ accepts `-h` / `--help`.
 | `--opt-profile` | | `default` | Optimization profile: `conservative`, `default`, `aggressive`, `verifier-safe` |
 | `--pass-pipeline` | | | Explicit `opt` pass pipeline (overrides profile) |
 | `--custom-pass` | | | LLVM function pass `opt` runs after the pipeline. Repeatable. |
-| `--verbose` | `-v` | `false` | Print each pipeline stage |
+| `--verbose` | `-v` | `false` | Log each tool's command and stderr, and each stage's cache hit or miss |
 | `--timeout` | | `30s` | Per-stage timeout |
 | `--dump-ir` | | `false` | Write the IR after each transform stage, before and after opt, into `dump-ir/` in the intermediates directory, which is kept |
 | `--cache` | | `true` | Enable content-addressed build cache |

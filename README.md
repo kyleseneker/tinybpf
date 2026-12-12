@@ -110,17 +110,14 @@ here; for complete programs, see the [examples](#examples).
 
 ### Prerequisites
 
-You need Go 1.26+, the latest TinyGo (0.45), and an LLVM no older than the
-one TinyGo bundles (22): `llvm-link`, `opt`, `llc`, plus `llvm-ar` for
-archive inputs. The canonical version list lives in
-[Support Matrix](docs/support-matrix.md). tinybpf finds the LLVM tools on your `PATH` or where Homebrew and
-apt.llvm.org install them.
+You need Go, TinyGo, and LLVM, at the versions the [Support Matrix](docs/support-matrix.md) gives. tinybpf finds the
+LLVM tools on your `PATH` or where Homebrew and apt.llvm.org install them.
 
 `go tool tinybpf doctor` checks the toolchain. From a clone of this repository, `make setup` installs it, or the
 repository's [`.devcontainer`](docs/getting-started.md#container) and `Dockerfile` hold it:
 
 ```bash
-make setup    # install all dependencies
+make setup    # install the toolchain
 make doctor   # verify toolchain
 ```
 
