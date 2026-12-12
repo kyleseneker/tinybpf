@@ -117,12 +117,9 @@ jobs:
           sudo apt-get install -y -qq qemu-system-x86 qemu-utils
           command -v qemu-system-x86_64
 
-      - name: Build tinybpf
-        run: go build -o "$PWD/tinybpf" ./cmd/tinybpf
-
       - name: Run kernel matrix test
         run: |
-          sudo -E env "PATH=$PATH" "TINYBPF_BIN=$PWD/tinybpf" \
+          sudo -E env "PATH=$PATH" \
             ./scripts/kernel-matrix.sh ${{ matrix.kernel }}
 
   # One check for branch protection to require: the matrix's job names change with kernel.org's series.

@@ -36,9 +36,6 @@ jobs:
           sudo apt-get install -y -qq linux-tools-$(uname -r) 2>/dev/null || \
             sudo apt-get install -y -qq linux-tools-generic 2>/dev/null || true
 
-      - name: Build tinybpf
-        run: go build -o tinybpf ./cmd/tinybpf
-
       - name: Run E2E (build + verifier)
         run: sudo -E env "PATH=$PATH" ./scripts/e2e.sh
 
@@ -58,9 +55,6 @@ jobs:
           sudo apt-get install -y -qq linux-tools-$(uname -r) 2>/dev/null || \
             sudo apt-get install -y -qq linux-tools-generic 2>/dev/null || true
 
-      - name: Build tinybpf
-        run: go build -o tinybpf ./cmd/tinybpf
-
       - name: scaffold smoke (a tinybpf init project builds, generates, and reports a known exec)
         run: sudo -E env "PATH=$PATH" ./scripts/scaffold-smoke.sh
 
@@ -68,4 +62,4 @@ jobs:
         run: sudo -E env "PATH=$PATH" ./scripts/tutorial-smoke.sh
 
       - name: examples smoke (each example's scripts/smoke.sh runs it and checks what it reports)
-        run: sudo -E env "PATH=$PATH" TINYBPF_BIN="$PWD/tinybpf" ./scripts/smoke-examples.sh
+        run: sudo -E env "PATH=$PATH" ./scripts/smoke-examples.sh

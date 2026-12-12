@@ -24,9 +24,10 @@ graph LR
 ## Build and run
 
 ```bash
-./scripts/build.sh
-sudo ./scripts/run.sh                    # 1 sample per second per CPU, from CPU cycles
-sudo ./scripts/run.sh -f 99 --sw-event   # 99 per second, from the cpu-clock software event (VMs)
+make build
+go build -o build/ ./cmd/...
+sudo build/profile                   # 1 sample per second per CPU, from CPU cycles
+sudo build/profile -f 99 --sw-event  # 99 per second, from the cpu-clock software event (VMs)
 ```
 
 ```

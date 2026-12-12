@@ -12,7 +12,7 @@ loopback
 # Start from no qdisc on lo, to check that the one flows creates is removed.
 tc qdisc del dev lo clsact 2>/dev/null || true
 # Egress alone, as in OBI's test: each packet is counted once, as it is sent.
-start flows "${BUILD_DIR}/flows" --object "${BUILD_DIR}/flows.bpf.o" -direction egress -i 50ms
+start flows "${BUILD_DIR}/flows" --object "${OBJ}" -direction egress -i 50ms
 ready "${PID}" grep -q "^TIME" "${LOG}"
 "${BUILD_DIR}/send" -for 3s >"${SENT_LOG}" 2>&1 || fail "send failed"
 sleep 0.2

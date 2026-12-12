@@ -26,10 +26,11 @@ graph LR
 ## Build and run
 
 ```bash
-./scripts/build.sh
-sudo ./scripts/run.sh                 # lo
-sudo ./scripts/run.sh -iface eth0     # eth0
-sudo ./scripts/run.sh -debug          # also print what the programs find to the trace pipe
+make build
+go build -o build/ ./cmd/...
+sudo build/rdns              # lo
+sudo build/rdns -iface eth0  # eth0
+sudo build/rdns -debug       # also print what the programs find to the trace pipe
 ```
 
 ```

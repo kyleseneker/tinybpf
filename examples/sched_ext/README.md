@@ -27,8 +27,9 @@ graph LR
 ## Build and run
 
 ```bash
-./scripts/build.sh
-sudo ./scripts/run.sh
+make build
+go build -o build/ ./cmd/...
+sudo build/sched_ext
 # in another terminal:
 cat /sys/kernel/sched_ext/state /sys/kernel/sched_ext/root/ops
 ```

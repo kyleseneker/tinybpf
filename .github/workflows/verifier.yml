@@ -36,9 +36,6 @@ jobs:
         with:
           bpftool: "true"
 
-      - name: Build tinybpf
-        run: go build -o "$PWD/tinybpf" ./cmd/tinybpf
-
       - name: Report kernel config (diagnostic)
         run: |
           set -eu
@@ -54,4 +51,4 @@ jobs:
           fi
 
       - name: Build, validate, and verifier-load all examples
-        run: TINYBPF_BIN="$PWD/tinybpf" ./scripts/verify-examples.sh
+        run: ./scripts/verify-examples.sh

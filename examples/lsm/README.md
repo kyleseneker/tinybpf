@@ -22,10 +22,11 @@ graph LR
 ## Build and run
 
 ```bash
-./scripts/build.sh
-sudo ./scripts/run.sh
+make build
+go build -o build/ ./cmd/...
+sudo build/lsm
 # in another terminal, while it runs:
-sudo bpftool prog list    # Error: can't get next program: Operation not permitted
+sudo bpftool prog list  # Error: can't get next program: Operation not permitted
 ```
 
 `scripts/smoke.sh` (run in CI) checks that a `bpf()` call fails with `EPERM` while the command runs and works again after it exits.

@@ -22,6 +22,7 @@ All notable changes to tinybpf are documented in this file. Format follows [Keep
 - `tinybpf verify` takes the object as its argument, as `tinybpf generate` does, not by `--input`
 - `tinybpf generate` names the package `$GOPACKAGE` when `go generate` writes the loader into its package
 - Help goes to stdout, and every usage error prints the error, then the command's usage
+- Examples build with `make build`, as `tinybpf init` projects do, not `make example` or their `scripts/build.sh`
 
 ### Removed
 - `diag.Wrap`, `diag.WrapCmd`, `diag.WrapErrors`, and `diag.Errors.PassName`, which only tinybpf used
@@ -32,6 +33,7 @@ All notable changes to tinybpf are documented in this file. Format follows [Keep
 
 ### Fixed
 - `tinybpf clean-cache --help` no longer cleans the cache, and `clean-cache` and `version` reject flags and arguments
+- `make build` in a `tinybpf init` project rebuilds the object when any of its sources changes, not only `bpf/<name>.go`
 - `--tinygo` and `toolchain.tinygo` look a name without a slash up on `PATH`, as `tinybpf doctor` did
 - `tinybpf doctor` checks that TinyGo builds for the build's architecture, not always amd64
 - An unknown `--cpu` fails the build instead of building for `generic`

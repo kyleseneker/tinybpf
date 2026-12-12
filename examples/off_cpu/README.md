@@ -28,9 +28,10 @@ graph LR
 ## Build and run
 
 ```bash
-./scripts/build.sh
-sudo ./scripts/run.sh -p 4242        # process 4242 and the processes it forks
-sudo ./scripts/run.sh -t 100 -d 10   # all tasks for 10s, reporting waits of 100ms or more as they end
+make build
+go build -o build/ ./cmd/...
+sudo build/off_cpu -p 4242       # process 4242 and the processes it forks
+sudo build/off_cpu -t 100 -d 10  # all tasks for 10s, reporting waits of 100ms or more as they end
 ```
 
 ```

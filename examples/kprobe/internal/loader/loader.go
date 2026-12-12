@@ -3,7 +3,7 @@
 // see kprobe_bpf.go.
 package loader
 
-//go:generate tinybpf generate --output kprobe_bpf.go --package loader ../../build/kprobe.bpf.o
+//go:generate go tool tinybpf generate -o kprobe_bpf.go ../../build/kprobe.bpf.o
 
 import (
 	"errors"

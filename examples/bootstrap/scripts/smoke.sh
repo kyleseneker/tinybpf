@@ -8,7 +8,7 @@ LOG="${WORK}/bootstrap.log"
 
 # run_bootstrap FLAGS... runs bootstrap with FLAGS and waits until it has attached.
 run_bootstrap() {
-  start bootstrap "${BUILD_DIR}/bootstrap" --object "${BUILD_DIR}/bootstrap.bpf.o" "$@"
+  start bootstrap "${BUILD_DIR}/bootstrap" --object "${OBJ}" "$@"
   ready "${PID}" grep -q "EVENT" "${LOG}"
 }
 

@@ -138,7 +138,7 @@ examples/
   kfunc-task/              Fentry + BTF-resolved kfunc calls (bpf_task_from_pid)
 ```
 
-Examples are unified under a Go workspace (`go.work`) for IDE navigation and cross-module refactoring. Each example retains its own `go.mod` for independent dependency management. Build any example with `make example NAME=<name>`. Each example's `scripts/smoke.sh` runs it and checks what it reports; `scripts/smoke-examples.sh` runs them all.
+Examples are unified under a Go workspace (`go.work`) for IDE navigation and cross-module refactoring. Each example retains its own `go.mod` for independent dependency management. Each example is laid out as `tinybpf init` lays out a project, with its commands in `cmd/` and its generated loader in `internal/loader/`: `make build` builds its object into `build/<example>.bpf.o` with tinybpf as a Go tool, and `make generate` its loader. Each example's `scripts/smoke.sh` runs it and checks what it reports; `scripts/smoke-examples.sh` runs them all.
 
 ## Scripts
 

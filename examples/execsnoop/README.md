@@ -25,11 +25,12 @@ graph LR
 ## Build and run
 
 ```bash
-./scripts/build.sh
-sudo ./scripts/run.sh                # all processes
-sudo ./scripts/run.sh --uid 1000     # only processes run by uid 1000
-sudo ./scripts/run.sh --failed       # also show failed execs
-sudo ./scripts/run.sh --max-args 40  # capture up to 40 arguments
+make build
+go build -o build/ ./cmd/...
+sudo build/execsnoop                # all processes
+sudo build/execsnoop --uid 1000     # only processes run by uid 1000
+sudo build/execsnoop --failed       # also show failed execs
+sudo build/execsnoop --max-args 40  # capture up to 40 arguments
 ```
 
 ```

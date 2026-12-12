@@ -6,6 +6,9 @@
 # examples is scripts/smoke-examples.sh's job.
 #
 # Usage: sudo ./scripts/e2e.sh
+#
+# Environment:
+#   TINYBPF  the tinybpf to link with; by default, go tool tinybpf, built from this checkout
 set -euo pipefail
 
 if [[ "$(uname -s)" != "Linux" ]]; then
@@ -53,11 +56,11 @@ echo ""
 
 # --- Step 1: Build tinybpf ---
 echo "[1/6] Building tinybpf..."
-BIN="${BUILD_DIR}/tinybpf"
-(cd "${REPO_ROOT}" && go build -o "${BIN}" ./cmd/tinybpf) 2>&1 | tee "${LOG_DIR}/build.log"
-if [[ -x "${BIN}" ]]; then
-  pass "tinybpf built"
+read -r -a TINYBPF_CMD <<<"${TINYBPF:-go tool tinybpf}"
+if VERSION="$(cd "${REPO_ROOT}" && "${TINYBPF_CMD[@]}" version 2>&1)"; then
+  pass "${VERSION}"
 else
+  echo "${VERSION}"
   fail "tinybpf build failed"
   exit 1
 fi
@@ -87,13 +90,13 @@ fi
 echo ""
 echo "[3/6] Running tinybpf pipeline..."
 OBJ="${BUILD_DIR}/minimal.bpf.o"
-"${BIN}" link \
+(cd "${REPO_ROOT}" && "${TINYBPF_CMD[@]}" link \
   --input "${IR_FILE}" \
   --output "${OBJ}" \
   --section handle_tp=tp/syscalls/sys_enter_write \
   --keep-temp \
   --tmpdir "${BUILD_DIR}/intermediates" \
-  --verbose 2>&1 | tee "${LOG_DIR}/pipeline.log"
+  --verbose) 2>&1 | tee "${LOG_DIR}/pipeline.log"
 if [[ -f "${OBJ}" ]]; then
   pass "pipeline produced ${OBJ}"
 else

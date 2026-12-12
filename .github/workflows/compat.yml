@@ -96,18 +96,18 @@ jobs:
         run: go test -race -timeout 5m ./...
 
       - name: Build
-        run: CGO_ENABLED=0 go build -ldflags "-s -w" -trimpath -o tinybpf ./cmd/tinybpf
+        run: make build
 
       - name: Print toolchain
         run: ./tinybpf doctor
 
       - name: Build, validate, and verifier-load all examples
         if: runner.os == 'Linux'
-        run: TINYBPF_BIN="$PWD/tinybpf" ./scripts/verify-examples.sh
+        run: TINYBPF="$PWD/tinybpf" ./scripts/verify-examples.sh
 
       - name: Build and validate all examples (macOS, no load)
         if: runner.os == 'macOS'
-        run: TINYBPF_BIN="$PWD/tinybpf" ./scripts/verify-examples.sh --build-only
+        run: TINYBPF="$PWD/tinybpf" ./scripts/verify-examples.sh --build-only
 
   # One check for branch protection to require: the matrix's job names change with its toolchains.
   toolchains:

@@ -7,7 +7,7 @@ example profile burn
 LOG="${WORK}/profile.log"
 
 # CI machines are VMs without a hardware PMU, so sample with the cpu-clock software event.
-start profile "${BUILD_DIR}/profile" --object "${BUILD_DIR}/profile.bpf.o" --sw-event -f 49
+start profile "${BUILD_DIR}/profile" --object "${OBJ}" --sw-event -f 49
 ready "${PID}" grep -q "^COMM: " "${LOG}"
 spawn "${BUILD_DIR}/burn" --for 3s >/dev/null
 sleep 0.5

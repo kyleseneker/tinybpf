@@ -9,7 +9,7 @@ LOG="${WORK}/xdp.log"
 PINGS=3
 
 loopback
-start xdp "${BUILD_DIR}/xdp" --object "${BUILD_DIR}/xdp.bpf.o" lo
+start xdp "${BUILD_DIR}/xdp" --object "${OBJ}" lo
 ready "${PID}" grep -q "Attached XDP program" "${LOG}"
 grep -q "xdp" <<<"$(ip link show dev lo)" || fail "no XDP program on lo"
 

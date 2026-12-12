@@ -13,7 +13,7 @@ MESSAGES=(sys_execve kprobe_exec fentry_exec tp_execve tp_btf_exec raw_tp_exec)
 verifier_logs() { grep -c '^processed [0-9]* insns' "${LOG}" || true; }
 attached() { (( $(verifier_logs) >= ${#MESSAGES[@]} )); }
 
-start attach-types "${BUILD_DIR}/attach-types" --object "${BUILD_DIR}/attach-types.bpf.o"
+start attach-types "${BUILD_DIR}/attach-types" --object "${OBJ}"
 ready "${PID}" attached
 (( $(verifier_logs) == ${#MESSAGES[@]} )) || fail "$(verifier_logs) verifier logs for ${#MESSAGES[@]} programs"
 

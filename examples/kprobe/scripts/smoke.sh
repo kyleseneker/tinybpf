@@ -6,7 +6,7 @@ source "$(dirname -- "${BASH_SOURCE[0]}")/../../../scripts/lib.sh"
 example kprobe
 
 trace_pipe
-start kprobe "${BUILD_DIR}/kprobe" --object "${BUILD_DIR}/kprobe.bpf.o"
+start kprobe "${BUILD_DIR}/kprobe" --object "${OBJ}"
 ready "${PID}" grep -q "Successfully started" "${WORK}/kprobe.log"
 
 # exec keeps the child's pid, so the probes must report exactly these pids.

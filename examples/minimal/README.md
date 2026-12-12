@@ -27,8 +27,9 @@ graph LR
 ## Build and run
 
 ```bash
-./scripts/build.sh
-sudo ./scripts/run.sh
+make build
+go build -o build/ ./cmd/...
+sudo build/minimal
 # in another terminal:
 sudo cat /sys/kernel/tracing/trace_pipe
 ```

@@ -10,3 +10,5 @@ require (
 require golang.org/x/sys v0.50.0
 
 replace github.com/kyleseneker/tinybpf => ../..
+
+tool github.com/kyleseneker/tinybpf/cmd/tinybpf

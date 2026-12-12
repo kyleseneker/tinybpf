@@ -8,7 +8,7 @@
 #   --run    only run each check, on what --build built, as kernel-matrix.sh does in a VM booting another kernel
 #
 # Environment:
-#   TINYBPF_BIN  the tinybpf that builds the examples; by default, one this script builds from this checkout
+#   TINYBPF  the tinybpf the examples' Makefiles build with; by default, go tool tinybpf, built from this checkout
 set -euo pipefail
 
 REPO_ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -25,12 +25,6 @@ if (( ${#names[@]} == 0 )); then
     names+=("$(basename "$(dirname "$(dirname "${check}")")")")
   done
 fi
-
-if [[ "${SMOKE_STEP}" != run && -z "${TINYBPF_BIN:-}" ]]; then
-  TINYBPF_BIN="$(mktemp -d)/tinybpf"
-  (cd "${REPO_ROOT}" && go build -o "${TINYBPF_BIN}" ./cmd/tinybpf)
-fi
-export TINYBPF_BIN
 
 # prefix writes each line it reads as it reads it, after PREFIX.
 prefix() {

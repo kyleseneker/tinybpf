@@ -25,8 +25,9 @@ graph LR
 ## Build and run
 
 ```bash
-./scripts/build.sh
-sudo ./scripts/run.sh lo
+make build
+go build -o build/ ./cmd/...
+sudo build/xdp lo
 # in another terminal:
 ping -c 3 127.0.0.1
 ```

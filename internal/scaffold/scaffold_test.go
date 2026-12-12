@@ -62,7 +62,8 @@ func TestRun(t *testing.T) {
 					"TINYBPF   ?= go tool tinybpf",
 					"$(TINYBPF) build --verbose ./bpf",
 					"$(TINYBPF) generate --package main",
-					"tinybpf.json",
+					"build:\n\t$(TINYBPF) build --verbose ./bpf",
+					"generate: build\n",
 				},
 				"gen.go": {
 					"//go:generate go tool tinybpf build --verbose ./bpf",

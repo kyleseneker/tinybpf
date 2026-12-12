@@ -8,7 +8,7 @@ LOG="${WORK}/execsnoop.log"
 
 # run_execsnoop FLAGS... runs execsnoop with FLAGS and waits until it has attached.
 run_execsnoop() {
-  start execsnoop "${BUILD_DIR}/execsnoop" --object "${BUILD_DIR}/execsnoop.bpf.o" "$@"
+  start execsnoop "${BUILD_DIR}/execsnoop" --object "${OBJ}" "$@"
   ready "${PID}" grep -q "PCOMM" "${LOG}"
 }
 

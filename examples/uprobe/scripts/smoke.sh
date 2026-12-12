@@ -6,7 +6,7 @@ source "$(dirname -- "${BASH_SOURCE[0]}")/../../../scripts/lib.sh"
 example uprobe
 
 trace_pipe
-start uprobe "${BUILD_DIR}/uprobe" --object "${BUILD_DIR}/uprobe.bpf.o"
+start uprobe "${BUILD_DIR}/uprobe" --object "${OBJ}"
 # The command calls uprobedAdd(i, i+1) and uprobedSub(i*i, i) once a second from i = 0.
 sleep 4
 kill -0 "${PID}" 2>/dev/null || fail "the traced process exited"

@@ -13,7 +13,7 @@ counted() { [[ -n "$(count)" ]]; }
 
 loopback
 CGROUP="$(cgroup2)"
-start cgroup_skb "${BUILD_DIR}/cgroup_skb" --object "${BUILD_DIR}/cgroup_skb.bpf.o"
+start cgroup_skb "${BUILD_DIR}/cgroup_skb" --object "${OBJ}"
 ready "${PID}" counted
 before="$(count)"
 grep -q "count_egress_packets" <<<"$(bpftool cgroup show "${CGROUP}")" || fail "no program on ${CGROUP}"

@@ -29,9 +29,10 @@ graph LR
 ## Build and run
 
 ```bash
-./scripts/build.sh
-sudo ./scripts/run.sh                       # lo, every 5s
-sudo ./scripts/run.sh -iface eth0 -i 10s    # eth0, every 10s
+make build
+go build -o build/ ./cmd/...
+sudo build/flows                     # lo, every 5s
+sudo build/flows -iface eth0 -i 10s  # eth0, every 10s
 ```
 
 ```

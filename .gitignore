@@ -37,7 +37,7 @@ Thumbs.db
 # LLVM intermediates (keep testdata fixtures)
 *.bpf.o
 
-# Example build outputs (scripts/build.sh, smoke.sh)
+# Example build outputs (make build, smoke.sh)
 examples/*/build/
 
 # Internal planning docs

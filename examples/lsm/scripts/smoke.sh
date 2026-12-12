@@ -15,7 +15,7 @@ print(0 if libc.syscall(nr, 11, attr, 128) >= 0 else ctypes.get_errno())'
 }
 
 trace_pipe
-start lsm "${BUILD_DIR}/lsm" --object "${BUILD_DIR}/lsm.bpf.o"
+start lsm "${BUILD_DIR}/lsm" --object "${OBJ}"
 ready "${PID}" grep -q "Successfully started" "${WORK}/lsm.log"
 DENIED="$(bpf_errno)"
 stop "${PID}"

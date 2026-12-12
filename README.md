@@ -172,11 +172,13 @@ See [Toolchain Install](docs/getting-started.md) for details.
 |---------|-----------|---------------------|
 | [kfunc-task](examples/kfunc-task/) | Fentry | BTF-resolved kfunc calls (`bpf_task_from_pid`) |
 
-Build and run any example:
+Build and run any example as a `tinybpf init` project builds, with `make build`, which runs tinybpf as a Go tool:
 
 ```bash
-make example NAME=minimal
-sudo ./examples/minimal/scripts/run.sh
+cd examples/minimal
+make build
+go build -o build/ ./cmd/...
+sudo build/minimal
 ```
 
 Each example has its own README with attach/run details.

@@ -8,7 +8,7 @@
 # Usage: sudo ./scripts/kernel-matrix.sh <kernel-version>
 #
 # Environment:
-#   TINYBPF_BIN  Path to a pre-built tinybpf binary (skips rebuild).
+#   TINYBPF  the tinybpf the examples' Makefiles build with; by default, go tool tinybpf, built from this checkout
 #
 # Any Ubuntu mainline build virtme-ng can fetch (e.g. 6.12.119; a bare 6.12 boots 6.12.0).
 # CI runs the newest point release of every kernel.org longterm and stable series
@@ -65,28 +65,17 @@ echo ""
 
 preflight
 
-# --- 1. Build tinybpf -------------------------------------------------------
-echo "[1/4] Building tinybpf..."
-BIN="${TINYBPF_BIN:-}"
-if [[ -n "${BIN}" ]]; then
-  echo "  using pre-built binary: ${BIN}"
-else
-  BIN="${BUILD_DIR}/tinybpf"
-  (cd "${REPO_ROOT}" && go build -o "${BIN}" ./cmd/tinybpf) 2>&1 | tee "${LOG_DIR}/build.log"
-fi
-
-# --- 2. Build the examples --------------------------------------------------
-echo ""
-echo "[2/4] Building every example with a smoke check..."
-if ! TINYBPF_BIN="${BIN}" "${SCRIPT_DIR}/smoke-examples.sh" --build > "${LOG_DIR}/build-examples.log" 2>&1; then
+# --- 1. Build the examples --------------------------------------------------
+echo "[1/3] Building every example with a smoke check..."
+if ! "${SCRIPT_DIR}/smoke-examples.sh" --build > "${LOG_DIR}/build-examples.log" 2>&1; then
   tail -n 40 "${LOG_DIR}/build-examples.log"
   die "building the examples failed; see ${LOG_DIR}/build-examples.log"
 fi
 echo "  OK"
 
-# --- 3. Boot the kernel and run the checks ------------------------------------
+# --- 2. Boot the kernel and run the checks ------------------------------------
 echo ""
-echo "[3/4] Booting kernel ${KERNEL_VERSION} via virtme-ng..."
+echo "[2/3] Booting kernel ${KERNEL_VERSION} via virtme-ng..."
 
 resolve_kernel
 echo "  kernel tag: ${RESOLVED_KERNEL}"
@@ -112,9 +101,9 @@ done
 set -e
 grep -E '^smoke[ :]' "${LOG_DIR}/vng.log" || true
 
-# --- 4. Summary -------------------------------------------------------------
+# --- 3. Summary -------------------------------------------------------------
 echo ""
-echo "[4/4] Summary"
+echo "[3/3] Summary"
 echo "============================================="
 if [[ ${VNG_RC} -eq 0 ]]; then
   echo " PASS: every example's smoke check on kernel ${RESOLVED_KERNEL}"

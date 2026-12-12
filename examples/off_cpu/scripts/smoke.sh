@@ -9,7 +9,7 @@ example off_cpu
 LOG="${WORK}/off_cpu.log"
 
 if kernel_before 5.11; then
-  if "${BUILD_DIR}/off_cpu" --object "${BUILD_DIR}/off_cpu.bpf.o" >"${LOG}" 2>&1; then
+  if "${BUILD_DIR}/off_cpu" --object "${OBJ}" >"${LOG}" 2>&1; then
     fail "off_cpu ran on a kernel without task storage"
   fi
   grep -q "map tstamp: map create" "${LOG}" || fail "off_cpu did not fail to create its task storage map"
@@ -22,7 +22,7 @@ start workload sh -c 'kill -STOP $$; sleep 1; for i in 1 2 3 4 5; do sleep 0.05;
 WORKLOAD=${PID}
 stopped() { [[ "$(ps -o stat= -p "${WORKLOAD}")" == T* ]]; }
 ready "${WORKLOAD}" stopped
-start off_cpu "${BUILD_DIR}/off_cpu" --object "${BUILD_DIR}/off_cpu.bpf.o" -p "${WORKLOAD}" -t 300
+start off_cpu "${BUILD_DIR}/off_cpu" --object "${OBJ}" -p "${WORKLOAD}" -t 300
 ready "${PID}" grep -q "^TIME" "${LOG}"
 kill -CONT "${WORKLOAD}"
 wait "${WORKLOAD}" || fail "the workload exited with status $?"

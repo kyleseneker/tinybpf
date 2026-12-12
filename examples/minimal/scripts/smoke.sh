@@ -7,7 +7,7 @@ example minimal
 
 trace_pipe
 # Some 7.0 kernels run sys_enter tracepoint programs only on CPU 0 (LP#2170225).
-start minimal taskset -c 0 "${BUILD_DIR}/minimal" --object "${BUILD_DIR}/minimal.bpf.o"
+start minimal taskset -c 0 "${BUILD_DIR}/minimal" --object "${OBJ}"
 ready "${PID}" grep -q "Successfully started" "${WORK}/minimal.log"
 # minimal writes a dot to stderr every second. The cat that copies the trace pipe writes too, and its writes, like
 # every other process's, must not be printed.

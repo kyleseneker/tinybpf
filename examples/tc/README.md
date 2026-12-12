@@ -26,8 +26,9 @@ graph LR
 ## Build and run
 
 ```bash
-./scripts/build.sh
-sudo ./scripts/run.sh
+make build
+go build -o build/ ./cmd/...
+sudo build/tc
 # in other terminals:
 sudo cat /sys/kernel/tracing/trace_pipe
 ping -c 3 127.0.0.1

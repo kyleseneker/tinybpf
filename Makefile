@@ -1,4 +1,4 @@
-.PHONY: help build test test-examples fixtures bench cover vet fmt lint check clean doctor setup vm sync e2e example
+.PHONY: help build test test-examples fixtures bench cover vet fmt lint check clean doctor setup vm sync e2e
 
 .DEFAULT_GOAL := build
 
@@ -23,7 +23,6 @@ help:
 	@echo "  vm                 Create and boot a QEMU VM (macOS only)"
 	@echo "  sync               Sync repo into the VM"
 	@echo "  e2e                Run E2E validation (Linux, requires root)"
-	@echo "  example NAME=<n>   Build CLI + a specific example"
 	@echo "  clean              Remove build artifacts"
 
 build:
@@ -77,17 +76,6 @@ clean:
 
 doctor: build
 	./$(BIN) doctor
-
-example:
-ifndef NAME
-	$(error NAME is required. Usage: make example NAME=minimal)
-endif
-	@echo "[1/3] build tinybpf"
-	@CGO_ENABLED=0 go build -ldflags "$(LDFLAGS)" -trimpath -o $(BIN) ./cmd/tinybpf
-	@echo "[2/3] tinybpf build -> examples/$(NAME)/build/"
-	@cd examples/$(NAME) && ../../$(BIN) build --verbose ./bpf
-	@echo "[3/3] go build loader -> examples/$(NAME)/build/"
-	@cd examples/$(NAME) && go build -o build/ ./cmd/...
 
 setup:
 	@./scripts/setup.sh

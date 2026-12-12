@@ -3,7 +3,7 @@
 // see sockfilter_bpf.go.
 package loader
 
-//go:generate tinybpf generate --output sockfilter_bpf.go --package loader ../../build/sockfilter.bpf.o
+//go:generate go tool tinybpf generate -o sockfilter_bpf.go ../../build/sockfilter.bpf.o
 
 import "golang.org/x/sys/unix"
 

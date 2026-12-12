@@ -3,7 +3,7 @@
 // see execsnoop_bpf.go.
 package loader
 
-//go:generate tinybpf generate --output execsnoop_bpf.go --package loader ../../build/execsnoop.bpf.o
+//go:generate go tool tinybpf generate -o execsnoop_bpf.go ../../build/execsnoop.bpf.o
 
 import (
 	"fmt"
@@ -25,9 +25,8 @@ const MaxArgsLimit = 60
 
 // Loaded holds the resources obtained after a successful load and attach.
 type Loaded struct {
-	Objects   *Objects
-	Links     []link.Link
-	EventsMap *ebpf.Map
+	Objects *Objects
+	Links   []link.Link
 }
 
 // LoadAndAttach loads the collection from objectPath with cfg's filters and attaches the execve tracepoints.
@@ -54,7 +53,7 @@ func LoadAndAttach(objectPath string, cfg Config) (*Loaded, error) {
 	if err != nil {
 		return nil, err
 	}
-	l := &Loaded{Objects: objs, EventsMap: objs.Events}
+	l := &Loaded{Objects: objs}
 	for _, tp := range []struct {
 		name string
 		prog *ebpf.Program

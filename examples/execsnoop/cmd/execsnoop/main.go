@@ -39,7 +39,7 @@ func run(objectPath string, cfg loader.Config) error {
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
 
-	if err := reader.Run(ctx, loaded.EventsMap, os.Stdout, cfg.MaxArgs); err != nil {
+	if err := reader.Run(ctx, loaded.Objects.Events, os.Stdout, cfg.MaxArgs); err != nil {
 		return fmt.Errorf("reader error: %w", err)
 	}
 	return nil

@@ -26,9 +26,10 @@ graph LR
 ## Build and run
 
 ```bash
-./scripts/build.sh
-sudo ./scripts/run.sh          # all execs and exits
-sudo ./scripts/run.sh -d 500   # only exits of processes that lived at least 500 ms
+make build
+go build -o build/ ./cmd/...
+sudo build/bootstrap         # all execs and exits
+sudo build/bootstrap -d 500  # only exits of processes that lived at least 500 ms
 ```
 
 ```

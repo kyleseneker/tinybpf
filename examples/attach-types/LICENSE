@@ -1,7 +1,7 @@
 This example is a port of chapter 7's hello from learning-ebpf by Liz Rice
 (https://github.com/lizrice/learning-ebpf/tree/main/chapter7):
 
-- bpf/hello.go ports hello.bpf.c and hello.h, and cmd/attach-types,
+- bpf/attach-types.go ports hello.bpf.c and hello.h, and cmd/attach-types,
   internal/loader/loader.go, and internal/event port hello.c and hello.h, all
   licensed under the Apache License 2.0 below. These files were changed from
   the originals, as each file's header says and the example's README lists

@@ -3,7 +3,7 @@
 // `tinybpf generate`; see flows_bpf.go.
 package loader
 
-//go:generate tinybpf generate --output flows_bpf.go --package loader ../../build/flows.bpf.o
+//go:generate go tool tinybpf generate -o flows_bpf.go ../../build/flows.bpf.o
 
 // Config is what OBI's userspace sets before the programs load, and the hooks it attaches them to.
 type Config struct {

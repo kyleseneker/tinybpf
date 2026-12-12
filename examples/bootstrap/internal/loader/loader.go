@@ -3,7 +3,7 @@
 // see bootstrap_bpf.go.
 package loader
 
-//go:generate tinybpf generate --output bootstrap_bpf.go --package loader ../../build/bootstrap.bpf.o
+//go:generate go tool tinybpf generate -o bootstrap_bpf.go ../../build/bootstrap.bpf.o
 
 import (
 	"fmt"

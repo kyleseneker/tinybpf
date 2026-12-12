@@ -41,15 +41,16 @@ This pair is the simplest credible kfunc use-case: one acquire, one release, no 
 
 ## Prerequisites
 
-- Linux with BTF support and kernel **6.1+** (where `bpf_task_from_pid` became available; check `bpftool btf dump file /sys/kernel/btf/vmlinux format c | grep bpf_task_from_pid`)
+- Linux with BTF support and kernel **6.2+** (where `bpf_task_from_pid` became available; check `bpftool btf dump file /sys/kernel/btf/vmlinux format c | grep bpf_task_from_pid`)
 - Root or `CAP_BPF` + `CAP_PERFMON`
 - [Toolchain requirements](../../docs/getting-started.md#prerequisites)
 
 ## Build and run
 
 ```bash
-./scripts/build.sh
-sudo ./scripts/run.sh
+make build
+go build -o build/ ./cmd/...
+sudo build/kfunc-task
 ```
 
 Trigger file opens in another terminal:
@@ -72,7 +73,7 @@ Expected output:
 
 | Symptom | Resolution |
 |---------|------------|
-| `load BPF spec: ... unknown func bpf_task_from_pid` | Kernel is older than 6.1 or lacks the kfunc. Check `bpftool btf dump file /sys/kernel/btf/vmlinux format c \| grep bpf_task_from_pid` |
+| `kfunc "bpf_task_from_pid": not supported` | The kernel is older than 6.2, or lacks the kfunc. Check `bpftool btf dump file /sys/kernel/btf/vmlinux format c \| grep bpf_task_from_pid` |
 | `permission denied` at load | Run as root or grant `CAP_BPF` + `CAP_PERFMON` |
 | Verifier rejects `reference not released` | The program must call `bpf_task_release` on every non-NULL return. The source does this; regressions here will be caught by the verifier. |
 | Attach failure on `do_sys_openat2` | Different kernels expose different openat symbols. Check `ls /sys/kernel/tracing/events/syscalls/` or switch to `fentry/__x64_sys_openat`. |

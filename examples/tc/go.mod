@@ -12,3 +12,5 @@ require (
 require github.com/vishvananda/netns v0.0.5 // indirect
 
 replace github.com/kyleseneker/tinybpf => ../..
+
+tool github.com/kyleseneker/tinybpf/cmd/tinybpf

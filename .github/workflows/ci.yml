@@ -118,7 +118,7 @@ jobs:
         run: make test-examples
 
       - name: Build
-        run: CGO_ENABLED=0 go build -ldflags "-s -w" -trimpath -o tinybpf ./cmd/tinybpf
+        run: make build
 
       - name: Binary size
         run: |

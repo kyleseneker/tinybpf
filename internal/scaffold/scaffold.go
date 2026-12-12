@@ -260,17 +260,16 @@ func makefile(programName string) string {
 	return `.PHONY: build generate clean
 
 # tinybpf runs as a Go tool (go get -tool github.com/kyleseneker/tinybpf/cmd/tinybpf); set TINYBPF=tinybpf to use
-# a tinybpf on PATH instead.
+# a tinybpf on PATH instead. make can't see all the object is built from, such as the bpf package and tinybpf itself,
+# so build always runs tinybpf, which caches its work.
 TINYBPF   ?= go tool tinybpf
 BUILD_DIR := build
 BPF_OBJ   := $(BUILD_DIR)/` + programName + `.bpf.o
 
-build: $(BPF_OBJ)
-
-$(BPF_OBJ): bpf/` + programName + `.go tinybpf.json
+build:
 	$(TINYBPF) build --verbose ./bpf
 
-generate: $(BPF_OBJ)
+generate: build
 	$(TINYBPF) generate --package main $(BPF_OBJ)
 
 clean:

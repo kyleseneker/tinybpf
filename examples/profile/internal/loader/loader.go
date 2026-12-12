@@ -3,7 +3,7 @@
 // see profile_bpf.go.
 package loader
 
-//go:generate tinybpf generate --output profile_bpf.go --package loader ../../build/profile.bpf.o
+//go:generate go tool tinybpf generate -o profile_bpf.go ../../build/profile.bpf.o
 
 import (
 	"fmt"

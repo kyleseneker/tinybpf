@@ -33,15 +33,17 @@ need_bpf() {
   [[ -r /sys/kernel/tracing/trace_pipe ]] || mount -t tracefs nodev /sys/kernel/tracing
 }
 
-# example builds the example whose scripts/smoke.sh calls it, and the commands in its cmd directory that the check
-# runs, into its build directory, BUILD_DIR. With SMOKE_STEP=build it exits after building; with SMOKE_STEP=run it
-# builds nothing, and uses what SMOKE_STEP=build built. Then it calls need_bpf.
+# example builds the example whose scripts/smoke.sh calls it, with make build, and the commands in its cmd directory
+# that the check runs, into its build directory, BUILD_DIR, and sets OBJ to its object there. GOOS and GOARCH pick the
+# commands' platform, not tinybpf's, which runs here. With SMOKE_STEP=build it exits after building; with
+# SMOKE_STEP=run it builds nothing, and uses what SMOKE_STEP=build built. Then it calls need_bpf.
 example() {
   local dir cmd
   dir="$(cd -- "$(dirname -- "$0")/.." && pwd)"
   BUILD_DIR="${dir}/build"
+  OBJ="${BUILD_DIR}/$(basename "${dir}").bpf.o"
   if [[ "${SMOKE_STEP:-}" != run ]]; then
-    "${dir}/scripts/build.sh"
+    env -u GOOS -u GOARCH make -C "${dir}" build
     for cmd in "$@"; do
       (cd "${dir}" && CGO_ENABLED=0 go build -o "${BUILD_DIR}/${cmd}" "./cmd/${cmd}")
     done
@@ -155,7 +157,7 @@ bpftool() {
 scheduler() {
   local name="$1" ops="$2" log="${WORK}/$1.log" scx=/sys/kernel/sched_ext
   if [[ ! -r "${scx}/state" ]]; then
-    if "${BUILD_DIR}/${name}" --object "${BUILD_DIR}/${name}.bpf.o" >"${log}" 2>&1; then
+    if "${BUILD_DIR}/${name}" --object "${OBJ}" >"${log}" 2>&1; then
       fail "${name} ran on a kernel without sched_ext"
     fi
     grep -qF "bpf_struct_ops_sched_ext_ops\" doesn't exist in kernel" "${log}" ||
@@ -163,7 +165,7 @@ scheduler() {
     pass "the kernel ($(uname -r)) has no sched_ext, and ${name} reported it"
     exit 0
   fi
-  start "${name}" "${BUILD_DIR}/${name}" --object "${BUILD_DIR}/${name}.bpf.o"
+  start "${name}" "${BUILD_DIR}/${name}" --object "${OBJ}"
   ready "${PID}" grep -qx enabled "${scx}/state"
   [[ "$(cat "${scx}/root/ops")" == "${ops}" ]] || fail "the scheduler is $(cat "${scx}/root/ops"), want ${ops}"
   sleep "${3:-0}"

@@ -3,7 +3,7 @@
 // see tc_bpf.go.
 package loader
 
-//go:generate tinybpf generate --output tc_bpf.go --package loader ../../build/tc.bpf.o
+//go:generate go tool tinybpf generate -o tc_bpf.go ../../build/tc.bpf.o
 
 // Loaded holds the resources obtained after a successful load and attach.
 type Loaded struct {

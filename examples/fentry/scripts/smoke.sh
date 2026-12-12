@@ -6,7 +6,7 @@ source "$(dirname -- "${BASH_SOURCE[0]}")/../../../scripts/lib.sh"
 example fentry
 
 trace_pipe
-start fentry "${BUILD_DIR}/fentry" --object "${BUILD_DIR}/fentry.bpf.o"
+start fentry "${BUILD_DIR}/fentry" --object "${OBJ}"
 ready "${PID}" grep -q "Successfully started" "${WORK}/fentry.log"
 
 # exec keeps the child's pid, so the probes must report exactly these pids.

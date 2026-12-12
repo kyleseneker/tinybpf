@@ -9,7 +9,7 @@ example rdns respond
 LOG="${WORK}/rdns.log"
 
 loopback
-start rdns "${BUILD_DIR}/rdns" --object "${BUILD_DIR}/rdns.bpf.o" -iface lo
+start rdns "${BUILD_DIR}/rdns" --object "${OBJ}" -iface lo
 ready "${PID}" grep -q "^TIME" "${LOG}"
 grep -q "xdp" <<<"$(ip link show dev lo)" || fail "no XDP program on lo"
 

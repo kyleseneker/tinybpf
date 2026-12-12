@@ -25,9 +25,10 @@ graph LR
 ## Build and run
 
 ```bash
-./scripts/build.sh
-sudo ./scripts/run.sh            # watch lo
-sudo ./scripts/run.sh -i eth0    # watch another interface
+make build
+go build -o build/ ./cmd/...
+sudo build/sockfilter          # watch lo
+sudo build/sockfilter -i eth0  # watch another interface
 ```
 
 ```

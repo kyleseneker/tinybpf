@@ -16,7 +16,7 @@ s.sendto(b"tinybpf", ("127.0.0.1", 40002))'
 }
 
 loopback
-start sockfilter "${BUILD_DIR}/sockfilter" --object "${BUILD_DIR}/sockfilter.bpf.o" -i lo
+start sockfilter "${BUILD_DIR}/sockfilter" --object "${OBJ}" -i lo
 # The command prints nothing until a packet arrives, so send until it reports one.
 ready "${PID}" reported
 stop "${PID}"

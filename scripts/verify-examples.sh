@@ -2,9 +2,13 @@
 # Build every example with tinybpf, validate each ELF, and (on Linux) load it
 # with `bpftool prog load` so the kernel verifier checks it.
 #
-# Usage: TINYBPF_BIN=/path/to/tinybpf ./scripts/verify-examples.sh [--build-only]
+# Usage: ./scripts/verify-examples.sh [--build-only]
 #
 #   --build-only  Build and validate only (macOS, or hosts without bpftool/root).
+#
+# Environment:
+#   TINYBPF  the tinybpf to build and validate with, as the examples' Makefiles take it; by default, go tool tinybpf,
+#            built from this checkout
 #
 # Requires TinyGo, LLVM, and for loading: bpftool and sudo.
 set -uo pipefail
@@ -18,17 +22,10 @@ for arg in "$@"; do
   esac
 done
 
-if [[ -z "${TINYBPF_BIN:-}" ]]; then
-  echo "error: TINYBPF_BIN must point at a built tinybpf binary" >&2
-  exit 2
-fi
+read -r -a TINYBPF_CMD <<<"${TINYBPF:-go tool tinybpf}"
 
 group() { [[ -n "${GITHUB_ACTIONS:-}" ]] && echo "::group::$1" || echo "--- $1"; }
 endgroup() { [[ -n "${GITHUB_ACTIONS:-}" ]] && echo "::endgroup::"; return 0; }
-
-output_of() {
-  sed -n 's/.*"output"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$1" | head -1
-}
 
 bpffs=/sys/fs/bpf
 if ! $BUILD_ONLY && ! mountpoint -q "${bpffs}"; then
@@ -42,15 +39,15 @@ for dir in "${REPO_ROOT}"/examples/*/; do
   name="$(basename "$dir")"
   group "${name}"
 
-  if ! "${dir}scripts/build.sh"; then
+  if ! make -C "${dir}" build; then
     echo "  FAIL: build"
     failures+=("${name} (build)")
     endgroup
     continue
   fi
 
-  obj="${dir}$(output_of "${dir}tinybpf.json")"
-  if ! "${TINYBPF_BIN}" verify "${obj}"; then
+  obj="${dir}build/${name}.bpf.o"
+  if ! (cd "${dir}" && "${TINYBPF_CMD[@]}" verify "${obj}"); then
     echo "  FAIL: ELF validation of ${obj}"
     failures+=("${name} (validate)")
     endgroup

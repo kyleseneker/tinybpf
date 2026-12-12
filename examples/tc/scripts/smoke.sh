@@ -9,7 +9,7 @@ loopback
 # The C version leaves a qdisc it did not create, so start from none to check that its own is removed.
 tc qdisc del dev lo clsact 2>/dev/null || true
 trace_pipe
-start tc "${BUILD_DIR}/tc" --object "${BUILD_DIR}/tc.bpf.o"
+start tc "${BUILD_DIR}/tc" --object "${OBJ}"
 ready "${PID}" grep -q "Successfully started" "${WORK}/tc.log"
 grep -q "tc_ingress" <<<"$(tc filter show dev lo ingress)" || fail "no tc_ingress filter on lo ingress"
 
