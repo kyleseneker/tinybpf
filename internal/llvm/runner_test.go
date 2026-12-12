@@ -142,7 +142,7 @@ func makeLLVMInstall(t *testing.T, root, rel string, tools ...string) string {
 }
 
 func TestFindTools(t *testing.T) {
-	all := []string{"llvm-link", "opt", "llc", "llvm-ar"}
+	all := []string{"llvm-link", "opt", "llc", "llvm-ar", "tinygo"}
 	tests := []struct {
 		name  string
 		setup func(t *testing.T, root string) ToolOverrides
@@ -155,10 +155,10 @@ func TestFindTools(t *testing.T) {
 				dir := makeLLVMInstall(t, root, "tools", all...)
 				return ToolOverrides{
 					LLVMLink: filepath.Join(dir, "llvm-link"), Opt: filepath.Join(dir, "opt"), LLC: filepath.Join(dir, "llc"),
-					LLVMAr: filepath.Join(dir, "llvm-ar"),
+					LLVMAr: filepath.Join(dir, "llvm-ar"), TinyGo: filepath.Join(dir, "tinygo"),
 				}
 			},
-			want: []string{"tools/llvm-link", "tools/opt", "tools/llc", "tools/llvm-ar"},
+			want: []string{"tools/llvm-link", "tools/opt", "tools/llc", "tools/llvm-ar", "tools/tinygo"},
 		},
 		{
 			name: "every tool, past one that can't be used",
@@ -166,12 +166,12 @@ func TestFindTools(t *testing.T) {
 				t.Helper()
 				dir := makeLLVMInstall(t, root, "tools", "opt", "llc")
 				return ToolOverrides{LLVMLink: testutil.BadPath("llvm-link"), Opt: filepath.Join(dir, "opt"),
-					LLC: filepath.Join(dir, "llc"), LLVMAr: testutil.BadPath("llvm-ar")}
+					LLC: filepath.Join(dir, "llc"), LLVMAr: testutil.BadPath("llvm-ar"), TinyGo: testutil.BadPath("tinygo")}
 			},
-			want: []string{"error", "tools/opt", "tools/llc", "error"},
+			want: []string{"error", "tools/opt", "tools/llc", "error", "error"},
 		},
 		{
-			name: "off PATH, from an LLVM installation",
+			name: "off PATH, from an LLVM installation, which TinyGo is never from",
 			setup: func(t *testing.T, root string) ToolOverrides {
 				t.Helper()
 				makeLLVMInstall(t, root, "usr/lib/llvm-22/bin", all...)
@@ -179,7 +179,7 @@ func TestFindTools(t *testing.T) {
 				return ToolOverrides{}
 			},
 			want: []string{"usr/lib/llvm-22/bin/llvm-link", "usr/lib/llvm-22/bin/opt", "usr/lib/llvm-22/bin/llc",
-				"usr/lib/llvm-22/bin/llvm-ar"},
+				"usr/lib/llvm-22/bin/llvm-ar", ""},
 		},
 		{
 			name: "none installed",
@@ -188,16 +188,17 @@ func TestFindTools(t *testing.T) {
 				setInstallGlobs(t, root)
 				return ToolOverrides{}
 			},
-			want: []string{"error", "error", "error", ""},
+			want: []string{"error", "error", "error", "", ""},
 		},
 		{
-			name: "each from LLVMDir",
+			name: "each LLVM tool from LLVMDir, and TinyGo by name from PATH",
 			setup: func(t *testing.T, root string) ToolOverrides {
 				t.Helper()
 				makeLLVMInstall(t, root, "usr/lib/llvm-23/bin", all...)
-				return ToolOverrides{LLVMDir: makeLLVMInstall(t, root, "llvm", all...)}
+				t.Setenv("PATH", makeLLVMInstall(t, root, "path", "tinygo"))
+				return ToolOverrides{LLVMDir: makeLLVMInstall(t, root, "llvm", all...), TinyGo: "tinygo"}
 			},
-			want: []string{"llvm/llvm-link", "llvm/opt", "llvm/llc", "llvm/llvm-ar"},
+			want: []string{"llvm/llvm-link", "llvm/opt", "llvm/llc", "llvm/llvm-ar", "path/tinygo"},
 		},
 		{
 			name: "llvm-ar from elsewhere when LLVMDir lacks it, so that only a build that needs it fails",
@@ -207,7 +208,7 @@ func TestFindTools(t *testing.T) {
 				setInstallGlobs(t, root, "usr/lib/llvm-*/bin")
 				return ToolOverrides{LLVMDir: makeLLVMInstall(t, root, "llvm", "llvm-link", "opt", "llc")}
 			},
-			want: []string{"llvm/llvm-link", "llvm/opt", "llvm/llc", "usr/lib/llvm-23/bin/llvm-ar"},
+			want: []string{"llvm/llvm-link", "llvm/opt", "llvm/llc", "usr/lib/llvm-23/bin/llvm-ar", ""},
 		},
 		{
 			name: "a required tool LLVMDir lacks, which fails naming it",
@@ -217,7 +218,7 @@ func TestFindTools(t *testing.T) {
 				setInstallGlobs(t, root, "usr/lib/llvm-*/bin")
 				return ToolOverrides{LLVMDir: makeLLVMInstall(t, root, "llvm", "opt", "llc")}
 			},
-			want: []string{"error", "llvm/opt", "llvm/llc", "usr/lib/llvm-23/bin/llvm-ar"},
+			want: []string{"error", "llvm/opt", "llvm/llc", "usr/lib/llvm-23/bin/llvm-ar", ""},
 		},
 		{
 			name: "each override over LLVMDir",
@@ -227,7 +228,7 @@ func TestFindTools(t *testing.T) {
 				return ToolOverrides{LLVMDir: makeLLVMInstall(t, root, "llvm", all...),
 					Opt: filepath.Join(tools, "opt"), LLVMAr: filepath.Join(tools, "llvm-ar")}
 			},
-			want: []string{"llvm/llvm-link", "tools/opt", "llvm/llc", "tools/llvm-ar"},
+			want: []string{"llvm/llvm-link", "tools/opt", "llvm/llc", "tools/llvm-ar", ""},
 		},
 	}
 	for _, tt := range tests {
@@ -406,61 +407,6 @@ func TestToolsVersionHash(t *testing.T) {
 			got, want := tt.tools.VersionHash(ctx, 5*time.Second), base.VersionHash(ctx, 5*time.Second)
 			if same := got == want; same != tt.wantSame {
 				t.Errorf("VersionHash = %s, base's %s; same %v, want %v", got, want, same, tt.wantSame)
-			}
-		})
-	}
-}
-
-func TestResolveOptional(t *testing.T) {
-	tests := []struct {
-		name      string
-		setup     func(t *testing.T) (override, name string)
-		wantErr   bool
-		errSubstr string
-		check     func(t *testing.T, got string)
-	}{
-		{
-			name: "valid override passes validation",
-			setup: func(t *testing.T) (string, string) {
-				t.Helper()
-				return makeTool(t, t.TempDir(), "llvm-ar"), "llvm-ar"
-			},
-			check: func(t *testing.T, got string) {
-				t.Helper()
-				if got == "" {
-					t.Fatal("expected non-empty path")
-				}
-			},
-		},
-		{
-			name: "rejects disallowed name",
-			setup: func(t *testing.T) (string, string) {
-				t.Helper()
-				bad := makeTool(t, t.TempDir(), "not-allowed")
-				return bad, "llvm-ar"
-			},
-			wantErr:   true,
-			errSubstr: "allowed tool set",
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			override, name := tt.setup(t)
-			got, err := resolveOptional(override, name)
-			if tt.wantErr {
-				if err == nil {
-					t.Fatal("expected error")
-				}
-				if tt.errSubstr != "" && !strings.Contains(err.Error(), tt.errSubstr) {
-					t.Fatalf("expected %q in error, got: %v", tt.errSubstr, err)
-				}
-				return
-			}
-			if err != nil {
-				t.Fatal(err)
-			}
-			if tt.check != nil {
-				tt.check(t, got)
 			}
 		})
 	}
@@ -694,197 +640,75 @@ func TestExecCommand(t *testing.T) {
 	}
 }
 
-func TestFindRequired(t *testing.T) {
+func TestToolSpecFind(t *testing.T) {
+	llc := toolSpec{name: "llc", llvm: true}
+	llvmAr := toolSpec{name: "llvm-ar", llvm: true, note: "needed for .a inputs"}
+	tinygo := toolSpec{name: "tinygo", note: "needed for package builds"}
+	with := func(s toolSpec, override string) toolSpec { s.override = override; return s }
 	tests := []struct {
 		name    string
-		setup   func(t *testing.T) string
-		wantErr bool
-		check   func(t *testing.T, got string)
+		spec    toolSpec // an override that starts with "ROOT/" is under root
+		tools   []string // executables under root
+		files   []string // files under root that are not executable
+		llvmDir bool     // whether root/llvm is LLVMDir
+		want    string   // the path under root
+		wantErr string
 	}{
-		{
-			name:  "absolute path",
-			setup: func(t *testing.T) string { t.Helper(); return makeTool(t, t.TempDir(), "tool") },
-			check: func(t *testing.T, got string) {
-				t.Helper()
-				if got == "" {
-					t.Fatal("expected non-empty path")
-				}
-			},
-		},
-		{
-			name: "absolute not executable",
-			setup: func(t *testing.T) string {
-				t.Helper()
-				p := filepath.Join(t.TempDir(), "tool")
-				os.WriteFile(p, []byte("data"), 0o600)
-				return p
-			},
-			wantErr: true,
-		},
-		{
-			name:    "absolute missing",
-			setup:   func(t *testing.T) string { t.Helper(); return testutil.BadPath("tool") },
-			wantErr: true,
-		},
-		{
-			name: "PATH lookup",
-			setup: func(t *testing.T) string {
-				t.Helper()
-				dir := t.TempDir()
-				exe := filepath.Join(dir, "my-test-tool")
-				os.WriteFile(exe, []byte("#!/bin/sh\n"), 0o755)
-				t.Setenv("PATH", dir)
-				return "my-test-tool"
-			},
-		},
-		{
-			name: "PATH missing",
-			setup: func(t *testing.T) string {
-				t.Helper()
-				t.Setenv("PATH", t.TempDir())
-				return "nonexistent-tool-xyz"
-			},
-			wantErr: true,
-		},
-		{
-			name: "off PATH, in an LLVM installation",
-			setup: func(t *testing.T) string {
-				t.Helper()
-				root := t.TempDir()
-				makeLLVMInstall(t, root, "llvm-22/bin", "llc")
-				setInstallGlobs(t, root, "llvm-*/bin")
-				t.Setenv("PATH", t.TempDir())
-				return "llc"
-			},
-			check: func(t *testing.T, got string) {
-				t.Helper()
-				if !strings.HasSuffix(got, filepath.Join("llvm-22", "bin", "llc")) {
-					t.Fatalf("got %q, want the installation's llc", got)
-				}
-			},
-		},
+		{name: "a path", spec: with(llc, "ROOT/tools/llc"), tools: []string{"tools/llc"}, want: "tools/llc"},
+		{name: "a path to a file that is not executable", spec: with(llc, "ROOT/tools/llc"), files: []string{"tools/llc"},
+			wantErr: "is not executable"},
+		{name: "a path to no file", spec: with(llc, "ROOT/tools/llc"), wantErr: "no such file"},
+		{name: "a name, on PATH", spec: with(llc, "llc-22"), tools: []string{"path/llc-22"}, want: "path/llc-22"},
+		{name: "its name, on PATH", spec: llc, tools: []string{"path/llc", "usr/lib/llvm-22/bin/llc"}, want: "path/llc"},
+		{name: "its name, off PATH, in an LLVM installation", spec: llc, tools: []string{"usr/lib/llvm-22/bin/llc"},
+			want: "usr/lib/llvm-22/bin/llc"},
+		{name: "a required tool found nowhere", spec: llc, wantErr: "executable file not found"},
+		{name: "an optional tool found nowhere", spec: llvmAr},
+		{name: "an optional tool given, and found nowhere", spec: with(llvmAr, "ROOT/tools/llvm-ar"), wantErr: "no such file"},
+		{name: "TinyGo by name, on PATH", spec: with(tinygo, "tinygo"), tools: []string{"path/tinygo"}, want: "path/tinygo"},
+		{name: "TinyGo, never from LLVMDir or an LLVM installation", spec: tinygo, llvmDir: true,
+			tools: []string{"llvm/tinygo", "usr/lib/llvm-22/bin/tinygo"}},
+		{name: "a required tool from LLVMDir, over PATH", spec: llc, llvmDir: true, tools: []string{"llvm/llc", "path/llc"},
+			want: "llvm/llc"},
+		{name: "a required tool LLVMDir lacks", spec: llc, llvmDir: true, tools: []string{"path/llc"},
+			wantErr: "no such file"},
+		{name: "an optional tool LLVMDir lacks, from PATH", spec: llvmAr, llvmDir: true, tools: []string{"path/llvm-ar"},
+			want: "path/llvm-ar"},
+		{name: "a tool tinybpf does not run", spec: with(llc, "ROOT/tools/bash"), tools: []string{"tools/bash"},
+			wantErr: "not in the allowed tool set"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			arg := tt.setup(t)
-			got, err := findRequired(arg)
-			if tt.wantErr {
-				if err == nil {
-					t.Fatal("expected error")
+			root := t.TempDir()
+			makeLLVMInstall(t, root, "path")
+			for _, rel := range tt.tools {
+				makeLLVMInstall(t, root, filepath.Dir(rel), filepath.Base(rel))
+			}
+			for _, rel := range tt.files {
+				p := filepath.Join(makeLLVMInstall(t, root, filepath.Dir(rel)), filepath.Base(rel))
+				if err := os.WriteFile(p, []byte("data"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			t.Setenv("PATH", filepath.Join(root, "path"))
+			setInstallGlobs(t, root, "usr/lib/llvm-*/bin")
+			var llvmDir string
+			if tt.llvmDir {
+				llvmDir = filepath.Join(root, "llvm")
+			}
+			spec := tt.spec
+			spec.override = strings.Replace(spec.override, "ROOT", root, 1)
+			got, err := spec.find(llvmDir)
+			if tt.wantErr != "" || err != nil {
+				if err == nil || tt.wantErr == "" || !strings.Contains(err.Error(), tt.wantErr) {
+					t.Fatalf("find error = %v, want one containing %q", err, tt.wantErr)
 				}
 				return
 			}
-			if err != nil {
-				t.Fatal(err)
-			}
-			if tt.check != nil {
-				tt.check(t, got)
+			if rel, _ := filepath.Rel(root, got); got != "" && rel != tt.want || got == "" && tt.want != "" {
+				t.Errorf("find = %q, want %q under root", got, tt.want)
 			}
 		})
-	}
-}
-
-func TestFindOptional(t *testing.T) {
-	tests := []struct {
-		name    string
-		setup   func(t *testing.T) (override, name string)
-		wantErr bool
-		check   func(t *testing.T, got string)
-	}{
-		{
-			name: "empty not on PATH",
-			setup: func(t *testing.T) (string, string) {
-				t.Helper()
-				t.Setenv("PATH", t.TempDir())
-				return "", "no-such-tool-xyz"
-			},
-			check: func(t *testing.T, got string) {
-				t.Helper()
-				if got != "" {
-					t.Fatalf("expected empty, got %q", got)
-				}
-			},
-		},
-		{
-			name: "off PATH, in an LLVM installation",
-			setup: func(t *testing.T) (string, string) {
-				t.Helper()
-				root := t.TempDir()
-				makeLLVMInstall(t, root, "llvm-22/bin", "llvm-ar")
-				setInstallGlobs(t, root, "llvm-*/bin")
-				t.Setenv("PATH", t.TempDir())
-				return "", "llvm-ar"
-			},
-			check: func(t *testing.T, got string) {
-				t.Helper()
-				if !strings.HasSuffix(got, filepath.Join("llvm-22", "bin", "llvm-ar")) {
-					t.Fatalf("got %q, want the installation's llvm-ar", got)
-				}
-			},
-		},
-		{
-			name: "found on PATH",
-			setup: func(t *testing.T) (string, string) {
-				t.Helper()
-				dir := t.TempDir()
-				os.WriteFile(filepath.Join(dir, "my-tool"), []byte("#!/bin/sh\n"), 0o755)
-				t.Setenv("PATH", dir)
-				return "", "my-tool"
-			},
-			check: func(t *testing.T, got string) {
-				t.Helper()
-				if got == "" {
-					t.Fatal("expected tool to be found on PATH")
-				}
-			},
-		},
-		{
-			name: "explicit override",
-			setup: func(t *testing.T) (string, string) {
-				t.Helper()
-				exe := makeTool(t, t.TempDir(), "tool")
-				return exe, "default"
-			},
-			check: func(t *testing.T, got string) {
-				t.Helper()
-				if got == "" {
-					t.Fatal("expected non-empty path")
-				}
-			},
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			override, name := tt.setup(t)
-			got, err := findOptional(override, name)
-			if tt.wantErr {
-				if err == nil {
-					t.Fatal("expected error")
-				}
-				return
-			}
-			if err != nil {
-				t.Fatal(err)
-			}
-			if tt.check != nil {
-				tt.check(t, got)
-			}
-		})
-	}
-}
-
-func TestFirstNonEmpty(t *testing.T) {
-	tests := []struct {
-		val, fallback, want string
-	}{
-		{"val", "fallback", "val"},
-		{"", "fallback", "fallback"},
-		{"  ", "fallback", "fallback"},
-	}
-	for _, tt := range tests {
-		if got := firstNonEmpty(tt.val, tt.fallback); got != tt.want {
-			t.Errorf("firstNonEmpty(%q, %q) = %q, want %q", tt.val, tt.fallback, got, tt.want)
-		}
 	}
 }
 
@@ -1005,12 +829,14 @@ func TestLookPath(t *testing.T) {
 		name     string
 		onPath   bool
 		installs []string // LLVM bin directories that have the tool
+		notLLVM  bool     // whether the tool is not LLVM's
 		want     string   // under root; "" for an error
 	}{
 		{name: "PATH's over an installation's", onPath: true, installs: []string{"usr/lib/llvm-22/bin"}, want: "path/llc"},
 		{name: "off PATH, the newest installation's", installs: []string{"usr/lib/llvm-21/bin", "usr/lib/llvm-22/bin"},
 			want: "usr/lib/llvm-22/bin/llc"},
 		{name: "nowhere"},
+		{name: "a tool not LLVM's, never an installation's", installs: []string{"usr/lib/llvm-22/bin"}, notLLVM: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -1024,7 +850,7 @@ func TestLookPath(t *testing.T) {
 				makeLLVMInstall(t, root, d, "llc")
 			}
 			setInstallGlobs(t, root, "usr/lib/llvm-*/bin")
-			got, err := lookPath("llc")
+			got, err := lookPath("llc", !tt.notLLVM)
 			if tt.want == "" {
 				if err == nil {
 					t.Fatalf("lookPath = %q, want an error", got)

@@ -30,11 +30,13 @@ func runDoctor(ctx context.Context, args []string, stdout, stderr io.Writer) int
 	if err != nil {
 		return cliErrorf(stderr, "%v", err)
 	}
-	cfg := file
+	cfg := tinybpf.Defaults()
+	cfg.Override(file)
 	cfg.Override(flags)
 
 	if err := doctor.Run(ctx, doctor.Config{
 		Tools:   llvm.ToolOverrides(cfg.Toolchain),
+		Arch:    cfg.Arch,
 		Stdout:  stdout,
 		Stderr:  stderr,
 		Timeout: timeout,

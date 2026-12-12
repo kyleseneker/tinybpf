@@ -36,7 +36,7 @@ tinybpf build [flags] <package>
 
 Also accepts all [shared pipeline flags](#shared-pipeline-flags) and [tool path overrides](#tool-path-overrides). For project-wide settings via `--config`, see the [shared pipeline flags](#shared-pipeline-flags) table.
 
-TinyGo is resolved in order: `--tinygo` flag > `toolchain.tinygo` in config > `tinygo` on `PATH`.
+TinyGo is resolved in order: `--tinygo` flag > `toolchain.tinygo` in config > `tinygo` on `PATH`. A name without a slash, such as `--tinygo tinygo-0.45`, is looked up on `PATH`.
 
 TinyGo compiles the package for Linux on the architecture of the kernels the object is for, which sets the layout of `bpf.PtRegs` and the values of the `syscall` package's constants, so an object built on macOS or for another architecture reads what the kernel holds. The architecture is resolved in order: `--arch` flag > `build.arch` in config > `GOARCH`, which `go generate` sets to its build's target > the host's. The object records it in its `.comment` section, as `tinybpf arch=amd64`, where compilers name themselves; loaders ignore that section.
 
@@ -157,7 +157,7 @@ make generate
 
 ## doctor
 
-Check toolchain installation: discovers LLVM tools and TinyGo, prints resolved paths and versions, and warns on issues. The tools are the ones a build in the working directory would use, so `tinybpf.json`'s toolchain settings apply. It reports every check, then exits 1 if `llvm-link`, `opt`, or `llc` can't be found or a tool given by a flag or the config can't be used.
+Check toolchain installation: discovers LLVM tools and TinyGo, prints resolved paths and versions, and warns on issues. The tools are the ones a build in the working directory would use, so `tinybpf.json`'s toolchain settings apply. It reports every check, then exits 1 if `llvm-link`, `opt`, or `llc` can't be found or a tool given by a flag or the config, TinyGo among them, can't be used.
 
 ```
 tinybpf doctor [flags]
@@ -171,7 +171,7 @@ tinybpf doctor [flags]
 
 Also accepts [tool path overrides](#tool-path-overrides).
 
-Warns if system LLVM major version is below the version bundled with TinyGo (currently 22; see [Support Matrix](support-matrix.md)), if TinyGo is a release other than the supported one (0.45), and if TinyGo can't build, as when it refuses the Go on `PATH`.
+Warns if system LLVM major version is below the version bundled with TinyGo (currently 22; see [Support Matrix](support-matrix.md)), if TinyGo is a release other than the supported one (0.45), and if TinyGo can't build for Linux on the architecture a build would use (`build.arch`, `GOARCH`, or the host's), as when it refuses the Go on `PATH`.
 
 ---
 

@@ -90,11 +90,11 @@ func (rc *runContext) normalizeInput(in input) ([]string, error) {
 // expandArchive extracts the members of the archive in with llvm-ar, and resolves each, named as in lib.a(prog.o),
 // to its LLVM modules.
 func (rc *runContext) expandArchive(in input) ([]string, error) {
-	if rc.tools.LLVMAr == "" {
+	if rc.cfg.Tools.LLVMAr == "" {
 		return nil, fail.Wrap(diag.StageInput, fmt.Errorf("archive input %q requires llvm-ar", in.name),
 			"install llvm-ar, or name it with Config.Toolchain.LLVMAr")
 	}
-	list, err := rc.runTool(diag.StageInput, nil, rc.tools.LLVMAr, []string{"t", in.path}, nil)
+	list, err := rc.runTool(diag.StageInput, nil, rc.cfg.Tools.LLVMAr, []string{"t", in.path}, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -104,7 +104,7 @@ func (rc *runContext) expandArchive(in input) ([]string, error) {
 		if name == "" {
 			continue
 		}
-		res, err := rc.runTool(diag.StageInput, nil, rc.tools.LLVMAr, []string{"p", in.path, name}, nil)
+		res, err := rc.runTool(diag.StageInput, nil, rc.cfg.Tools.LLVMAr, []string{"p", in.path, name}, nil)
 		if err != nil {
 			return nil, err
 		}

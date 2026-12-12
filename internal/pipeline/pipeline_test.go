@@ -37,7 +37,7 @@ type pipelineEnv struct {
 	ToolDir string
 	Input   string
 	Output  string
-	Tools   llvm.ToolOverrides
+	Tools   llvm.Tools
 }
 
 func newPipelineEnv(t *testing.T) *pipelineEnv {
@@ -58,7 +58,7 @@ func newPipelineEnv(t *testing.T) *pipelineEnv {
 		ToolDir: toolDir,
 		Input:   input,
 		Output:  filepath.Join(tmp, "output.o"),
-		Tools: llvm.ToolOverrides{
+		Tools: llvm.Tools{
 			LLVMLink: filepath.Join(toolDir, "llvm-link"),
 			Opt:      filepath.Join(toolDir, "opt"),
 			LLC:      filepath.Join(toolDir, "llc"),
@@ -72,6 +72,16 @@ func (e *pipelineEnv) cfg() Config {
 	cfg.Tools = e.Tools
 	cfg.Stdout, cfg.Stderr = &bytes.Buffer{}, &bytes.Buffer{}
 	return cfg
+}
+
+// installedTools returns the installed LLVM tools, as a build finds them, and fails t if one is missing.
+func installedTools(t *testing.T) llvm.Tools {
+	t.Helper()
+	tools, err := llvm.DiscoverTools(llvm.ToolOverrides{})
+	if err != nil {
+		t.Fatalf("the test runs LLVM's tools: %v", err)
+	}
+	return tools
 }
 
 // testConfig returns the settings of a build of inputs to output, each with the default tinybpf.Build gives it.
@@ -171,12 +181,12 @@ echo "not-an-elf" > "$out"; exit 0`)
 			wantStage: diag.StageInput,
 		},
 		{
-			name: "missing tool",
+			name: "a package build without TinyGo",
 			setup: func(t *testing.T, _ *pipelineEnv, cfg *Config) {
 				t.Helper()
-				cfg.Tools.LLVMLink = testutil.BadPath("llvm-link")
+				cfg.Package, cfg.Arch, cfg.Inputs = "./bpf", "amd64", nil
 			},
-			wantStage: diag.StageDiscover,
+			wantStage: diag.StageCompile,
 		},
 	}
 	for _, tt := range tests {
@@ -412,10 +422,7 @@ func TestRunDumpIR(t *testing.T) {
 }
 
 func TestCheckPasses(t *testing.T) {
-	found, err := llvm.DiscoverTools(llvm.ToolOverrides{})
-	if err != nil {
-		t.Fatalf("the passes are checked with LLVM's opt: %v", err)
-	}
+	found := installedTools(t)
 	tests := []struct {
 		name     string
 		opt      string
@@ -435,8 +442,9 @@ func TestCheckPasses(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			rc := &runContext{ctx: context.Background(), tools: llvm.Tools{Opt: tt.opt}, cfg: Config{
-				PassPipeline: tt.pipeline, CustomPasses: tt.custom, Timeout: time.Minute, Stdout: io.Discard, Stderr: io.Discard,
+			rc := &runContext{ctx: context.Background(), cfg: Config{
+				PassPipeline: tt.pipeline, CustomPasses: tt.custom, Tools: llvm.Tools{Opt: tt.opt}, Timeout: time.Minute,
+				Stdout: io.Discard, Stderr: io.Discard,
 			}}
 			err := rc.checkPasses()
 			if tt.wantErr == "" && err != nil || tt.wantErr != "" && (err == nil || !strings.Contains(err.Error(), tt.wantErr)) {
@@ -699,8 +707,8 @@ func TestCodegen(t *testing.T) {
 			argsFile := filepath.Join(dir, "args")
 			llc := makeFakeTool(t, dir, "llc", fmt.Sprintf(`printf '%%s\n' "$@" > %q`, argsFile))
 			in, out := filepath.Join(dir, "03-optimized.ll"), filepath.Join(dir, "04-codegen.o")
-			rc := &runContext{ctx: context.Background(), cfg: Config{CPU: tt.cpu, Timeout: 5 * time.Second},
-				tools: llvm.Tools{LLC: llc}, artifacts: &Artifacts{OptimizedLL: in, CodegenObj: out}}
+			rc := &runContext{ctx: context.Background(), cfg: Config{CPU: tt.cpu, Timeout: 5 * time.Second,
+				Tools: llvm.Tools{LLC: llc}}, artifacts: &Artifacts{OptimizedLL: in, CodegenObj: out}}
 			if err := rc.codegen(); err != nil {
 				t.Fatal(err)
 			}

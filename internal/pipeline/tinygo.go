@@ -2,13 +2,13 @@ package pipeline
 
 import (
 	"fmt"
-	"os"
-	"os/exec"
 	"regexp"
 	"slices"
 	"strings"
 
 	"github.com/kyleseneker/tinybpf/diag"
+	"github.com/kyleseneker/tinybpf/internal/fail"
+	"github.com/kyleseneker/tinybpf/internal/llvm"
 	"github.com/kyleseneker/tinybpf/internal/transform"
 )
 
@@ -19,29 +19,23 @@ func (rc *runContext) compile() error {
 	if rc.cfg.Package == "" {
 		return nil
 	}
-	tinygo, err := resolveTinyGo(rc.cfg.Tools.TinyGo)
-	if err != nil {
-		return err
+	if rc.cfg.Tools.TinyGo == "" {
+		return fail.Wrap(diag.StageCompile, fmt.Errorf("package %s needs TinyGo, which is not installed", rc.cfg.Package),
+			"install TinyGo from https://tinygo.org/getting-started/install/, or name it with Config.Toolchain.TinyGo")
 	}
 	args := slices.Concat([]string{"build"}, transform.TinyGoFlags, []string{"-o", rc.artifacts.CompiledLL, rc.cfg.Package})
-	_, err = rc.runTool(diag.StageCompile, targetEnv(rc.cfg.Arch), tinygo, args, func(stderr string) string {
+	_, err := rc.runTool(diag.StageCompile, llvm.TinyGoEnv(rc.cfg.Arch), rc.cfg.Tools.TinyGo, args, func(stderr string) string {
 		return tinygoCompileHint(stderr, rc.cfg.Package, rc.cfg.Arch)
 	})
 	return err
 }
 
-// targetEnv returns the environment that has TinyGo compile for Linux on arch.
-func targetEnv(arch string) []string {
-	return []string{"GOOS=linux", "GOARCH=" + arch}
-}
-
 // tinygoCompileHint picks a user-facing hint for a failed TinyGo compile of pkg for arch.
 func tinygoCompileHint(stderr, pkg, arch string) string {
-	build := strings.Join(targetEnv(arch), " ") + " tinygo build " + strings.Join(transform.TinyGoFlags, " ") + " " + pkg
+	build := strings.Join(llvm.TinyGoEnv(arch), " ") + " tinygo build " + strings.Join(transform.TinyGoFlags, " ") + " " + pkg
 	switch {
-	case strings.Contains(stderr, "requires go version"):
-		return "this TinyGo release does not support the Go toolchain on PATH; " +
-			"upgrade TinyGo or put a supported Go first on PATH (see docs/support-matrix.md)"
+	case llvm.TinyGoRefusesGo(stderr):
+		return "TinyGo refuses the Go on PATH; " + llvm.TinyGoGoAdvice
 	case strings.Contains(stderr, "goroutine without a scheduler"):
 		return "a BPF program has no scheduler, so it cannot start a goroutine"
 	case reGoError.MatchString(stderr):
@@ -52,18 +46,3 @@ func tinygoCompileHint(stderr, pkg, arch string) string {
 
 // reGoError matches an error that TinyGo reports at a Go source position, such as "bpf/main.go:3:2: undefined: x".
 var reGoError = regexp.MustCompile(`(?m)^\S+\.go:\d+(:\d+)?: `)
-
-// resolveTinyGo resolves the TinyGo binary and returns the path.
-func resolveTinyGo(override string) (string, error) {
-	if override != "" {
-		if _, err := os.Stat(override); err != nil {
-			return "", fmt.Errorf("tinygo not found at %q: %w", override, err)
-		}
-		return override, nil
-	}
-	path, err := exec.LookPath("tinygo")
-	if err != nil {
-		return "", fmt.Errorf("tinygo not found on PATH (install from tinygo.org or set Toolchain.TinyGo)")
-	}
-	return path, nil
-}

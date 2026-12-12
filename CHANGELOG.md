@@ -11,6 +11,7 @@ All notable changes to tinybpf are documented in this file. Format follows [Keep
 - `Request` is `Config`, which `LoadConfig` reads from `tinybpf.json` and `Override` merges
 - `--program`, `--section`, and `build.programs` name the only programs, and the flags replace the file's
 - A build checks every setting before it runs a tool, and reports all that are wrong at once
+- `tinybpf doctor` fails when a TinyGo given by flag or config can't be used, as for the LLVM tools
 - The library uses the cache by default, as the CLI does
 - Errors give their Go line after the problem, as `(prog.go:12)`, and those about programs, maps, helpers, and variables now give one
 - `tinybpf generate` checks the object as `tinybpf verify` does
@@ -26,6 +27,8 @@ All notable changes to tinybpf are documented in this file. Format follows [Keep
 - The `config` package: `tinybpf.LoadConfig` and `tinybpf.FindConfig` read `tinybpf.json`
 
 ### Fixed
+- `--tinygo` and `toolchain.tinygo` look a name without a slash up on `PATH`, as `tinybpf doctor` did
+- `tinybpf doctor` checks that TinyGo builds for the build's architecture, not always amd64
 - An unknown `--cpu` fails the build instead of building for `generic`
 - A pass pipeline or custom pass `opt` rejects, such as `inline`, fails before the build's first stage
 - A negative `--timeout` fails the build instead of meaning 30s

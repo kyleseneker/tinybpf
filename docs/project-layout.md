@@ -92,9 +92,10 @@ internal/
 
 ```
 internal/
-  llvm/                    Tool discovery, optimization profiles, process execution
+  llvm/                    The toolchain, LLVM's tools and TinyGo: discovery, optimization profiles, process execution
     runner.go              Tool resolution, binary validation, exec with timeout
-    passes.go              Named optimization profiles and custom pass validation
+    passes.go              Named optimization profiles and opt's pass arguments
+    tinygo.go              How TinyGo builds for a target, which a build and doctor share
 ```
 
 ### Other internal packages

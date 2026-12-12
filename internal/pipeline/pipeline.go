@@ -39,7 +39,7 @@ type Config struct {
 	CustomPasses []string
 	Cache        bool
 	Timeout      time.Duration
-	Tools        llvm.ToolOverrides
+	Tools        llvm.Tools
 	KeepTemp     bool
 	TempDir      string
 	DumpIR       bool
@@ -67,7 +67,6 @@ type Artifacts struct {
 type runContext struct {
 	ctx       context.Context
 	cfg       Config
-	tools     llvm.Tools
 	workDir   string
 	artifacts *Artifacts
 	store     *cache.Store
@@ -98,13 +97,8 @@ func Run(ctx context.Context, cfg Config) (*Artifacts, error) {
 	return rc.artifacts, nil
 }
 
-// prepareRunContext discovers the tools, creates the work directory, and sets the artifacts' paths.
+// prepareRunContext creates the work directory, and sets the artifacts' paths.
 func prepareRunContext(ctx context.Context, cfg Config) (*runContext, func(), error) {
-	tools, err := llvm.DiscoverTools(cfg.Tools)
-	if err != nil {
-		return nil, nil, err
-	}
-
 	// The IR snapshots are written into the work directory, so --dump-ir keeps it.
 	workDir, cleanup, err := makeWorkDir(cfg.TempDir, cfg.KeepTemp || cfg.DumpIR)
 	if err != nil {
@@ -128,7 +122,6 @@ func prepareRunContext(ctx context.Context, cfg Config) (*runContext, func(), er
 	rc := &runContext{
 		ctx:     ctx,
 		cfg:     cfg,
-		tools:   tools,
 		workDir: workDir,
 		store:   store,
 		artifacts: &Artifacts{
@@ -161,7 +154,7 @@ func (rc *runContext) normalize() error {
 func (rc *runContext) link() error {
 	out := rc.artifacts.LinkedLL
 	return rc.runToolStage(toolStage{
-		stage: diag.StageLink, bin: rc.tools.LLVMLink, args: slices.Concat(rc.modules, []string{"-S", "-o", out}),
+		stage: diag.StageLink, bin: rc.cfg.Tools.LLVMLink, args: slices.Concat(rc.modules, []string{"-S", "-o", out}),
 		inputs: rc.modules, output: out,
 		hint: fixedHint("validate your IR files and ensure they are LLVM .ll/.bc modules"),
 	})
@@ -198,7 +191,7 @@ func (rc *runContext) transformOpt(ir string, args ...string) (string, error) {
 	if err := files.Write(in, []byte(ir)); err != nil {
 		return "", err
 	}
-	if _, err := rc.runTool(diag.StageTransform, nil, rc.tools.Opt, slices.Concat(args, []string{"-S", in, "-o", out}),
+	if _, err := rc.runTool(diag.StageTransform, nil, rc.cfg.Tools.Opt, slices.Concat(args, []string{"-S", in, "-o", out}),
 		fixedHint(fail.BugHint)); err != nil {
 		return "", err
 	}
@@ -212,10 +205,10 @@ func (rc *runContext) transformOpt(ir string, args ...string) (string, error) {
 func (rc *runContext) checkPasses() error {
 	var errs []error
 	check := func(setting string, value any, passes string) {
-		res, err := rc.runTool(diag.StageConfig, nil, rc.tools.Opt,
+		res, err := rc.runTool(diag.StageConfig, nil, rc.cfg.Tools.Opt,
 			[]string{"-passes=" + passes, "-disable-output", os.DevNull}, nil)
 		if err != nil {
-			reason := strings.TrimPrefix(strings.TrimSpace(res.Stderr), rc.tools.Opt+": ")
+			reason := strings.TrimPrefix(strings.TrimSpace(res.Stderr), rc.cfg.Tools.Opt+": ")
 			if reason == "" {
 				reason = err.Error()
 			}
@@ -236,7 +229,7 @@ func (rc *runContext) optimize() error {
 	in, out := rc.artifacts.TransformedLL, rc.artifacts.OptimizedLL
 	args := append(llvm.OptArgs(rc.cfg.PassPipeline, rc.cfg.OptProfile, rc.cfg.CustomPasses), "-S", in, "-o", out)
 	return rc.runToolStage(toolStage{
-		stage: diag.StageOpt, bin: rc.tools.Opt, args: args, inputs: []string{in}, output: out,
+		stage: diag.StageOpt, bin: rc.cfg.Tools.Opt, args: args, inputs: []string{in}, output: out,
 		hint: fixedHint("try another Config.OptProfile or Config.PassPipeline, or inspect the transformed IR"),
 	})
 }
@@ -260,7 +253,7 @@ func (rc *runContext) verboseLog() io.Writer {
 func (rc *runContext) codegen() error {
 	in, out := rc.artifacts.OptimizedLL, rc.artifacts.CodegenObj
 	return rc.runToolStage(toolStage{
-		stage: diag.StageCodegen, bin: rc.tools.LLC,
+		stage: diag.StageCodegen, bin: rc.cfg.Tools.LLC,
 		args:   []string{"-march=bpf", "-mcpu=" + rc.cfg.CPU, "-filetype=obj", in, "-o", out},
 		inputs: []string{in}, output: out, hint: llcHint,
 	})
@@ -312,7 +305,7 @@ func (rc *runContext) stageKey(stage diag.Stage, inputs []string, parts ...any) 
 		return ""
 	}
 	if rc.versions == "" {
-		rc.versions = rc.tools.VersionHash(rc.ctx, rc.cfg.Timeout)
+		rc.versions = rc.cfg.Tools.VersionHash(rc.ctx, rc.cfg.Timeout)
 	}
 	key, err := cache.Key(stage, inputHash, rc.versions, cache.BuildIdentity(), parts)
 	if err != nil {

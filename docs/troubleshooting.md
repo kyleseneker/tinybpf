@@ -48,7 +48,7 @@ tinybpf finds Homebrew's LLVM, which is keg-only and not on `PATH`.
 
 ### TinyGo not found
 
-**Symptom:** `tinybpf doctor` reports `tinygo: (not found)`.
+**Symptom:** `tinybpf doctor` reports `tinygo: (not found, needed for package builds)`.
 
 **Fix:** Install TinyGo from [tinygo.org/getting-started/install](https://tinygo.org/getting-started/install/). Verify with:
 

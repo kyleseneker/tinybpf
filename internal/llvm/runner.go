@@ -1,5 +1,4 @@
-// Package llvm provides typed wrappers for discovering and executing
-// LLVM toolchain binaries (llvm-link, opt, llc, and optional helpers).
+// Package llvm finds and runs the toolchain's binaries: LLVM's llvm-link, opt, llc, and llvm-ar, and TinyGo.
 package llvm
 
 import (
@@ -89,12 +88,13 @@ func toolEnv(env []string) []string {
 	return slices.Concat(os.Environ(), []string{"LC_ALL=C"}, env)
 }
 
-// Tools holds resolved paths to all required and optional LLVM binaries.
+// Tools holds the paths of the tools a build runs. An optional one is "" if it isn't installed.
 type Tools struct {
 	LLVMLink string
 	Opt      string
 	LLC      string
-	LLVMAr   string // optional; needed for .a input expansion
+	LLVMAr   string // optional; needed for .a inputs
+	TinyGo   string // optional; needed for package builds
 }
 
 // ToolOverrides names the tools a build runs, as tinybpf.Toolchain does, field for field, which documents them.
@@ -115,72 +115,119 @@ type FoundTool struct {
 	Err  error  // why it can't be used, with a hint; nil if it was found, or is optional and not installed
 }
 
-// toolSpec describes a single tool to discover.
+// toolSpec describes a tool to find.
 type toolSpec struct {
-	override string // the tool's path, or "" for none
 	name     string
-	setting  string // the tinybpf.Toolchain field that names it
-	required bool
-	note     string
+	override string               // the tool's path or name, or "" for none
+	setting  string               // the tinybpf.Toolchain field that names it
+	llvm     bool                 // whether it is LLVM's, which LLVMDir and LLVM's installations have
+	note     string               // what an optional tool is needed for, or "" for a required tool
+	field    func(*Tools) *string // the field of Tools that holds its path
 }
 
-// FindTools resolves each tool from its override, o.LLVMDir, PATH, or an LLVM installation off PATH, as DiscoverTools
-// does, in Tools' order, without stopping at one that can't be used. An optional tool is LLVMDir's only if it has it,
-// so that an LLVMDir without it fails only a build that needs it.
+// toolSpecs returns the tools a build runs, in Tools' order, with the overrides o gives them.
+func toolSpecs(o ToolOverrides) []toolSpec {
+	return []toolSpec{
+		{"llvm-link", o.LLVMLink, "LLVMLink", true, "", func(t *Tools) *string { return &t.LLVMLink }},
+		{"opt", o.Opt, "Opt", true, "", func(t *Tools) *string { return &t.Opt }},
+		{"llc", o.LLC, "LLC", true, "", func(t *Tools) *string { return &t.LLC }},
+		{"llvm-ar", o.LLVMAr, "LLVMAr", true, "needed for .a inputs", func(t *Tools) *string { return &t.LLVMAr }},
+		{"tinygo", o.TinyGo, "TinyGo", false, "needed for package builds", func(t *Tools) *string { return &t.TinyGo }},
+	}
+}
+
+// FindTools finds each tool, as toolSpec.find does, in Tools' order, without stopping at one that can't be used.
 func FindTools(o ToolOverrides) []FoundTool {
-	specs := []toolSpec{
-		{o.LLVMLink, "llvm-link", "LLVMLink", true, ""},
-		{o.Opt, "opt", "Opt", true, ""},
-		{o.LLC, "llc", "LLC", true, ""},
-		{o.LLVMAr, "llvm-ar", "LLVMAr", false, "needed for .a inputs"},
-	}
-	found := make([]FoundTool, len(specs))
-	for i, s := range specs {
-		f := FoundTool{Name: s.name, Note: s.note}
-		override := s.override
-		if inDir := filepath.Join(o.LLVMDir, s.name); override == "" && o.LLVMDir != "" && (s.required || exists(inDir)) {
-			override = inDir
-		}
-		var err error
-		if s.required {
-			f.Path, err = resolveRequired(firstNonEmpty(override, s.name))
-		} else {
-			f.Path, err = resolveOptional(override, s.name)
-		}
-		if err != nil {
-			hint := fmt.Sprintf("install LLVM, or name the tool with Config.Toolchain.%s, or its directory with "+
-				"Config.Toolchain.LLVMDir", s.setting)
-			if !s.required {
-				hint = fmt.Sprintf("install %s, or name it with Config.Toolchain.%s", s.name, s.setting)
-			}
-			f.Path, f.Err = "", fail.Wrap(diag.StageDiscover, fmt.Errorf("finding %s: %w", s.name, err), hint)
-		}
-		found[i] = f
-	}
+	_, found := findTools(o)
 	return found
+}
+
+// DiscoverTools returns the tools' paths, as FindTools finds them, or the error of the first that can't be used.
+func DiscoverTools(o ToolOverrides) (Tools, error) {
+	tools, found := findTools(o)
+	for _, f := range found {
+		if f.Err != nil {
+			return Tools{}, f.Err
+		}
+	}
+	return tools, nil
+}
+
+// findTools returns the tools' paths and what it found of each.
+func findTools(o ToolOverrides) (Tools, []FoundTool) {
+	var tools Tools
+	var found []FoundTool
+	for _, s := range toolSpecs(o) {
+		f := FoundTool{Name: s.name, Note: s.note}
+		path, err := s.find(o.LLVMDir)
+		if err != nil {
+			f.Err = fail.Wrap(diag.StageDiscover, fmt.Errorf("finding %s: %w", s.name, err), s.hint())
+		}
+		f.Path, *s.field(&tools) = path, path
+		found = append(found, f)
+	}
+	return tools, found
+}
+
+// find returns the tool's path: its override's, a path or a name; for an LLVM tool, llvmDir's, which an optional
+// tool's is only if llvmDir has it, so that an llvmDir without it fails only a build that needs it; or its name's. A
+// name is looked up on PATH and, for an LLVM tool, in the newest LLVM installation off PATH that has it. An optional
+// tool that is neither given nor found is "".
+func (s toolSpec) find(llvmDir string) (string, error) {
+	name := strings.TrimSpace(s.override)
+	if name == "" && s.llvm && llvmDir != "" {
+		if inDir := filepath.Join(llvmDir, s.name); s.note == "" || exists(inDir) {
+			name = inDir
+		}
+	}
+	given := name != ""
+	if !given {
+		name = s.name
+	}
+	var path string
+	var err error
+	if strings.ContainsRune(name, '/') {
+		path, err = executable(name)
+	} else {
+		path, err = lookPath(name, s.llvm)
+	}
+	switch {
+	case err != nil && !given && s.note != "":
+		return "", nil
+	case err != nil:
+		return "", err
+	}
+	if err := ValidateBinary(path); err != nil {
+		return "", err
+	}
+	return path, nil
+}
+
+// hint returns the hint of an error finding the tool.
+func (s toolSpec) hint() string {
+	if s.llvm && s.note == "" {
+		return fmt.Sprintf("install LLVM, or name the tool with Config.Toolchain.%s, or its directory with "+
+			"Config.Toolchain.LLVMDir", s.setting)
+	}
+	return fmt.Sprintf("install %s, or name it with Config.Toolchain.%s", s.name, s.setting)
+}
+
+// executable returns path if it is the path of an executable file.
+func executable(path string) (string, error) {
+	info, err := os.Stat(path)
+	if err != nil {
+		return "", err
+	}
+	if info.Mode()&0o111 == 0 {
+		return "", fmt.Errorf("%s is not executable", path)
+	}
+	return path, nil
 }
 
 // exists reports whether there is a file at path.
 func exists(path string) bool {
 	_, err := os.Stat(path)
 	return err == nil
-}
-
-// DiscoverTools resolves LLVM binary paths from overrides, PATH, or an LLVM installation off PATH.
-func DiscoverTools(o ToolOverrides) (Tools, error) {
-	found := FindTools(o)
-	for _, f := range found {
-		if f.Err != nil {
-			return Tools{}, f.Err
-		}
-	}
-	tools := Tools{
-		LLVMLink: found[0].Path,
-		Opt:      found[1].Path,
-		LLC:      found[2].Path,
-		LLVMAr:   found[3].Path,
-	}
-	return tools, nil
 }
 
 // InstallGlobs are the bin directories, as filepath.Glob patterns, where package managers install LLVM off PATH:
@@ -218,11 +265,11 @@ func llvmDirMajor(binDir string) int {
 	return major
 }
 
-// lookPath finds a tool on PATH or, failing that, in the newest LLVM installation off PATH that has it.
-func lookPath(name string) (string, error) {
+// lookPath finds a tool on PATH or, failing that, if it is LLVM's, in the newest LLVM installation off PATH that has it.
+func lookPath(name string, llvm bool) (string, error) {
 	path, err := exec.LookPath(name)
-	if err == nil {
-		return path, nil
+	if err == nil || !llvm {
+		return path, err
 	}
 	for _, dir := range installedLLVMDirs() {
 		if p, dirErr := exec.LookPath(filepath.Join(dir, name)); dirErr == nil {
@@ -250,32 +297,6 @@ func (t Tools) VersionHash(ctx context.Context, timeout time.Duration) string {
 		h.Write([]byte{0})
 	}
 	return hex.EncodeToString(h.Sum(nil))[:16]
-}
-
-// resolveRequired resolves and validates a required tool path.
-func resolveRequired(name string) (string, error) {
-	path, err := findRequired(name)
-	if err != nil {
-		return "", err
-	}
-	if err := ValidateBinary(path); err != nil {
-		return "", err
-	}
-	return path, nil
-}
-
-// resolveOptional resolves and validates an optional tool path.
-func resolveOptional(override, defaultName string) (string, error) {
-	path, err := findOptional(override, defaultName)
-	if err != nil {
-		return "", err
-	}
-	if path != "" {
-		if err := ValidateBinary(path); err != nil {
-			return "", err
-		}
-	}
-	return path, nil
 }
 
 // Result captures the command string and stdout/stderr of an LLVM tool run.
@@ -334,41 +355,6 @@ func execCommand(ctx context.Context, bin string, args, env []string) ([]byte, [
 	cmd.Stderr = &stderrBuf
 	err := cmd.Run()
 	return stdoutBuf.Bytes(), stderrBuf.Bytes(), err
-}
-
-// findRequired resolves a tool name that must exist: a path, or a name on PATH or in an LLVM installation off PATH.
-func findRequired(name string) (string, error) {
-	if strings.ContainsRune(name, '/') {
-		info, err := os.Stat(name)
-		if err != nil {
-			return "", err
-		}
-		if info.Mode()&0o111 == 0 {
-			return "", fmt.Errorf("%s is not executable", name)
-		}
-		return name, nil
-	}
-	return lookPath(name)
-}
-
-// findOptional resolves a tool that is not required, returning "" if absent.
-func findOptional(override, defaultName string) (string, error) {
-	if strings.TrimSpace(override) != "" {
-		return findRequired(override)
-	}
-	path, err := lookPath(defaultName)
-	if err != nil {
-		return "", nil
-	}
-	return path, nil
-}
-
-// firstNonEmpty returns the first non-empty string from a list.
-func firstNonEmpty(v, fallback string) string {
-	if strings.TrimSpace(v) != "" {
-		return v
-	}
-	return fallback
 }
 
 // formatCommand returns the command line that runs bin with args and the variables env sets, as a shell reads it.

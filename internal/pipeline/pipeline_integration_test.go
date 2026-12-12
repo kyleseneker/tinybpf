@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -19,11 +18,6 @@ import (
 )
 
 func TestRunE2E(t *testing.T) {
-	for _, tool := range []string{"llvm-link", "opt", "llc"} {
-		if _, err := exec.LookPath(tool); err != nil {
-			t.Skipf("missing %s", tool)
-		}
-	}
 
 	wd, _ := os.Getwd()
 
@@ -80,7 +74,7 @@ func TestRunE2E(t *testing.T) {
 			}
 			output := filepath.Join(t.TempDir(), "prog.o")
 			cfg := testConfig(output, input)
-			cfg.Programs = tt.programs
+			cfg.Programs, cfg.Tools = tt.programs, installedTools(t)
 			artifacts, err := Run(context.Background(), cfg)
 			if tt.wantErr {
 				if err == nil {
@@ -166,11 +160,6 @@ func objectSummary(spec *ebpf.CollectionSpec) []string {
 }
 
 func TestRunCORERelocations(t *testing.T) {
-	for _, tool := range []string{"llvm-link", "opt", "llc"} {
-		if _, err := exec.LookPath(tool); err != nil {
-			t.Skipf("missing %s", tool)
-		}
-	}
 	wd, _ := os.Getwd()
 	output := filepath.Join(t.TempDir(), "core.o")
 	cfg := testConfig(output, filepath.Join(wd, "..", "ir", "testdata", "tinygo_core.ll"))
@@ -178,6 +167,7 @@ func TestRunCORERelocations(t *testing.T) {
 		"handle_exec": "tracepoint/sched/sched_process_exec",
 		"handle_exit": "tracepoint/sched/sched_process_exit",
 	}
+	cfg.Tools = installedTools(t)
 	_, err := Run(context.Background(), cfg)
 	if err != nil {
 		t.Fatal(err)

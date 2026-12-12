@@ -2,6 +2,7 @@ package tinybpf_test
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"flag"
 	"fmt"
@@ -33,6 +34,7 @@ func TestBuild(t *testing.T) {
 		wantPrograms []string
 		wantMaps     []string
 		wantErr      string
+		wantStage    diag.Stage // the stage of wantErr; StageConfig if ""
 	}{
 		{
 			name: "programs and maps as cilium/ebpf loads them, without the exported function in .text",
@@ -43,6 +45,15 @@ func TestBuild(t *testing.T) {
 			},
 			wantPrograms: []string{"countRunning", "handle_exec", "kprobe_open", "tail_target", "xdp_count"},
 			wantMaps:     []string{"Hits", "counters", "events", "jumps", "perCPU", "sched", "stats"},
+		},
+		{
+			name: "an LLVM tool that is not there, found after the settings are checked",
+			cfg: func(*testing.T) tinybpf.Config {
+				return tinybpf.Config{Inputs: []string{"a.ll"}, Toolchain: tinybpf.Toolchain{LLC: "/nonexistent/llc"}}
+			},
+			wantErr: "finding llc: stat /nonexistent/llc: no such file or directory\nhint: install LLVM, or name the " +
+				"tool with Config.Toolchain.LLC, or its directory with Config.Toolchain.LLVMDir",
+			wantStage: diag.StageDiscover,
 		},
 		{
 			name:    "neither Package nor Inputs",
@@ -98,8 +109,9 @@ func TestBuild(t *testing.T) {
 			cfg.Cache = new(false)
 			result, err := tinybpf.Build(context.Background(), cfg)
 			if tt.wantErr != "" {
-				if err == nil || err.Error() != tt.wantErr || !diag.IsStage(err, diag.StageConfig) {
-					t.Fatalf("Build error =\n%v\nwant one of stage %s:\n%s", err, diag.StageConfig, tt.wantErr)
+				stage := cmp.Or(tt.wantStage, diag.StageConfig)
+				if err == nil || err.Error() != tt.wantErr || !diag.IsStage(err, stage) {
+					t.Fatalf("Build error =\n%v\nwant one of stage %s:\n%s", err, stage, tt.wantErr)
 				}
 				return
 			}
@@ -130,7 +142,7 @@ func TestBuildTinyGoFailureHint(t *testing.T) {
 			name:   "unsupported Go toolchain",
 			arch:   "amd64",
 			stderr: "requires go version 1.19 through 1.25, got go1.26",
-			want:   "does not support the Go toolchain on PATH",
+			want:   "TinyGo refuses the Go on PATH; put a Go it accepts first on PATH",
 		},
 		{
 			name:   "compile error",
@@ -180,14 +192,17 @@ func TestBuildTinyGoFailureHint(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Setenv("GOARCH", tt.goarch)
 			t.Setenv("GOOS", tt.goos)
-			tinygo := testutil.MakeFakeTool(t, t.TempDir(), "tinygo", "echo \""+tt.stderr+"\" >&2\nexit 1\n")
+			// TinyGo is named by name, as --tinygo tinygo does, which PATH resolves.
+			dir := t.TempDir()
+			testutil.MakeFakeTool(t, dir, "tinygo", "echo \""+tt.stderr+"\" >&2\nexit 1\n")
+			t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 			// Timeout and Stdout stay unset to exercise the defaults.
 			_, err := tinybpf.Build(context.Background(), tinybpf.Config{
 				Package:   "./bpf",
 				Arch:      tt.arch,
 				Output:    filepath.Join(t.TempDir(), "out.o"),
 				Verbose:   true,
-				Toolchain: tinybpf.Toolchain{TinyGo: tinygo},
+				Toolchain: tinybpf.Toolchain{TinyGo: "tinygo"},
 			})
 			if err == nil {
 				t.Fatal("expected error, got nil")

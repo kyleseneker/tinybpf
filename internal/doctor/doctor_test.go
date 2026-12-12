@@ -263,7 +263,7 @@ esac`})
 				return fakeToolOverrides(t, "echo 'LLVM version 22.1.4'")
 			},
 			setupPath:  func(t *testing.T) { t.Helper(); t.Setenv("PATH", t.TempDir()) },
-			wantStdout: []string{"tinygo:", "(not found)", "TinyGo is not installed"},
+			wantStdout: []string{"tinygo:", "(not found, needed for package builds)", "TinyGo is not installed"},
 		},
 		{
 			name: "tinygo version check failure",
@@ -327,19 +327,21 @@ esac`})
 				return fakeToolOverrides(t, "echo 'LLVM version 22.1.4'")
 			},
 			tinygo:     func(t *testing.T) string { t.Helper(); return testutil.BadPath("tinygo") },
-			wantStdout: []string{"tinygo:", "(not found)", "tinygo not found at"},
+			wantErr:    true,
+			wantStdout: []string{"tinygo:", "(unusable; see the error below)", "1 tool(s) unusable"},
 		},
 		{
-			name: "all checks passed",
+			name: "all checks passed, TinyGo's for Linux on the build's architecture",
 			tools: func(t *testing.T) llvm.ToolOverrides {
 				t.Helper()
 				return fakeToolOverrides(t, "echo 'LLVM version 22.1.4'")
 			},
 			setupPath: func(t *testing.T) {
 				t.Helper()
-				addFakeToolsToPath(t, map[string]string{
-					"tinygo": "echo 'tinygo version 0.45.0'",
-				})
+				addFakeToolsToPath(t, map[string]string{"tinygo": `case "$1" in
+info) [ "$GOOS/$GOARCH" = linux/arm64 ] || { echo "built for $GOOS/$GOARCH" >&2; exit 1; };;
+*) echo 'tinygo version 0.45.0';;
+esac`})
 			},
 			wantStdout:  []string{"all checks passed"},
 			notInStdout: []string{"warnings:"},
@@ -354,6 +356,7 @@ esac`})
 			var stdout, stderr bytes.Buffer
 			cfg := Config{
 				Tools:   tt.tools(t),
+				Arch:    "arm64",
 				Stdout:  &stdout,
 				Stderr:  &stderr,
 				Timeout: 5 * time.Second,

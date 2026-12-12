@@ -4,7 +4,6 @@ package pipelinetest
 
 import (
 	"context"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"testing"
@@ -23,14 +22,9 @@ var KitchenSinkSections = map[string]string{
 }
 
 // KitchenSinkIR returns the path of internal/ir/testdata/tinygo_kitchensink.ll, real TinyGo output that uses every
-// feature of the bpf package. It skips t without llvm-link, opt, and llc, which building it runs.
+// feature of the bpf package.
 func KitchenSinkIR(t *testing.T) string {
 	t.Helper()
-	for _, tool := range []string{"llvm-link", "opt", "llc"} {
-		if _, err := exec.LookPath(tool); err != nil {
-			t.Skipf("missing %s", tool)
-		}
-	}
 	_, file, _, _ := runtime.Caller(0)
 	return filepath.Join(filepath.Dir(file), "..", "..", "ir", "testdata", "tinygo_kitchensink.ll")
 }

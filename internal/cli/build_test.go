@@ -38,14 +38,14 @@ func TestRunBuild(t *testing.T) {
 			name:     "tinygo not found",
 			args:     []string{"build", "--tinygo", testutil.BadPath("tinygo"), "./bpf"},
 			wantCode: 1,
-			wantErr:  "tinygo not found",
+			wantErr:  "hint: install tinygo, or name it with --tinygo",
 		},
 		{
 			name:     "the project config's tinygo, in its directory",
 			args:     []string{"build", "./bpf"},
 			config:   `{"toolchain": {"tinygo": "bin/tinygo"}}`,
 			wantCode: 1,
-			wantErr:  filepath.Join("bin", "tinygo") + `": `,
+			wantErr:  filepath.Join("bin", "tinygo") + ": no such file or directory\nhint: install tinygo, or name it with toolchain.tinygo",
 		},
 	}
 	for _, tt := range tests {

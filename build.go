@@ -17,15 +17,19 @@ import (
 	"github.com/kyleseneker/tinybpf/internal/pipeline"
 )
 
-// Build compiles Go source or links pre-compiled LLVM IR into a BPF ELF object, as c describes. It reports each of
-// c's settings that is wrong at once, before it runs any tool.
+// Build compiles Go source or links pre-compiled LLVM IR into a BPF ELF object, as c, over [Defaults], describes. It
+// reports each of c's settings that is wrong at once, before it runs any tool, and then finds the tools.
 func Build(ctx context.Context, c Config) (*Result, error) {
-	cfg := defaults()
+	cfg := Defaults()
 	cfg.Override(c)
 	if err := cfg.check(); err != nil {
 		return nil, err
 	}
-	artifacts, err := pipeline.Run(ctx, cfg.pipelineConfig())
+	tools, err := llvm.DiscoverTools(llvm.ToolOverrides(cfg.Toolchain))
+	if err != nil {
+		return nil, err
+	}
+	artifacts, err := pipeline.Run(ctx, cfg.pipelineConfig(tools))
 	if err != nil {
 		return nil, err
 	}
@@ -37,8 +41,9 @@ func Build(ctx context.Context, c Config) (*Result, error) {
 	}, nil
 }
 
-// defaults returns the Config that sets each setting to its default.
-func defaults() Config {
+// Defaults returns the Config that sets each setting that has a default to it, which [Build] overrides with the
+// Config it is given.
+func Defaults() Config {
 	arch := os.Getenv("GOARCH")
 	if arch == "" {
 		arch = runtime.GOARCH
@@ -90,8 +95,8 @@ func (c Config) check() error {
 	return fail.WrapErrors(diag.StageConfig, errs, "")
 }
 
-// pipelineConfig returns c, which check passes, as the pipeline's config.
-func (c Config) pipelineConfig() pipeline.Config {
+// pipelineConfig returns c, which check passes, as the pipeline's config, with the tools' paths.
+func (c Config) pipelineConfig(tools llvm.Tools) pipeline.Config {
 	return pipeline.Config{
 		Package:      c.Package,
 		Arch:         c.Arch,
@@ -104,7 +109,7 @@ func (c Config) pipelineConfig() pipeline.Config {
 		CustomPasses: c.CustomPasses,
 		Cache:        *c.Cache,
 		Timeout:      c.Timeout,
-		Tools:        llvm.ToolOverrides(c.Toolchain),
+		Tools:        tools,
 		KeepTemp:     c.KeepTemp,
 		TempDir:      c.TempDir,
 		DumpIR:       c.DumpIR,
