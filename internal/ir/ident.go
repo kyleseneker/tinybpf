@@ -64,6 +64,24 @@ func RefName(ref string) string {
 	return unquoteIdent(ref[1:identEnd(ref, 1)])
 }
 
+// LocalRef returns the reference to the local value named name, as LLVM writes it: %data, or %"a b".
+func LocalRef(name string) string {
+	return "%" + quoteIdent(name)
+}
+
+// IsLocal reports whether v, a value, is a local value, such as %5, %data, or %"a b".
+func IsLocal(v string) bool {
+	return len(v) > 1 && v[0] == '%' && identEnd(v, 1) == len(v)
+}
+
+// LocalName returns the name of the local value v, such as data for %data or a b for %"a b", or "" if v is not one.
+func LocalName(v string) string {
+	if !IsLocal(v) {
+		return ""
+	}
+	return unquoteIdent(v[1:])
+}
+
 // GlobalRefs returns the name of each global or function that s, IR text, refers to, in order, once for each time s
 // refers to it.
 func GlobalRefs(s string) []string {

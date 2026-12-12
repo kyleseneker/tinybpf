@@ -90,6 +90,59 @@ func TestRefName(t *testing.T) {
 	}
 }
 
+func TestLocalRef(t *testing.T) {
+	for name, want := range map[string]string{"ptr.5": "%ptr.5", "a b": `%"a b"`, "main$x": `%"main$x"`} {
+		if got := LocalRef(name); got != want {
+			t.Errorf("LocalRef(%q) = %q, want %q", name, got, want)
+		}
+	}
+}
+
+func TestIsLocal(t *testing.T) {
+	tests := []struct {
+		v    string
+		want bool
+	}{
+		{"%5", true},
+		{"%data", true},
+		{`%"a b"`, true},
+		{`%"a, b"`, true},
+		{"%", false},
+		{"8", false},
+		{"@g", false},
+		{"%a, %b", false},
+		{"%x)", false},
+		{`%"open`, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.v, func(t *testing.T) {
+			if got := IsLocal(tt.v); got != tt.want {
+				t.Errorf("IsLocal(%q) = %v, want %v", tt.v, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestLocalName(t *testing.T) {
+	tests := []struct {
+		v    string
+		want string
+	}{
+		{"%5", "5"},
+		{"%data", "data"},
+		{`%"a b"`, "a b"},
+		{"@g", ""},
+		{"%a, %b", ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.v, func(t *testing.T) {
+			if got := LocalName(tt.v); got != tt.want {
+				t.Errorf("LocalName(%q) = %q, want %q", tt.v, got, tt.want)
+			}
+		})
+	}
+}
+
 func TestGlobalRefs(t *testing.T) {
 	tests := []struct {
 		name string

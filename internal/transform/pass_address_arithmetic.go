@@ -59,10 +59,10 @@ func parseAddrInst(inst *ir.Instruction) (addrInst, bool) {
 		ok = ok && unsignedPredicates[d.pred]
 	case "inttoptr":
 		d.x, ok = castOperand(rest, "i64 ", " to ptr")
-		ok = ok && isValue(d.x)
+		ok = ok && ir.IsLocal(d.x)
 	case "ptrtoint":
 		d.x, ok = castOperand(rest, "ptr ", " to i64")
-		ok = ok && (isValue(d.x) || strings.HasPrefix(d.x, "@"))
+		ok = ok && (ir.IsLocal(d.x) || strings.HasPrefix(d.x, "@"))
 	case "phi":
 		var typ string
 		typ, d.incoming, ok = phiIncoming(rest)
@@ -98,14 +98,9 @@ func castOperand(s, typ, suffix string) (string, bool) {
 	return strings.CutSuffix(s, suffix)
 }
 
-// isValue reports whether s names a local value, such as %5, %data, or %"a.b".
-func isValue(s string) bool {
-	return len(s) > 1 && s[0] == '%' && !strings.ContainsAny(s, " ,") || strings.HasPrefix(s, `%"`) && strings.HasSuffix(s, `"`)
-}
-
 // isOperand reports whether s is a local value or an integer.
 func isOperand(s string) bool {
-	if isValue(s) {
+	if ir.IsLocal(s) {
 		return true
 	}
 	_, err := strconv.ParseInt(s, 10, 64)
@@ -139,7 +134,7 @@ func addressValues(insts []addrInst) map[string]bool {
 		changed = false
 		for _, d := range insts {
 			for _, v := range d.spread(addrs) {
-				if isValue(v) && !addrs[v] {
+				if ir.IsLocal(v) && !addrs[v] {
 					addrs[v] = true
 					changed = true
 				}
@@ -176,15 +171,15 @@ func (d addrInst) base(addrs map[string]bool) (string, string, bool) {
 	switch {
 	case d.op == "sub":
 		n, err := strconv.ParseInt(d.y, 10, 64)
-		if err != nil || !isValue(d.x) {
+		if err != nil || !ir.IsLocal(d.x) {
 			return "", "", false
 		}
 		return d.x, strconv.FormatInt(-n, 10), true
 	case d.op != "add":
 		return "", "", false
-	case isValue(d.x) && (addrs[d.x] || !addrs[d.y]):
+	case ir.IsLocal(d.x) && (addrs[d.x] || !addrs[d.y]):
 		return d.x, d.y, true
-	case isValue(d.y):
+	case ir.IsLocal(d.y):
 		return d.y, d.x, true
 	}
 	return "", "", false
@@ -327,20 +322,14 @@ func localNames(fn *ir.Function) map[string]bool {
 // pointerName returns a name for the pointer to the address v, such as %ptr.5 for %5, that is not in taken, and adds
 // it to taken.
 func pointerName(v string, taken map[string]bool) string {
-	quoted := strings.HasPrefix(v, `%"`)
-	base := strings.Trim(strings.TrimPrefix(v, "%"), `"`)
 	for n := 0; ; n++ {
-		name := "ptr." + base
+		name := "ptr." + ir.LocalName(v)
 		if n > 0 {
 			name += "." + strconv.Itoa(n)
 		}
-		if quoted {
-			name = `"` + name + `"`
-		}
-		name = "%" + name
-		if !taken[name] {
-			taken[name] = true
-			return name
+		if ref := ir.LocalRef(name); !taken[ref] {
+			taken[ref] = true
+			return ref
 		}
 	}
 }

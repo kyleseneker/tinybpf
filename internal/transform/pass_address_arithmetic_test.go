@@ -265,28 +265,6 @@ func TestCastOperand(t *testing.T) {
 	}
 }
 
-func TestIsValue(t *testing.T) {
-	tests := []struct {
-		s    string
-		want bool
-	}{
-		{"%5", true},
-		{"%data", true},
-		{`%"a b"`, true},
-		{"%", false},
-		{"8", false},
-		{"@g", false},
-		{"%a, %b", false},
-	}
-	for _, tt := range tests {
-		t.Run(tt.s, func(t *testing.T) {
-			if got := isValue(tt.s); got != tt.want {
-				t.Errorf("isValue(%q) = %v, want %v", tt.s, got, tt.want)
-			}
-		})
-	}
-}
-
 func TestIsOperand(t *testing.T) {
 	tests := []struct {
 		s    string
@@ -474,6 +452,7 @@ func TestPointerName(t *testing.T) {
 		{"%5", nil, "%ptr.5"},
 		{"%data", nil, "%ptr.data"},
 		{`%"a b"`, nil, `%"ptr.a b"`},
+		{`%"main$x"`, nil, `%"ptr.main$x"`},
 		{"%data", []string{"%ptr.data"}, "%ptr.data.1"},
 		{"%data", []string{"%ptr.data", "%ptr.data.1"}, "%ptr.data.2"},
 	}

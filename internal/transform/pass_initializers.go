@@ -95,8 +95,8 @@ func storedGlobal(fn *ir.Function, inst *ir.Instruction) string {
 				return refs[0]
 			}
 			return ""
-		case strings.HasPrefix(ptr, "%"):
-			def := findSSADef(fn.Blocks, reLocalRef.FindString(ptr))
+		case ir.IsLocal(ptr):
+			def := findSSADef(fn.Blocks, ptr)
 			if def == nil || def.GEP == nil {
 				return ""
 			}
@@ -119,11 +119,10 @@ func storePointer(inst *ir.Instruction) string {
 	if len(ops) < 2 {
 		return ""
 	}
-	ptr, ok := strings.CutPrefix(ops[1], "ptr ")
-	if !ok {
-		return ""
+	if typ, ptr := ir.SplitTypedValue(ops[1]); typ == "ptr" {
+		return ptr
 	}
-	return strings.TrimSpace(ptr)
+	return ""
 }
 
 // goVarName returns the Go name of the package variable whose symbol is sym: "count" for main.count, and "pkg.count"

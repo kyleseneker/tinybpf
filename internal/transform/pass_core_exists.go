@@ -64,7 +64,7 @@ func addCoreExistsIntrinsics(m *ir.Module, needField bool) {
 func rewriteFieldExistsInst(fn *ir.Function, inst *ir.Instruction) error {
 	_, ref := ir.SplitTypedValue(inst.Call.Arg(0))
 	var def *ir.Instruction
-	if strings.HasPrefix(ref, "%") {
+	if ir.IsLocal(ref) {
 		def = findSSADef(fn.Blocks, ref)
 	}
 	if def == nil || def.CalleeName() != coreIntrinsicName {

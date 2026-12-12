@@ -2,7 +2,6 @@ package transform
 
 import (
 	"fmt"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -216,9 +215,6 @@ var zeroInitializers = map[string]bool{
 	"zeroinitializer": true, "0": true, "null": true, "false": true, "undef": true, "poison": true,
 	"0.0": true, "0.000000e+00": true,
 }
-
-// reLocalRef matches a reference to a local value, such as %0 or %"x y", quoted or bare.
-var reLocalRef = regexp.MustCompile(`%(?:"[^"]*"|[-a-zA-Z$._0-9]+)`)
 
 // identReferencedElsewhere reports whether name appears in any entry other than defIdx.
 func identReferencedElsewhere(refs map[string][]int, name string, defIdx int) bool {

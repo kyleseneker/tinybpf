@@ -101,7 +101,7 @@ func notMap(v string, defs map[string]*ir.Instruction, globals map[string]*ir.Gl
 			return "variable " + g.Name
 		}
 		return ""
-	case !strings.HasPrefix(v, "%") || seen[v]:
+	case !ir.IsLocal(v) || seen[v]:
 		return ""
 	}
 	seen[v] = true
