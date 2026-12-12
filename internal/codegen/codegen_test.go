@@ -506,10 +506,6 @@ var reModule = regexp.MustCompile(`(?m)^module .*$`)
 // cache.
 func runLoaderTest(t *testing.T, loaders map[string][]byte, test, object string) {
 	t.Helper()
-	gobin, err := exec.LookPath("go")
-	if err != nil {
-		t.Fatal(err)
-	}
 	_, file, _, _ := runtime.Caller(0)
 	root := filepath.Join(filepath.Dir(file), "..", "..")
 	gomod, err := os.ReadFile(filepath.Join(root, "go.mod"))
@@ -530,7 +526,7 @@ func runLoaderTest(t *testing.T, loaders map[string][]byte, test, object string)
 	for name, data := range files {
 		testutil.WriteFile(t, dir, name, data)
 	}
-	cmd := exec.Command(gobin, "test", "-count=1", ".")
+	cmd := exec.Command("go", "test", "-count=1", ".")
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(), "GOWORK=off", "GOFLAGS=-mod=mod", "GOPROXY=off", "OBJECT="+object)
 	if out, err := cmd.CombinedOutput(); err != nil {
