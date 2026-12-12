@@ -76,7 +76,8 @@ type runContext struct {
 	logMu     sync.Mutex // serializes the -v log of the tools normalization runs at once
 }
 
-// Run builds the object in its steps, in order: compile the package with TinyGo, or normalize the inputs; link them;
+// Run builds the object in its steps, in order: check the passes opt is to run; compile the package with TinyGo, or
+// normalize the inputs; link them;
 // transform the IR; optimize it with opt and run the transform's post-opt stages; generate code with llc; and finalize
 // the object, with its BTF, validate it, and install it.
 func Run(ctx context.Context, cfg Config) (*Artifacts, error) {
@@ -88,7 +89,7 @@ func Run(ctx context.Context, cfg Config) (*Artifacts, error) {
 		defer cleanup()
 	}
 	for _, step := range []func() error{
-		rc.compile, rc.normalize, rc.link, rc.transform, rc.optimize, rc.postOptimize, rc.codegen, rc.finalize,
+		rc.checkPasses, rc.compile, rc.normalize, rc.link, rc.transform, rc.optimize, rc.postOptimize, rc.codegen, rc.finalize,
 	} {
 		if err := step(); err != nil {
 			return nil, err
@@ -203,6 +204,31 @@ func (rc *runContext) transformOpt(ir string, args ...string) (string, error) {
 	}
 	data, err := os.ReadFile(out)
 	return string(data), err
+}
+
+// checkPasses returns an error for each of Config.PassPipeline and Config.CustomPasses that opt does not run, which
+// only opt knows. It gives opt each on an empty module, before any stage runs, so that one opt rejects fails the build
+// before the stages before opt spend their time.
+func (rc *runContext) checkPasses() error {
+	var errs []error
+	check := func(setting string, value any, passes string) {
+		res, err := rc.runTool(diag.StageConfig, nil, rc.tools.Opt,
+			[]string{"-passes=" + passes, "-disable-output", os.DevNull}, nil)
+		if err != nil {
+			reason := strings.TrimPrefix(strings.TrimSpace(res.Stderr), rc.tools.Opt+": ")
+			if reason == "" {
+				reason = err.Error()
+			}
+			errs = append(errs, fmt.Errorf("%s %q: opt: %s", setting, value, reason))
+		}
+	}
+	if rc.cfg.PassPipeline != "" {
+		check("Config.PassPipeline", rc.cfg.PassPipeline, rc.cfg.PassPipeline)
+	}
+	if len(rc.cfg.CustomPasses) > 0 {
+		check("Config.CustomPasses", rc.cfg.CustomPasses, llvm.FunctionPasses(rc.cfg.CustomPasses))
+	}
+	return fail.WrapErrors(diag.StageConfig, errs, "")
 }
 
 // optimize runs opt's pass pipeline, with the custom passes, on the transformed module.

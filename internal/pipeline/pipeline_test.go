@@ -268,7 +268,7 @@ func TestRunSuccess(t *testing.T) {
 			name: "pipeline with custom passes",
 			setup: func(t *testing.T, _ *pipelineEnv, cfg *Config) {
 				t.Helper()
-				cfg.CustomPasses = []string{"-inline", "-dse"}
+				cfg.CustomPasses = []string{"-instcombine", "-dse"}
 			},
 		},
 	}
@@ -406,6 +406,44 @@ func TestRunDumpIR(t *testing.T) {
 				if err := os.RemoveAll(artifacts.DumpIRDir); err != nil {
 					t.Fatal(err)
 				}
+			}
+		})
+	}
+}
+
+func TestCheckPasses(t *testing.T) {
+	found, err := llvm.DiscoverTools(llvm.ToolOverrides{})
+	if err != nil {
+		t.Fatalf("the passes are checked with LLVM's opt: %v", err)
+	}
+	tests := []struct {
+		name     string
+		opt      string
+		pipeline string
+		custom   []string
+		wantErr  string
+	}{
+		{name: "nothing to check, so opt does not run", opt: testutil.BadPath("opt")},
+		{name: "passes opt runs", opt: found.Opt, pipeline: "function(dce)",
+			custom: []string{"-instcombine", "simplifycfg<bonus-inst-threshold=4>"}},
+		{name: "each setting opt rejects, at once", opt: found.Opt, pipeline: "default<O2>,bogus", custom: []string{"inline"},
+			wantErr: "2 problems:\n" +
+				`  Config.PassPipeline "default<O2>,bogus": opt: unknown module pass 'bogus'` + "\n" +
+				`  Config.CustomPasses ["inline"]: opt: unknown function pass 'inline'`},
+		{name: "a pipeline opt cannot read", opt: found.Opt, pipeline: "function(sroa",
+			wantErr: `Config.PassPipeline "function(sroa": opt: invalid pipeline 'function(sroa'`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			rc := &runContext{ctx: context.Background(), tools: llvm.Tools{Opt: tt.opt}, cfg: Config{
+				PassPipeline: tt.pipeline, CustomPasses: tt.custom, Timeout: time.Minute, Stdout: io.Discard, Stderr: io.Discard,
+			}}
+			err := rc.checkPasses()
+			if tt.wantErr == "" && err != nil || tt.wantErr != "" && (err == nil || !strings.Contains(err.Error(), tt.wantErr)) {
+				t.Fatalf("checkPasses error = %v, want %q", err, tt.wantErr)
+			}
+			if err != nil && !diag.IsStage(err, diag.StageConfig) {
+				t.Errorf("checkPasses error is of stage %v, want %v", err, diag.StageConfig)
 			}
 		})
 	}

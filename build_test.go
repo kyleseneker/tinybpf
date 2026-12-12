@@ -79,15 +79,13 @@ func TestBuild(t *testing.T) {
 			name: "every setting that is wrong, at once",
 			cfg: func(*testing.T) tinybpf.Config {
 				return tinybpf.Config{Package: "./bpf", Arch: "amd64", CPU: "v5", OptProfile: "fast",
-					CustomPasses: []string{"dse", "a;b"}, ProgramType: "xdp", Programs: map[string]string{"p": "kprobe/x"},
-					Timeout: -time.Second, Jobs: -1}
+					ProgramType: "xdp", Programs: map[string]string{"p": "kprobe/x"}, Timeout: -time.Second, Jobs: -1}
 			},
-			wantErr: "6 problems:\n" +
+			wantErr: "5 problems:\n" +
 				`  Config.CPU "v5" is not a BPF CPU version; the versions are generic, probe, v1, v2, v3, v4` + "\n" +
 				`  section "kprobe/x" for program "p" is not of Config.ProgramType "xdp"` + "\n" +
 				`  Config.OptProfile "fast" is not an optimization profile; the profiles are aggressive, ` +
 				"conservative, default, verifier-safe\n" +
-				`  Config.CustomPasses: "a;b" holds characters a pass name cannot` + "\n" +
 				"  Config.Timeout is -1s, which is negative\n" +
 				"  Config.Jobs is -1, which is negative",
 		},

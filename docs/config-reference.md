@@ -26,7 +26,7 @@ tinybpf build --config path/to/tinybpf.json ./bpf
     "programs": {
       "handle_connect": "tracepoint/syscalls/sys_enter_connect"
     },
-    "custom_passes": ["inline", "dce"]
+    "custom_passes": ["instcombine", "dce"]
   },
   "toolchain": {
     "llvm_dir": "/usr/lib/llvm-22/bin",
@@ -73,16 +73,14 @@ When omitted, every exported function is a program. When given, the programs it 
 
 ### Custom passes
 
-LLVM function passes `opt` runs after the optimization pipeline. Each pass
-name is validated against `^-?[a-zA-Z][a-zA-Z0-9-]*(<[a-zA-Z0-9=,;-]*>)?$`
-(see `internal/llvm/passes.go`). The "Prohibited characters" list in
-[Validation](#validation) below applies to the top level only -- `;` *is*
-allowed inside the angle brackets so multi-argument pass options work.
+LLVM function passes `opt` runs after the optimization pipeline, each with
+its parameters, if any, as in `simplifycfg<bonus-inst-threshold=4>`. A pass
+of another kind, such as the call-graph pass `inline`, belongs in `pass_pipeline` instead.
 
 ```json
 {
   "build": {
-    "custom_passes": ["inline", "instcombine"]
+    "custom_passes": ["instcombine", "adce"]
   }
 }
 ```
@@ -156,6 +154,6 @@ A build checks its settings before it runs any tool, and reports every one that 
 - **CPU**: Must be one of the BPF CPU versions `llc` knows, which builds for `generic` on any other.
 - **Optimization profile**: Must be one of the [profiles](#optimization-profiles), in `opt_profile` or `--opt-profile`.
 - **Timeout**: Must be a valid Go duration string and non-negative.
-- **Custom passes**: Each pass is validated against a strict pattern. Prohibited characters: `/ \ $ \` | ; & ( ) { } [ ] ! ~`.
+- **Pass pipeline and custom passes**: `opt` must run them, which it checks on an empty module before the build's first stage.
 - **Section format**: When using `--section` flags, the format must be `name=section` with both sides non-empty.
 - **Section names**: A program's section must be the section of a BPF program type, named as in libbpf (`kprobe/<function>`, `xdp`, `tracepoint/<category>/<event>`), and of `program_type`, if given. A misspelled one fails the build, with the nearest type's section suggested.

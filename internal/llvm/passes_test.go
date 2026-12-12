@@ -100,42 +100,6 @@ func TestVerifierSafePipeline(t *testing.T) {
 	}
 }
 
-func TestValidatePassFlag(t *testing.T) {
-	tests := []struct {
-		name    string
-		pass    string
-		wantErr bool
-	}{
-		{"valid inline", "-inline", false},
-		{"valid instcombine", "instcombine", false},
-		{"valid simplifycfg with params", "-simplifycfg<bonus-inst-threshold=4>", false},
-		{"valid early-cse with params", "-early-cse<memssa>", false},
-		{"empty", "", true},
-		{"whitespace only", "   ", true},
-		{"shell semicolon", "-inline;rm", true},
-		{"shell pipe", "pass|cat", true},
-		{"shell ampersand", "pass&bg", true},
-		{"shell dollar", "pass$var", true},
-		{"shell backtick", "pass`id`", true},
-		{"slash", "foo/bar", true},
-		{"backslash", "foo\\bar", true},
-		{"numeric prefix", "123bad", true},
-		{"bare dash", "-", true},
-		{"leading dot", ".leading-dot", true},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			err := ValidatePassFlag(tt.pass)
-			if tt.wantErr && err == nil {
-				t.Fatalf("expected error for %q", tt.pass)
-			}
-			if !tt.wantErr && err != nil {
-				t.Fatalf("unexpected error for %q: %v", tt.pass, err)
-			}
-		})
-	}
-}
-
 func TestResolvePassPipeline(t *testing.T) {
 	tests := []struct {
 		name       string
@@ -159,6 +123,26 @@ func TestResolvePassPipeline(t *testing.T) {
 			if got != tt.want || unroll != tt.wantUnroll {
 				t.Errorf("resolvePassPipeline(%q, %q) = %q, %v; want %q, %v",
 					tt.pipeline, tt.profile, got, unroll, tt.want, tt.wantUnroll)
+			}
+		})
+	}
+}
+
+func TestFunctionPasses(t *testing.T) {
+	tests := []struct {
+		name   string
+		custom []string
+		want   string
+	}{
+		{name: "one pass", custom: []string{"dse"}, want: "function(dse)"},
+		{name: "passes in order, with parameters", custom: []string{"instcombine", "simplifycfg<bonus-inst-threshold=4>"},
+			want: "function(instcombine,simplifycfg<bonus-inst-threshold=4>)"},
+		{name: "legacy flag and space dropped", custom: []string{"-inline", " dse "}, want: "function(inline,dse)"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := FunctionPasses(tt.custom); got != tt.want {
+				t.Errorf("FunctionPasses(%q) = %q, want %q", tt.custom, got, tt.want)
 			}
 		})
 	}

@@ -81,11 +81,6 @@ func (c Config) check() error {
 	if err := llvm.ValidateProfile(c.OptProfile); err != nil {
 		errs = append(errs, fmt.Errorf("Config.OptProfile %w", err))
 	}
-	for _, p := range c.CustomPasses {
-		if err := llvm.ValidatePassFlag(p); err != nil {
-			errs = append(errs, fmt.Errorf("Config.CustomPasses: %w", err))
-		}
-	}
 	if c.Timeout < 0 {
 		errs = append(errs, fmt.Errorf("Config.Timeout is %s, which is negative", c.Timeout))
 	}

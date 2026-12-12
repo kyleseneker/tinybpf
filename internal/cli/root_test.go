@@ -282,8 +282,8 @@ func TestRegisterBuildFlags(t *testing.T) {
 		{name: "--cache=false, which a nil Cache isn't", args: []string{"--cache=false"},
 			want: tinybpf.Config{Cache: new(false)}},
 		{name: "--cache", args: []string{"--cache"}, want: tinybpf.Config{Cache: new(true)}},
-		{name: "each --custom-pass, in order", args: []string{"--custom-pass", "inline", "--custom-pass", "dse"},
-			want: tinybpf.Config{CustomPasses: []string{"inline", "dse"}}},
+		{name: "each --custom-pass, in order", args: []string{"--custom-pass", "instcombine", "--custom-pass", "dse"},
+			want: tinybpf.Config{CustomPasses: []string{"instcombine", "dse"}}},
 		{
 			name: "--program and --section together, in either order",
 			args: []string{"--section", "a=xdp", "--program", "a", "--program", "b", "--section", "c=kprobe/x"},

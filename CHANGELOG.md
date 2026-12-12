@@ -27,6 +27,7 @@ All notable changes to tinybpf are documented in this file. Format follows [Keep
 
 ### Fixed
 - An unknown `--cpu` fails the build instead of building for `generic`
+- A pass pipeline or custom pass `opt` rejects, such as `inline`, fails before the build's first stage
 - A negative `--timeout` fails the build instead of meaning 30s
 - Library errors name `Config` fields, not CLI flags
 - A new object, like a new file of `tinybpf generate`, gets the mode `os.Create` gives, 0644 under the usual umask, not 0600

@@ -2,7 +2,6 @@ package llvm
 
 import (
 	"fmt"
-	"regexp"
 	"slices"
 	"strings"
 )
@@ -61,32 +60,22 @@ func normalizeProfile(name string) string {
 	return strings.ToLower(strings.TrimSpace(name))
 }
 
-// validPassName matches the name of an LLVM function pass, with its parameters, if any.
-var validPassName = regexp.MustCompile(`^-?[a-zA-Z][a-zA-Z0-9-]*(<[a-zA-Z0-9=,;-]*>)?$`)
-
-// ValidatePassFlag returns an error unless pass is the name of an LLVM function pass, with its parameters, if any, and
-// with a leading "-", if any, as opt's legacy flags took it.
-func ValidatePassFlag(pass string) error {
-	cleaned := strings.TrimSpace(pass)
-	if strings.ContainsAny(cleaned, "/\\$`|;&(){}[]!~") {
-		return fmt.Errorf("%q holds characters a pass name cannot", pass)
+// FunctionPasses returns the pipeline that runs custom, LLVM function passes, each with its parameters, if any, and
+// without the leading "-", if any, that opt's legacy flags took.
+func FunctionPasses(custom []string) string {
+	names := make([]string, len(custom))
+	for i, p := range custom {
+		names[i] = strings.TrimLeft(strings.TrimSpace(p), "-")
 	}
-	if !validPassName.MatchString(cleaned) {
-		return fmt.Errorf("%q is not a pass name, which matches %s", pass, validPassName)
-	}
-	return nil
+	return "function(" + strings.Join(names, ",") + ")"
 }
 
 // OptArgs returns the arguments that give opt its passes: passPipeline, or else profile's pipeline, which a valid
-// profile names, followed by the custom function passes, which ValidatePassFlag accepts.
+// profile names, followed by the custom function passes.
 func OptArgs(passPipeline, profile string, custom []string) []string {
 	pipeline, unroll := resolvePassPipeline(passPipeline, profile)
 	if len(custom) > 0 {
-		names := make([]string, len(custom))
-		for i, p := range custom {
-			names[i] = strings.TrimLeft(strings.TrimSpace(p), "-")
-		}
-		pipeline += ",function(" + strings.Join(names, ",") + ")"
+		pipeline += "," + FunctionPasses(custom)
 	}
 	args := []string{"-passes=" + pipeline}
 	if unroll {
