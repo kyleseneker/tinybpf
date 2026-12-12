@@ -199,13 +199,6 @@ func isFuncFree(m *ir.Module, members []*ir.MetadataNode) bool {
 	return true
 }
 
-// isContextParam reports whether param is TinyGo's closure context parameter, a ptr named %context, with any
-// attributes, such as the readnone captures(none) TinyGo 0.45 adds.
-func isContextParam(param string) bool {
-	op := ir.ParseOperand(param)
-	return op.Type == "ptr" && op.Value == "%context"
-}
-
 // layOutMembers sets the offsets of members, and the size of comp, as LLVM lays out the struct: each member at the
 // next multiple of its alignment, and the struct padded to a multiple of its largest.
 func layOutMembers(comp *ir.MetadataNode, members []*ir.MetadataNode) error {

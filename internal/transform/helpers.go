@@ -5,8 +5,6 @@ package transform
 import (
 	"strconv"
 	"strings"
-
-	"github.com/kyleseneker/tinybpf/internal/ir"
 )
 
 // helperIDs maps the helperKey of each helper's Go name, such as bpfMapLookupElem, to its kernel ID.
@@ -62,12 +60,4 @@ func calleeHelperID(callee string) (int64, bool) {
 	s, closed := strings.CutSuffix(s, " to ptr)")
 	id, err := strconv.ParseUint(s, 10, 63)
 	return int64(id), ok && closed && err == nil
-}
-
-// stripTrailingUndef removes the TinyGo context pointer, a last argument ptr undef, from args, a call's arguments.
-func stripTrailingUndef(args []ir.Operand) []ir.Operand {
-	if n := len(args); n > 0 && args[n-1] == (ir.Operand{Type: "ptr", Value: "undef"}) {
-		return args[:n-1]
-	}
-	return args
 }

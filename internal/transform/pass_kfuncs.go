@@ -29,7 +29,7 @@ func stripKfuncPrefixModule(m *ir.Module) error {
 			continue
 		}
 		renames = append(renames, symbolRename{old: e.Declare.Name, new: kernelKfuncName(goName)})
-		e.Declare.Params = stripContextParam(e.Declare.Params)
+		e.Declare.Params, _ = stripContextParam(e.Declare.Params)
 	}
 	errs := applyRenames(m, renames, "kfunc")
 	applyKfuncRenames(m, renames)
@@ -47,20 +47,10 @@ func applyKfuncRenames(m *ir.Module, renames []symbolRename) {
 				}
 				for _, r := range renames {
 					if inst.CalleeName() == r.new {
-						inst.Call.Args = stripTrailingUndef(inst.Call.Args)
+						inst.Call.Args = stripContextArg(inst.Call.Args)
 					}
 				}
 			}
 		}
 	}
-}
-
-// stripContextParam removes the context pointer TinyGo appends to a Go function's parameters, the last, a ptr, from
-// params, a declaration's parameter list.
-func stripContextParam(params string) string {
-	ps := ir.SplitOperands(params)
-	if len(ps) == 0 || ps[len(ps)-1] != "ptr" && !strings.HasPrefix(ps[len(ps)-1], "ptr ") {
-		return params
-	}
-	return strings.Join(ps[:len(ps)-1], ", ")
 }

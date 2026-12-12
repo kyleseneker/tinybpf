@@ -56,7 +56,7 @@ func rewriteHelperInst(inst *ir.Instruction, fn *ir.Function, defined map[string
 	if !ok {
 		return 0, unknownHelperErr(funcName)
 	}
-	args := stripTrailingUndef(inst.Call.Args)
+	args := stripContextArg(inst.Call.Args)
 	inst.Call.Callee, inst.Call.Indirect = helperCallee(helperID), true
 	inst.Call.Args = args
 	return helperID, nil

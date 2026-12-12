@@ -3,10 +3,7 @@ package transform
 import (
 	"os"
 	"regexp"
-	"slices"
 	"testing"
-
-	"github.com/kyleseneker/tinybpf/internal/ir"
 )
 
 func TestSnakeToCamel(t *testing.T) {
@@ -93,35 +90,6 @@ func TestCalleeHelperID(t *testing.T) {
 		})
 	}
 }
-func TestStripTrailingUndef(t *testing.T) {
-	tests := []struct {
-		in, want string
-	}{
-		{"ptr undef", ""},
-		{"ptr nonnull %sa, i32 16, ptr %5, ptr undef", "ptr nonnull %sa, i32 16, ptr %5"},
-		{
-			"ptr nonnull @main.events, ptr nonnull %ev, i64 16, i64 0, ptr undef",
-			"ptr nonnull @main.events, ptr nonnull %ev, i64 16, i64 0",
-		},
-		{"i32 42", "i32 42"},
-		{"ptr undef, i64 1", "ptr undef, i64 1"},
-		{"i64 1, ptr undef, i32 2", "i64 1, ptr undef, i32 2"},
-		{"", ""},
-	}
-	operands := func(s string) []ir.Operand {
-		var ops []ir.Operand
-		for _, a := range ir.SplitOperands(s) {
-			ops = append(ops, ir.ParseOperand(a))
-		}
-		return ops
-	}
-	for _, tt := range tests {
-		if got := stripTrailingUndef(operands(tt.in)); !slices.Equal(got, operands(tt.want)) {
-			t.Errorf("stripTrailingUndef(%q) = %v, want %q", tt.in, got, tt.want)
-		}
-	}
-}
-
 func TestBPFPackageMatchesHelperTable(t *testing.T) {
 	src, err := os.ReadFile("../../bpf/helpers.go")
 	if err != nil {

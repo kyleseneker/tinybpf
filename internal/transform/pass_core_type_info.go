@@ -51,7 +51,7 @@ func rewriteCoreTypeInfoModule(m *ir.Module) error {
 // seq makes each call distinct, so that opt does not merge relocations, as clang numbers them.
 func rewriteTypeInfoCall(inst *ir.Instruction, comp *ir.MetadataNode, seq int) error {
 	var typ, arg string
-	if args := stripTrailingUndef(inst.Call.Args); len(args) == 1 {
+	if args := stripContextArg(inst.Call.Args); len(args) == 1 {
 		typ, arg = args[0].Type, args[0].Value
 	}
 	if typ != "i64" {

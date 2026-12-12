@@ -255,27 +255,6 @@ func TestStructOpsModuleFunctions(t *testing.T) {
 	}
 }
 
-func TestIsContextParam(t *testing.T) {
-	tests := []struct {
-		param string
-		want  bool
-	}{
-		{"ptr %context", true},
-		{"ptr readnone captures(none) %context", true},
-		{"ptr %ctx", false},
-		{"i64 %context", false},
-		{"%context", false},
-		{"ptr %context2", false},
-	}
-	for _, tt := range tests {
-		t.Run(tt.param, func(t *testing.T) {
-			if got := isContextParam(tt.param); got != tt.want {
-				t.Errorf("isContextParam(%q) = %v, want %v", tt.param, got, tt.want)
-			}
-		})
-	}
-}
-
 func TestFuncValue(t *testing.T) {
 	tests := []struct {
 		val  string

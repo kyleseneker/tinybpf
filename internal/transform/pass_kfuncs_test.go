@@ -110,25 +110,3 @@ func TestKernelKfuncName(t *testing.T) {
 		})
 	}
 }
-
-func TestStripContextParam(t *testing.T) {
-	tests := []struct {
-		params string
-		want   string
-	}{
-		{"i32, ptr", "i32"},
-		{"ptr", ""},
-		{"ptr, i64, i64, i64, i64, ptr", "ptr, i64, i64, i64, i64"},
-		{"i32, ptr %context", "i32"},
-		{"i32, i64", "i32, i64"},
-		{"i32, ptrx", "i32, ptrx"},
-		{"", ""},
-	}
-	for _, tt := range tests {
-		t.Run(tt.params, func(t *testing.T) {
-			if got := stripContextParam(tt.params); got != tt.want {
-				t.Errorf("stripContextParam(%q) = %q, want %q", tt.params, got, tt.want)
-			}
-		})
-	}
-}

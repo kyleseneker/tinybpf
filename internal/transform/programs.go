@@ -26,11 +26,11 @@ func (s programSet) add(fn *ir.Function) (string, error) {
 		return "", fmt.Errorf("%s is not a package-level function of package main named with ASCII letters, digits, "+
 			"and underscores, as a program is", fn.Name)
 	}
-	if params := fn.ParamList(); len(params) > 0 && isContextParam(params[len(params)-1]) {
-		fn.Params = strings.Join(params[:len(params)-1], ", ")
+	if params, ok := stripContextParam(fn.Params); ok {
+		fn.Params = params
 		for _, block := range fn.Blocks {
 			for _, inst := range block.Instructions {
-				inst.ReplaceValue("%context", "undef")
+				inst.ReplaceValue(contextParam, contextArg.Value)
 			}
 		}
 	}
