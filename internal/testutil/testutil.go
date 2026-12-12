@@ -126,6 +126,17 @@ define i32 @prog(ptr %%ctx) section "xdp" {
 `, dwarfVersion)
 }
 
+// EmbeddedBitcodeIR returns IR that puts bc in a .llvmbc section, as clang -fembed-bitcode does.
+func EmbeddedBitcodeIR(bc []byte) string {
+	var hex strings.Builder
+	for _, c := range bc {
+		fmt.Fprintf(&hex, "\\%02X", c)
+	}
+	return fmt.Sprintf(`@llvm.embedded.module = private constant [%d x i8] c"%s", section ".llvmbc", align 1
+@llvm.compiler.used = appending global [1 x ptr] [ptr @llvm.embedded.module], section "llvm.metadata"
+`, len(bc), hex.String())
+}
+
 // BadPath returns a path that is guaranteed not to exist on any platform.
 func BadPath(segments ...string) string {
 	parts := append([]string{os.DevNull, "impossible"}, segments...)

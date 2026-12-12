@@ -7,12 +7,17 @@ All notable changes to tinybpf are documented in this file. Format follows [Keep
 ### Changed
 - Errors give their Go line after the problem, as `(prog.go:12)`, and those about programs, maps, helpers, and variables now give one
 - `tinybpf generate` checks the object as `tinybpf verify` does
+- Every input that cannot be read is reported at once, with one job as with many
 
 ### Removed
 - `diag.Wrap`, `diag.WrapCmd`, `diag.WrapErrors`, and `diag.Errors.PassName`, which only tinybpf used
 - The `elfcheck` package, which only tinybpf used; `tinybpf verify` checks objects as it did
+- `--llvm-objcopy`, `toolchain.llvm_objcopy`, and `Toolchain.Objcopy`: tinybpf reads `.llvmbc` itself
 
 ### Fixed
+- A `.o` that `clang -flto` wrote, which is bitcode, links
+- Two archives of the same name each link their own members, not one's twice
+- An archive in an archive is linked, and a member that is no input fails the build instead of being dropped
 - A struct_ops member's BTF prototype matches its program's
 - A tail-call or struct_ops program, or a kfunc, whose name another symbol has fails with an error naming both
 - Errors name a source file whose name has a non-ASCII letter as it is, not as LLVM escapes it

@@ -228,14 +228,11 @@ esac`})
 				t.Helper()
 				tools := fakeToolOverrides(t, "echo fake-tool 1.0.0")
 				dir := filepath.Dir(tools.LLVMLink)
-				for _, name := range []string{"llvm-ar", "llvm-objcopy"} {
-					os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\necho fake-tool 1.0.0\n"), 0o755)
-				}
+				os.WriteFile(filepath.Join(dir, "llvm-ar"), []byte("#!/bin/sh\necho fake-tool 1.0.0\n"), 0o755)
 				tools.LLVMAr = filepath.Join(dir, "llvm-ar")
-				tools.Objcopy = filepath.Join(dir, "llvm-objcopy")
 				return tools
 			},
-			wantStdout: []string{"llvm-ar:", "llvm-objcopy:"},
+			wantStdout: []string{"llvm-ar:"},
 		},
 		{
 			name: "warns on old LLVM version",

@@ -119,16 +119,16 @@ hint: install LLVM tools or pass --llvm-link explicitly
 
 ### Input files
 
-`tinybpf link` could not read an input file: it extracts bitcode from a `.o`, expands a `.a` archive, or reads a `.ll` / `.bc` as it is.
+`tinybpf link` could not read an input file: it reads a `.ll` / `.bc` as it is, takes the bitcode a `.o` holds, and reads each member of a `.a` archive as an input. It names every input it could not read, and an archive's member as `lib.a(prog.o)`.
 
 **Common causes:**
-- Unsupported input extension (only `.ll`, `.bc`, `.o`, `.a` are accepted).
-- `.o` was produced without embedded bitcode, so it has no `.llvmbc` section.
-- `.a` archive is empty or contains nothing `llvm-ar` can extract.
+- Unsupported extension of an input or an archive's member (only `.ll`, `.bc`, `.o`, `.a` are accepted).
+- `.o` holds no bitcode: it is neither bitcode nor an object with a `.llvmbc` section.
+- `.a` archive is empty, or `llvm-ar` cannot read it.
 
 **Fix:** Pass IR-bearing inputs. For `.o` files compiled by Clang, use
-`-flto=thin` or `-flto` so a `.llvmbc` section is present. For TinyGo
-output, prefer `.ll` or `.bc` directly.
+`-flto`, which writes bitcode, or `-fembed-bitcode`, which embeds it in a
+`.llvmbc` section. For TinyGo output, prefer `.ll` or `.bc` directly.
 
 ### `llvm-link failed`
 

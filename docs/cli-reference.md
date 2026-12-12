@@ -240,7 +240,6 @@ Accepted by `build`, `link`, and `doctor`. Each overrides automatic tool discove
 | `--opt` | Path to `opt` binary |
 | `--llc` | Path to `llc` binary |
 | `--llvm-ar` | Path to `llvm-ar` binary |
-| `--llvm-objcopy` | Path to `llvm-objcopy` binary |
 | `--pahole` | Path to `pahole` binary (used with `--btf`) |
 
 ## Precedence

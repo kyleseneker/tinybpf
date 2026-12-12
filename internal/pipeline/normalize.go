@@ -1,202 +1,162 @@
 package pipeline
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 	"sync"
 
 	"github.com/kyleseneker/tinybpf/diag"
 	"github.com/kyleseneker/tinybpf/internal/fail"
 	"github.com/kyleseneker/tinybpf/internal/llvm"
+	"github.com/kyleseneker/tinybpf/internal/object"
 )
 
-// normalizeInputs resolves all input files to LLVM IR/bitcode suitable for llvm-link.
+// input is a file to normalize: where it is, the name errors give it, and the name, unique in the work dir, of the
+// files made from it. An archive's member is in the work dir, under a name with the member's extension.
+type input struct {
+	path, name, work string
+}
+
+// inputKind is what an input holds, by its extension.
+type inputKind int
+
+const (
+	moduleInput  inputKind = iota // .ll or .bc: an LLVM module
+	objectInput                   // .o: an ELF object that embeds an LLVM module, or a module itself
+	archiveInput                  // .a: an archive of inputs
+)
+
+// kindOf returns the kind of in, by the extension of its path.
+func kindOf(in input) (inputKind, error) {
+	switch strings.ToLower(filepath.Ext(in.path)) {
+	case ".ll", ".bc":
+		return moduleInput, nil
+	case ".o":
+		return objectInput, nil
+	case ".a":
+		return archiveInput, nil
+	}
+	return 0, fail.Wrap(diag.StageInput, fmt.Errorf("unsupported input format %q", in.name),
+		"supported inputs are .ll, .bc, .o, and .a")
+}
+
+// normalizeInputs resolves the inputs to the LLVM modules llvm-link reads, in the inputs' order, up to cfg.Jobs
+// inputs at once. It reports every input it cannot resolve.
 func normalizeInputs(ctx context.Context, cfg Config, tools llvm.Tools, workDir string) ([]string, error) {
-	if cfg.Jobs > 1 && len(cfg.Inputs) > 1 {
-		return normalizeInputsParallel(ctx, cfg, tools, workDir)
-	}
-	return normalizeInputsSeq(ctx, cfg, tools, workDir)
-}
-
-// normalizeInputsSeq is the sequential (default) normalization path.
-func normalizeInputsSeq(ctx context.Context, cfg Config, tools llvm.Tools, workDir string) ([]string, error) {
-	var normalized []string
-	for i, input := range cfg.Inputs {
-		paths, err := normalizeSingle(ctx, cfg, tools, workDir, input, i)
-		if err != nil {
-			return nil, err
-		}
-		normalized = append(normalized, paths...)
-	}
-	return requireModules(normalized)
-}
-
-// normalizeInputsParallel processes inputs concurrently, bounded by cfg.Jobs.
-func normalizeInputsParallel(ctx context.Context, cfg Config, tools llvm.Tools, workDir string) ([]string, error) {
-	type indexedResult struct {
-		index int
-		paths []string
-		err   error
-	}
-
-	sem := make(chan struct{}, cfg.Jobs)
-	results := make(chan indexedResult, len(cfg.Inputs))
+	modules := make([][]string, len(cfg.Inputs))
+	errs := make([]error, len(cfg.Inputs))
+	sem := make(chan struct{}, max(cfg.Jobs, 1))
 	var wg sync.WaitGroup
-
-	for i, input := range cfg.Inputs {
-		wg.Add(1)
-		go func(idx int, inp string) {
-			defer wg.Done()
+	for i, path := range cfg.Inputs {
+		wg.Go(func() {
 			sem <- struct{}{}
 			defer func() { <-sem }()
-
-			paths, err := normalizeSingle(ctx, cfg, tools, workDir, inp, idx)
-			results <- indexedResult{index: idx, paths: paths, err: err}
-		}(i, input)
+			in := input{path: path, name: path, work: strconv.Itoa(i) + "_" + filepath.Base(path)}
+			modules[i], errs[i] = normalizeInput(ctx, cfg, tools, workDir, in)
+		})
 	}
-
-	go func() {
-		wg.Wait()
-		close(results)
-	}()
-
-	ordered := make([][]string, len(cfg.Inputs))
-	var errs []error
-	for r := range results {
-		if r.err != nil {
-			errs = append(errs, r.err)
-			continue
-		}
-		ordered[r.index] = r.paths
-	}
+	wg.Wait()
 	if err := errors.Join(errs...); err != nil {
 		return nil, err
 	}
-
-	var normalized []string
-	for _, paths := range ordered {
-		normalized = append(normalized, paths...)
-	}
-	return requireModules(normalized)
+	return slices.Concat(modules...), nil
 }
 
-// requireModules returns an error if no LLVM modules were produced.
-func requireModules(paths []string) ([]string, error) {
-	if len(paths) == 0 {
-		return nil, fail.Wrap(diag.StageInput, fmt.Errorf("no usable modules after normalization"),
-			"verify provided inputs contain LLVM IR/bitcode")
+// normalizeInput resolves in to its LLVM modules.
+func normalizeInput(ctx context.Context, cfg Config, tools llvm.Tools, workDir string, in input) ([]string, error) {
+	kind, err := kindOf(in)
+	if err != nil {
+		return nil, err
 	}
-	return paths, nil
-}
-
-// normalizeSingle processes a single input file, returning its normalized
-// path(s).
-func normalizeSingle(ctx context.Context, cfg Config, tools llvm.Tools, workDir, input string, index int) ([]string, error) {
-	ext := strings.ToLower(filepath.Ext(input))
-	switch ext {
-	case ".ll", ".bc":
-		return []string{input}, nil
-	case ".o":
-		bcPath := filepath.Join(workDir, fmt.Sprintf("%d_%s.llvmbc.bc", index, filepath.Base(input)))
-		if err := extractBitcodeFromObject(ctx, cfg, tools, input, bcPath); err != nil {
-			return nil, err
-		}
-		return []string{bcPath}, nil
-	case ".a":
-		members, err := expandArchive(ctx, cfg, tools, input, workDir)
+	switch kind {
+	case objectInput:
+		module, err := extractBitcode(in, workDir)
 		if err != nil {
 			return nil, err
 		}
-		return members, nil
+		return []string{module}, nil
+	case archiveInput:
+		return expandArchive(ctx, cfg, tools, workDir, in)
 	}
-	return nil, nil
+	return []string{in.path}, nil
 }
 
-// expandArchive uses llvm-ar to list and extract members from an archive,
-// then recursively normalizes each member.
-func expandArchive(ctx context.Context, cfg Config, tools llvm.Tools, archivePath, workDir string) ([]string, error) {
+// expandArchive extracts the members of the archive in with llvm-ar, and resolves each, named as in lib.a(prog.o),
+// to its LLVM modules.
+func expandArchive(ctx context.Context, cfg Config, tools llvm.Tools, workDir string, in input) ([]string, error) {
 	if tools.LLVMAr == "" {
-		return nil, fail.Wrap(diag.StageInput, fmt.Errorf("archive input %q requires llvm-ar", archivePath),
+		return nil, fail.Wrap(diag.StageInput, fmt.Errorf("archive input %q requires llvm-ar", in.name),
 			"install llvm-ar or pass --llvm-ar")
 	}
-
-	listRes, err := llvm.Run(ctx, cfg.Timeout, tools.LLVMAr, "t", archivePath)
+	list, err := llvm.Run(ctx, cfg.Timeout, tools.LLVMAr, "t", in.path)
 	if err != nil {
-		return nil, fail.WrapCmd(diag.StageInput, err, listRes.Command, listRes.Stderr, "")
+		return nil, fail.WrapCmd(diag.StageInput, err, list.Command, list.Stderr, "")
 	}
-
-	var out []string
-	for i, line := range strings.Split(strings.TrimSpace(listRes.Stdout), "\n") {
-		member := strings.TrimSpace(line)
-		if member == "" {
+	var modules []string
+	for i, line := range strings.Split(strings.TrimSpace(list.Stdout), "\n") {
+		name := strings.TrimSpace(line)
+		if name == "" {
 			continue
 		}
-
-		printRes, printErr := llvm.Run(ctx, cfg.Timeout, tools.LLVMAr, "p", archivePath, member)
-		if printErr != nil {
-			return nil, fail.WrapCmd(diag.StageInput, printErr, printRes.Command, printRes.Stderr, "")
+		res, err := llvm.Run(ctx, cfg.Timeout, tools.LLVMAr, "p", in.path, name)
+		if err != nil {
+			return nil, fail.WrapCmd(diag.StageInput, err, res.Command, res.Stderr, "")
 		}
-
-		memberPath := filepath.Join(workDir,
-			fmt.Sprintf("%s_member_%d_%s", filepath.Base(archivePath), i, sanitizeName(member)))
-		if err := os.WriteFile(memberPath, []byte(printRes.Stdout), 0o600); err != nil {
-			return nil, fail.Wrap(diag.StageInput, fmt.Errorf("writing archive member %s: %w", member, err), "")
+		work := in.work + "_" + strconv.Itoa(i) + "_" + sanitizeName(name)
+		member := input{path: filepath.Join(workDir, work), name: in.name + "(" + name + ")", work: work}
+		if err := os.WriteFile(member.path, []byte(res.Stdout), 0o600); err != nil {
+			return nil, fail.Wrap(diag.StageInput, fmt.Errorf("writing %s: %w", member.name, err), "")
 		}
-
-		ext := strings.ToLower(filepath.Ext(memberPath))
-		switch ext {
-		case ".ll", ".bc":
-			out = append(out, memberPath)
-		case ".o":
-			bcPath := memberPath + ".llvmbc.bc"
-			if err := extractBitcodeFromObject(ctx, cfg, tools, memberPath, bcPath); err != nil {
-				return nil, err
-			}
-			out = append(out, bcPath)
+		mods, err := normalizeInput(ctx, cfg, tools, workDir, member)
+		if err != nil {
+			return nil, err
 		}
+		modules = append(modules, mods...)
 	}
+	if len(modules) == 0 {
+		return nil, fail.Wrap(diag.StageInput, fmt.Errorf("archive %q has no members", in.name), "")
+	}
+	return modules, nil
+}
 
-	if len(out) == 0 {
-		return nil, fail.Wrap(diag.StageInput, fmt.Errorf("archive %q contained no LLVM module members", archivePath),
-			"expected .ll/.bc files or .o with embedded .llvmbc section")
+// bitcodeHint is the hint of an object input that holds no LLVM bitcode.
+const bitcodeHint = "compile the object with -flto or -fembed-bitcode, or pass its .ll or .bc"
+
+// extractBitcode returns the LLVM module the object in holds: the object itself, if it is bitcode, as clang -flto
+// writes, or else the bitcode its .llvmbc section embeds, which it writes to the work dir.
+func extractBitcode(in input, workDir string) (string, error) {
+	data, err := os.ReadFile(in.path)
+	if err != nil {
+		return "", fail.Wrap(diag.StageInput, fmt.Errorf("reading %s: %w", in.name, err), "")
+	}
+	if isBitcode(data) {
+		return in.path, nil
+	}
+	f, err := object.Parse(data)
+	if err != nil {
+		return "", fail.Wrap(diag.StageInput, fmt.Errorf("reading %s as an ELF object: %w", in.name, err), bitcodeHint)
+	}
+	bc, err := f.Bitcode()
+	if err != nil {
+		return "", fail.Wrap(diag.StageInput, fmt.Errorf("reading %s: %w", in.name, err), bitcodeHint)
+	}
+	out := filepath.Join(workDir, in.work+".bc")
+	if err := os.WriteFile(out, bc, 0o600); err != nil { //nolint:gosec // G703 flags any write of an input's bytes
+		return "", fail.Wrap(diag.StageInput, fmt.Errorf("writing the bitcode of %s: %w", in.name, err), "")
 	}
 	return out, nil
 }
 
-// extractBitcodeFromObject uses llvm-objcopy to dump the .llvmbc section
-// from an object file into a standalone bitcode file.
-func extractBitcodeFromObject(ctx context.Context, cfg Config, tools llvm.Tools, objectPath, outPath string) error {
-	if tools.Objcopy == "" {
-		return fail.Wrap(diag.StageInput, fmt.Errorf("object input %q requires llvm-objcopy", objectPath),
-			"install llvm-objcopy or pass --llvm-objcopy")
-	}
-
-	args := []string{
-		"--dump-section=.llvmbc=" + outPath,
-		objectPath,
-	}
-	res, err := llvm.Run(ctx, cfg.Timeout, tools.Objcopy, args...)
-	if err != nil {
-		return fail.WrapCmd(diag.StageInput, err, res.Command, res.Stderr,
-			"object must include .llvmbc section for extraction")
-	}
-
-	info, statErr := os.Stat(outPath)
-	if statErr != nil {
-		if errors.Is(statErr, os.ErrNotExist) {
-			return fail.Wrap(diag.StageInput, fmt.Errorf("no .llvmbc section found in %q", objectPath),
-				"the object likely does not contain embedded bitcode")
-		}
-		return fail.Wrap(diag.StageInput, fmt.Errorf("reading the bitcode extracted from %q: %w", objectPath, statErr), "")
-	}
-	if info.Size() == 0 {
-		return fail.Wrap(diag.StageInput, fmt.Errorf("empty .llvmbc section in %q", objectPath), "")
-	}
-	return nil
+// isBitcode reports whether data is LLVM bitcode, bare or in the wrapper Darwin's tools write.
+func isBitcode(data []byte) bool {
+	return bytes.HasPrefix(data, []byte("BC\xc0\xde")) || bytes.HasPrefix(data, []byte{0xde, 0xc0, 0x17, 0x0b})
 }
 
 var nameReplacer = strings.NewReplacer("/", "_", "\\", "_", " ", "_")

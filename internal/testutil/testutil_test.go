@@ -178,6 +178,32 @@ func TestAddressVariableIR(t *testing.T) {
 	}
 }
 
+func TestEmbeddedBitcodeIR(t *testing.T) {
+	tests := []struct {
+		name string
+		bc   []byte
+	}{
+		{"bitcode", []byte("BC\xc0\xde\x01")},
+		{"one byte", []byte{0}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f, err := elf.Open(LLCObject(t, EmbeddedBitcodeIR(tt.bc)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer f.Close()
+			s := f.Section(".llvmbc")
+			if s == nil {
+				t.Fatal("no .llvmbc section")
+			}
+			if got, err := s.Data(); err != nil || !bytes.Equal(got, tt.bc) {
+				t.Fatalf(".llvmbc = %q, %v; want %q", got, err, tt.bc)
+			}
+		})
+	}
+}
+
 func TestBadPath(t *testing.T) {
 	tests := []struct {
 		name  string

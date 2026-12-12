@@ -288,7 +288,6 @@ func TestRegisterBuildFlags(t *testing.T) {
 		{"opt", ""},
 		{"llc", ""},
 		{"llvm-ar", ""},
-		{"llvm-objcopy", ""},
 		{"pahole", ""},
 	}
 	for _, tt := range expected {

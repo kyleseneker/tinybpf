@@ -324,9 +324,6 @@ func applyToolOverrides(set map[string]bool, dst *tinybpf.Toolchain, src tinybpf
 	if !set["llvm-ar"] && src.LLVMAr != "" {
 		dst.LLVMAr = src.LLVMAr
 	}
-	if !set["llvm-objcopy"] && src.Objcopy != "" {
-		dst.Objcopy = src.Objcopy
-	}
 	if !set["pahole"] && src.Pahole != "" {
 		dst.Pahole = src.Pahole
 	}
@@ -357,7 +354,6 @@ func registerToolFlags(fs *flag.FlagSet, tc *tinybpf.Toolchain) {
 	fs.StringVar(&tc.Opt, "opt", "", "Path to opt binary.")
 	fs.StringVar(&tc.LLC, "llc", "", "Path to llc binary.")
 	fs.StringVar(&tc.LLVMAr, "llvm-ar", "", "Path to llvm-ar binary.")
-	fs.StringVar(&tc.Objcopy, "llvm-objcopy", "", "Path to llvm-objcopy binary.")
 	fs.StringVar(&tc.Pahole, "pahole", "", "Path to pahole binary (used with --btf).")
 }
 

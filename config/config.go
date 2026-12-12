@@ -40,14 +40,13 @@ type Build struct {
 
 // Toolchain holds LLVM and TinyGo tool path overrides.
 type Toolchain struct {
-	LLVMDir     string `json:"llvm_dir"`
-	LLVMLink    string `json:"llvm_link"`
-	Opt         string `json:"opt"`
-	LLC         string `json:"llc"`
-	LLVMAr      string `json:"llvm_ar"`
-	LLVMObjcopy string `json:"llvm_objcopy"`
-	Pahole      string `json:"pahole"`
-	TinyGo      string `json:"tinygo"`
+	LLVMDir  string `json:"llvm_dir"`
+	LLVMLink string `json:"llvm_link"`
+	Opt      string `json:"opt"`
+	LLC      string `json:"llc"`
+	LLVMAr   string `json:"llvm_ar"`
+	Pahole   string `json:"pahole"`
+	TinyGo   string `json:"tinygo"`
 }
 
 // Load reads and validates a tinybpf.json config file at the given path. Its relative paths are taken from the
@@ -86,7 +85,7 @@ func resolvePaths(cfg *Config, dir string) {
 	cfg.Build.Output = under(cfg.Build.Output)
 	tc := &cfg.Toolchain
 	tc.LLVMDir = under(tc.LLVMDir)
-	for _, p := range []*string{&tc.LLVMLink, &tc.Opt, &tc.LLC, &tc.LLVMAr, &tc.LLVMObjcopy, &tc.Pahole, &tc.TinyGo} {
+	for _, p := range []*string{&tc.LLVMLink, &tc.Opt, &tc.LLC, &tc.LLVMAr, &tc.Pahole, &tc.TinyGo} {
 		*p = tool(*p)
 	}
 }

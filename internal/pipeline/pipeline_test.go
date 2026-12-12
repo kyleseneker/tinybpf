@@ -583,30 +583,6 @@ func TestApplyConfigDefaults(t *testing.T) {
 	}
 }
 
-func TestEnsureInputSupported(t *testing.T) {
-	tests := []struct {
-		ext     string
-		wantErr bool
-	}{
-		{".ll", false},
-		{".bc", false},
-		{".o", false},
-		{".a", false},
-		{".txt", true},
-		{".go", true},
-		{".json", true},
-		{"", true},
-	}
-	for _, tt := range tests {
-		t.Run(tt.ext, func(t *testing.T) {
-			err := ensureInputSupported("test" + tt.ext)
-			if (err != nil) != tt.wantErr {
-				t.Errorf("ensureInputSupported(%q): err=%v, wantErr=%v", "test"+tt.ext, err, tt.wantErr)
-			}
-		})
-	}
-}
-
 func TestRunStage(t *testing.T) {
 	tests := []struct {
 		name      string

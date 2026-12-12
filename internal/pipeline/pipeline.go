@@ -434,8 +434,8 @@ func validateRequiredFields(cfg *Config) error {
 			"provide --output path")
 	}
 
-	for _, input := range cfg.Inputs {
-		if err := ensureInputSupported(input); err != nil {
+	for _, in := range cfg.Inputs {
+		if _, err := kindOf(input{path: in, name: in}); err != nil {
 			return err
 		}
 	}
@@ -468,17 +468,6 @@ func applyConfigDefaults(cfg *Config) {
 	}
 	if cfg.Stderr == nil {
 		cfg.Stderr = io.Discard
-	}
-}
-
-// ensureInputSupported validates the file extension is one we can process.
-func ensureInputSupported(path string) error {
-	switch strings.ToLower(filepath.Ext(path)) {
-	case ".ll", ".bc", ".o", ".a":
-		return nil
-	default:
-		return fail.Wrap(diag.StageInput, fmt.Errorf("unsupported input format %q", path),
-			"supported inputs are .ll, .bc, .o, and .a")
 	}
 }
 

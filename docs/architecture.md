@@ -63,8 +63,7 @@ holds what they use of it, the types and the line information, which names
 each line's source file and holds its text, so the verifier's log and
 `llvm-objdump -S` show Go lines without the source. `pahole -J` reads the
 DWARF, so this comes after it. tinybpf rewrites the ELF itself, in the same
-rewrite that replaces `.BTF` for kfuncs (`internal/object/rewrite.go`), so it
-needs no `llvm-objcopy`.
+rewrite that replaces `.BTF` for kfuncs (`internal/object/rewrite.go`).
 
 ### Cache keys
 

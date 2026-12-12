@@ -104,7 +104,7 @@ func TestToRequest(t *testing.T) {
 }
 
 func TestResolveToolchain(t *testing.T) {
-	all := []string{"llvm-link", "opt", "llc", "llvm-ar", "llvm-objcopy"}
+	all := []string{"llvm-link", "opt", "llc", "llvm-ar"}
 	tests := []struct {
 		name string
 		tc   Toolchain
@@ -117,12 +117,12 @@ func TestResolveToolchain(t *testing.T) {
 			want: func(dir string) tinybpf.Toolchain {
 				return tinybpf.Toolchain{ToolOverrides: llvm.ToolOverrides{
 					LLVMLink: filepath.Join(dir, "llvm-link"), Opt: filepath.Join(dir, "opt"), LLC: filepath.Join(dir, "llc"),
-					LLVMAr: filepath.Join(dir, "llvm-ar"), Objcopy: filepath.Join(dir, "llvm-objcopy"),
+					LLVMAr: filepath.Join(dir, "llvm-ar"),
 				}}
 			},
 		},
 		{
-			name: "llvm_dir without llvm-ar or llvm-objcopy leaves them to PATH",
+			name: "llvm_dir without llvm-ar leaves it to PATH",
 			has:  []string{"llvm-link", "opt", "llc"},
 			want: func(dir string) tinybpf.Toolchain {
 				return tinybpf.Toolchain{ToolOverrides: llvm.ToolOverrides{

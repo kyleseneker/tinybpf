@@ -115,6 +115,55 @@ func readFile(t *testing.T, path string) []byte {
 	return data
 }
 
+func TestFileBitcode(t *testing.T) {
+	tests := []struct {
+		name    string
+		object  func(t *testing.T) []byte
+		want    []byte
+		wantErr string
+	}{
+		{
+			name: "bitcode in .llvmbc",
+			object: func(t *testing.T) []byte {
+				t.Helper()
+				return readFile(t, testutil.LLCObject(t, testutil.EmbeddedBitcodeIR([]byte("BC\xc0\xde\x35"))))
+			},
+			want: []byte("BC\xc0\xde\x35"),
+		},
+		{
+			name: "an empty .llvmbc",
+			object: func(t *testing.T) []byte {
+				t.Helper()
+				return readFile(t, testutil.LLCObject(t, testutil.EmbeddedBitcodeIR(nil)))
+			},
+			wantErr: "it has no LLVM bitcode in a .llvmbc section",
+		},
+		{
+			name:    "no .llvmbc",
+			object:  func(*testing.T) []byte { return testutil.MinimalBPFELF() },
+			wantErr: "it has no LLVM bitcode in a .llvmbc section",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f, err := Parse(tt.object(t))
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := f.Bitcode()
+			if tt.wantErr != "" {
+				if err == nil || err.Error() != tt.wantErr {
+					t.Fatalf("Bitcode error = %v, want %q", err, tt.wantErr)
+				}
+				return
+			}
+			if err != nil || !bytes.Equal(got, tt.want) {
+				t.Fatalf("Bitcode = %q, %v; want %q", got, err, tt.want)
+			}
+		})
+	}
+}
+
 func TestFileKfuncs(t *testing.T) {
 	tests := []struct {
 		name   string

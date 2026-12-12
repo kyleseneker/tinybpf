@@ -1,5 +1,6 @@
-// Package object reads, checks, and rewrites BPF ELF objects. It reads an object's bytes once, and gives debug/elf
-// and cilium/ebpf, which generated loaders load objects with, the same bytes.
+// Package object reads ELF objects: the BPF objects tinybpf builds, which it checks and rewrites, and the objects whose
+// bitcode tinybpf links. It reads an object's bytes once, and gives debug/elf and cilium/ebpf, which generated loaders
+// load objects with, the same bytes.
 package object
 
 import (
@@ -14,7 +15,7 @@ import (
 	"github.com/cilium/ebpf/btf"
 )
 
-// File is a BPF ELF object: its bytes, and debug/elf's reading of them.
+// File is an ELF object: its bytes, and debug/elf's reading of them.
 type File struct {
 	data []byte
 	elf  *elf.File
@@ -73,6 +74,18 @@ func (f *File) HasBTF() bool {
 	}
 	_, err = btf.LoadSpecFromReader(bytes.NewReader(raw))
 	return err == nil
+}
+
+// Bitcode returns the LLVM bitcode f embeds in its .llvmbc section, where clang -fembed-bitcode puts it.
+func (f *File) Bitcode() ([]byte, error) {
+	bc, err := f.section(".llvmbc")
+	if err != nil {
+		return nil, err
+	}
+	if len(bc) == 0 {
+		return nil, errors.New("it has no LLVM bitcode in a .llvmbc section")
+	}
+	return bc, nil
 }
 
 // Kfuncs returns the names of the functions f calls without defining them, in the order of its symbol table. Helpers

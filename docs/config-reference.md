@@ -120,7 +120,6 @@ function(sroa, early-cse<memssa>, instcombine<no-verify-fixpoint>,
 | opt | `opt` | string | | Path to `opt` |
 | llc | `llc` | string | | Path to `llc` |
 | llvm-ar | `llvm_ar` | string | | Path to `llvm-ar` |
-| llvm-objcopy | `llvm_objcopy` | string | | Path to `llvm-objcopy` |
 | pahole | `pahole` | string | | Path to `pahole` |
 | TinyGo | `tinygo` | string | | Path to `tinygo` (not prefixed by `llvm_dir`) |
 
@@ -129,7 +128,7 @@ function(sroa, early-cse<memssa>, instcombine<no-verify-fixpoint>,
 For each LLVM tool, the resolution order is:
 
 1. Explicit tool field (e.g. `toolchain.llvm_link`)
-2. `toolchain.llvm_dir` + tool basename (e.g. `/usr/lib/llvm-22/bin/llvm-link`); for `llvm-ar` and `llvm-objcopy`, which only some inputs need, only if `llvm_dir` has them
+2. `toolchain.llvm_dir` + tool basename (e.g. `/usr/lib/llvm-22/bin/llvm-link`); for `llvm-ar`, which only archive inputs need, only if `llvm_dir` has it
 3. `PATH` lookup
 4. The newest LLVM installed off `PATH`: Homebrew's `llvm` or `llvm@N` (`/opt/homebrew/opt`, `/usr/local/opt`), apt.llvm.org's `/usr/lib/llvm-N/bin`, or Fedora's `/usr/lib64/llvmN/bin`
 

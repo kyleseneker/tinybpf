@@ -148,7 +148,7 @@ func makeLLVMInstall(t *testing.T, root, rel string, tools ...string) string {
 }
 
 func TestFindTools(t *testing.T) {
-	all := []string{"llvm-link", "opt", "llc", "llvm-ar", "llvm-objcopy", "pahole"}
+	all := []string{"llvm-link", "opt", "llc", "llvm-ar", "pahole"}
 	tests := []struct {
 		name  string
 		setup func(t *testing.T, root string) ToolOverrides
@@ -161,11 +161,10 @@ func TestFindTools(t *testing.T) {
 				dir := makeLLVMInstall(t, root, "tools", all...)
 				return ToolOverrides{
 					LLVMLink: filepath.Join(dir, "llvm-link"), Opt: filepath.Join(dir, "opt"), LLC: filepath.Join(dir, "llc"),
-					LLVMAr: filepath.Join(dir, "llvm-ar"), Objcopy: filepath.Join(dir, "llvm-objcopy"),
-					Pahole: filepath.Join(dir, "pahole"),
+					LLVMAr: filepath.Join(dir, "llvm-ar"), Pahole: filepath.Join(dir, "pahole"),
 				}
 			},
-			want: []string{"tools/llvm-link", "tools/opt", "tools/llc", "tools/llvm-ar", "tools/llvm-objcopy", "tools/pahole"},
+			want: []string{"tools/llvm-link", "tools/opt", "tools/llc", "tools/llvm-ar", "tools/pahole"},
 		},
 		{
 			name: "every tool, past one that can't be used",
@@ -175,7 +174,7 @@ func TestFindTools(t *testing.T) {
 				return ToolOverrides{LLVMLink: testutil.BadPath("llvm-link"), Opt: filepath.Join(dir, "opt"),
 					LLC: filepath.Join(dir, "llc"), LLVMAr: testutil.BadPath("llvm-ar")}
 			},
-			want: []string{"error", "tools/opt", "tools/llc", "error", "", ""},
+			want: []string{"error", "tools/opt", "tools/llc", "error", ""},
 		},
 		{
 			name: "off PATH, from an LLVM installation, but pahole",
@@ -186,7 +185,7 @@ func TestFindTools(t *testing.T) {
 				return ToolOverrides{}
 			},
 			want: []string{"usr/lib/llvm-22/bin/llvm-link", "usr/lib/llvm-22/bin/opt", "usr/lib/llvm-22/bin/llc",
-				"usr/lib/llvm-22/bin/llvm-ar", "usr/lib/llvm-22/bin/llvm-objcopy", "usr/lib/llvm-22/bin/pahole"},
+				"usr/lib/llvm-22/bin/llvm-ar", "usr/lib/llvm-22/bin/pahole"},
 		},
 		{
 			name: "none installed",
@@ -195,7 +194,7 @@ func TestFindTools(t *testing.T) {
 				setInstallGlobs(t, root)
 				return ToolOverrides{}
 			},
-			want: []string{"error", "error", "error", "", "", ""},
+			want: []string{"error", "error", "error", "", ""},
 		},
 	}
 	for _, tt := range tests {
@@ -253,12 +252,11 @@ func TestDiscoverTools(t *testing.T) {
 				dir := t.TempDir()
 				link, opt, llc := makeRequiredTools(t, dir)
 				ar := makeTool(t, dir, "llvm-ar")
-				objcopy := makeTool(t, dir, "llvm-objcopy")
-				return ToolOverrides{LLVMLink: link, Opt: opt, LLC: llc, LLVMAr: ar, Objcopy: objcopy}
+				return ToolOverrides{LLVMLink: link, Opt: opt, LLC: llc, LLVMAr: ar}
 			},
 			check: func(t *testing.T, tools Tools) {
 				t.Helper()
-				if tools.LLVMAr == "" || tools.Objcopy == "" {
+				if tools.LLVMAr == "" {
 					t.Fatalf("optional tools not resolved: %+v", tools)
 				}
 			},
@@ -320,16 +318,6 @@ func TestDiscoverTools(t *testing.T) {
 				dir := t.TempDir()
 				link, opt, llc := makeRequiredTools(t, dir)
 				return ToolOverrides{LLVMLink: link, Opt: opt, LLC: llc, LLVMAr: testutil.BadPath("llvm-ar")}
-			},
-			wantErr: true,
-		},
-		{
-			name: "bad llvm-objcopy override",
-			overrides: func(t *testing.T) ToolOverrides {
-				t.Helper()
-				dir := t.TempDir()
-				link, opt, llc := makeRequiredTools(t, dir)
-				return ToolOverrides{LLVMLink: link, Opt: opt, LLC: llc, Objcopy: testutil.BadPath("llvm-objcopy")}
 			},
 			wantErr: true,
 		},

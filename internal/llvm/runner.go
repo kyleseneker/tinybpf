@@ -27,13 +27,12 @@ import (
 // allowedToolBases is the canonical set of tool basenames this linker
 // is permitted to execute.
 var allowedToolBases = map[string]bool{
-	"llvm-link":    true,
-	"opt":          true,
-	"llc":          true,
-	"llvm-ar":      true,
-	"llvm-objcopy": true,
-	"pahole":       true,
-	"tinygo":       true,
+	"llvm-link": true,
+	"opt":       true,
+	"llc":       true,
+	"llvm-ar":   true,
+	"pahole":    true,
+	"tinygo":    true,
 }
 
 // ValidateBinary checks that a resolved binary path refers to an allowed
@@ -105,7 +104,6 @@ type Tools struct {
 	Opt         string
 	LLC         string
 	LLVMAr      string // optional; needed for .a input expansion
-	Objcopy     string // optional; needed for .o bitcode extraction
 	Pahole      string // optional; needed for --btf
 	VersionHash string
 }
@@ -117,7 +115,6 @@ type ToolOverrides struct {
 	Opt      string
 	LLC      string
 	LLVMAr   string
-	Objcopy  string
 	Pahole   string
 }
 
@@ -146,7 +143,6 @@ func FindTools(o ToolOverrides) []FoundTool {
 		{o.Opt, "opt", "--opt", true, ""},
 		{o.LLC, "llc", "--llc", true, ""},
 		{o.LLVMAr, "llvm-ar", "--llvm-ar", false, "needed for .a inputs"},
-		{o.Objcopy, "llvm-objcopy", "--llvm-objcopy", false, "needed for .o inputs"},
 		{o.Pahole, "pahole", "--pahole", false, "needed for --btf"},
 	}
 	found := make([]FoundTool, len(specs))
@@ -183,8 +179,7 @@ func DiscoverTools(o ToolOverrides) (Tools, error) {
 		Opt:      found[1].Path,
 		LLC:      found[2].Path,
 		LLVMAr:   found[3].Path,
-		Objcopy:  found[4].Path,
-		Pahole:   found[5].Path,
+		Pahole:   found[4].Path,
 	}
 	tools.VersionHash = toolVersionHash(tools)
 	return tools, nil

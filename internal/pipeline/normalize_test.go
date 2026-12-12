@@ -1,10 +1,14 @@
 package pipeline
 
 import (
+	"bytes"
+	"cmp"
 	"context"
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -13,455 +17,341 @@ import (
 	"github.com/kyleseneker/tinybpf/internal/testutil"
 )
 
-// fakeAr creates a fake llvm-ar script in dir.
-func fakeAr(t *testing.T, dir, listOutput, printOutput string) string {
+// embeddedBitcode is what the objects these tests extract bitcode from embed.
+var embeddedBitcode = []byte("BC\xc0\xde\x35")
+
+// writeInput writes data to name in dir and returns its path.
+func writeInput(t *testing.T, dir, name string, data []byte) string {
 	t.Helper()
-	body := "#!/bin/sh\ncmd=\"$1\"\n"
-	if listOutput != "" {
-		body += fmt.Sprintf("if [ \"$cmd\" = \"t\" ]; then printf '%s'; exit 0; fi\n", listOutput)
+	path := filepath.Join(dir, name)
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		t.Fatal(err)
 	}
-	if printOutput != "" {
-		body += fmt.Sprintf("if [ \"$cmd\" = \"p\" ]; then printf '%s'; exit 0; fi\n", printOutput)
-	}
-	body += "echo fail >&2; exit 1\n"
-	p := filepath.Join(dir, "llvm-ar")
-	os.WriteFile(p, []byte(body), 0o755)
-	return p
+	return path
 }
 
-// fakeObjcopy creates a fake llvm-objcopy that writes content to the
-// --dump-section output path.
-func fakeObjcopy(t *testing.T, dir, content string) string {
+// bitcodeObject returns the bytes of an object that embeds embeddedBitcode.
+func bitcodeObject(t *testing.T) []byte {
 	t.Helper()
-	var script string
-	if content != "" {
-		script = `for a in "$@"; do case "$a" in --dump-section=.llvmbc=*) out="${a#--dump-section=.llvmbc=}"; printf '` + content + `' > "$out";; esac; done`
-	} else {
-		script = "exit 0"
+	data, err := os.ReadFile(testutil.LLCObject(t, testutil.EmbeddedBitcodeIR(embeddedBitcode)))
+	if err != nil {
+		t.Fatal(err)
 	}
-	p := filepath.Join(dir, "llvm-objcopy")
-	os.WriteFile(p, []byte("#!/bin/sh\n"+script+"\n"), 0o755)
-	return p
+	return data
 }
 
-func TestNormalizePassthrough(t *testing.T) {
+// fakeAr writes an llvm-ar to dir for archives that are lists of member names, one a line. It prints each member from
+// members, and fails to print one members lacks.
+func fakeAr(t *testing.T, dir string, members map[string][]byte) string {
+	t.Helper()
+	store := filepath.Join(dir, "members")
+	if err := os.MkdirAll(store, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	for name, data := range members {
+		writeInput(t, store, name, data)
+	}
+	return testutil.MakeFakeTool(t, dir, "llvm-ar",
+		fmt.Sprintf(`case "$1" in t) cat "$2";; p) cat %q/"$3";; esac`, store))
+}
+
+// archive returns an archive, for fakeAr, of the members named names.
+func archive(names ...string) []byte {
+	return []byte(strings.Join(names, "\n") + "\n")
+}
+
+// checkInputErr fails t unless err is from stage input and contains want, and has hint, if it isn't empty.
+func checkInputErr(t *testing.T, err error, want, hint string) {
+	t.Helper()
+	if err == nil || !strings.Contains(err.Error(), want) || !diag.IsStage(err, diag.StageInput) {
+		t.Fatalf("error = %v, want one from stage input containing %q", err, want)
+	}
+	if hint != "" && !strings.Contains(err.Error(), "\nhint: "+hint) {
+		t.Fatalf("error = %v, want hint %q", err, hint)
+	}
+}
+
+func TestKindOf(t *testing.T) {
 	tests := []struct {
-		name    string
-		ext     string
-		content string
+		path, name string
+		want       inputKind
+		wantErr    string
 	}{
-		{"ll file", ".ll", "target triple = \"bpf\"\n"},
-		{"bc file", ".bc", "BC"},
+		{path: "prog.ll", want: moduleInput},
+		{path: "prog.bc", want: moduleInput},
+		{path: "PROG.BC", want: moduleInput},
+		{path: "prog.o", want: objectInput},
+		{path: "lib.a", want: archiveInput},
+		{path: "work/0_lib.a_1_prog.o", name: "lib.a(prog.o)", want: objectInput},
+		{path: "prog.txt", wantErr: `unsupported input format "prog.txt"`},
+		{path: "prog.go", wantErr: `unsupported input format "prog.go"`},
+		{path: "prog", wantErr: `unsupported input format "prog"`},
+		{path: "work/0_lib.a_1_readme", name: "lib.a(readme)", wantErr: `unsupported input format "lib.a(readme)"`},
 	}
 	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			tmp := t.TempDir()
-			f := filepath.Join(tmp, "input"+tt.ext)
-			os.WriteFile(f, []byte(tt.content), 0o600)
-
-			out, err := normalizeInputs(context.Background(),
-				Config{Inputs: []string{f}, Timeout: 1 * time.Second}, llvm.Tools{}, tmp)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if len(out) != 1 || out[0] != f {
-				t.Fatalf("expected passthrough, got %v", out)
-			}
-		})
-	}
-}
-
-func TestNormalizeSingleEdgeCases(t *testing.T) {
-	tests := []struct {
-		name      string
-		run       func(t *testing.T) error
-		wantErr   bool
-		wantStage diag.Stage
-	}{
-		{
-			name: "unknown extension returns nil",
-			run: func(t *testing.T) error {
-				t.Helper()
-				paths, err := normalizeSingle(context.Background(),
-					Config{Timeout: 1 * time.Second}, llvm.Tools{}, t.TempDir(), "unknown.xyz", 0)
-				if err != nil {
-					return err
-				}
-				if paths != nil {
-					t.Fatalf("expected nil for unknown extension, got %v", paths)
-				}
-				return nil
-			},
-		},
-		{
-			name: "seq empty result",
-			run: func(t *testing.T) error {
-				t.Helper()
-				tmp := t.TempDir()
-				_, err := normalizeInputsSeq(context.Background(),
-					Config{Inputs: []string{filepath.Join(tmp, "test.xyz")}, Timeout: 1 * time.Second},
-					llvm.Tools{}, tmp)
-				return err
-			},
-			wantErr:   true,
-			wantStage: diag.StageInput,
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			err := tt.run(t)
-			if tt.wantErr {
-				if err == nil {
-					t.Fatal("expected error")
-				}
-				if tt.wantStage != "" && !diag.IsStage(err, tt.wantStage) {
-					t.Fatalf("expected stage %v, got: %v", tt.wantStage, err)
-				}
+		t.Run(tt.path, func(t *testing.T) {
+			in := input{path: tt.path, name: cmp.Or(tt.name, tt.path)}
+			got, err := kindOf(in)
+			if tt.wantErr != "" {
+				checkInputErr(t, err, tt.wantErr, "")
 				return
 			}
-			if err != nil {
-				t.Fatal(err)
+			if err != nil || got != tt.want {
+				t.Fatalf("kindOf(%+v) = %v, %v; want %v", in, got, err, tt.want)
 			}
 		})
 	}
 }
 
-func TestNormalizeInputsParallel(t *testing.T) {
+func TestNormalizeInputs(t *testing.T) {
 	tests := []struct {
-		name    string
-		setup   func(t *testing.T, dir string) []string
-		jobs    int
-		usePar  bool
-		wantErr bool
-		check   func(t *testing.T, out, inputs []string)
+		name string
+		jobs int
+		// inputs writes the inputs to dir, and returns them and the modules, under work, they resolve to.
+		inputs  func(t *testing.T, dir, work string) (inputs, want []string, tools llvm.Tools)
+		wantErr []string
 	}{
 		{
-			name: "preserves order",
-			setup: func(t *testing.T, dir string) []string {
+			name: "modules as they are, in order, several at once",
+			jobs: 4,
+			inputs: func(t *testing.T, dir, _ string) ([]string, []string, llvm.Tools) {
 				t.Helper()
 				var inputs []string
 				for i := range 10 {
-					f := filepath.Join(dir, fmt.Sprintf("%02d.bc", i))
-					os.WriteFile(f, []byte("bc"), 0o600)
-					inputs = append(inputs, f)
+					inputs = append(inputs, writeInput(t, dir, fmt.Sprintf("%02d.bc", i), []byte("BC")))
 				}
-				return inputs
+				return inputs, inputs, llvm.Tools{}
 			},
-			jobs: 4,
-			check: func(t *testing.T, out, inputs []string) {
+		},
+		{
+			name: "a module, an object's bitcode, and an archive's members, one at a time",
+			inputs: func(t *testing.T, dir, work string) ([]string, []string, llvm.Tools) {
 				t.Helper()
-				for i, got := range out {
-					if got != inputs[i] {
-						t.Fatalf("order mismatch at %d: got %s, want %s", i, got, inputs[i])
+				ar := fakeAr(t, dir, map[string][]byte{"x.bc": []byte("BC"), "y.o": bitcodeObject(t)})
+				inputs := []string{
+					writeInput(t, dir, "a.ll", []byte("target triple = \"bpf\"\n")),
+					writeInput(t, dir, "prog.o", bitcodeObject(t)),
+					writeInput(t, dir, "lib.a", archive("x.bc", "y.o")),
+				}
+				want := []string{inputs[0], filepath.Join(work, "1_prog.o.bc"), filepath.Join(work, "2_lib.a_0_x.bc"),
+					filepath.Join(work, "2_lib.a_1_y.o.bc")}
+				return inputs, want, llvm.Tools{LLVMAr: ar}
+			},
+		},
+		{
+			name: "archives of the same name, each its own members",
+			jobs: 2,
+			inputs: func(t *testing.T, dir, work string) ([]string, []string, llvm.Tools) {
+				t.Helper()
+				ar := fakeAr(t, dir, map[string][]byte{"x.bc": []byte("BC")})
+				var inputs []string
+				for _, sub := range []string{"a", "b"} {
+					if err := os.Mkdir(filepath.Join(dir, sub), 0o750); err != nil {
+						t.Fatal(err)
+					}
+					inputs = append(inputs, writeInput(t, filepath.Join(dir, sub), "lib.a", archive("x.bc")))
+				}
+				return inputs, []string{filepath.Join(work, "0_lib.a_0_x.bc"), filepath.Join(work, "1_lib.a_0_x.bc")},
+					llvm.Tools{LLVMAr: ar}
+			},
+		},
+		{
+			name: "every input it cannot resolve, one at a time",
+			jobs: 1,
+			inputs: func(t *testing.T, dir, _ string) ([]string, []string, llvm.Tools) {
+				t.Helper()
+				return []string{
+					writeInput(t, dir, "bad.o", []byte("no object")),
+					writeInput(t, dir, "good.ll", []byte("target triple = \"bpf\"\n")),
+					writeInput(t, dir, "lib.a", archive("x.bc")),
+				}, nil, llvm.Tools{}
+			},
+			wantErr: []string{"bad.o as an ELF object", `lib.a" requires llvm-ar`},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir, work := t.TempDir(), t.TempDir()
+			inputs, want, tools := tt.inputs(t, dir, work)
+			cfg := Config{Inputs: inputs, Timeout: 5 * time.Second, Jobs: tt.jobs}
+			got, err := normalizeInputs(context.Background(), cfg, tools, work)
+			if tt.wantErr != nil {
+				for _, w := range tt.wantErr {
+					if err == nil || !strings.Contains(err.Error(), w) {
+						t.Errorf("normalizeInputs error = %v, want one containing %q", err, w)
 					}
 				}
-			},
-		},
-		{
-			name: "ll passthrough",
-			setup: func(t *testing.T, dir string) []string {
-				t.Helper()
-				var inputs []string
-				for _, name := range []string{"a.ll", "b.ll", "c.ll"} {
-					f := filepath.Join(dir, name)
-					os.WriteFile(f, []byte("target triple = \"bpf\"\n"), 0o600)
-					inputs = append(inputs, f)
-				}
-				return inputs
-			},
-			jobs: 2,
-			check: func(t *testing.T, out, _ []string) {
-				t.Helper()
-				if len(out) != 3 {
-					t.Fatalf("expected 3, got %d", len(out))
-				}
-			},
-		},
-		{
-			name: "error propagation",
-			setup: func(t *testing.T, dir string) []string {
-				t.Helper()
-				ll := filepath.Join(dir, "good.ll")
-				os.WriteFile(ll, []byte("target triple = \"bpf\"\n"), 0o600)
-				obj := filepath.Join(dir, "bad.o")
-				os.WriteFile(obj, []byte("not-elf"), 0o600)
-				return []string{ll, obj}
-			},
-			jobs:    2,
-			usePar:  true,
-			wantErr: true,
-		},
-		{
-			name: "empty result",
-			setup: func(t *testing.T, dir string) []string {
-				t.Helper()
-				return []string{filepath.Join(dir, "a.xyz")}
-			},
-			jobs:    2,
-			usePar:  true,
-			wantErr: true,
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			tmp := t.TempDir()
-			inputs := tt.setup(t, tmp)
-
-			var out []string
-			var err error
-			cfg := Config{Inputs: inputs, Timeout: 5 * time.Second, Jobs: tt.jobs}
-			if tt.usePar {
-				out, err = normalizeInputsParallel(context.Background(), cfg, llvm.Tools{}, tmp)
-			} else {
-				out, err = normalizeInputs(context.Background(), cfg, llvm.Tools{}, tmp)
-			}
-			if tt.wantErr {
-				if err == nil {
-					t.Fatal("expected error")
+				if !diag.IsStage(err, diag.StageInput) {
+					t.Errorf("normalizeInputs error %v is not from stage input", err)
 				}
 				return
 			}
-			if err != nil {
-				t.Fatal(err)
-			}
-			if tt.check != nil {
-				tt.check(t, out, inputs)
+			if err != nil || !slices.Equal(got, want) {
+				t.Fatalf("normalizeInputs = %q, %v; want %q", got, err, want)
 			}
 		})
 	}
 }
 
-func writeObj(t *testing.T, dir string) string {
-	t.Helper()
-	p := filepath.Join(dir, "input.o")
-	os.WriteFile(p, []byte("obj"), 0o600)
-	return p
-}
-
-func TestNormalizeObject(t *testing.T) {
+func TestExpandArchive(t *testing.T) {
+	members := map[string][]byte{
+		"x.bc":       []byte("BC"),
+		"y.o":        nil, // set to bitcodeObject's below
+		"inner.a":    archive("x.bc"),
+		"readme.txt": []byte("text"),
+		"bad.o":      []byte("no object"),
+	}
 	tests := []struct {
-		name      string
-		setup     func(t *testing.T, dir string) llvm.Tools
-		wantErr   bool
-		wantStage diag.Stage
-		check     func(t *testing.T, out []string)
+		name    string
+		archive []byte
+		tools   func(t *testing.T, dir string) llvm.Tools
+		badWork bool
+		want    []string // the modules' names in the work dir
+		wantErr string
 	}{
 		{
-			name:      "requires objcopy",
-			setup:     func(t *testing.T, dir string) llvm.Tools { t.Helper(); return llvm.Tools{} },
-			wantErr:   true,
-			wantStage: diag.StageInput,
+			name:    "a module and an object's bitcode",
+			archive: archive("x.bc", "y.o"),
+			want:    []string{"0_lib.a_0_x.bc", "0_lib.a_1_y.o.bc"},
 		},
 		{
-			name: "success with objcopy",
-			setup: func(t *testing.T, dir string) llvm.Tools {
-				t.Helper()
-				return llvm.Tools{Objcopy: fakeObjcopy(t, dir, "BC")}
-			},
-			check: func(t *testing.T, out []string) {
-				t.Helper()
-				if len(out) != 1 || filepath.Ext(out[0]) != ".bc" {
-					t.Fatalf("expected 1 .bc output, got %v", out)
-				}
-			},
+			name:    "an archive's members",
+			archive: archive("inner.a"),
+			want:    []string{"0_lib.a_0_inner.a_0_x.bc"},
 		},
 		{
-			name: "no llvmbc section",
-			setup: func(t *testing.T, dir string) llvm.Tools {
-				t.Helper()
-				return llvm.Tools{Objcopy: fakeObjcopy(t, dir, "")}
-			},
-			wantErr: true,
+			name:    "past empty lines",
+			archive: []byte("x.bc\n\nx.bc\n"),
+			want:    []string{"0_lib.a_0_x.bc", "0_lib.a_2_x.bc"},
 		},
 		{
-			name: "empty llvmbc section",
-			setup: func(t *testing.T, dir string) llvm.Tools {
-				t.Helper()
-				p := filepath.Join(dir, "llvm-objcopy")
-				os.WriteFile(p, []byte("#!/bin/sh\n"+
-					`for a in "$@"; do case "$a" in --dump-section=.llvmbc=*) touch "${a#--dump-section=.llvmbc=}";; esac; done`+"\n"), 0o755)
-				return llvm.Tools{Objcopy: p}
-			},
-			wantErr: true,
+			name:    "a member no input can be",
+			archive: archive("x.bc", "readme.txt"),
+			wantErr: `unsupported input format "lib.a(readme.txt)"`,
 		},
 		{
-			name: "objcopy failure",
-			setup: func(t *testing.T, dir string) llvm.Tools {
+			name:    "a member object without bitcode",
+			archive: archive("bad.o"),
+			wantErr: "reading lib.a(bad.o) as an ELF object",
+		},
+		{
+			name:    "no members",
+			archive: []byte{},
+			wantErr: `archive "lib.a" has no members`,
+		},
+		{
+			name:    "a member llvm-ar cannot print",
+			archive: archive("missing.bc"),
+			wantErr: "llvm-ar failed",
+		},
+		{
+			name:    "a work dir it cannot write to",
+			archive: archive("x.bc"),
+			badWork: true,
+			wantErr: "writing lib.a(x.bc)",
+		},
+		{
+			name:    "no llvm-ar",
+			archive: archive("x.bc"),
+			tools:   func(*testing.T, string) llvm.Tools { return llvm.Tools{} },
+			wantErr: `archive input "lib.a" requires llvm-ar`,
+		},
+		{
+			name:    "an archive llvm-ar cannot list",
+			archive: archive("x.bc"),
+			tools: func(t *testing.T, dir string) llvm.Tools {
 				t.Helper()
-				p := filepath.Join(dir, "llvm-objcopy")
-				os.WriteFile(p, []byte("#!/bin/sh\necho fail >&2; exit 1\n"), 0o755)
-				return llvm.Tools{Objcopy: p}
+				return llvm.Tools{LLVMAr: testutil.MakeFakeTool(t, dir, "llvm-ar", "echo bad archive >&2; exit 1")}
 			},
-			wantErr: true,
+			wantErr: "llvm-ar failed",
 		},
 	}
+	members["y.o"] = bitcodeObject(t)
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			tmp := t.TempDir()
-			obj := writeObj(t, tmp)
-			tools := tt.setup(t, tmp)
-
-			out, err := normalizeInputs(context.Background(),
-				Config{Inputs: []string{obj}, Timeout: 2 * time.Second},
-				tools, tmp)
-			if tt.wantErr {
-				if err == nil {
-					t.Fatal("expected error")
-				}
-				if tt.wantStage != "" && !diag.IsStage(err, tt.wantStage) {
-					t.Fatalf("expected stage %v, got: %v", tt.wantStage, err)
-				}
+			dir, work := t.TempDir(), t.TempDir()
+			tools := llvm.Tools{LLVMAr: fakeAr(t, dir, members)}
+			if tt.tools != nil {
+				tools = tt.tools(t, t.TempDir())
+			}
+			if tt.badWork {
+				work = testutil.BadPath("work")
+			}
+			in := input{path: writeInput(t, dir, "lib.a", tt.archive), name: "lib.a", work: "0_lib.a"}
+			got, err := expandArchive(context.Background(), Config{Timeout: 5 * time.Second}, tools, work, in)
+			if tt.wantErr != "" {
+				checkInputErr(t, err, tt.wantErr, "")
 				return
 			}
-			if err != nil {
-				t.Fatal(err)
+			var want []string
+			for _, w := range tt.want {
+				want = append(want, filepath.Join(work, w))
 			}
-			if tt.check != nil {
-				tt.check(t, out)
+			if err != nil || !slices.Equal(got, want) {
+				t.Fatalf("expandArchive = %q, %v; want %q", got, err, want)
 			}
 		})
 	}
 }
 
-func writeArchive(t *testing.T, dir string) string {
-	t.Helper()
-	p := filepath.Join(dir, "input.a")
-	os.WriteFile(p, []byte("ar"), 0o600)
-	return p
-}
-
-func TestNormalizeArchive(t *testing.T) {
+func TestExtractBitcode(t *testing.T) {
 	tests := []struct {
-		name      string
-		setup     func(t *testing.T, dir string) (llvm.Tools, string)
-		wantErr   bool
-		wantStage diag.Stage
-		check     func(t *testing.T, out []string)
+		name     string
+		data     func(t *testing.T) []byte // nil for no file
+		badWork  bool
+		wantSelf bool // the object is the module
+		wantErr  string
+		wantHint string
 	}{
+		{name: "an object's .llvmbc", data: bitcodeObject},
 		{
-			name: "requires llvm-ar",
-			setup: func(t *testing.T, dir string) (llvm.Tools, string) {
-				t.Helper()
-				return llvm.Tools{}, dir
-			},
-			wantErr:   true,
-			wantStage: diag.StageInput,
+			name:     "bitcode, as clang -flto writes",
+			data:     func(*testing.T) []byte { return []byte("BC\xc0\xde\x35\x14") },
+			wantSelf: true,
 		},
 		{
-			name: "expands bc member",
-			setup: func(t *testing.T, dir string) (llvm.Tools, string) {
-				t.Helper()
-				ar := fakeAr(t, dir, "member.bc\\n", "BC\\n")
-				return llvm.Tools{LLVMAr: ar}, dir
-			},
-			check: func(t *testing.T, out []string) {
-				t.Helper()
-				if len(out) != 1 || filepath.Ext(out[0]) != ".bc" {
-					t.Fatalf("expected 1 .bc output, got %v", out)
-				}
-			},
+			name:     "bitcode in Darwin's wrapper",
+			data:     func(*testing.T) []byte { return []byte{0xde, 0xc0, 0x17, 0x0b, 0, 0} },
+			wantSelf: true,
 		},
 		{
-			name: "expands o member with objcopy",
-			setup: func(t *testing.T, dir string) (llvm.Tools, string) {
-				t.Helper()
-				ar := fakeAr(t, dir, "member.o\\n", "obj")
-				objcopy := fakeObjcopy(t, dir, "BC")
-				return llvm.Tools{LLVMAr: ar, Objcopy: objcopy}, dir
-			},
-			check: func(t *testing.T, out []string) {
-				t.Helper()
-				if len(out) != 1 {
-					t.Fatalf("expected 1 output, got %d", len(out))
-				}
-			},
+			name:     "an object without .llvmbc",
+			data:     func(*testing.T) []byte { return testutil.MinimalBPFELF() },
+			wantErr:  "reading lib.a(prog.o): it has no LLVM bitcode in a .llvmbc section",
+			wantHint: bitcodeHint,
 		},
 		{
-			name: "no module members",
-			setup: func(t *testing.T, dir string) (llvm.Tools, string) {
-				t.Helper()
-				ar := fakeAr(t, dir, "readme.txt\\n", "text content\\n")
-				return llvm.Tools{LLVMAr: ar}, dir
-			},
-			wantErr: true,
+			name:     "neither an object nor bitcode",
+			data:     func(*testing.T) []byte { return []byte("no object") },
+			wantErr:  "reading lib.a(prog.o) as an ELF object",
+			wantHint: bitcodeHint,
 		},
-		{
-			name: "skips empty member lines",
-			setup: func(t *testing.T, dir string) (llvm.Tools, string) {
-				t.Helper()
-				ar := fakeAr(t, dir, "a.bc\\n\\nb.bc\\n", "BC\\n")
-				return llvm.Tools{LLVMAr: ar}, dir
-			},
-			check: func(t *testing.T, out []string) {
-				t.Helper()
-				if len(out) != 2 {
-					t.Fatalf("expected 2 outputs (empty line skipped), got %d: %v", len(out), out)
-				}
-			},
-		},
-		{
-			name: "list failure",
-			setup: func(t *testing.T, dir string) (llvm.Tools, string) {
-				t.Helper()
-				ar := filepath.Join(dir, "llvm-ar")
-				os.WriteFile(ar, []byte("#!/bin/sh\necho fail >&2; exit 1\n"), 0o755)
-				return llvm.Tools{LLVMAr: ar}, dir
-			},
-			wantErr: true,
-		},
-		{
-			name: "print failure",
-			setup: func(t *testing.T, dir string) (llvm.Tools, string) {
-				t.Helper()
-				ar := fakeAr(t, dir, "member.bc\\n", "")
-				return llvm.Tools{LLVMAr: ar}, dir
-			},
-			wantErr: true,
-		},
-		{
-			name: "write error",
-			setup: func(t *testing.T, dir string) (llvm.Tools, string) {
-				t.Helper()
-				ar := fakeAr(t, dir, "member.bc\\n", "BC\\n")
-				return llvm.Tools{LLVMAr: ar}, testutil.BadPath("workdir")
-			},
-			wantErr: true,
-		},
-		{
-			name: "nested objcopy failure",
-			setup: func(t *testing.T, dir string) (llvm.Tools, string) {
-				t.Helper()
-				ar := fakeAr(t, dir, "member.o\\n", "obj")
-				objcopy := filepath.Join(dir, "llvm-objcopy")
-				os.WriteFile(objcopy, []byte("#!/bin/sh\necho fail >&2; exit 1\n"), 0o755)
-				return llvm.Tools{LLVMAr: ar, Objcopy: objcopy}, dir
-			},
-			wantErr: true,
-		},
+		{name: "no file", wantErr: "reading lib.a(prog.o): open"},
+		{name: "a work dir it cannot write to", data: bitcodeObject, badWork: true, wantErr: "writing the bitcode of lib.a(prog.o)"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			tmp := t.TempDir()
-			archive := writeArchive(t, tmp)
-			tools, workDir := tt.setup(t, tmp)
-
-			out, err := normalizeInputs(context.Background(),
-				Config{Inputs: []string{archive}, Timeout: 2 * time.Second},
-				tools, workDir)
-			if tt.wantErr {
-				if err == nil {
-					t.Fatal("expected error")
-				}
-				if tt.wantStage != "" && !diag.IsStage(err, tt.wantStage) {
-					t.Fatalf("expected stage %v, got: %v", tt.wantStage, err)
-				}
+			dir, work := t.TempDir(), t.TempDir()
+			in := input{path: filepath.Join(dir, "prog.o"), name: "lib.a(prog.o)", work: "0_lib.a_1_prog.o"}
+			if tt.data != nil {
+				writeInput(t, dir, "prog.o", tt.data(t))
+			}
+			if tt.badWork {
+				work = testutil.BadPath("work")
+			}
+			got, err := extractBitcode(in, work)
+			if tt.wantErr != "" {
+				checkInputErr(t, err, tt.wantErr, tt.wantHint)
 				return
 			}
-			if err != nil {
-				t.Fatal(err)
+			want, wantData := filepath.Join(work, "0_lib.a_1_prog.o.bc"), embeddedBitcode
+			if tt.wantSelf {
+				want, wantData = in.path, tt.data(t)
 			}
-			if tt.check != nil {
-				tt.check(t, out)
+			data, readErr := os.ReadFile(got)
+			if err != nil || got != want || readErr != nil || !bytes.Equal(data, wantData) {
+				t.Fatalf("extractBitcode = %q, %v, holding %q (%v); want %s, holding %q", got, err, data, readErr, want,
+					wantData)
 			}
 		})
 	}
