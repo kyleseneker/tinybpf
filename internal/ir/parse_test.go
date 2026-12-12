@@ -398,6 +398,13 @@ func TestParseFunctionBody(t *testing.T) {
 			wantOps:    [][]string{{"alloca", "ret"}},
 		},
 		{
+			name: "labels as LLVM prints them, with predecessors, numbered, and quoted",
+			body: "entry:\n  br i1 %c, label %5, label %\"a b\"\n\n5:                                                ; preds = %entry\n" +
+				"  br label %\"a b\"\n\n\"a b\":                                            ; preds = %5, %entry\n  ret void",
+			wantLabels: []string{"entry", "5", `"a b"`},
+			wantOps:    [][]string{{"br", ""}, {"br", ""}, {"ret"}},
+		},
+		{
 			name:       "comments and blank lines within a block",
 			body:       "entry:\n  ; this is a comment\n\n  store i32 0, ptr %0\n  ret void",
 			wantLabels: []string{"entry"},
@@ -1156,32 +1163,39 @@ func TestExtractDefineRetType(t *testing.T) {
 	}
 }
 
-func TestIsLabel(t *testing.T) {
+func TestBlockLabel(t *testing.T) {
 	tests := []struct {
-		name    string
-		trimmed string
-		want    bool
+		trimmed     string
+		want        string
+		wantComment string
+		wantOK      bool
 	}{
-		{"simple", "entry:", true},
-		{"with dot", "bb.1:", true},
-		{"with dash", "bb-2:", true},
-		{"with underscore", "my_label:", true},
-		{"with digits", "block42:", true},
-		{"all caps", "LABEL:", true},
-		{"empty", "", false},
-		{"single char no colon", "x", false},
-		{"just colon", ":", false},
-		{"space in name", "foo bar:", false},
-		{"at sign", "foo@bar:", false},
-		{"hash in name", "foo#1:", false},
-		{"exclamation", "foo!:", false},
+		{"entry:", "entry", "", true},
+		{"bb.1:", "bb.1", "", true},
+		{"bb-2:", "bb-2", "", true},
+		{"my_label:", "my_label", "", true},
+		{"LABEL:", "LABEL", "", true},
+		{"5:", "5", "", true},
+		{"lookup.next:      ; preds = %entry", "lookup.next", "      ; preds = %entry", true},
+		{"12:  ; preds = %8, %4", "12", "  ; preds = %8, %4", true},
+		{`"a b":`, `"a b"`, "", true},
+		{`"main$x":  ; preds = %0`, `"main$x"`, "  ; preds = %0", true},
+		{"", "", "", false},
+		{"x", "", "", false},
+		{":", "", "", false},
+		{"foo bar:", "", "", false},
+		{"foo@bar:", "", "", false},
+		{"foo: bar", "", "", false},
+		{"store i32 0, ptr %x, align 4", "", "", false},
+		{"%1 = load i32, ptr %x", "", "", false},
+		{"; preds = %entry", "", "", false},
 	}
-
 	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got := isLabel(tt.trimmed)
-			if got != tt.want {
-				t.Errorf("isLabel(%q) = %v, want %v", tt.trimmed, got, tt.want)
+		t.Run(tt.trimmed, func(t *testing.T) {
+			got, comment, ok := blockLabel(tt.trimmed)
+			if got != tt.want || comment != tt.wantComment || ok != tt.wantOK {
+				t.Errorf("blockLabel(%q) = %q, %q, %v, want %q, %q, %v", tt.trimmed, got, comment, ok, tt.want,
+					tt.wantComment, tt.wantOK)
 			}
 		})
 	}

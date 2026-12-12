@@ -228,7 +228,8 @@ type Function struct {
 
 // BasicBlock represents a labeled block of instructions.
 type BasicBlock struct {
-	Label        string
+	Label        string // as LLVM writes it before the colon, such as entry, 5, or "a b"; "" for an unlabeled entry
+	Comment      string // what follows the label's colon on its line, as written, such as "    ; preds = %4"
 	Instructions []*Instruction
 }
 

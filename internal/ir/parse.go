@@ -313,9 +313,8 @@ func (p *parser) parseFunctionBody(fn *Function) {
 			continue
 		}
 
-		if isLabel(btrimmed) {
-			label := btrimmed[:len(btrimmed)-1]
-			curBlock = &BasicBlock{Label: label}
+		if label, comment, ok := blockLabel(btrimmed); ok {
+			curBlock = &BasicBlock{Label: label, Comment: comment}
 			fn.Blocks = append(fn.Blocks, curBlock)
 			continue
 		}
@@ -380,22 +379,18 @@ func extractDefineRetType(line string) string {
 	return rest[:typeEnd(rest)]
 }
 
-// isLabel reports whether trimmed is a basic block label (e.g. "entry:").
-func isLabel(trimmed string) bool {
-	if len(trimmed) < 2 || trimmed[len(trimmed)-1] != ':' {
-		return false
+// blockLabel returns the label that trimmed, a line of a function body, starts a block with, as LLVM writes it before
+// the colon, such as entry, 5, or "a b", what follows the colon, which may be a comment, as in "5:    ; preds = %4",
+// and whether trimmed starts a block.
+func blockLabel(trimmed string) (label, comment string, ok bool) {
+	end := identEnd(trimmed, 0)
+	if end == 0 || end >= len(trimmed) || trimmed[end] != ':' {
+		return "", "", false
 	}
-	name := trimmed[:len(trimmed)-1]
-	if len(name) == 0 {
-		return false
+	if rest := strings.TrimSpace(trimmed[end+1:]); rest != "" && rest[0] != ';' {
+		return "", "", false
 	}
-	for _, r := range name {
-		if (r < 'a' || r > 'z') && (r < 'A' || r > 'Z') &&
-			(r < '0' || r > '9') && r != '_' && r != '.' && r != '-' {
-			return false
-		}
-	}
-	return true
+	return trimmed[:end], trimmed[end+1:], true
 }
 
 // extractMetadataID returns the numeric ID from "!N = ..." or -1 if the line is not a numbered metadata definition.

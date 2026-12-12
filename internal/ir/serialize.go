@@ -153,7 +153,7 @@ func serializeFunction(b *strings.Builder, fn *Function) {
 	for _, block := range fn.Blocks {
 		if block.Label != "" {
 			b.WriteByte('\n')
-			fmt.Fprintf(b, "%s:", block.Label)
+			fmt.Fprintf(b, "%s:%s", block.Label, block.Comment)
 		}
 		for _, inst := range block.Instructions {
 			b.WriteByte('\n')
