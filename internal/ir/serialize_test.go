@@ -2,11 +2,11 @@ package ir
 
 import (
 	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/kyleseneker/tinybpf/internal/llvm/llvmtest"
+	"github.com/kyleseneker/tinybpf/internal/testutil"
 )
 
 func makeInstModule(inst *Instruction) *Module {
@@ -1021,7 +1021,7 @@ func TestRoundTrip(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			input := tt.ir
 			if input == "" {
-				data, err := os.ReadFile(filepath.Join("testdata", tt.file))
+				data, err := os.ReadFile(testutil.Fixture(tt.file))
 				if err != nil {
 					t.Fatal(err)
 				}

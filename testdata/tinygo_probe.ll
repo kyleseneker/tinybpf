@@ -1801,7 +1801,7 @@ attributes #15 = { nounwind "target-cpu"="x86-64" "target-features"="+cmov,+cx8,
 !154 = !DIFile(filename: "scheduler_none.go", directory: "/usr/local/tinygo/src/runtime")
 !155 = !DIGlobalVariableExpression(var: !156, expr: !DIExpression())
 !156 = distinct !DIGlobalVariable(name: "main.events", linkageName: "main.events", scope: !157, file: !157, line: 22, type: !158, isLocal: false, isDefinition: true, align: 32)
-!157 = !DIFile(filename: "probe.go", directory: "/src/internal/ir/testdata/probe")
+!157 = !DIFile(filename: "probe.go", directory: "/src/testdata/probe")
 !158 = !DIDerivedType(tag: DW_TAG_typedef, name: "github.com/kyleseneker/tinybpf/bpf.MapDef", baseType: !159)
 !159 = !DICompositeType(tag: DW_TAG_structure_type, size: 192, align: 32, elements: !160)
 !160 = !{!161, !162, !163, !164, !165, !166}

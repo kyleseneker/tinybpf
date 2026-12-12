@@ -58,7 +58,7 @@ internal/
     tinygo.go              Compiling the package with TinyGo, the first stage of a package build
     normalize.go           Input normalization (.a expansion, .o bitcode extraction)
     btf.go                 The kfuncs' BTF, from the kernel's vmlinux BTF
-    pipelinetest/          The IR fixtures built into objects, for the tests of packages that read objects
+    pipelinetest/          The kitchen sink built into an object, for the tests of packages that read objects
 ```
 
 ### IR processing
@@ -71,7 +71,7 @@ internal/
     parse_inst.go          Instruction-level parsing
     parse_meta.go          Metadata and attribute parsing
     serialize.go           Serializes AST back to IR text (round-trip safe)
-    testdata/              IR fixture files for parser/serializer tests
+    testdata/fuzz/         The parser's fuzz corpus
 
   transform/               TinyGo IR -> BPF IR rewriting, in stages
     transform.go           Run and RunPostOpt, which parse the IR, run the stages, and write the result
@@ -111,8 +111,21 @@ internal/
   object/                  BPF ELF objects, each read once: what they hold for a loader, validation, section rewriting, and their BTF
   scaffold/                Project scaffolding (tinybpf init)
   suggest/                 Edit distance, for "did you mean" suggestions of helpers and sections
-  testutil/                Test helpers (fake LLVM tools, sample IR fixtures)
+  testutil/                Test helpers: fake tools, files, ELF objects, BTF, the fixtures, and golden manifests
 ```
+
+## Test fixtures
+
+```
+testdata/
+  minimal.ll, invalid.ll   Hand-written IR for the parser and serializer tests
+  tinygo_*.ll              Real TinyGo output, which make fixtures regenerates in a pinned TinyGo image; CI fails on a diff
+  probe/, kitchensink/     The Go sources of tinygo_probe.ll and tinygo_kitchensink.ll
+  kitchensink.manifest     What the kitchen sink's object holds, which the pipeline tests compare it with
+  examples/                Each example's manifest, which make test-examples compares its object with
+```
+
+`UPDATE=1`, given to `make test` or `make test-examples`, rewrites the manifests.
 
 ## Examples
 

@@ -99,8 +99,8 @@ jobs:
       - name: Check the IR fixtures are current
         run: |
           make fixtures
-          git diff --exit-code --stat -- internal/ir/testdata || {
-            echo "::error::internal/ir/testdata differs from make fixtures' output; run make fixtures and commit it"
+          git diff --exit-code --stat -- testdata || {
+            echo "::error::testdata differs from make fixtures' output; run make fixtures and commit it"
             exit 1
           }
 

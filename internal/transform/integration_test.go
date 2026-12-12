@@ -10,6 +10,7 @@ import (
 
 	"github.com/kyleseneker/tinybpf/internal/llvm"
 	"github.com/kyleseneker/tinybpf/internal/llvm/llvmtest"
+	"github.com/kyleseneker/tinybpf/internal/testutil"
 )
 
 func TestFullTransform(t *testing.T) {
@@ -46,11 +47,7 @@ func TestFullTransform(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			fixture := filepath.Join("..", "ir", "testdata", "tinygo_probe.ll")
-			if _, err := os.Stat(fixture); err != nil {
-				t.Fatal(err)
-			}
-
+			fixture := testutil.Fixture("tinygo_probe.ll")
 			data, err := os.ReadFile(fixture)
 			if err != nil {
 				t.Fatal(err)
@@ -108,11 +105,7 @@ func TestFullTransformLLC(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			fixture := filepath.Join("..", "ir", "testdata", "tinygo_probe.ll")
-			if _, err := os.Stat(fixture); err != nil {
-				t.Fatal(err)
-			}
-
+			fixture := testutil.Fixture("tinygo_probe.ll")
 			outputLL := filepath.Join(t.TempDir(), "transformed.ll")
 			opts := Options{
 				Programs: tt.programs,
@@ -135,11 +128,7 @@ func TestFullTransformLLC(t *testing.T) {
 }
 
 func TestAllOptProfilesProduceValidBPF(t *testing.T) {
-	fixture := filepath.Join("..", "ir", "testdata", "tinygo_probe.ll")
-	if _, err := os.Stat(fixture); err != nil {
-		t.Fatal(err)
-	}
-
+	fixture := testutil.Fixture("tinygo_probe.ll")
 	transformedLL := filepath.Join(t.TempDir(), "transformed.ll")
 	if err := Run(context.Background(), fixture, transformedLL, Options{
 		Programs: map[string]string{"handle_connect": "kprobe/sys_connect"},
@@ -164,7 +153,7 @@ func TestAllOptProfilesProduceValidBPF(t *testing.T) {
 }
 
 func BenchmarkTransformLines(b *testing.B) {
-	fixture := filepath.Join("..", "ir", "testdata", "tinygo_probe.ll")
+	fixture := testutil.Fixture("tinygo_probe.ll")
 	data, err := os.ReadFile(fixture)
 	if err != nil {
 		b.Fatal(err)

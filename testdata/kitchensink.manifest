@@ -1,0 +1,110 @@
+program countRunning
+	section struct_ops/countRunning
+	type StructOps
+	helpers FnMapLookupElem
+	maps Hits
+program handle_exec
+	section tracepoint/sched/sched_process_exec
+	type TracePoint
+	helpers FnGetCurrentPidTgid FnMapLookupElem FnMapUpdateElem FnRingbufReserve FnRingbufSubmit FnSpinLock FnSpinUnlock FnTailCall
+	kfuncs bpf_rbtree_add_impl bpf_task_from_pid bpf_task_release
+	maps .bss .data Hits counters events jumps stats
+	core CORERelocation(byte_off, Struct:"task_struct"[0:0])
+	core CORERelocation(byte_off, Struct:"task_struct"[0:1])
+	core CORERelocation(byte_off, Struct:"task_struct"[0:2])
+	core CORERelocation(field_exists, Struct:"task_struct"[0:1])
+	core CORERelocation(type_exists, Struct:"task_struct"[0])
+program kprobe_open
+	section kprobe/do_sys_openat2
+	type Kprobe
+	maps .bss .data
+program tail_target
+	section tracepoint/sched/sched_process_exec
+	type TracePoint
+	helpers FnTracePrintk
+	maps .bss .rodata.str1.1
+program xdp_count
+	section xdp
+	type XDP
+	helpers FnMapLookupElem
+	maps perCPU
+	core CORERelocation(byte_off, Struct:"xdp_md"[0:0])
+	core CORERelocation(byte_off, Struct:"xdp_md"[0:1])
+map .bss
+	type Array
+	key 4 Void
+	value 16 Datasec:".bss"
+	max entries 1
+map .data
+	type Array
+	key 4 Void
+	value 24 Datasec:".data"
+	max entries 1
+	contents 0 "\n\x00\x00\x00\x01\x00\x00\x00\x02\x00\x00\x00\x03\x00\x00\x00\x05\x00\x00\x00\b\x00\x00\x00"
+map .rodata.str1.1
+	type Array
+	key 4
+	value 8
+	max entries 1
+	flags 0x80
+	contents 0 "tail %d\x00"
+map Hits
+	type Array
+	key 4 Int:"uint32"[unsigned size=4]
+	value 8 Int:"uint64"[unsigned size=8]
+	max entries 1
+map counters
+	type ArrayOfMaps
+	key 4 Int:"uint32"[unsigned size=4]
+	value 4
+	max entries 2
+	contents 0 perCPU
+	inner map
+		type PerCPUArray
+		key 4 Int:"uint32"[unsigned size=4]
+		value 8 Int:"uint64"[unsigned size=8]
+		max entries 1
+map events
+	type RingBuf
+	key 0
+	value 0
+	max entries 65536
+map jumps
+	type ProgramArray
+	key 4
+	value 4
+	max entries 1
+	contents 0 tail_target
+map perCPU
+	type PerCPUArray
+	key 4 Int:"uint32"[unsigned size=4]
+	value 8 Int:"uint64"[unsigned size=8]
+	max entries 1
+map sched
+	type StructOpsMap
+	key 4 Int[unsigned size=4]
+	value 136 Struct:"sched_ext_ops"[fields=2 fieldNames=[running name]]
+	max entries 1
+	flags 0x2000
+	contents 0 "\x00\x00\x00\x00\x00\x00\x00\x00ks\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00"
+map stats
+	type Hash
+	key 4 Int:"uint32"[unsigned size=4]
+	value 16 Typedef:"stat"[Struct]
+	max entries 64
+variable lastPid
+	section .bss
+	size 4
+	type Int:"uint32"[unsigned size=4]
+variable marker
+	section .bss
+	size 8
+	type Pointer[target=Void]
+variable threshold
+	section .data
+	size 4
+	type Int:"uint32"[unsigned size=4]
+variable weights
+	section .data
+	size 20
+	type Array[index=Int:"__ARRAY_SIZE_TYPE__" type=Int:"uint32" n=5]

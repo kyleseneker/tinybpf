@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -44,6 +45,23 @@ func MakeFakeTool(t *testing.T, dir, name, script string) string {
 		t.Fatal(err)
 	}
 	return path
+}
+
+// Fixture returns the path of name in the repository's testdata directory, which holds the tests' fixtures: the IR
+// TinyGo makes of the Go there, which make fixtures rebuilds, and the manifests of the objects the tests build.
+func Fixture(name string) string {
+	_, file, _, _ := runtime.Caller(0)
+	return filepath.Join(filepath.Dir(file), "..", "..", "testdata", name)
+}
+
+// KitchenSinkSections are the sections of the programs of the kitchen-sink fixture, tinygo_kitchensink.ll, real
+// TinyGo output that uses every feature of the bpf package. Its other functions aren't programs: struct_ops gives
+// countRunning its section, and double, which handle_exec calls, is exported without being one.
+var KitchenSinkSections = map[string]string{
+	"handle_exec": "tracepoint/sched/sched_process_exec",
+	"tail_target": "tracepoint/sched/sched_process_exec",
+	"kprobe_open": "kprobe/do_sys_openat2",
+	"xdp_count":   "xdp",
 }
 
 // WriteFile writes data to the file name in dir, making the directories name needs, and returns its path.

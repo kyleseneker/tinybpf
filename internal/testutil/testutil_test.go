@@ -46,6 +46,28 @@ func TestMakeFakeTool(t *testing.T) {
 	}
 }
 
+func TestFixture(t *testing.T) {
+	tests := []struct {
+		name string
+		want string // a substring of the fixture
+	}{
+		// make fixtures builds the IR for amd64, and compat for each lane's architecture.
+		{"tinygo_kitchensink.ll", "-unknown-linux"},
+		{"tinygo_kitchensink.ll", `filename: "kitchensink.go"`},
+		{"tinygo_probe.ll", `filename: "probe.go"`},
+		{"tinygo_core.ll", "handle_exec"},
+		{"examples/minimal.manifest", "program handle_tp"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			data, err := os.ReadFile(Fixture(tt.name))
+			if err != nil || !strings.Contains(string(data), tt.want) {
+				t.Errorf("Fixture(%q) holds %d bytes, %v; want %q in them", tt.name, len(data), err, tt.want)
+			}
+		})
+	}
+}
+
 func TestWriteFile(t *testing.T) {
 	tests := []struct {
 		name string

@@ -6,10 +6,13 @@ BIN := tinybpf
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 LDFLAGS := -s -w -X github.com/kyleseneker/tinybpf/internal/cli.Version=$(VERSION)
 
+# UPDATE=1 makes the tests rewrite the golden manifests in testdata, which they otherwise compare objects with.
+export UPDATE
+
 help:
 	@echo "tinybpf Makefile targets:"
 	@echo "  build              Build the tinybpf binary"
-	@echo "  test               Run unit tests"
+	@echo "  test               Run unit tests (UPDATE=1 rewrites testdata/kitchensink.manifest)"
 	@echo "  test-examples      Build every example twice per arch and check it against testdata/examples (UPDATE=1 rewrites them; needs TinyGo, LLVM)"
 	@echo "  fixtures           Regenerate the TinyGo IR fixtures the transform tests read (needs docker or podman)"
 	@echo "  bench              Run transform-pass benchmarks"
@@ -32,7 +35,7 @@ test:
 	go test ./...
 
 test-examples:
-	TINYBPF_EXAMPLES=1 GOWORK=off go test -run TestBuildExamples -v . $(if $(UPDATE),-update)
+	TINYBPF_EXAMPLES=1 GOWORK=off go test -run TestBuildExamples -v .
 
 TINYGO_FLAGS := -gc=none -scheduler=none -panic=trap -opt=0
 
@@ -45,12 +48,12 @@ FIXTURE_TINYGO = $(CONTAINER) run --rm --platform linux/amd64 -v "$(CURDIR):/src
 	$(FIXTURE_IMAGE) sh -c 'cd /src/$(1) && tinygo build $(TINYGO_FLAGS) -o /tmp/out.ll $(2) && cat /tmp/out.ll'
 
 fixtures:
-	$(call FIXTURE_TINYGO,.,./internal/ir/testdata/probe) > internal/ir/testdata/tinygo_probe.ll.tmp
-	mv internal/ir/testdata/tinygo_probe.ll.tmp internal/ir/testdata/tinygo_probe.ll
-	$(call FIXTURE_TINYGO,examples/bootstrap,./bpf) > internal/ir/testdata/tinygo_core.ll.tmp
-	mv internal/ir/testdata/tinygo_core.ll.tmp internal/ir/testdata/tinygo_core.ll
-	$(call FIXTURE_TINYGO,.,./internal/ir/testdata/kitchensink) > internal/ir/testdata/tinygo_kitchensink.ll.tmp
-	mv internal/ir/testdata/tinygo_kitchensink.ll.tmp internal/ir/testdata/tinygo_kitchensink.ll
+	$(call FIXTURE_TINYGO,.,./testdata/probe) > testdata/tinygo_probe.ll.tmp
+	mv testdata/tinygo_probe.ll.tmp testdata/tinygo_probe.ll
+	$(call FIXTURE_TINYGO,examples/bootstrap,./bpf) > testdata/tinygo_core.ll.tmp
+	mv testdata/tinygo_core.ll.tmp testdata/tinygo_core.ll
+	$(call FIXTURE_TINYGO,.,./testdata/kitchensink) > testdata/tinygo_kitchensink.ll.tmp
+	mv testdata/tinygo_kitchensink.ll.tmp testdata/tinygo_kitchensink.ll
 
 bench:
 	go test -bench=. -benchmem ./internal/transform/

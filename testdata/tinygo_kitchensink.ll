@@ -70,7 +70,7 @@ target triple = "x86_64-unknown-linux-musleabihf"
 @main.sched = internal global %main.bpfCoreSchedExtOps { { ptr, ptr } { ptr null, ptr @main.countRunning }, [128 x i8] c"ks\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00" }, align 8, !dbg !235
 @main.lastPid = internal global i32 0, align 4, !dbg !246
 @main.marker = internal global ptr null, align 8, !dbg !248
-@"github.com/kyleseneker/tinybpf/internal/ir/testdata/kitchensink/shared.Hits" = internal global %"github.com/kyleseneker/tinybpf/bpf.Map[uint32, uint64]" { i32 2, i32 1, i32 0, i32 0, ptr null, ptr null }, align 8, !dbg !250
+@"github.com/kyleseneker/tinybpf/testdata/kitchensink/shared.Hits" = internal global %"github.com/kyleseneker/tinybpf/bpf.Map[uint32, uint64]" { i32 2, i32 1, i32 0, i32 0, ptr null, ptr null }, align 8, !dbg !250
 @"main$string" = internal unnamed_addr constant [8 x i8] c"tail %d\00", align 1, !dbg !253
 @"main$alloc" = internal global ptr @main.perCPU, align 8
 @"main$alloc.1" = internal global [2 x ptr] [ptr null, ptr @main.tail_target], align 8
@@ -219,15 +219,15 @@ entry:
 declare i64 @"github.com/kyleseneker/tinybpf/bpf.SpinUnlock"(ptr, ptr) #3
 
 ; Function Attrs: nounwind uwtable(sync)
-define internal void @"github.com/kyleseneker/tinybpf/internal/ir/testdata/kitchensink/shared.TaskRelease"(ptr %task, ptr readnone captures(none) %context) #2 !dbg !6896 {
+define internal void @"github.com/kyleseneker/tinybpf/testdata/kitchensink/shared.TaskRelease"(ptr %task, ptr readnone captures(none) %context) #2 !dbg !6896 {
 entry:
     #dbg_value(ptr %task, !6900, !DIExpression(), !6901)
     #dbg_value(ptr %task, !6900, !DIExpression(), !6902)
-  call void @"github.com/kyleseneker/tinybpf/internal/ir/testdata/kitchensink/shared.bpfKfuncBpfTaskRelease"(ptr %task, ptr undef), !dbg !6903
+  call void @"github.com/kyleseneker/tinybpf/testdata/kitchensink/shared.bpfKfuncBpfTaskRelease"(ptr %task, ptr undef), !dbg !6903
   ret void, !dbg !6904
 }
 
-declare void @"github.com/kyleseneker/tinybpf/internal/ir/testdata/kitchensink/shared.bpfKfuncBpfTaskRelease"(ptr, ptr) #3
+declare void @"github.com/kyleseneker/tinybpf/testdata/kitchensink/shared.bpfKfuncBpfTaskRelease"(ptr, ptr) #3
 
 ; Function Attrs: mustprogress nofree norecurse nounwind willreturn memory(argmem: readwrite) uwtable(sync)
 define internal i32 @"sync/atomic.SwapUint32"(ptr captures(none) dereferenceable_or_null(4) %addr, i32 %new, ptr readnone captures(none) %context) unnamed_addr #5 !dbg !6905 {
@@ -1711,7 +1711,7 @@ entry:
   %key = call align 4 ptr @runtime.alloc(i64 4, ptr inttoptr (i64 3 to ptr), ptr undef), !dbg !7740
   store i32 0, ptr %key, align 4, !dbg !7740
     #dbg_value(i32 0, !7737, !DIExpression(), !7740)
-  %0 = call ptr @"(*github.com/kyleseneker/tinybpf/bpf.Map[K, V]).Lookup[basic:uint32,basic:uint64]"(ptr @"github.com/kyleseneker/tinybpf/internal/ir/testdata/kitchensink/shared.Hits", ptr %key, ptr undef), !dbg !7741
+  %0 = call ptr @"(*github.com/kyleseneker/tinybpf/bpf.Map[K, V]).Lookup[basic:uint32,basic:uint64]"(ptr @"github.com/kyleseneker/tinybpf/testdata/kitchensink/shared.Hits", ptr %key, ptr undef), !dbg !7741
     #dbg_value(ptr %0, !7738, !DIExpression(), !7742)
     #dbg_value(ptr %0, !7738, !DIExpression(), !7743)
   %1 = icmp ne ptr %0, null, !dbg !7744
@@ -1746,7 +1746,7 @@ entry:
   %key = call align 4 ptr @runtime.alloc(i64 4, ptr inttoptr (i64 3 to ptr), ptr undef), !dbg !7794
   store i32 0, ptr %key, align 4, !dbg !7794
     #dbg_value(i32 0, !7764, !DIExpression(), !7794)
-  %0 = call ptr @"(*github.com/kyleseneker/tinybpf/bpf.Map[K, V]).Lookup[basic:uint32,basic:uint64]"(ptr @"github.com/kyleseneker/tinybpf/internal/ir/testdata/kitchensink/shared.Hits", ptr %key, ptr undef), !dbg !7795
+  %0 = call ptr @"(*github.com/kyleseneker/tinybpf/bpf.Map[K, V]).Lookup[basic:uint32,basic:uint64]"(ptr @"github.com/kyleseneker/tinybpf/testdata/kitchensink/shared.Hits", ptr %key, ptr undef), !dbg !7795
     #dbg_value(ptr %0, !7765, !DIExpression(), !7796)
     #dbg_value(ptr %0, !7765, !DIExpression(), !7797)
   %1 = icmp ne ptr %0, null, !dbg !7798
@@ -1962,7 +1962,7 @@ if.done10:                                        ; preds = %store.next27, %gep.
 
 if.done11:                                        ; preds = %if.done10, %if.done7
     #dbg_value(ptr %30, !7772, !DIExpression(), !7868)
-  call void @"github.com/kyleseneker/tinybpf/internal/ir/testdata/kitchensink/shared.TaskRelease"(ptr %30, ptr undef), !dbg !7869
+  call void @"github.com/kyleseneker/tinybpf/testdata/kitchensink/shared.TaskRelease"(ptr %30, ptr undef), !dbg !7869
   %66 = call i32 @main.bpfKfuncBpfRbtreeAddImpl(ptr null, ptr null, ptr null, ptr null, i64 0, ptr undef), !dbg !7870
     #dbg_value(ptr %ctx, !7763, !DIExpression(), !7871)
   %67 = call i64 @"(*github.com/kyleseneker/tinybpf/bpf.ProgArray).TailCall"(ptr @main.jumps, ptr %ctx, i32 0, ptr undef), !dbg !7872
@@ -2354,7 +2354,7 @@ attributes #17 = { nounwind "target-cpu"="x86-64" "target-features"="+cmov,+cx8,
 !154 = !DIFile(filename: "scheduler_none.go", directory: "/usr/local/tinygo/src/runtime")
 !155 = !DIGlobalVariableExpression(var: !156, expr: !DIExpression())
 !156 = distinct !DIGlobalVariable(name: "main.stats", linkageName: "main.stats", scope: !157, file: !157, line: 58, type: !158, isLocal: false, isDefinition: true, align: 64)
-!157 = !DIFile(filename: "kitchensink.go", directory: "/src/internal/ir/testdata/kitchensink")
+!157 = !DIFile(filename: "kitchensink.go", directory: "/src/testdata/kitchensink")
 !158 = !DIDerivedType(tag: DW_TAG_typedef, name: "github.com/kyleseneker/tinybpf/bpf.Map[uint32, main.stat]", baseType: !159)
 !159 = !DICompositeType(tag: DW_TAG_structure_type, size: 256, align: 64, elements: !160)
 !160 = !{!161, !162, !163, !164, !165, !167}
@@ -2448,8 +2448,8 @@ attributes #17 = { nounwind "target-cpu"="x86-64" "target-features"="+cmov,+cx8,
 !248 = !DIGlobalVariableExpression(var: !249, expr: !DIExpression())
 !249 = distinct !DIGlobalVariable(name: "main.marker", linkageName: "main.marker", scope: !157, file: !157, line: 77, type: !26, isLocal: false, isDefinition: true, align: 64)
 !250 = !DIGlobalVariableExpression(var: !251, expr: !DIExpression())
-!251 = distinct !DIGlobalVariable(name: "github.com/kyleseneker/tinybpf/internal/ir/testdata/kitchensink/shared.Hits", linkageName: "github.com/kyleseneker/tinybpf/internal/ir/testdata/kitchensink/shared.Hits", scope: !252, file: !252, line: 14, type: !191, isLocal: false, isDefinition: true, align: 64)
-!252 = !DIFile(filename: "shared.go", directory: "/src/internal/ir/testdata/kitchensink/shared")
+!251 = distinct !DIGlobalVariable(name: "github.com/kyleseneker/tinybpf/testdata/kitchensink/shared.Hits", linkageName: "github.com/kyleseneker/tinybpf/testdata/kitchensink/shared.Hits", scope: !252, file: !252, line: 14, type: !191, isLocal: false, isDefinition: true, align: 64)
+!252 = !DIFile(filename: "shared.go", directory: "/src/testdata/kitchensink/shared")
 !253 = !DIGlobalVariableExpression(var: !254, expr: !DIExpression())
 !254 = distinct !DIGlobalVariable(scope: null, file: !157, line: 1, type: !255, isLocal: true, isDefinition: true)
 !255 = !DICompositeType(tag: DW_TAG_array_type, baseType: !17, size: 64, align: 8, elements: !256)
@@ -8964,7 +8964,7 @@ attributes #17 = { nounwind "target-cpu"="x86-64" "target-features"="+cmov,+cx8,
 !6764 = distinct !DICompileUnit(language: DW_LANG_C99, file: !259, producer: "TinyGo", isOptimized: true, runtimeVersion: 0, emissionKind: FullDebug, globals: !6765)
 !6765 = !{!155, !179, !189, !196, !211, !213, !230, !235, !246, !248, !6766, !253}
 !6766 = !DIGlobalVariableExpression(var: !6767, expr: !DIExpression())
-!6767 = distinct !DIGlobalVariable(name: "github.com/kyleseneker/tinybpf/internal/ir/testdata/kitchensink/shared.Hits", linkageName: "github.com/kyleseneker/tinybpf/internal/ir/testdata/kitchensink/shared.Hits", scope: !252, file: !252, line: 14, type: !191, isLocal: false, isDefinition: true, align: 64)
+!6767 = distinct !DIGlobalVariable(name: "github.com/kyleseneker/tinybpf/testdata/kitchensink/shared.Hits", linkageName: "github.com/kyleseneker/tinybpf/testdata/kitchensink/shared.Hits", scope: !252, file: !252, line: 14, type: !191, isLocal: false, isDefinition: true, align: 64)
 !6768 = distinct !DICompileUnit(language: DW_LANG_C99, file: !6076, producer: "TinyGo", isOptimized: true, runtimeVersion: 0, emissionKind: FullDebug)
 !6769 = distinct !DICompileUnit(language: DW_LANG_C99, file: !259, producer: "TinyGo", isOptimized: true, runtimeVersion: 0, emissionKind: FullDebug)
 !6770 = !{!"TinyGo version 0.45.0"}
@@ -9093,7 +9093,7 @@ attributes #17 = { nounwind "target-cpu"="x86-64" "target-features"="+cmov,+cx8,
 !6893 = !DILocation(line: 19, column: 28, scope: !6889)
 !6894 = !DILocation(line: 19, column: 12, scope: !6889)
 !6895 = !DILocation(line: 20, column: 2, scope: !6889)
-!6896 = distinct !DISubprogram(name: "github.com/kyleseneker/tinybpf/internal/ir/testdata/kitchensink/shared.TaskRelease", linkageName: "github.com/kyleseneker/tinybpf/internal/ir/testdata/kitchensink/shared.TaskRelease", scope: !252, file: !252, line: 19, type: !6897, flags: DIFlagPrototyped, spFlags: DISPFlagLocalToUnit | DISPFlagDefinition | DISPFlagOptimized, unit: !272, retainedNodes: !6899)
+!6896 = distinct !DISubprogram(name: "github.com/kyleseneker/tinybpf/testdata/kitchensink/shared.TaskRelease", linkageName: "github.com/kyleseneker/tinybpf/testdata/kitchensink/shared.TaskRelease", scope: !252, file: !252, line: 19, type: !6897, flags: DIFlagPrototyped, spFlags: DISPFlagLocalToUnit | DISPFlagDefinition | DISPFlagOptimized, unit: !272, retainedNodes: !6899)
 !6897 = !DISubroutineType(types: !6898)
 !6898 = !{!26}
 !6899 = !{!6900}

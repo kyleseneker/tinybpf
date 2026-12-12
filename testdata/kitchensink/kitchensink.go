@@ -2,8 +2,8 @@
 // that have broken builds: a panic path the transform keeps, a kfunc of five parameters, a program array, a map of
 // maps, a map and a kfunc in another package, CO-RE existence checks, a spin lock, struct_ops, packet bounds checks, an
 // allocation of size zero, and an exported function a program calls, which is no program. make fixtures regenerates
-// it, for linux/amd64 with a pinned TinyGo image, and the pipeline tests build it into an object and check what the
-// object holds.
+// it, for linux/amd64 with a pinned TinyGo image, and the pipeline tests build it into an object and compare it with
+// kitchensink.manifest.
 
 //go:build tinygo
 
@@ -14,7 +14,7 @@ import (
 	"unsafe"
 
 	"github.com/kyleseneker/tinybpf/bpf"
-	"github.com/kyleseneker/tinybpf/internal/ir/testdata/kitchensink/shared"
+	"github.com/kyleseneker/tinybpf/testdata/kitchensink/shared"
 )
 
 // bpfCoreTaskStruct names the struct task_struct fields the programs read.

@@ -1,43 +1,26 @@
-// Package pipelinetest builds IR fixtures into BPF objects with tinybpf.Build, for the tests of packages that read
-// objects, such as the loader generator's.
+// Package pipelinetest builds the kitchen-sink fixture into a BPF object with tinybpf.Build, for the tests of packages
+// that read objects, such as the loader generator's.
 package pipelinetest
 
 import (
 	"context"
 	"path/filepath"
-	"runtime"
 	"testing"
 	"time"
 
 	"github.com/kyleseneker/tinybpf"
+	"github.com/kyleseneker/tinybpf/internal/testutil"
 )
 
-// KitchenSinkSections are the sections of the kitchen-sink fixture's programs. Its other functions aren't programs:
-// struct_ops gives countRunning its section, and double, which handle_exec calls, is exported without being one.
-var KitchenSinkSections = map[string]string{
-	"handle_exec": "tracepoint/sched/sched_process_exec",
-	"tail_target": "tracepoint/sched/sched_process_exec",
-	"kprobe_open": "kprobe/do_sys_openat2",
-	"xdp_count":   "xdp",
-}
-
-// KitchenSinkIR returns the path of internal/ir/testdata/tinygo_kitchensink.ll, real TinyGo output that uses every
-// feature of the bpf package.
-func KitchenSinkIR(t *testing.T) string {
-	t.Helper()
-	_, file, _, _ := runtime.Caller(0)
-	return filepath.Join(filepath.Dir(file), "..", "..", "ir", "testdata", "tinygo_kitchensink.ll")
-}
-
-// KitchenSink builds KitchenSinkIR into an object in a temporary directory of t, and returns its path.
+// KitchenSink builds the kitchen-sink fixture, with testutil.KitchenSinkSections, into an object in a temporary
+// directory of t, and returns its path.
 func KitchenSink(t *testing.T) string {
 	t.Helper()
-	input := KitchenSinkIR(t)
 	output := filepath.Join(t.TempDir(), "kitchensink.bpf.o")
 	_, err := tinybpf.Build(context.Background(), tinybpf.Config{
-		Inputs:   []string{input},
+		Inputs:   []string{testutil.Fixture("tinygo_kitchensink.ll")},
 		Output:   output,
-		Programs: KitchenSinkSections,
+		Programs: testutil.KitchenSinkSections,
 		Cache:    new(false),
 		Timeout:  time.Minute,
 	})

@@ -543,7 +543,7 @@ func runLoaderTest(t *testing.T, loaders map[string][]byte, test, object string)
 // and compat to each lane's architecture, from its target triple.
 func kitchenSinkArch(t *testing.T) string {
 	t.Helper()
-	ir, err := os.ReadFile(pipelinetest.KitchenSinkIR(t))
+	ir, err := os.ReadFile(testutil.Fixture("tinygo_kitchensink.ll"))
 	if err != nil {
 		t.Fatal(err)
 	}
