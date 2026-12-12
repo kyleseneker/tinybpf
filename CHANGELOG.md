@@ -6,6 +6,7 @@ All notable changes to tinybpf are documented in this file. Format follows [Keep
 
 ### Added
 - `build.program_type`, `build.pass_pipeline`, `--custom-pass`, and `--llvm-dir`
+- `generate -o`, as `build` and `link` take it
 
 ### Changed
 - `Request` is `Config`, which `LoadConfig` reads from `tinybpf.json` and `Override` merges
@@ -18,6 +19,9 @@ All notable changes to tinybpf are documented in this file. Format follows [Keep
 - Every input that cannot be read is reported at once, with one job as with many
 - Every tool runs in tinybpf's environment with `LC_ALL=C`, as TinyGo did, and `-v` logs each one's command and stderr
 - A build without the cache runs no LLVM tool's `--version`
+- `tinybpf verify` takes the object as its argument, as `tinybpf generate` does, not by `--input`
+- `tinybpf generate` names the package `$GOPACKAGE` when `go generate` writes the loader into its package
+- Help goes to stdout, and every usage error prints the error, then the command's usage
 
 ### Removed
 - `diag.Wrap`, `diag.WrapCmd`, `diag.WrapErrors`, and `diag.Errors.PassName`, which only tinybpf used
@@ -27,6 +31,7 @@ All notable changes to tinybpf are documented in this file. Format follows [Keep
 - The `config` package: `tinybpf.LoadConfig` and `tinybpf.FindConfig` read `tinybpf.json`
 
 ### Fixed
+- `tinybpf clean-cache --help` no longer cleans the cache, and `clean-cache` and `version` reject flags and arguments
 - `--tinygo` and `toolchain.tinygo` look a name without a slash up on `PATH`, as `tinybpf doctor` did
 - `tinybpf doctor` checks that TinyGo builds for the build's architecture, not always amd64
 - An unknown `--cpu` fails the build instead of building for `generic`

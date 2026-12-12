@@ -1,6 +1,6 @@
 # CLI Reference
 
-Run `tinybpf --help` or `tinybpf <command> --help` for built-in help.
+Run `tinybpf help` or `tinybpf <command> --help` for built-in help, which goes to stdout. A command given wrong flags or arguments prints the error and its usage to stderr and exits 2; one that fails exits 1.
 
 ## Commands
 
@@ -92,12 +92,10 @@ Generates (in the current directory):
 Validate a BPF ELF object offline (without loading it into the kernel).
 
 ```
-tinybpf verify --input <file>
+tinybpf verify <object.bpf.o>
 ```
 
-| Flag | Short | Default | Description |
-|------|-------|---------|-------------|
-| `--input` | `-i` | *(required)* | Path to the BPF ELF object to validate |
+**Positional argument:** Exactly one BPF ELF object path. No flags.
 
 Checks: ELF64 format and `EM_BPF` machine type; no variable holds an address, which loaders don't relocate; every name in `.BTF` passes the BTF name checks of every supported kernel; cilium/ebpf's `LoadCollectionSpec`, which generated loaders load objects with, reads the object and gives every program a type, without which loaders skip the program; and it holds a program or a struct_ops map. So an object a loader or the kernel would reject at load fails here instead. `tinybpf build` runs the same checks on every object it writes.
 
@@ -113,12 +111,12 @@ tinybpf generate [flags] <object.bpf.o>
 
 **Positional argument:** Exactly one BPF ELF object path.
 
-| Flag | Default | Description |
-|------|---------|-------------|
-| `--package` | *(name of the output file's parent directory)* | Go package name for generated code |
-| `--output` | `<basename>_bpf.go` | Output file path |
-| `--ident` | *(none)* | Prefix of the generated types and functions, as bpf2go's identifier stem, so a package can hold the loaders of several objects: `Probe` gives `ProbeObjects` and `LoadProbe`, and `probe` keeps them unexported, as `probeObjects` and `loadProbe` |
-| `--type` | *(none)* | A BTF type to declare beyond those the loader declares itself, as bpf2go's `-type`; repeatable. The type must be a struct, union, or enum in the object's BTF, which holds only types a map, variable, or function uses |
+| Flag | Short | Default | Description |
+|------|-------|---------|-------------|
+| `--package` | | *(`$GOPACKAGE`, which `go generate` sets, for a loader in the working directory; else the name of the output file's directory)* | Go package name for generated code |
+| `--output` | `-o` | `<basename>_bpf.go` | Output file path |
+| `--ident` | | *(none)* | Prefix of the generated types and functions, as bpf2go's identifier stem, so a package can hold the loaders of several objects: `Probe` gives `ProbeObjects` and `LoadProbe`, and `probe` keeps them unexported, as `probeObjects` and `loadProbe` |
+| `--type` | | *(none)* | A BTF type to declare beyond those the loader declares itself, as bpf2go's `-type`; repeatable. The type must be a struct, union, or enum in the object's BTF, which holds only types a map, variable, or function uses |
 
 It reads the object with cilium/ebpf's `LoadCollectionSpec`, as the loader it generates does, so the two agree on what the object holds: a function in `.text`, such as an exported one a program calls, is no program. It first runs the checks of [`verify`](#verify), so it generates no loader for an object a loader or the kernel would reject.
 

@@ -2,26 +2,17 @@ package cli
 
 import (
 	"context"
-	"io"
+	"flag"
 
 	"github.com/kyleseneker/tinybpf/internal/scaffold"
 )
 
-// runInit scaffolds a new BPF project in the current directory.
-func runInit(_ context.Context, args []string, stdout, stderr io.Writer) int {
-	fs := newFlagSet(stderr, "tinybpf init <name>", "Scaffold a new BPF project in the current directory.")
-
-	if code, ok := parseFlags(fs, args); !ok {
-		return code
+// initCommand returns init's action, which scaffolds a new BPF project in the current directory.
+func initCommand(*flag.FlagSet) action {
+	return func(_ context.Context, c *call) int {
+		if err := scaffold.Run(scaffold.Config{Dir: ".", Program: c.args[0], Stdout: c.stdout}); err != nil {
+			return c.errorf("%v", err)
+		}
+		return 0
 	}
-
-	if fs.NArg() != 1 {
-		return usageErrorf(fs, stderr, "exactly one project name argument is required")
-	}
-
-	cfg := scaffold.Config{Dir: ".", Program: fs.Arg(0), Stdout: stdout}
-	if err := scaffold.Run(cfg); err != nil {
-		return cliErrorf(stderr, "%v", err)
-	}
-	return 0
 }

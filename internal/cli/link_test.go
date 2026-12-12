@@ -35,7 +35,7 @@ func TestRunLink(t *testing.T) {
 			name:     "--help",
 			setup:    func(t *testing.T) []string { t.Helper(); return []string{"link", "--help"} },
 			wantCode: 0,
-			wantErr:  "Usage:",
+			wantOut:  "Usage: tinybpf link",
 		},
 		{
 			name:     "missing input",

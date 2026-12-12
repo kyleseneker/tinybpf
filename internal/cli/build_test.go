@@ -21,7 +21,7 @@ func TestRunBuild(t *testing.T) {
 			name:     "missing package",
 			args:     []string{"build"},
 			wantCode: 2,
-			wantErr:  "package argument",
+			wantErr:  "tinybpf build takes <package> after its flags",
 		},
 		{
 			name:     "--help",

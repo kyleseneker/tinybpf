@@ -21,13 +21,13 @@ func TestRunGenerate(t *testing.T) {
 			name:     "--help",
 			setup:    func(t *testing.T) []string { t.Helper(); return []string{"generate", "--help"} },
 			wantCode: 0,
-			wantErr:  "Usage:",
+			wantOut:  "Usage: tinybpf generate",
 		},
 		{
 			name:     "missing argument",
 			setup:    func(t *testing.T) []string { t.Helper(); return []string{"generate"} },
 			wantCode: 2,
-			wantErr:  "exactly one BPF object argument is required",
+			wantErr:  "tinybpf generate takes <object> after its flags",
 		},
 		{
 			name: "too many arguments",
@@ -36,7 +36,7 @@ func TestRunGenerate(t *testing.T) {
 				return []string{"generate", "a.o", "b.o"}
 			},
 			wantCode: 2,
-			wantErr:  "exactly one BPF object argument is required",
+			wantErr:  "tinybpf generate takes <object> after its flags",
 		},
 		{
 			name: "non-existent file",
@@ -69,6 +69,16 @@ func TestRunGenerate(t *testing.T) {
 			},
 			wantCode: 0,
 			wantOut:  "wrote",
+		},
+		{
+			name: "-o, as build and link take it",
+			setup: func(t *testing.T) []string {
+				t.Helper()
+				return []string{"generate", "-o", filepath.Join(t.TempDir(), "o_bpf.go"), "--package", "loader",
+					pipelinetest.KitchenSink(t)}
+			},
+			wantCode: 0,
+			wantOut:  "o_bpf.go (5 programs",
 		},
 		{
 			name: "default output name from object path",
@@ -190,6 +200,34 @@ func TestRunGenerateOutputContent(t *testing.T) {
 			}
 			if got.Mode().Perm() != want.Mode().Perm() {
 				t.Errorf("generated file mode = %o, want %o", got.Mode().Perm(), want.Mode().Perm())
+			}
+		})
+	}
+}
+
+func TestLoaderPackage(t *testing.T) {
+	tests := []struct {
+		name      string
+		gopackage string
+		output    string // relative to the working directory, root/app
+		want      string
+	}{
+		{name: "the output directory's name", output: "internal/loader/probe_bpf.go", want: "loader"},
+		{name: "go generate's package, for a loader in the working directory", gopackage: "main",
+			output: "probe_bpf.go", want: "main"},
+		{name: "the output directory's name, for a loader go generate's package does not hold", gopackage: "main",
+			output: "internal/loader/probe_bpf.go", want: "loader"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv("GOPACKAGE", tt.gopackage)
+			dir := filepath.Join(t.TempDir(), "app")
+			if err := os.MkdirAll(dir, 0o750); err != nil {
+				t.Fatal(err)
+			}
+			t.Chdir(dir)
+			if got, err := loaderPackage(tt.output); err != nil || got != tt.want {
+				t.Errorf("loaderPackage(%q) = %q, %v, want %q", tt.output, got, err, tt.want)
 			}
 		})
 	}

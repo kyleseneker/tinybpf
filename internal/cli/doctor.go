@@ -2,7 +2,7 @@ package cli
 
 import (
 	"context"
-	"io"
+	"flag"
 	"time"
 
 	"github.com/kyleseneker/tinybpf"
@@ -10,38 +10,33 @@ import (
 	"github.com/kyleseneker/tinybpf/internal/llvm"
 )
 
-// runDoctor checks the toolchain installation and version compatibility.
-func runDoctor(ctx context.Context, args []string, stdout, stderr io.Writer) int {
+// doctorCommand registers doctor's flags, and returns its action, which checks the tools a build in the working
+// directory would use.
+func doctorCommand(fs *flag.FlagSet) action {
+	var configPath string
 	var flags tinybpf.Config
 	var timeout time.Duration
-	var configPath string
-
-	fs := newFlagSet(stderr, "tinybpf doctor [flags]", "Check toolchain installation and version compatibility.")
 	fs.DurationVar(&timeout, "timeout", 10*time.Second, "Timeout for each version check.")
-	fs.StringVar(&configPath, "config", "", "Path to tinybpf.json project config (default: auto-discovered).")
-	fs.StringVar(&flags.Toolchain.TinyGo, "tinygo", "", "Path to tinygo binary (default: discovered from PATH).")
+	registerConfigFlag(fs, &configPath)
 	registerToolFlags(fs, &flags.Toolchain)
-
-	if code, ok := parseFlags(fs, args); !ok {
-		return code
+	registerTinyGoFlag(fs, &flags.Toolchain)
+	return func(ctx context.Context, c *call) int {
+		file, err := loadProjectConfig(configPath)
+		if err != nil {
+			return c.errorf("%v", err)
+		}
+		cfg := tinybpf.Defaults()
+		cfg.Override(file)
+		cfg.Override(flags)
+		if err := doctor.Run(ctx, doctor.Config{
+			Tools:   llvm.ToolOverrides(cfg.Toolchain),
+			Arch:    cfg.Arch,
+			Stdout:  c.stdout,
+			Stderr:  c.stderr,
+			Timeout: timeout,
+		}); err != nil {
+			return c.errorf("%s", nameSettings(err.Error(), flags, file))
+		}
+		return 0
 	}
-	// The tools a build in this directory would use.
-	file, err := loadProjectConfig(configPath)
-	if err != nil {
-		return cliErrorf(stderr, "%v", err)
-	}
-	cfg := tinybpf.Defaults()
-	cfg.Override(file)
-	cfg.Override(flags)
-
-	if err := doctor.Run(ctx, doctor.Config{
-		Tools:   llvm.ToolOverrides(cfg.Toolchain),
-		Arch:    cfg.Arch,
-		Stdout:  stdout,
-		Stderr:  stderr,
-		Timeout: timeout,
-	}); err != nil {
-		return cliErrorf(stderr, "%s", nameSettings(err.Error(), flags, file))
-	}
-	return 0
 }

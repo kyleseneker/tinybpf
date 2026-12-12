@@ -42,7 +42,7 @@ diag/                      Structured error types with stage context, hints, and
 ```
 cmd/tinybpf/               CLI entrypoint (main package)
 internal/
-  cli/                     Flag parsing, subcommand dispatch, flags over tinybpf.json, settings named by flag or key
+  cli/                     The command table and its dispatch, flags over tinybpf.json, settings named by flag or key
 ```
 
 ## Internal implementation
@@ -163,8 +163,9 @@ container that mounts tracefs, so programs load in it.
 | Task | Start here |
 |------|-----------|
 | Use tinybpf as a library | `tinybpf.go` (types), `build.go` (Build function) |
-| Add a CLI flag | `internal/cli/root.go` (shared flags), `internal/cli/build.go` or `link.go` (command-specific) |
-| Add a setting | `tinybpf.go` (Config field and its JSON key), `build.go` (its default and check), `internal/cli/root.go` (its flag and its row in `settings`) |
+| Add a CLI command | `internal/cli/root.go` (its row in `commands`), `internal/cli/<command>.go` (its flags and action) |
+| Add a CLI flag | `internal/cli/settings.go` (shared flags), `internal/cli/<command>.go` (command-specific) |
+| Add a setting | `tinybpf.go` (Config field and its JSON key), `build.go` (its default and check), `internal/cli/settings.go` (its flag and its row in `settings`) |
 | Add a transform stage | `internal/transform/stages.go` (the list), a new `pass_<stage>.go` file, and the stage's row in `docs/architecture.md`, which a test holds to the list |
 | Change optimization profiles | `internal/llvm/passes.go` |
 | Change ELF validation | `internal/object/validate.go`, `internal/object/btf_names.go` (BTF name rules) |

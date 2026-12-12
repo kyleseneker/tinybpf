@@ -44,7 +44,7 @@ func TestRunInit(t *testing.T) {
 				return []string{"init"}
 			},
 			wantCode: 2,
-			wantErr:  "project name",
+			wantErr:  "tinybpf init takes <name> after its flags",
 		},
 		{
 			name: "too many args",
@@ -54,7 +54,7 @@ func TestRunInit(t *testing.T) {
 				return []string{"init", "a", "b"}
 			},
 			wantCode: 2,
-			wantErr:  "project name",
+			wantErr:  "tinybpf init takes <name> after its flags",
 		},
 		{
 			name: "--help",

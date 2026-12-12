@@ -50,7 +50,7 @@ for dir in "${REPO_ROOT}"/examples/*/; do
   fi
 
   obj="${dir}$(output_of "${dir}tinybpf.json")"
-  if ! "${TINYBPF_BIN}" verify --input "${obj}"; then
+  if ! "${TINYBPF_BIN}" verify "${obj}"; then
     echo "  FAIL: ELF validation of ${obj}"
     failures+=("${name} (validate)")
     endgroup

@@ -30,20 +30,20 @@ func TestRunVerify(t *testing.T) {
 			name:     "--help",
 			setup:    func(t *testing.T) []string { t.Helper(); return []string{"verify", "--help"} },
 			wantCode: 0,
-			wantErr:  "Usage:",
+			wantOut:  "Usage: tinybpf verify",
 		},
 		{
-			name:     "missing input",
+			name:     "no object",
 			setup:    func(t *testing.T) []string { t.Helper(); return []string{"verify"} },
 			wantCode: 2,
-			wantErr:  "--input is required",
+			wantErr:  "tinybpf verify takes <object> after its flags",
 		},
 		{
 			name: "valid BPF ELF",
 			setup: func(t *testing.T) []string {
 				t.Helper()
 				p := writeTestELF(t, testutil.MinimalBPFELF())
-				return []string{"verify", "--input", p}
+				return []string{"verify", p}
 			},
 			wantCode: 0,
 			wantOut:  "valid BPF ELF object",
@@ -54,7 +54,7 @@ func TestRunVerify(t *testing.T) {
 				t.Helper()
 				p := filepath.Join(t.TempDir(), "bad.o")
 				os.WriteFile(p, []byte("not an elf"), 0o600)
-				return []string{"verify", "--input", p}
+				return []string{"verify", p}
 			},
 			wantCode: 1,
 			wantErr:  "error: reading ",
@@ -63,20 +63,10 @@ func TestRunVerify(t *testing.T) {
 			name: "missing file",
 			setup: func(t *testing.T) []string {
 				t.Helper()
-				return []string{"verify", "--input", testutil.BadPath("no-such.o")}
+				return []string{"verify", testutil.BadPath("no-such.o")}
 			},
 			wantCode: 1,
 			wantErr:  "error: reading ",
-		},
-		{
-			name: "-i shorthand",
-			setup: func(t *testing.T) []string {
-				t.Helper()
-				p := writeTestELF(t, testutil.MinimalBPFELF())
-				return []string{"verify", "-i", p}
-			},
-			wantCode: 0,
-			wantOut:  "valid BPF ELF object",
 		},
 	}
 	for _, tt := range tests {
