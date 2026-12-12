@@ -49,6 +49,11 @@ func TestReplaceAllocModule(t *testing.T) {
 			},
 		},
 		{
+			name: "an allocation of size zero",
+			body: "  %new = call align 1 ptr @runtime.alloc_zero(i64 0, ptr inttoptr (i64 3 to ptr), ptr undef)",
+			want: []string{"entry:\n  %new = getelementptr i8, ptr inttoptr (i64 16 to ptr), i64 0\n  ret void"},
+		},
+		{
 			name: "allocs in different blocks",
 			body: "  %a = call align 4 ptr @runtime.alloc(i64 4, ptr null, ptr undef)\n  br label %next\n\nnext:\n" +
 				"  %b = call align 8 ptr @runtime.alloc(i64 8, ptr null, ptr undef)",
@@ -72,6 +77,71 @@ func TestReplaceAllocModule(t *testing.T) {
 				if !strings.Contains(out, want) {
 					t.Errorf("output does not contain %q:\n%s", want, out)
 				}
+			}
+		})
+	}
+}
+
+func TestIsAllocCall(t *testing.T) {
+	tests := []struct {
+		line string
+		want bool
+	}{
+		{"  %v = call ptr @runtime.alloc(i64 8, ptr null, ptr undef)", true},
+		{"  %v = call ptr @runtime.alloc_zero(i64 0, ptr null, ptr undef)", true},
+		{"  %v = call ptr @runtime.allocate(i64 8)", false},
+		{"  %v = load ptr, ptr @runtime.alloc", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.line, func(t *testing.T) {
+			if got := isAllocCall(ir.ParseInstruction(tt.line)); got != tt.want {
+				t.Errorf("isAllocCall(%q) = %v, want %v", tt.line, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestConstantAllocSize(t *testing.T) {
+	tests := []struct {
+		line   string
+		want   string
+		wantOK bool
+	}{
+		{"  %v = call ptr @runtime.alloc(i64 8, ptr null, ptr undef)", "8", true},
+		{"  %v = call ptr @runtime.alloc_zero(i64 0, ptr null, ptr undef)", "0", true},
+		{"  %v = call ptr @runtime.alloc(i64 %n, ptr null, ptr undef)", "%n", false},
+		{"  %v = call ptr @runtime.alloc(i32 8, ptr null, ptr undef)", "8", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.line, func(t *testing.T) {
+			if got, ok := constantAllocSize(ir.ParseInstruction(tt.line)); got != tt.want || ok != tt.wantOK {
+				t.Errorf("constantAllocSize(%q) = %q, %v, want %q, %v", tt.line, got, ok, tt.want, tt.wantOK)
+			}
+		})
+	}
+}
+
+func TestReplaceZeroAllocs(t *testing.T) {
+	tests := []struct {
+		name string
+		body string
+		want string
+	}{
+		{"a named allocation, with its location", "  %new = call ptr @runtime.alloc_zero(i64 0, ptr null, ptr undef), !dbg !5",
+			"  %new = getelementptr i8, ptr inttoptr (i64 16 to ptr), i64 0, !dbg !5\n  ret void"},
+		{"an unused allocation", "  call ptr @runtime.alloc_zero(i64 0, ptr null, ptr undef)", "entry:\n  ret void"},
+		{"another call", "  %v = call ptr @runtime.alloc(i64 8, ptr null, ptr undef)",
+			"  %v = call ptr @runtime.alloc(i64 8, ptr null, ptr undef)"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m, err := ir.Parse("define void @f() {\nentry:\n" + tt.body + "\n  ret void\n}\n!5 = !{}\n")
+			if err != nil {
+				t.Fatal(err)
+			}
+			replaceZeroAllocs(m.Functions[0])
+			if out := ir.Serialize(m); !strings.Contains(out, tt.want) {
+				t.Errorf("output does not contain %q:\n%s", tt.want, out)
 			}
 		})
 	}

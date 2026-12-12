@@ -24,13 +24,25 @@ const bugHint = "this is a tinybpf bug; please report it with the Go source"
 // the verifier rejects misaligned stack accesses.
 const defaultAllocAlign = 8
 
-// replaceAllocModule converts runtime.alloc calls to stack allocas zeroed by memset.
+// The runtime functions TinyGo's new, make, and composite literals call to allocate: allocCallee, and zeroAllocCallee
+// for a size of zero.
+const (
+	allocCallee     = "runtime.alloc"
+	zeroAllocCallee = "runtime.alloc_zero"
+)
+
+// zeroSizedPointer is what zeroAllocCallee returns: a pointer that is not nil, as Go's new of a type of size zero
+// gives, and that nothing reads through.
+const zeroSizedPointer = "inttoptr (i64 16 to ptr)"
+
+// replaceAllocModule converts runtime.alloc calls to stack allocas zeroed by memset, and gives runtime.alloc_zero
+// calls' results the pointer the runtime function returns.
 func replaceAllocModule(m *ir.Module) error {
 	needMemset := false
 	var errs []error
 
 	for _, fn := range m.Functions {
-
+		replaceZeroAllocs(fn)
 		sites := collectAllocSites(fn, &errs)
 		if len(sites) == 0 {
 			continue
@@ -48,6 +60,40 @@ func replaceAllocModule(m *ir.Module) error {
 		m.AddDeclaration(memsetDecl)
 	}
 	return nil
+}
+
+// isAllocCall reports whether inst calls allocCallee or zeroAllocCallee.
+func isAllocCall(inst *ir.Instruction) bool {
+	name := inst.CalleeName()
+	return name == allocCallee || name == zeroAllocCallee
+}
+
+// constantAllocSize returns the size that inst, a call isAllocCall reports, allocates, and whether it is a constant,
+// as an alloca's must be.
+func constantAllocSize(inst *ir.Instruction) (string, bool) {
+	arg := inst.Call.Arg(0)
+	return arg.Value, arg.Type == "i64" && isDecimal(arg.Value)
+}
+
+// replaceZeroAllocs replaces each call of zeroAllocCallee in fn with a zero-offset getelementptr of zeroSizedPointer,
+// which defines the call's name where the call was, as an alloc call's alloca does, and removes a call whose result
+// is unused.
+func replaceZeroAllocs(fn *ir.Function) {
+	for _, block := range fn.Blocks {
+		kept := block.Instructions[:0]
+		for _, inst := range block.Instructions {
+			switch {
+			case inst.CalleeName() != zeroAllocCallee:
+			case inst.SSAName == "":
+				continue
+			default:
+				inst = ir.ParseInstruction(fmt.Sprintf("  %s = getelementptr i8, ptr %s, i64 0%s", inst.SSAName,
+					zeroSizedPointer, dbgAttachment(inst)))
+			}
+			kept = append(kept, inst)
+		}
+		block.Instructions = kept
+	}
 }
 
 // collectAllocSites finds all runtime.alloc call sites in a function and reports
@@ -73,13 +119,12 @@ func tryParseAllocSite(inst *ir.Instruction, bi, ii int) (*allocSite, error) {
 		return fmt.Errorf("line references @runtime.alloc but does not match expected call pattern: %s",
 			inst)
 	}
-	if inst.CalleeName() != "runtime.alloc" {
+	if inst.CalleeName() != allocCallee {
 		return nil, nil
 	}
-	arg := inst.Call.Arg(0)
-	typ, size := arg.Type, arg.Value
 	// An alloca's size is a constant; the unsupported pass reports an allocation of a size known only at run time.
-	if typ != "i64" || !isDecimal(size) || inst.SSAName == "" {
+	size, ok := constantAllocSize(inst)
+	if !ok || inst.SSAName == "" {
 		return nil, allocErr()
 	}
 	align := ir.Align(inst.Call.RetAttrs)

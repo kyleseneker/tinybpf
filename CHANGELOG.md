@@ -13,6 +13,7 @@ All notable changes to tinybpf are documented in this file. Format follows [Keep
 - Kfuncs and helpers declared in a package the program imports build, as those in package main do
 - An unknown helper's suggestion ignores case, as helper names do
 - Only a struct whose name starts with `bpfCore` is a CO-RE struct, not one whose name contains it
+- `new` of a type of size zero, such as `new(struct{})`, builds
 
 ## [0.11.0] - 2026-12-07
 

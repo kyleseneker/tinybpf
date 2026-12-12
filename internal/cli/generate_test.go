@@ -80,7 +80,7 @@ func TestRunGenerate(t *testing.T) {
 				return []string{"generate", "--package", "loader", "--output", outPath, elfPath}
 			},
 			wantCode: 0,
-			wantOut:  "5 programs, 7 maps, 3 variables, 1 types",
+			wantOut:  "5 programs, 7 maps, 4 variables, 1 types",
 		},
 		{
 			name: "--type declares a type besides those of the maps and variables",

@@ -1,8 +1,9 @@
 // The source of tinygo_kitchensink.ll, real TinyGo output that uses every feature of the bpf package and the shapes
 // that have broken builds: a panic path the transform keeps, a kfunc of five parameters, a program array, a map of
-// maps, a map and a kfunc in another package, CO-RE existence checks, a spin lock, struct_ops, packet bounds checks, and an
-// exported function a program calls, which is no program. make fixtures regenerates it, for linux/amd64 with a pinned
-// TinyGo image, and the pipeline tests build it into an object and check what the object holds.
+// maps, a map and a kfunc in another package, CO-RE existence checks, a spin lock, struct_ops, packet bounds checks, an
+// allocation of size zero, and an exported function a program calls, which is no program. make fixtures regenerates
+// it, for linux/amd64 with a pinned TinyGo image, and the pipeline tests build it into an object and check what the
+// object holds.
 
 //go:build tinygo
 
@@ -71,6 +72,9 @@ var threshold uint32 = 10
 
 // lastPid is a variable the programs set, in .bss.
 var lastPid uint32
+
+// marker is a variable a program sets to an allocation of size zero, in .bss.
+var marker unsafe.Pointer
 
 // weights are what an event's weight is looked up in, by a bounds-checked index whose panic path the transform keeps.
 var weights = [5]uint32{1, 2, 3, 5, 8}
@@ -143,6 +147,7 @@ func kprobe_open(ctx unsafe.Pointer) int32 {
 	if regs.Parm2() > uint64(threshold) {
 		lastPid = uint32(regs.Parm1())
 	}
+	marker = unsafe.Pointer(new(struct{}))
 	return 0
 }
 

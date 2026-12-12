@@ -51,7 +51,7 @@ func TestRunE2E(t *testing.T) {
 				"xdp_count":   "xdp",
 			},
 			want: []string{
-				"map .bss Array 4/4/1",
+				"map .bss Array 4/16/1",
 				"map .data Array 4/24/1",
 				"map .rodata.str1.1 Array 4/8/1",
 				"map Hits Array 4/8/1",
@@ -69,6 +69,7 @@ func TestRunE2E(t *testing.T) {
 				"program tail_target tracepoint/sched/sched_process_exec",
 				`program xdp_count xdp, relocating byte_off Struct:"xdp_md"[0:0]; byte_off Struct:"xdp_md"[0:1]`,
 				"variable lastPid .bss",
+				"variable marker .bss",
 				"variable threshold .data",
 				"variable weights .data",
 			},

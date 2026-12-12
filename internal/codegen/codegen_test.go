@@ -610,7 +610,7 @@ func TestReadObject(t *testing.T) {
 	kitchenSink := &Object{
 		Programs:  []string{"countRunning", "handle_exec", "kprobe_open", "tail_target", "xdp_count"},
 		Maps:      []string{"Hits", "counters", "events", "jumps", "perCPU", "sched", "stats"},
-		Variables: []string{"lastPid", "threshold", "weights"},
+		Variables: []string{"lastPid", "marker", "threshold", "weights"},
 	}
 	tests := []struct {
 		name      string

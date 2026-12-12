@@ -85,6 +85,10 @@ func TestUnsupportedModule(t *testing.T) {
 			body: "  %a = call align 8 ptr @runtime.alloc(i64 16, ptr null, ptr undef), !dbg !11",
 		},
 		{
+			name: "allocation of size zero, which replace-alloc rewrites",
+			body: "  %a = call align 1 ptr @runtime.alloc_zero(i64 0, ptr inttoptr (i64 3 to ptr), ptr undef), !dbg !11",
+		},
+		{
 			name: "allocation of a size known only at run time",
 			body: "  %n = load i64, ptr @counts, align 8\n  %a = call align 8 ptr @runtime.alloc(i64 %n, ptr null, ptr undef), !dbg !11",
 			want: []string{"make or new of a size known only at run time is not supported in BPF programs (probe.go:18)"},
