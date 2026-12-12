@@ -2,11 +2,13 @@ package tinybpf
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"runtime"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/kyleseneker/tinybpf/diag"
@@ -15,104 +17,105 @@ import (
 	"github.com/kyleseneker/tinybpf/internal/pipeline"
 )
 
-// Build compiles Go source or links pre-compiled LLVM IR into a BPF ELF
-// object.
-func Build(ctx context.Context, req Request) (*Result, error) {
-	if err := validateRequest(&req); err != nil {
+// Build compiles Go source or links pre-compiled LLVM IR into a BPF ELF object, as c describes. It reports each of
+// c's settings that is wrong at once, before it runs any tool.
+func Build(ctx context.Context, c Config) (*Result, error) {
+	cfg := defaults()
+	cfg.Override(c)
+	if err := cfg.check(); err != nil {
 		return nil, err
 	}
-	applyRequestDefaults(&req)
-
-	artifacts, err := pipeline.Run(ctx, requestToPipelineConfig(req))
+	artifacts, err := pipeline.Run(ctx, cfg.pipelineConfig())
 	if err != nil {
 		return nil, err
 	}
-
 	return &Result{
-		Output:   req.Output,
+		Output:   cfg.Output,
 		TempDir:  artifacts.TempDir,
 		Programs: artifacts.Contents.Programs,
 		Maps:     artifacts.Contents.Maps,
 	}, nil
 }
 
-// validateRequest validates the request and returns an error if the request is invalid. For a package, it resolves
-// the architecture to build for.
-func validateRequest(req *Request) error {
-	hasPackage := req.Package != ""
-	hasInputs := len(req.Inputs) > 0
-	if hasPackage == hasInputs {
-		return fmt.Errorf("exactly one of Package or Inputs must be set")
+// defaults returns the Config that sets each setting to its default.
+func defaults() Config {
+	arch := os.Getenv("GOARCH")
+	if arch == "" {
+		arch = runtime.GOARCH
 	}
-	if hasPackage {
-		arch, err := targetArch(req.Arch)
-		if err != nil {
-			return err
-		}
-		req.Arch = arch
+	return Config{
+		Output:     "bpf.o",
+		CPU:        "v3",
+		Arch:       arch,
+		OptProfile: "default",
+		Cache:      new(true),
+		Timeout:    30 * time.Second,
+		Jobs:       1,
+		Stdout:     io.Discard,
+		Stderr:     io.Discard,
 	}
-	return llvm.ValidateProfile(req.OptProfile)
 }
 
 // supportedArches are the architectures tinybpf builds objects for, the ones bpf.PtRegs has a layout for.
 var supportedArches = []string{"amd64", "arm64"}
 
-// targetArch returns the architecture to build for: arch, or $GOARCH, which go generate sets to the target of its
-// build, or the host's.
-func targetArch(arch string) (string, error) {
-	if arch == "" {
-		arch = os.Getenv("GOARCH")
+// cpus are the BPF CPU versions llc generates code for. llc builds for "generic" in place of one it doesn't know, with
+// only a warning.
+var cpus = []string{"generic", "probe", "v1", "v2", "v3", "v4"}
+
+// check returns an error for each of c's settings that is wrong, c being a Config with each default set.
+func (c Config) check() error {
+	var errs []error
+	if (c.Package == "") == (len(c.Inputs) == 0) {
+		errs = append(errs, errors.New("exactly one of Config.Package and Config.Inputs must be set"))
 	}
-	if arch == "" {
-		arch = runtime.GOARCH
+	if c.Package != "" && !slices.Contains(supportedArches, c.Arch) {
+		errs = append(errs, fmt.Errorf("tinybpf builds objects for amd64 and arm64 kernels, not %s; Config.Arch, or "+
+			"GOARCH, names the architecture of the kernels the object is for", c.Arch))
 	}
-	if !slices.Contains(supportedArches, arch) {
-		return "", fail.Wrap(diag.StageCompile, fmt.Errorf("tinybpf builds objects for amd64 and arm64 kernels, not %s", arch),
-			"name the architecture of the kernels the object is for with --arch, build.arch in tinybpf.json, or GOARCH")
+	if !slices.Contains(cpus, c.CPU) {
+		errs = append(errs, fmt.Errorf("Config.CPU %q is not a BPF CPU version; the versions are %s", c.CPU,
+			strings.Join(cpus, ", ")))
 	}
-	return arch, nil
+	errs = append(errs, checkPrograms(c.Programs, c.ProgramType)...)
+	if err := llvm.ValidateProfile(c.OptProfile); err != nil {
+		errs = append(errs, fmt.Errorf("Config.OptProfile %w", err))
+	}
+	for _, p := range c.CustomPasses {
+		if err := llvm.ValidatePassFlag(p); err != nil {
+			errs = append(errs, fmt.Errorf("Config.CustomPasses: %w", err))
+		}
+	}
+	if c.Timeout < 0 {
+		errs = append(errs, fmt.Errorf("Config.Timeout is %s, which is negative", c.Timeout))
+	}
+	if c.Jobs < 0 {
+		errs = append(errs, fmt.Errorf("Config.Jobs is %d, which is negative", c.Jobs))
+	}
+	return fail.WrapErrors(diag.StageConfig, errs, "")
 }
 
-// applyRequestDefaults applies the default values to the request.
-func applyRequestDefaults(req *Request) {
-	if req.Output == "" {
-		req.Output = "bpf.o"
-	}
-	if req.Timeout <= 0 {
-		req.Timeout = 30 * time.Second
-	}
-	if req.Stdout == nil {
-		req.Stdout = io.Discard
-	}
-	if req.Stderr == nil {
-		req.Stderr = io.Discard
-	}
-}
-
-// requestToPipelineConfig converts the request to a pipeline configuration.
-func requestToPipelineConfig(req Request) pipeline.Config {
+// pipelineConfig returns c, which check passes, as the pipeline's config.
+func (c Config) pipelineConfig() pipeline.Config {
 	return pipeline.Config{
-		Package:      req.Package,
-		Arch:         req.Arch,
-		TinyGo:       req.Toolchain.TinyGo,
-		Inputs:       req.Inputs,
-		Output:       req.Output,
-		CPU:          req.CPU,
-		KeepTemp:     req.KeepTemp,
-		Verbose:      req.Verbose,
-		PassPipeline: req.PassPipeline,
-		OptProfile:   req.OptProfile,
-		Timeout:      req.Timeout,
-		TempDir:      req.TempDir,
-		Programs:     req.Programs,
-		Sections:     req.Sections,
-		Tools:        req.Toolchain.ToolOverrides,
-		Stdout:       req.Stdout,
-		Stderr:       req.Stderr,
-		Jobs:         req.Jobs,
-		CustomPasses: req.CustomPasses,
-		DumpIR:       req.DumpIR,
-		ProgramType:  req.ProgramType,
-		Cache:        req.Cache,
+		Package:      c.Package,
+		Arch:         c.Arch,
+		Inputs:       c.Inputs,
+		Output:       c.Output,
+		CPU:          c.CPU,
+		Programs:     c.Programs,
+		OptProfile:   c.OptProfile,
+		PassPipeline: c.PassPipeline,
+		CustomPasses: c.CustomPasses,
+		Cache:        *c.Cache,
+		Timeout:      c.Timeout,
+		Tools:        llvm.ToolOverrides(c.Toolchain),
+		KeepTemp:     c.KeepTemp,
+		TempDir:      c.TempDir,
+		DumpIR:       c.DumpIR,
+		Verbose:      c.Verbose,
+		Jobs:         c.Jobs,
+		Stdout:       c.Stdout,
+		Stderr:       c.Stderr,
 	}
 }

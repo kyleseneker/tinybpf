@@ -1,6 +1,7 @@
 package llvm
 
 import (
+	"slices"
 	"strings"
 	"testing"
 )
@@ -44,10 +45,10 @@ func TestValidateProfile(t *testing.T) {
 		profile string
 		wantErr string
 	}{
-		{"empty selects the default", "", ""},
 		{"named profile", "verifier-safe", ""},
 		{"case and space are ignored", " Aggressive ", ""},
-		{"unknown profile", "fastest", `unknown optimization profile "fastest"; the profiles are aggressive, conservative, default, verifier-safe`},
+		{"unknown profile", "fastest", `"fastest" is not an optimization profile; the profiles are aggressive, conservative, default, verifier-safe`},
+		{"no profile", "", `"" is not an optimization profile; the profiles are aggressive, conservative, default, verifier-safe`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -135,64 +136,6 @@ func TestValidatePassFlag(t *testing.T) {
 	}
 }
 
-func TestAppendCustomPasses(t *testing.T) {
-	tests := []struct {
-		name      string
-		args      []string
-		passes    []string
-		wantFirst string
-		wantLen   int
-		wantErr   bool
-	}{
-		{
-			name:    "nil passes is no-op",
-			args:    []string{"-passes=default<O2>", "-S", "in.ll", "-o", "out.ll"},
-			passes:  nil,
-			wantLen: 5,
-		},
-		{
-			name:      "appends to existing -passes",
-			args:      []string{"-passes=default<O2>", "-S", "in.ll", "-o", "out.ll"},
-			passes:    []string{"-inline", "-instcombine"},
-			wantFirst: "-passes=default<O2>,function(inline,instcombine)",
-			wantLen:   5,
-		},
-		{
-			name:      "prepends when no -passes arg",
-			args:      []string{"-S", "in.ll", "-o", "out.ll"},
-			passes:    []string{"-dse"},
-			wantFirst: "-passes=function(dse)",
-			wantLen:   5,
-		},
-		{
-			name:    "rejects invalid pass",
-			args:    []string{"-passes=default<O2>"},
-			passes:  []string{"-inline;rm"},
-			wantErr: true,
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got, err := AppendCustomPasses(tt.args, tt.passes)
-			if tt.wantErr {
-				if err == nil {
-					t.Fatal("expected error")
-				}
-				return
-			}
-			if err != nil {
-				t.Fatal(err)
-			}
-			if tt.wantLen > 0 && len(got) != tt.wantLen {
-				t.Fatalf("expected %d args, got %d: %v", tt.wantLen, len(got), got)
-			}
-			if tt.wantFirst != "" && got[0] != tt.wantFirst {
-				t.Fatalf("got[0] = %q, want %q", got[0], tt.wantFirst)
-			}
-		})
-	}
-}
-
 func TestResolvePassPipeline(t *testing.T) {
 	tests := []struct {
 		name       string
@@ -201,14 +144,12 @@ func TestResolvePassPipeline(t *testing.T) {
 		want       string
 		wantUnroll bool
 	}{
-		{"empty uses default profile", "", "", DefaultPassPipeline, true},
 		{"explicit pipeline wins", "function(dce)", "aggressive", "function(dce)", false},
 		{"explicit default<O2> keeps its unroll threshold", "default<O2>", "", "default<O2>", false},
 		{"conservative profile", "", "conservative", "default<O1>", false},
 		{"default profile", "", "default", DefaultPassPipeline, true},
 		{"aggressive profile", "", "aggressive", "default<O3>", false},
 		{"verifier-safe profile", "", "verifier-safe", VerifierSafePipeline, false},
-		{"unknown profile defaults", "", "nonexistent", DefaultPassPipeline, true},
 		{"case insensitive profile", "", "AGGRESSIVE", "default<O3>", false},
 		{"whitespace trimmed from pipeline", "  function(dce)  ", "", "function(dce)", false},
 	}
@@ -223,65 +164,29 @@ func TestResolvePassPipeline(t *testing.T) {
 	}
 }
 
-func TestBuildOptArgs(t *testing.T) {
+func TestOptArgs(t *testing.T) {
 	tests := []struct {
-		name       string
-		pipeline   string
-		profile    string
-		wantFirst  string
-		wantSub    string
-		wantUnroll bool
-		wantLen    int
+		name     string
+		pipeline string
+		profile  string
+		custom   []string
+		want     []string
 	}{
-		{
-			name:       "defaults pipeline",
-			wantFirst:  "-passes=" + DefaultPassPipeline,
-			wantUnroll: true,
-			wantLen:    6,
-		},
-		{
-			name:    "conservative profile",
-			profile: "conservative",
-			wantSub: "default<O1>",
-		},
-		{
-			name:       "default profile",
-			profile:    "default",
-			wantSub:    "default<O2>",
-			wantUnroll: true,
-		},
-		{
-			name:    "aggressive profile",
-			profile: "aggressive",
-			wantSub: "default<O3>",
-			wantLen: 5,
-		},
-		{
-			name:    "verifier-safe profile",
-			profile: "verifier-safe",
-			wantSub: "function(sroa,",
-		},
-		{
-			name:      "explicit pipeline overrides profile",
-			pipeline:  "function(dce)",
-			profile:   "aggressive",
-			wantFirst: "-passes=function(dce)",
-		},
+		{name: "default profile", profile: "default", want: []string{"-passes=default<O2>", unrollFlag}},
+		{name: "conservative profile", profile: "conservative", want: []string{"-passes=default<O1>"}},
+		{name: "aggressive profile", profile: "aggressive", want: []string{"-passes=default<O3>"}},
+		{name: "verifier-safe profile", profile: "verifier-safe", want: []string{"-passes=" + VerifierSafePipeline}},
+		{name: "explicit pipeline overrides profile", pipeline: "function(dce)", profile: "aggressive",
+			want: []string{"-passes=function(dce)"}},
+		{name: "custom passes after the profile's", profile: "default", custom: []string{"-inline", " instcombine "},
+			want: []string{"-passes=default<O2>,function(inline,instcombine)", unrollFlag}},
+		{name: "custom passes after the pipeline", pipeline: "function(dce)", profile: "default", custom: []string{"dse"},
+			want: []string{"-passes=function(dce),function(dse)"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			args := BuildOptArgs("in.bc", "out.ll", tt.pipeline, tt.profile)
-			if tt.wantFirst != "" && args[0] != tt.wantFirst {
-				t.Fatalf("args[0] = %q, want %q", args[0], tt.wantFirst)
-			}
-			if tt.wantSub != "" && !strings.Contains(args[0], tt.wantSub) {
-				t.Fatalf("args[0] = %q, want substring %q", args[0], tt.wantSub)
-			}
-			if tt.wantLen > 0 && len(args) != tt.wantLen {
-				t.Fatalf("arg count: got=%d want=%d", len(args), tt.wantLen)
-			}
-			if hasUnroll := len(args) > 1 && args[1] == unrollFlag; hasUnroll != tt.wantUnroll {
-				t.Fatalf("unroll flag present = %v, want %v (args %v)", hasUnroll, tt.wantUnroll, args)
+			if got := OptArgs(tt.pipeline, tt.profile, tt.custom); !slices.Equal(got, tt.want) {
+				t.Errorf("OptArgs(%q, %q, %q) = %q, want %q", tt.pipeline, tt.profile, tt.custom, got, tt.want)
 			}
 		})
 	}

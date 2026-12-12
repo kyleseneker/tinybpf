@@ -190,6 +190,45 @@ func TestFindTools(t *testing.T) {
 			},
 			want: []string{"error", "error", "error", ""},
 		},
+		{
+			name: "each from LLVMDir",
+			setup: func(t *testing.T, root string) ToolOverrides {
+				t.Helper()
+				makeLLVMInstall(t, root, "usr/lib/llvm-23/bin", all...)
+				return ToolOverrides{LLVMDir: makeLLVMInstall(t, root, "llvm", all...)}
+			},
+			want: []string{"llvm/llvm-link", "llvm/opt", "llvm/llc", "llvm/llvm-ar"},
+		},
+		{
+			name: "llvm-ar from elsewhere when LLVMDir lacks it, so that only a build that needs it fails",
+			setup: func(t *testing.T, root string) ToolOverrides {
+				t.Helper()
+				makeLLVMInstall(t, root, "usr/lib/llvm-23/bin", "llvm-ar")
+				setInstallGlobs(t, root, "usr/lib/llvm-*/bin")
+				return ToolOverrides{LLVMDir: makeLLVMInstall(t, root, "llvm", "llvm-link", "opt", "llc")}
+			},
+			want: []string{"llvm/llvm-link", "llvm/opt", "llvm/llc", "usr/lib/llvm-23/bin/llvm-ar"},
+		},
+		{
+			name: "a required tool LLVMDir lacks, which fails naming it",
+			setup: func(t *testing.T, root string) ToolOverrides {
+				t.Helper()
+				makeLLVMInstall(t, root, "usr/lib/llvm-23/bin", all...)
+				setInstallGlobs(t, root, "usr/lib/llvm-*/bin")
+				return ToolOverrides{LLVMDir: makeLLVMInstall(t, root, "llvm", "opt", "llc")}
+			},
+			want: []string{"error", "llvm/opt", "llvm/llc", "usr/lib/llvm-23/bin/llvm-ar"},
+		},
+		{
+			name: "each override over LLVMDir",
+			setup: func(t *testing.T, root string) ToolOverrides {
+				t.Helper()
+				tools := makeLLVMInstall(t, root, "tools", "opt", "llvm-ar")
+				return ToolOverrides{LLVMDir: makeLLVMInstall(t, root, "llvm", all...),
+					Opt: filepath.Join(tools, "opt"), LLVMAr: filepath.Join(tools, "llvm-ar")}
+			},
+			want: []string{"llvm/llvm-link", "tools/opt", "llvm/llc", "tools/llvm-ar"},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

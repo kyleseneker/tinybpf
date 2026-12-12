@@ -48,12 +48,12 @@ func Profiles() []string {
 	return names
 }
 
-// ValidateProfile returns an error unless name is empty, which selects the default profile, or a named profile.
+// ValidateProfile returns an error unless name is a profile's, in any case.
 func ValidateProfile(name string) error {
-	if _, ok := profiles[normalizeProfile(name)]; ok || normalizeProfile(name) == "" {
-		return nil
+	if _, ok := profiles[normalizeProfile(name)]; !ok {
+		return fmt.Errorf("%q is not an optimization profile; the profiles are %s", name, strings.Join(Profiles(), ", "))
 	}
-	return fmt.Errorf("unknown optimization profile %q; the profiles are %s", name, strings.Join(Profiles(), ", "))
+	return nil
 }
 
 // normalizeProfile returns name as profiles keys it.
@@ -61,50 +61,38 @@ func normalizeProfile(name string) string {
 	return strings.ToLower(strings.TrimSpace(name))
 }
 
-// validPassName matches safe LLVM pass identifiers.
+// validPassName matches the name of an LLVM function pass, with its parameters, if any.
 var validPassName = regexp.MustCompile(`^-?[a-zA-Z][a-zA-Z0-9-]*(<[a-zA-Z0-9=,;-]*>)?$`)
 
-// ValidatePassFlag checks that a pass string is safe for use as an LLVM opt
-// argument.
+// ValidatePassFlag returns an error unless pass is the name of an LLVM function pass, with its parameters, if any, and
+// with a leading "-", if any, as opt's legacy flags took it.
 func ValidatePassFlag(pass string) error {
 	cleaned := strings.TrimSpace(pass)
-	if cleaned == "" {
-		return fmt.Errorf("empty pass flag")
-	}
 	if strings.ContainsAny(cleaned, "/\\$`|;&(){}[]!~") {
-		return fmt.Errorf("pass flag %q contains prohibited characters", cleaned)
+		return fmt.Errorf("%q holds characters a pass name cannot", pass)
 	}
 	if !validPassName.MatchString(cleaned) {
-		return fmt.Errorf("pass flag %q does not match allowed pattern %s", cleaned, validPassName.String())
+		return fmt.Errorf("%q is not a pass name, which matches %s", pass, validPassName)
 	}
 	return nil
 }
 
-// AppendCustomPasses validates and appends user-provided pass names to an
-// existing opt argument list.
-func AppendCustomPasses(args []string, passes []string) ([]string, error) {
-	if len(passes) == 0 {
-		return args, nil
-	}
-	names := make([]string, 0, len(passes))
-	for _, p := range passes {
-		if err := ValidatePassFlag(p); err != nil {
-			return nil, err
+// OptArgs returns the arguments that give opt its passes: passPipeline, or else profile's pipeline, which a valid
+// profile names, followed by the custom function passes, which ValidatePassFlag accepts.
+func OptArgs(passPipeline, profile string, custom []string) []string {
+	pipeline, unroll := resolvePassPipeline(passPipeline, profile)
+	if len(custom) > 0 {
+		names := make([]string, len(custom))
+		for i, p := range custom {
+			names[i] = strings.TrimLeft(strings.TrimSpace(p), "-")
 		}
-		names = append(names, strings.TrimLeft(strings.TrimSpace(p), "-"))
+		pipeline += ",function(" + strings.Join(names, ",") + ")"
 	}
-	fragment := "function(" + strings.Join(names, ",") + ")"
-
-	result := make([]string, len(args))
-	copy(result, args)
-	for i, arg := range result {
-		if strings.HasPrefix(arg, "-passes=") {
-			result[i] = arg + "," + fragment
-			return result, nil
-		}
+	args := []string{"-passes=" + pipeline}
+	if unroll {
+		args = append(args, unrollFlag)
 	}
-	// No -passes= found; prepend one.
-	return append([]string{"-passes=" + fragment}, result...), nil
+	return args
 }
 
 // resolvePassPipeline returns the pipeline for an explicit pipeline or profile and whether it needs unrollFlag.
@@ -113,18 +101,5 @@ func resolvePassPipeline(passPipeline, profile string) (pipeline string, unroll 
 		return p, false
 	}
 	name := normalizeProfile(profile)
-	if p, ok := profiles[name]; ok && name != "default" {
-		return p, false
-	}
-	return DefaultPassPipeline, true
-}
-
-// BuildOptArgs constructs the argument list for the LLVM opt tool.
-func BuildOptArgs(inputPath, outputPath, passPipeline, profile string) []string {
-	pipeline, unroll := resolvePassPipeline(passPipeline, profile)
-	args := []string{"-passes=" + pipeline}
-	if unroll {
-		args = append(args, unrollFlag)
-	}
-	return append(args, "-S", inputPath, "-o", outputPath)
+	return profiles[name], name == "default"
 }

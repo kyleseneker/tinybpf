@@ -20,43 +20,28 @@ func runLink(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 
 // runLinkWith is the testable core of runLink with an injected heap profile writer.
 func runLinkWith(ctx context.Context, args []string, stdout, stderr io.Writer, writeHeap heapProfileWriter) int {
-	var inputs multiStringFlag
-	var programs multiStringFlag
-	var sectionFlags multiStringFlag
 	var profilePath string
 	var configPath string
-	var req tinybpf.Request
+	var flags tinybpf.Config
 
 	fs := newFlagSet(stderr, "tinybpf link --input <file> [flags]", "Link TinyGo LLVM IR into a BPF ELF object.")
-	fs.Var(&inputs, "input", "Input LLVM file (.ll, .bc, .o, .a). Repeat for multiple modules.")
-	fs.Var(&inputs, "i", "Input LLVM file (shorthand).")
-	registerBuildFlags(fs, &req, &programs, &sectionFlags, &configPath)
-	fs.IntVar(&req.Jobs, "jobs", 1, "Number of parallel input normalization workers.")
-	fs.IntVar(&req.Jobs, "j", 1, "Number of parallel input normalization workers (shorthand).")
+	fs.Var((*multiStringFlag)(&flags.Inputs), "input", "Input LLVM file (.ll, .bc, .o, .a). Repeat for multiple modules.")
+	fs.Var((*multiStringFlag)(&flags.Inputs), "i", "Input LLVM file (shorthand).")
+	registerBuildFlags(fs, &flags, &configPath)
+	fs.IntVar(&flags.Jobs, "jobs", 0, "Number of parallel input normalization workers (default 1).")
+	fs.IntVar(&flags.Jobs, "j", 0, "Number of parallel input normalization workers (shorthand).")
 	fs.StringVar(&profilePath, "profile", "", "Base path for CPU + heap profiles.")
 
 	if code, ok := parseFlags(fs, args); !ok {
 		return code
 	}
-
-	if cfgErr := loadProjectConfig(fs, configPath, &req); cfgErr != nil {
-		return cliErrorf(stderr, "%v", cfgErr)
-	}
-
-	if len(inputs) == 0 {
+	if len(flags.Inputs) == 0 {
 		return usageErrorf(fs, stderr, "at least one --input is required")
 	}
-	req.Inputs = inputs
-	if len(programs) > 0 {
-		req.Programs = programs
-	}
 
-	sections, secErr := parseSectionFlags(sectionFlags)
-	if secErr != nil {
-		return cliErrorf(stderr, "%v", secErr)
-	}
-	if len(sections) > 0 {
-		req.Sections = sections
+	file, err := loadProjectConfig(configPath)
+	if err != nil {
+		return cliErrorf(stderr, "%v", err)
 	}
 
 	if profilePath != "" {
@@ -68,7 +53,7 @@ func runLinkWith(ctx context.Context, args []string, stdout, stderr io.Writer, w
 		}
 	}
 
-	return runBuildAndReport(ctx, req, stdout, stderr)
+	return runBuildAndReport(ctx, file, flags, stdout, stderr)
 }
 
 // startProfiling starts CPU profiling and returns a cleanup function that

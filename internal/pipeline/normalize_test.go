@@ -125,6 +125,7 @@ func TestNormalizeInputs(t *testing.T) {
 		},
 		{
 			name: "a module, an object's bitcode, and an archive's members, one at a time",
+			jobs: 1,
 			inputs: func(t *testing.T, dir, work string) ([]string, []string, llvm.Tools) {
 				t.Helper()
 				ar := fakeAr(t, dir, map[string][]byte{"x.bc": []byte("BC"), "y.o": bitcodeObject(t)})

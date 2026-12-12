@@ -51,7 +51,7 @@ func kindOf(in input) (inputKind, error) {
 func (rc *runContext) normalizeInputs(inputs []string) ([]string, error) {
 	modules := make([][]string, len(inputs))
 	errs := make([]error, len(inputs))
-	sem := make(chan struct{}, max(rc.cfg.Jobs, 1))
+	sem := make(chan struct{}, rc.cfg.Jobs)
 	var wg sync.WaitGroup
 	for i, path := range inputs {
 		wg.Go(func() {
@@ -92,7 +92,7 @@ func (rc *runContext) normalizeInput(in input) ([]string, error) {
 func (rc *runContext) expandArchive(in input) ([]string, error) {
 	if rc.tools.LLVMAr == "" {
 		return nil, fail.Wrap(diag.StageInput, fmt.Errorf("archive input %q requires llvm-ar", in.name),
-			"install llvm-ar or pass --llvm-ar")
+			"install llvm-ar, or name it with Config.Toolchain.LLVMAr")
 	}
 	list, err := rc.runTool(diag.StageInput, nil, rc.tools.LLVMAr, []string{"t", in.path}, nil)
 	if err != nil {

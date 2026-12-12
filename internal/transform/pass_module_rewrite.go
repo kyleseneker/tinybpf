@@ -43,7 +43,7 @@ func moduleRewriteModule(m *ir.Module) error {
 func retargetModule(m *ir.Module) error {
 	if err := checkDataLayout(m.DataLayout); err != nil {
 		return fail.WrapErrors(diag.StageTransform, []error{err},
-			"tinybpf build compiles for amd64 or arm64 (--arch); compile IR from elsewhere for one of them")
+			"a package build compiles for amd64 or arm64, as Config.Arch names; compile IR from elsewhere for one of them")
 	}
 	recordArch(m)
 	m.DataLayout = bpfDatalayoutValue

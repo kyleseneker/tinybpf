@@ -74,8 +74,8 @@ func TestExtractProgramsModule(t *testing.T) {
 	subprograms := []string{"dead_fn", "main.(*event).fill", "main.nested", "main.worker"}
 	tests := []struct {
 		name         string
-		programs     []string
-		sections     map[string]string
+		programs     map[string]string
+		placed       map[string]string // the sections the IR places functions in
 		verbose      bool
 		wantLog      string
 		wantPrograms []string
@@ -84,8 +84,7 @@ func TestExtractProgramsModule(t *testing.T) {
 	}{
 		{
 			name:     "named program keeps what it reaches",
-			programs: []string{"entry"},
-			sections: map[string]string{"entry": "xdp"},
+			programs: map[string]string{"entry": "xdp"},
 			verbose:  true,
 			wantLog: "[transform] keeping program: entry\n[transform] keeping subprogram: dead_fn\n" +
 				"[transform] keeping subprogram: main.(*event).fill\n[transform] keeping subprogram: main.nested\n" +
@@ -94,36 +93,35 @@ func TestExtractProgramsModule(t *testing.T) {
 			wantRemoved:  []string{"main.unusedFunc", "other_prog", "timer_fn"},
 		},
 		{
-			name:     "exported functions are the programs, reported in name order",
-			sections: map[string]string{"entry": "xdp", "other_prog": "tc"},
-			verbose:  true,
-			wantLog: "[transform] auto-detected 2 programs: [entry other_prog] (use --program to select explicitly)\n" +
+			name:    "exported functions are the programs, reported in name order",
+			placed:  map[string]string{"entry": "xdp", "other_prog": "tc"},
+			verbose: true,
+			wantLog: "[transform] auto-detected 2 programs: [entry other_prog]\n" +
 				"[transform] keeping program: entry\n[transform] keeping program: other_prog\n",
 			wantPrograms: []string{"entry", "other_prog"},
 			wantRemoved:  []string{"main.unusedFunc", "timer_fn"},
 		},
 		{
 			name:         "quiet without verbose",
-			sections:     map[string]string{"entry": "xdp", "other_prog": "tc"},
+			placed:       map[string]string{"entry": "xdp", "other_prog": "tc"},
 			wantPrograms: []string{"entry", "other_prog"},
 			wantRemoved:  []string{"main.unusedFunc", "timer_fn"},
 		},
 		{
-			name:         "section for a program left out",
-			programs:     []string{"entry"},
-			sections:     map[string]string{"entry": "xdp", "other_prog": "tc"},
+			name:         "named program in the section the IR places it in",
+			programs:     map[string]string{"entry": ""},
+			placed:       map[string]string{"entry": "xdp", "other_prog": "tc"},
 			wantPrograms: []string{"entry"},
 			wantRemoved:  []string{"main.unusedFunc", "other_prog", "timer_fn"},
 		},
 		{
-			name:     "section for a function the package lacks",
-			programs: []string{"entry"},
-			sections: map[string]string{"entry": "xdp", "entyr": "tc"},
-			wantErr:  "section tc is mapped to entyr, which is not a function of the program's package",
+			name:     "program the package lacks",
+			programs: map[string]string{"entry": "xdp", "entyr": "tc"},
+			wantErr:  "program entyr is not an exported function of the package",
 		},
 		{
 			name:     "program without a section",
-			programs: []string{"entry"},
+			programs: map[string]string{"entry": ""},
 			wantErr:  "program entry has no section",
 		},
 	}
@@ -133,8 +131,11 @@ func TestExtractProgramsModule(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			for name, fn := range m.FunctionsByName() {
+				fn.Section = tt.placed[name]
+			}
 			var log bytes.Buffer
-			opts := Options{Programs: tt.programs, Sections: tt.sections, Verbose: tt.verbose, Stdout: &log, Opt: testOpt(t)}
+			opts := Options{Programs: tt.programs, Verbose: tt.verbose, Stdout: &log, Opt: testOpt(t)}
 			err = extractProgramsModule(m, opts, make(programSet))
 			if tt.wantErr != "" || err != nil {
 				if err == nil || tt.wantErr == "" || !strings.Contains(err.Error(), tt.wantErr) {

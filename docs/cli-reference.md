@@ -208,11 +208,12 @@ accepts `-h` / `--help`.
 |------|-------|---------|-------------|
 | `--config` | | *(auto-discovered)* | Path to `tinybpf.json` project config |
 | `--output` | `-o` | `bpf.o` | Output ELF path |
-| `--program` | | *(auto-detect)* | Program function to keep. Repeatable. |
-| `--section` | | | Program-to-section mapping `name=section`. Repeatable. |
+| `--program` | | *(every exported function)* | Program function to keep. Repeatable. |
+| `--section` | | | Program and its section, `name=section`. Repeatable. |
 | `--cpu` | | `v3` | BPF CPU version for `llc -mcpu` |
 | `--opt-profile` | | `default` | Optimization profile: `conservative`, `default`, `aggressive`, `verifier-safe` |
 | `--pass-pipeline` | | | Explicit `opt` pass pipeline (overrides profile) |
+| `--custom-pass` | | | LLVM function pass `opt` runs after the pipeline. Repeatable. |
 | `--verbose` | `-v` | `false` | Print each pipeline stage |
 | `--timeout` | | `30s` | Per-stage timeout |
 | `--dump-ir` | | `false` | Write the IR after each transform stage, before and after opt, into `dump-ir/` in the intermediates directory, which is kept |
@@ -223,18 +224,18 @@ accepts `-h` / `--help`.
 
 ### Flag behavior notes
 
-- **`--program`**: Repeatable. When omitted, programs are auto-detected from exported functions. When specified, only the named functions are kept in the output.
-- **`--section`**: Repeatable. Format: `name=section` (e.g. `handle_connect=tracepoint/syscalls/sys_enter_connect`). Maps program functions to ELF section names, which determine the program type and kernel attachment point. A section that isn't a BPF program type's, such as a misspelled one, fails the build.
+- **`--program`** and **`--section`**: Repeatable. Each names a program; `--section` gives it its section, as `name=section` (e.g. `handle_connect=tracepoint/syscalls/sys_enter_connect`), which determines the program type and kernel attachment point. When neither is given, every exported function is a program. When either is, only the programs they name are kept in the output, and they replace `build.programs`. A section that isn't a BPF program type's, such as a misspelled one, fails the build.
 - **`--program-type`**: Optional. When set, every section must belong to that type. When omitted, sections of different types, such as a `kprobe`/`kretprobe` or `fentry`/`fexit` pair, are allowed.
 - **`--opt-profile`**: See [Config Reference](config-reference.md#optimization-profiles) for what each profile does.
 - **`--pass-pipeline`**: Overrides `--opt-profile` entirely. Uses the raw `opt` pass pipeline string.
 
 ## Tool path overrides
 
-Accepted by `build`, `link`, and `doctor`. Each overrides automatic tool discovery for a single binary.
+Accepted by `build`, `link`, and `doctor`. Each overrides automatic tool discovery for a single binary, except `--llvm-dir`, which names the directory of all the LLVM tools.
 
 | Flag | Description |
 |------|-------------|
+| `--llvm-dir` | Directory of the LLVM tools (e.g. `/usr/lib/llvm-22/bin`) |
 | `--llvm-link` | Path to `llvm-link` binary |
 | `--opt` | Path to `opt` binary |
 | `--llc` | Path to `llc` binary |

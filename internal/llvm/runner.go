@@ -97,13 +97,14 @@ type Tools struct {
 	LLVMAr   string // optional; needed for .a input expansion
 }
 
-// ToolOverrides allows callers to specify explicit binary paths,
-// bypassing PATH-based discovery.
+// ToolOverrides names the tools a build runs, as tinybpf.Toolchain does, field for field, which documents them.
 type ToolOverrides struct {
+	LLVMDir  string
 	LLVMLink string
 	Opt      string
 	LLC      string
 	LLVMAr   string
+	TinyGo   string
 }
 
 // FoundTool is a tool FindTools looked for.
@@ -116,41 +117,53 @@ type FoundTool struct {
 
 // toolSpec describes a single tool to discover.
 type toolSpec struct {
-	override string
+	override string // the tool's path, or "" for none
 	name     string
-	flag     string
+	setting  string // the tinybpf.Toolchain field that names it
 	required bool
 	note     string
 }
 
-// FindTools resolves each tool from its override, PATH, or an LLVM installation off PATH, as DiscoverTools does, in
-// Tools' order, without stopping at one that can't be used.
+// FindTools resolves each tool from its override, o.LLVMDir, PATH, or an LLVM installation off PATH, as DiscoverTools
+// does, in Tools' order, without stopping at one that can't be used. An optional tool is LLVMDir's only if it has it,
+// so that an LLVMDir without it fails only a build that needs it.
 func FindTools(o ToolOverrides) []FoundTool {
 	specs := []toolSpec{
-		{o.LLVMLink, "llvm-link", "--llvm-link", true, ""},
-		{o.Opt, "opt", "--opt", true, ""},
-		{o.LLC, "llc", "--llc", true, ""},
-		{o.LLVMAr, "llvm-ar", "--llvm-ar", false, "needed for .a inputs"},
+		{o.LLVMLink, "llvm-link", "LLVMLink", true, ""},
+		{o.Opt, "opt", "Opt", true, ""},
+		{o.LLC, "llc", "LLC", true, ""},
+		{o.LLVMAr, "llvm-ar", "LLVMAr", false, "needed for .a inputs"},
 	}
 	found := make([]FoundTool, len(specs))
 	for i, s := range specs {
 		f := FoundTool{Name: s.name, Note: s.note}
+		override := s.override
+		if inDir := filepath.Join(o.LLVMDir, s.name); override == "" && o.LLVMDir != "" && (s.required || exists(inDir)) {
+			override = inDir
+		}
 		var err error
 		if s.required {
-			f.Path, err = resolveRequired(firstNonEmpty(s.override, s.name))
+			f.Path, err = resolveRequired(firstNonEmpty(override, s.name))
 		} else {
-			f.Path, err = resolveOptional(s.override, s.name)
+			f.Path, err = resolveOptional(override, s.name)
 		}
 		if err != nil {
-			hint := "install LLVM tools or pass " + s.flag + " explicitly"
+			hint := fmt.Sprintf("install LLVM, or name the tool with Config.Toolchain.%s, or its directory with "+
+				"Config.Toolchain.LLVMDir", s.setting)
 			if !s.required {
-				hint = fmt.Sprintf("install %s or pass %s explicitly", s.name, s.flag)
+				hint = fmt.Sprintf("install %s, or name it with Config.Toolchain.%s", s.name, s.setting)
 			}
 			f.Path, f.Err = "", fail.Wrap(diag.StageDiscover, fmt.Errorf("finding %s: %w", s.name, err), hint)
 		}
 		found[i] = f
 	}
 	return found
+}
+
+// exists reports whether there is a file at path.
+func exists(path string) bool {
+	_, err := os.Stat(path)
+	return err == nil
 }
 
 // DiscoverTools resolves LLVM binary paths from overrides, PATH, or an LLVM installation off PATH.

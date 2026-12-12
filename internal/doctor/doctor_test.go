@@ -359,7 +359,7 @@ esac`})
 				Timeout: 5 * time.Second,
 			}
 			if tt.tinygo != nil {
-				cfg.TinyGo = tt.tinygo(t)
+				cfg.Tools.TinyGo = tt.tinygo(t)
 			}
 			if tt.nilWriters {
 				cfg.Stdout = nil

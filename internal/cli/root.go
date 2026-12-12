@@ -9,12 +9,14 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"reflect"
+	"regexp"
 	"runtime/debug"
+	"slices"
+	"strconv"
 	"strings"
-	"time"
 
 	"github.com/kyleseneker/tinybpf"
-	"github.com/kyleseneker/tinybpf/config"
 	"github.com/kyleseneker/tinybpf/internal/cache"
 )
 
@@ -145,7 +147,7 @@ func newFlagSet(w io.Writer, usage, desc string) *flag.FlagSet {
 				return
 			}
 			fmt.Fprintf(w, "  -%s", f.Name)
-			if f.DefValue != "" && f.DefValue != "false" && f.DefValue != "0" {
+			if !slices.Contains([]string{"", "false", "0", "0s"}, f.DefValue) {
 				fmt.Fprintf(w, " (default %s)", f.DefValue)
 			}
 			fmt.Fprintf(w, "\n    \t%s\n", f.Usage)
@@ -171,58 +173,109 @@ func runVersion(stdout io.Writer) int {
 	return 0
 }
 
-// registerBuildFlags registers the flags shared by build and link.
-func registerBuildFlags(fs *flag.FlagSet, req *tinybpf.Request, programs, sections *multiStringFlag, configPath *string) {
+// registerBuildFlags registers the flags of build and link: configPath, and those that set the settings of cfg, the
+// flags' Config.
+func registerBuildFlags(fs *flag.FlagSet, cfg *tinybpf.Config, configPath *string) {
 	fs.StringVar(configPath, "config", "", "Path to tinybpf.json project config (default: auto-discovered).")
-	fs.StringVar(&req.Output, "output", "bpf.o", "Output eBPF ELF object path.")
-	fs.StringVar(&req.Output, "o", "bpf.o", "Output eBPF ELF object path (shorthand).")
-	fs.StringVar(&req.CPU, "cpu", "v3", "BPF CPU version passed to llc as -mcpu.")
-	fs.BoolVar(&req.KeepTemp, "keep-temp", false, "Keep temporary intermediate files after run.")
-	fs.BoolVar(&req.Verbose, "verbose", false, "Enable verbose stage logging.")
-	fs.BoolVar(&req.Verbose, "v", false, "Enable verbose stage logging (shorthand).")
-	fs.StringVar(&req.PassPipeline, "pass-pipeline", "", "Explicit LLVM opt pass pipeline string.")
-	fs.StringVar(&req.OptProfile, "opt-profile", "default", "Optimization profile: conservative, default, aggressive, verifier-safe.")
-	fs.DurationVar(&req.Timeout, "timeout", 30*time.Second, "Per-stage command timeout.")
-	fs.StringVar(&req.TempDir, "tmpdir", "", "Directory for intermediate artifacts (kept after run).")
-	fs.BoolVar(&req.DumpIR, "dump-ir", false, "Write intermediate IR after each transform stage for debugging.")
-	fs.BoolVar(&req.Cache, "cache", true, "Enable content-addressed build cache for intermediate artifacts.")
-	fs.StringVar(&req.ProgramType, "program-type", "", "BPF program type (e.g. kprobe, xdp, tracepoint) every --section must belong to.")
-	fs.Var(programs, "program", "Program function name to keep. Repeat for multiple programs. Auto-detected if omitted.")
-	fs.Var(sections, "section", "Program-to-section mapping (e.g., handle_connect=tracepoint/syscalls/sys_enter_connect). Repeat for multiple.")
-	registerToolFlags(fs, &req.Toolchain)
+	fs.StringVar(&cfg.Output, "output", "", "Output eBPF ELF object path (default bpf.o).")
+	fs.StringVar(&cfg.Output, "o", "", "Output eBPF ELF object path (shorthand).")
+	fs.StringVar(&cfg.CPU, "cpu", "", "BPF CPU version passed to llc as -mcpu (default v3).")
+	fs.BoolVar(&cfg.KeepTemp, "keep-temp", false, "Keep temporary intermediate files after run.")
+	fs.BoolVar(&cfg.Verbose, "verbose", false, "Enable verbose stage logging.")
+	fs.BoolVar(&cfg.Verbose, "v", false, "Enable verbose stage logging (shorthand).")
+	fs.StringVar(&cfg.PassPipeline, "pass-pipeline", "", "Explicit LLVM opt pass pipeline string.")
+	fs.StringVar(&cfg.OptProfile, "opt-profile", "",
+		"Optimization profile: conservative, default (the default), aggressive, verifier-safe.")
+	fs.Var((*multiStringFlag)(&cfg.CustomPasses), "custom-pass",
+		"LLVM function pass opt runs after the pipeline. Repeat for multiple.")
+	fs.DurationVar(&cfg.Timeout, "timeout", 0, "Per-stage command timeout (default 30s).")
+	fs.StringVar(&cfg.TempDir, "tmpdir", "", "Directory for intermediate artifacts (kept after run).")
+	fs.BoolVar(&cfg.DumpIR, "dump-ir", false, "Write intermediate IR after each transform stage for debugging.")
+	fs.Var(optionalBoolFlag{&cfg.Cache}, "cache",
+		"Enable content-addressed build cache for intermediate artifacts (default true).")
+	fs.StringVar(&cfg.ProgramType, "program-type", "",
+		"BPF program type (e.g. kprobe, xdp, tracepoint) every --section must belong to.")
+	fs.Var((*programFlag)(&cfg.Programs), "program",
+		"Program function name to keep. Repeat for multiple programs. Auto-detected if omitted.")
+	fs.Var((*sectionFlag)(&cfg.Programs), "section",
+		"Program-to-section mapping (e.g., handle_connect=tracepoint/syscalls/sys_enter_connect). Repeat for multiple.")
+	registerToolFlags(fs, &cfg.Toolchain)
 }
 
-// loadProjectConfig discovers and applies tinybpf.json settings that aren't overridden by CLI flags.
-func loadProjectConfig(fs *flag.FlagSet, configPath string, req *tinybpf.Request) error {
-	fileCfg, err := findProjectConfig(configPath)
-	if err != nil || fileCfg == nil {
+// optionalBoolFlag is a bool flag that sets a *bool, which stays nil, for the setting's default, until it is given.
+type optionalBoolFlag struct{ p **bool }
+
+// IsBoolFlag lets the flag be given without a value, for true.
+func (f optionalBoolFlag) IsBoolFlag() bool { return true }
+
+// String returns the flag's value, or "" if it is not set.
+func (f optionalBoolFlag) String() string {
+	if f.p == nil || *f.p == nil {
+		return ""
+	}
+	return strconv.FormatBool(**f.p)
+}
+
+// Set sets the flag to the bool s gives.
+func (f optionalBoolFlag) Set(s string) error {
+	b, err := strconv.ParseBool(s)
+	if err != nil {
 		return err
 	}
-	set := flagsSet(fs)
-	fileReq := config.ToRequest(fileCfg)
-	applyBuildDefaults(set, req, &fileReq, fileCfg)
-	applyToolOverrides(set, &req.Toolchain, fileReq.Toolchain)
+	*f.p = &b
 	return nil
 }
 
-// loadProjectToolchain applies tinybpf.json's tool paths that aren't overridden by CLI flags.
-func loadProjectToolchain(fs *flag.FlagSet, configPath string, tc *tinybpf.Toolchain) error {
-	fileCfg, err := findProjectConfig(configPath)
-	if err != nil || fileCfg == nil {
-		return err
+// programFlag adds each program --program names to a Config's Programs, without a section unless --section gives it
+// one.
+type programFlag map[string]string
+
+// String returns "", as the flag's value is the Config's.
+func (p *programFlag) String() string { return "" }
+
+// Set adds the program name.
+func (p *programFlag) Set(name string) error {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return errors.New("want a program's name, such as handle_connect")
 	}
-	applyToolOverrides(flagsSet(fs), tc, config.ResolveToolchain(fileCfg.Toolchain))
+	if *p == nil {
+		*p = make(programFlag)
+	}
+	if _, ok := (*p)[name]; !ok {
+		(*p)[name] = ""
+	}
 	return nil
 }
 
-// findProjectConfig loads the config at an explicit path or the auto-discovered tinybpf.json, or returns nil if
-// there is none.
-func findProjectConfig(configPath string) (*config.Config, error) {
+// sectionFlag adds each program --section names to a Config's Programs, with its section.
+type sectionFlag map[string]string
+
+// String returns "", as the flag's value is the Config's.
+func (s *sectionFlag) String() string { return "" }
+
+// Set adds the program of v, <program>=<section>, with its section.
+func (s *sectionFlag) Set(v string) error {
+	name, section, _ := strings.Cut(v, "=")
+	name, section = strings.TrimSpace(name), strings.TrimSpace(section)
+	if name == "" || section == "" {
+		return errors.New("want <program>=<section>, such as handle_connect=tracepoint/syscalls/sys_enter_connect")
+	}
+	if *s == nil {
+		*s = make(sectionFlag)
+	}
+	(*s)[name] = section
+	return nil
+}
+
+// loadProjectConfig returns the Config of the tinybpf.json at configPath, or of the one FindConfig finds from the
+// working directory, or the zero Config if there is none.
+func loadProjectConfig(configPath string) (tinybpf.Config, error) {
 	path, err := resolveConfigPath(configPath)
 	if err != nil || path == "" {
-		return nil, err
+		return tinybpf.Config{}, err
 	}
-	return config.Load(path)
+	return tinybpf.LoadConfig(path)
 }
 
 // resolveConfigPath returns an explicit path or auto-discovers tinybpf.json.
@@ -234,7 +287,7 @@ func resolveConfigPath(explicit string) (string, error) {
 	if err != nil {
 		return "", nil
 	}
-	found, err := config.Find(wd)
+	found, err := tinybpf.FindConfig(wd)
 	if err != nil || found == "" {
 		return "", nil
 	}
@@ -245,104 +298,89 @@ func resolveConfigPath(explicit string) (string, error) {
 	return found, nil
 }
 
-// applyBuildDefaults copies config-file build settings into the request
-// for any field not explicitly set via CLI flags. build.programs maps programs to their sections, as --program and
-// --section do together, so either flag replaces all of it.
-func applyBuildDefaults(set map[string]bool, req *tinybpf.Request, fileReq *tinybpf.Request, fileCfg *config.Config) {
-	applyBuildScalars(set, req, fileReq, fileCfg)
-	if !set["program"] && !set["section"] {
-		if len(fileReq.Programs) > 0 {
-			req.Programs = fileReq.Programs
-		}
-		if len(fileReq.Sections) > 0 {
-			req.Sections = fileReq.Sections
-		}
-	}
-	if len(fileReq.CustomPasses) > 0 {
-		req.CustomPasses = fileReq.CustomPasses
-	}
+// setting is a setting that tinybpf's messages name, as Config.CPU, with the flags that set it and its key in
+// tinybpf.json, if it has one.
+type setting struct {
+	name string
+	flag string
+	key  string
 }
 
-// applyBuildScalars copies individual config-file scalar fields unless overridden by CLI flags.
-func applyBuildScalars(set map[string]bool, req *tinybpf.Request, fileReq *tinybpf.Request, fileCfg *config.Config) {
-	if !set["output"] && fileReq.Output != "" {
-		req.Output = fileReq.Output
-	}
-	if !set["cpu"] && fileReq.CPU != "" {
-		req.CPU = fileReq.CPU
-	}
-	if !set["arch"] && fileReq.Arch != "" {
-		req.Arch = fileReq.Arch
-	}
-	if !set["opt-profile"] && fileReq.OptProfile != "" {
-		req.OptProfile = fileReq.OptProfile
-	}
-	if !set["cache"] && fileCfg.Build.Cache != nil {
-		req.Cache = fileReq.Cache
-	}
-	if !set["timeout"] && fileReq.Timeout > 0 {
-		req.Timeout = fileReq.Timeout
-	}
+// settings are the settings the CLI sets, by flags or from tinybpf.json.
+var settings = []setting{
+	{"Output", "--output", "build.output"},
+	{"CPU", "--cpu", "build.cpu"},
+	{"Arch", "--arch", "build.arch"},
+	{"Programs", "--program and --section", "build.programs"},
+	{"ProgramType", "--program-type", "build.program_type"},
+	{"OptProfile", "--opt-profile", "build.opt_profile"},
+	{"PassPipeline", "--pass-pipeline", "build.pass_pipeline"},
+	{"CustomPasses", "--custom-pass", "build.custom_passes"},
+	{"Cache", "--cache", "build.cache"},
+	{"Timeout", "--timeout", "build.timeout"},
+	{"Jobs", "--jobs", ""},
+	{"Toolchain.LLVMDir", "--llvm-dir", "toolchain.llvm_dir"},
+	{"Toolchain.LLVMLink", "--llvm-link", "toolchain.llvm_link"},
+	{"Toolchain.Opt", "--opt", "toolchain.opt"},
+	{"Toolchain.LLC", "--llc", "toolchain.llc"},
+	{"Toolchain.LLVMAr", "--llvm-ar", "toolchain.llvm_ar"},
+	{"Toolchain.TinyGo", "--tinygo", "toolchain.tinygo"},
 }
 
-// flagAliases maps short flag names to their canonical long names.
-var flagAliases = map[string]string{
-	"o": "output",
-	"v": "verbose",
-}
+// reSetting matches a setting as tinybpf's messages name it, such as Config.CPU or Config.Toolchain.LLC.
+var reSetting = regexp.MustCompile(`\bConfig\.(?:Toolchain\.)?[A-Z][A-Za-z]*`)
 
-// flagsSet returns a set of flag names that were explicitly provided by the user.
-// Short aliases are normalized to their canonical long form.
-func flagsSet(fs *flag.FlagSet) map[string]bool {
-	m := make(map[string]bool)
-	fs.Visit(func(f *flag.Flag) {
-		name := f.Name
-		if canonical, ok := flagAliases[name]; ok {
-			name = canonical
+// nameSettings returns msg, a message of tinybpf's, with each setting it names as Config.X named as the CLI sets it:
+// by its flag, if flags, the Config the command line's flags give, sets it, or else by its key in tinybpf.json, if
+// file, the project's Config, sets it, or else by both.
+func nameSettings(msg string, flags, file tinybpf.Config) string {
+	return reSetting.ReplaceAllStringFunc(msg, func(token string) string {
+		name := strings.TrimPrefix(token, "Config.")
+		i := slices.IndexFunc(settings, func(s setting) bool { return s.name == name })
+		if i < 0 {
+			return token
 		}
-		m[name] = true
+		s := settings[i]
+		switch {
+		case s.key == "" || isSet(flags, name):
+			return s.flag
+		case isSet(file, name):
+			return s.key
+		}
+		return s.flag + " or " + s.key
 	})
-	return m
 }
 
-// applyToolOverrides applies config-file tool paths for any tool not
-// explicitly overridden via CLI flags.
-func applyToolOverrides(set map[string]bool, dst *tinybpf.Toolchain, src tinybpf.Toolchain) {
-	if !set["llvm-link"] && src.LLVMLink != "" {
-		dst.LLVMLink = src.LLVMLink
+// isSet reports whether cfg sets the field the dotted path name names.
+func isSet(cfg tinybpf.Config, name string) bool {
+	v := reflect.ValueOf(cfg)
+	for f := range strings.SplitSeq(name, ".") {
+		v = v.FieldByName(f)
 	}
-	if !set["opt"] && src.Opt != "" {
-		dst.Opt = src.Opt
-	}
-	if !set["llc"] && src.LLC != "" {
-		dst.LLC = src.LLC
-	}
-	if !set["llvm-ar"] && src.LLVMAr != "" {
-		dst.LLVMAr = src.LLVMAr
-	}
-	if !set["tinygo"] && src.TinyGo != "" {
-		dst.TinyGo = src.TinyGo
-	}
+	return !v.IsZero()
 }
 
-// runBuildAndReport runs a build request and prints the result.
-func runBuildAndReport(ctx context.Context, req tinybpf.Request, stdout, stderr io.Writer) int {
-	req.Stdout = stdout
-	req.Stderr = stderr
-	result, err := tinybpf.Build(ctx, req)
+// runBuildAndReport builds the Config of flags, the command line's, over file's, tinybpf.json's, and reports the
+// result, or the error, with each setting it names named as the CLI sets it.
+func runBuildAndReport(ctx context.Context, file, flags tinybpf.Config, stdout, stderr io.Writer) int {
+	cfg := file
+	cfg.Override(flags)
+	cfg.Stdout, cfg.Stderr = stdout, stderr
+	result, err := tinybpf.Build(ctx, cfg)
 	if err != nil {
-		return cliErrorf(stderr, "%v", err)
+		return cliErrorf(stderr, "%s", nameSettings(err.Error(), flags, file))
 	}
 	// Intermediates are deleted after the build unless kept, dumped, or written to a directory of the user's.
-	if req.KeepTemp || req.DumpIR || req.TempDir != "" {
+	if result.TempDir != "" {
 		fmt.Fprintf(stdout, "intermediates: %s\n", result.TempDir)
 	}
 	fmt.Fprintf(stdout, "wrote %s\n", result.Output)
 	return 0
 }
 
-// registerToolFlags binds the standard LLVM tool path flags to a Toolchain.
+// registerToolFlags registers the flags that set tc's tools.
 func registerToolFlags(fs *flag.FlagSet, tc *tinybpf.Toolchain) {
+	fs.StringVar(&tc.LLVMDir, "llvm-dir", "", "Directory of the LLVM tools (e.g. /usr/lib/llvm-22/bin).")
 	fs.StringVar(&tc.LLVMLink, "llvm-link", "", "Path to llvm-link binary.")
 	fs.StringVar(&tc.Opt, "opt", "", "Path to opt binary.")
 	fs.StringVar(&tc.LLC, "llc", "", "Path to llc binary.")
@@ -373,25 +411,4 @@ func runCleanCache(stdout, stderr io.Writer) int {
 	}
 	fmt.Fprintf(stdout, "cleaned cache: %s\n", s.Dir())
 	return 0
-}
-
-// parseSectionFlags parses "name=section" flag strings into a map.
-func parseSectionFlags(flags []string) (map[string]string, error) {
-	if len(flags) == 0 {
-		return nil, nil
-	}
-	m := make(map[string]string, len(flags))
-	for _, f := range flags {
-		parts := strings.SplitN(f, "=", 2)
-		if len(parts) != 2 {
-			return nil, fmt.Errorf("invalid --section %q: expected format name=section", f)
-		}
-		name := strings.TrimSpace(parts[0])
-		section := strings.TrimSpace(parts[1])
-		if name == "" || section == "" {
-			return nil, fmt.Errorf("invalid --section %q: expected format name=section", f)
-		}
-		m[name] = section
-	}
-	return m, nil
 }

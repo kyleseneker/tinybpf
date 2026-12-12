@@ -7,38 +7,39 @@ import (
 
 	"github.com/kyleseneker/tinybpf"
 	"github.com/kyleseneker/tinybpf/internal/doctor"
+	"github.com/kyleseneker/tinybpf/internal/llvm"
 )
 
 // runDoctor checks the toolchain installation and version compatibility.
 func runDoctor(ctx context.Context, args []string, stdout, stderr io.Writer) int {
-	var toolchain tinybpf.Toolchain
+	var flags tinybpf.Config
 	var timeout time.Duration
 	var configPath string
 
 	fs := newFlagSet(stderr, "tinybpf doctor [flags]", "Check toolchain installation and version compatibility.")
 	fs.DurationVar(&timeout, "timeout", 10*time.Second, "Timeout for each version check.")
 	fs.StringVar(&configPath, "config", "", "Path to tinybpf.json project config (default: auto-discovered).")
-	fs.StringVar(&toolchain.TinyGo, "tinygo", "", "Path to tinygo binary (default: discovered from PATH).")
-	registerToolFlags(fs, &toolchain)
+	fs.StringVar(&flags.Toolchain.TinyGo, "tinygo", "", "Path to tinygo binary (default: discovered from PATH).")
+	registerToolFlags(fs, &flags.Toolchain)
 
 	if code, ok := parseFlags(fs, args); !ok {
 		return code
 	}
 	// The tools a build in this directory would use.
-	if err := loadProjectToolchain(fs, configPath, &toolchain); err != nil {
+	file, err := loadProjectConfig(configPath)
+	if err != nil {
 		return cliErrorf(stderr, "%v", err)
 	}
+	cfg := file
+	cfg.Override(flags)
 
-	cfg := doctor.Config{
-		Tools:   toolchain.ToolOverrides,
-		TinyGo:  toolchain.TinyGo,
+	if err := doctor.Run(ctx, doctor.Config{
+		Tools:   llvm.ToolOverrides(cfg.Toolchain),
 		Stdout:  stdout,
 		Stderr:  stderr,
 		Timeout: timeout,
-	}
-
-	if err := doctor.Run(ctx, cfg); err != nil {
-		return cliErrorf(stderr, "%v", err)
+	}); err != nil {
+		return cliErrorf(stderr, "%s", nameSettings(err.Error(), flags, file))
 	}
 	return 0
 }

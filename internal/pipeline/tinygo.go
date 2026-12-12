@@ -19,7 +19,7 @@ func (rc *runContext) compile() error {
 	if rc.cfg.Package == "" {
 		return nil
 	}
-	tinygo, err := resolveTinyGo(rc.cfg.TinyGo)
+	tinygo, err := resolveTinyGo(rc.cfg.Tools.TinyGo)
 	if err != nil {
 		return err
 	}

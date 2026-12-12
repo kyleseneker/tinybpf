@@ -12,6 +12,7 @@ import (
 type Stage string
 
 const (
+	StageConfig    Stage = "config"              // checking the build's settings
 	StageDiscover  Stage = "discover-tools"      // finding the LLVM tools
 	StageInput     Stage = "input-normalization" // input file format conversion
 	StageLink      Stage = "llvm-link"           // IR module linking

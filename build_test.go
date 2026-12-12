@@ -5,7 +5,6 @@ import (
 	"context"
 	"flag"
 	"fmt"
-	"io"
 	"maps"
 	"os"
 	"path/filepath"
@@ -14,13 +13,14 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/cilium/ebpf"
 	"github.com/cilium/ebpf/asm"
 	"github.com/cilium/ebpf/btf"
 
 	"github.com/kyleseneker/tinybpf"
-	"github.com/kyleseneker/tinybpf/config"
+	"github.com/kyleseneker/tinybpf/diag"
 	"github.com/kyleseneker/tinybpf/internal/pipeline/pipelinetest"
 	"github.com/kyleseneker/tinybpf/internal/testutil"
 )
@@ -28,30 +28,83 @@ import (
 func TestBuild(t *testing.T) {
 	tests := []struct {
 		name         string
-		req          func(t *testing.T) tinybpf.Request
+		cfg          func(t *testing.T) tinybpf.Config
+		goarch       string
 		wantPrograms []string
 		wantMaps     []string
+		wantErr      string
 	}{
 		{
 			name: "programs and maps as cilium/ebpf loads them, without the exported function in .text",
-			req: func(t *testing.T) tinybpf.Request {
+			cfg: func(t *testing.T) tinybpf.Config {
 				t.Helper()
-				return tinybpf.Request{
-					Inputs:   []string{pipelinetest.KitchenSinkIR(t)},
-					Programs: slices.Sorted(maps.Keys(pipelinetest.KitchenSinkSections)),
-					Sections: pipelinetest.KitchenSinkSections,
-				}
+				return tinybpf.Config{Inputs: []string{pipelinetest.KitchenSinkIR(t)},
+					Programs: pipelinetest.KitchenSinkSections}
 			},
 			wantPrograms: []string{"countRunning", "handle_exec", "kprobe_open", "tail_target", "xdp_count"},
 			wantMaps:     []string{"Hits", "counters", "events", "jumps", "perCPU", "sched", "stats"},
 		},
+		{
+			name:    "neither Package nor Inputs",
+			cfg:     func(*testing.T) tinybpf.Config { return tinybpf.Config{} },
+			wantErr: "exactly one of Config.Package and Config.Inputs must be set",
+		},
+		{
+			name: "both Package and Inputs",
+			cfg: func(*testing.T) tinybpf.Config {
+				return tinybpf.Config{Package: "./bpf", Inputs: []string{"a.ll"}}
+			},
+			wantErr: "exactly one of Config.Package and Config.Inputs must be set",
+		},
+		{
+			name: "unsupported architecture",
+			cfg:  func(*testing.T) tinybpf.Config { return tinybpf.Config{Package: "./bpf", Arch: "386"} },
+			wantErr: "tinybpf builds objects for amd64 and arm64 kernels, not 386; Config.Arch, or GOARCH, names the " +
+				"architecture of the kernels the object is for",
+		},
+		{
+			name:   "unsupported GOARCH",
+			cfg:    func(*testing.T) tinybpf.Config { return tinybpf.Config{Package: "./bpf"} },
+			goarch: "arm",
+			wantErr: "tinybpf builds objects for amd64 and arm64 kernels, not arm; Config.Arch, or GOARCH, names the " +
+				"architecture of the kernels the object is for",
+		},
+		{
+			name:    "the architecture of a package build only, and a CPU llc does not know",
+			cfg:     func(*testing.T) tinybpf.Config { return tinybpf.Config{Inputs: []string{"a.ll"}, CPU: "v9"} },
+			goarch:  "arm",
+			wantErr: `Config.CPU "v9" is not a BPF CPU version; the versions are generic, probe, v1, v2, v3, v4`,
+		},
+		{
+			name: "every setting that is wrong, at once",
+			cfg: func(*testing.T) tinybpf.Config {
+				return tinybpf.Config{Package: "./bpf", Arch: "amd64", CPU: "v5", OptProfile: "fast",
+					CustomPasses: []string{"dse", "a;b"}, ProgramType: "xdp", Programs: map[string]string{"p": "kprobe/x"},
+					Timeout: -time.Second, Jobs: -1}
+			},
+			wantErr: "6 problems:\n" +
+				`  Config.CPU "v5" is not a BPF CPU version; the versions are generic, probe, v1, v2, v3, v4` + "\n" +
+				`  section "kprobe/x" for program "p" is not of Config.ProgramType "xdp"` + "\n" +
+				`  Config.OptProfile "fast" is not an optimization profile; the profiles are aggressive, ` +
+				"conservative, default, verifier-safe\n" +
+				`  Config.CustomPasses: "a;b" holds characters a pass name cannot` + "\n" +
+				"  Config.Timeout is -1s, which is negative\n" +
+				"  Config.Jobs is -1, which is negative",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			req := tt.req(t)
-			req.Output = filepath.Join(t.TempDir(), "prog.bpf.o")
-			req.Stdout, req.Stderr = io.Discard, io.Discard
-			result, err := tinybpf.Build(context.Background(), req)
+			t.Setenv("GOARCH", tt.goarch)
+			cfg := tt.cfg(t)
+			cfg.Output = filepath.Join(t.TempDir(), "prog.bpf.o")
+			cfg.Cache = new(false)
+			result, err := tinybpf.Build(context.Background(), cfg)
+			if tt.wantErr != "" {
+				if err == nil || err.Error() != tt.wantErr || !diag.IsStage(err, diag.StageConfig) {
+					t.Fatalf("Build error =\n%v\nwant one of stage %s:\n%s", err, diag.StageConfig, tt.wantErr)
+				}
+				return
+			}
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -60,62 +113,6 @@ func TestBuild(t *testing.T) {
 			}
 			if !slices.Equal(result.Maps, tt.wantMaps) {
 				t.Errorf("Maps = %v, want %v", result.Maps, tt.wantMaps)
-			}
-		})
-	}
-}
-
-func TestBuildValidation(t *testing.T) {
-	ctx := context.Background()
-	tests := []struct {
-		name   string
-		req    tinybpf.Request
-		goarch string
-		want   string
-	}{
-		{
-			name: "neither Package nor Inputs",
-			req:  tinybpf.Request{},
-			want: "exactly one of Package or Inputs",
-		},
-		{
-			name: "both Package and Inputs",
-			req: tinybpf.Request{
-				Package: "./bpf",
-				Inputs:  []string{"a.ll"},
-			},
-			want: "exactly one of Package or Inputs",
-		},
-		{
-			name: "unknown opt profile",
-			req: tinybpf.Request{
-				Package:    "./bpf",
-				OptProfile: "fast",
-			},
-			want: `unknown optimization profile "fast"`,
-		},
-		{
-			name: "unsupported architecture",
-			req:  tinybpf.Request{Package: "./bpf", Arch: "386"},
-			want: "tinybpf builds objects for amd64 and arm64 kernels, not 386",
-		},
-		{
-			name:   "unsupported GOARCH",
-			req:    tinybpf.Request{Package: "./bpf"},
-			goarch: "arm",
-			want:   "tinybpf builds objects for amd64 and arm64 kernels, not arm",
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Setenv("GOARCH", tt.goarch)
-			_, err := tinybpf.Build(ctx, tt.req)
-			if err == nil {
-				t.Fatal("expected error, got nil")
-			}
-			if !strings.Contains(err.Error(), tt.want) {
-				t.Errorf("error %q should contain %q", err.Error(), tt.want)
 			}
 		})
 	}
@@ -186,8 +183,8 @@ func TestBuildTinyGoFailureHint(t *testing.T) {
 			t.Setenv("GOARCH", tt.goarch)
 			t.Setenv("GOOS", tt.goos)
 			tinygo := testutil.MakeFakeTool(t, t.TempDir(), "tinygo", "echo \""+tt.stderr+"\" >&2\nexit 1\n")
-			// Timeout and Stdout stay unset to exercise the request defaults.
-			_, err := tinybpf.Build(context.Background(), tinybpf.Request{
+			// Timeout and Stdout stay unset to exercise the defaults.
+			_, err := tinybpf.Build(context.Background(), tinybpf.Config{
 				Package:   "./bpf",
 				Arch:      tt.arch,
 				Output:    filepath.Join(t.TempDir(), "out.o"),
@@ -290,19 +287,18 @@ func checkManifest(t *testing.T, golden, got string) {
 func buildExample(t *testing.T, dir, arch string) []byte {
 	t.Helper()
 	t.Chdir(dir)
-	cfg, err := config.Load(config.Filename)
+	cfg, err := tinybpf.LoadConfig(tinybpf.ConfigFile)
 	if err != nil {
 		t.Fatal(err)
 	}
-	req := config.ToRequest(cfg)
-	req.Package = "./bpf"
-	req.Output = filepath.Join(t.TempDir(), "out.o")
-	req.Cache = false
-	req.Arch = arch
-	if _, err := tinybpf.Build(context.Background(), req); err != nil {
+	cfg.Package = "./bpf"
+	cfg.Output = filepath.Join(t.TempDir(), "out.o")
+	cfg.Cache = new(false)
+	cfg.Arch = arch
+	if _, err := tinybpf.Build(context.Background(), cfg); err != nil {
 		t.Fatal(err)
 	}
-	obj, err := os.ReadFile(req.Output)
+	obj, err := os.ReadFile(cfg.Output)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -22,6 +22,7 @@ graph TD
 
 | Stage | Input | Output | Cached | Error stage |
 |-------|-------|--------|--------|-------------|
+| Check | the build's settings | | No | `config` |
 | Compile | Go package | `00-compiled.ll` | No | `tinygo-compile` |
 | Normalize | `.ll`, `.bc`, `.o`, `.a` | IR/bitcode paths | No | `input-normalization` |
 | Link | Normalized IR | `01-linked.ll` | Yes | `llvm-link` |

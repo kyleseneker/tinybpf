@@ -1,19 +1,16 @@
-// Package pipelinetest builds IR fixtures into BPF objects through the pipeline, for the tests of packages that read
+// Package pipelinetest builds IR fixtures into BPF objects with tinybpf.Build, for the tests of packages that read
 // objects, such as the loader generator's.
 package pipelinetest
 
 import (
 	"context"
-	"io"
-	"maps"
 	"os/exec"
 	"path/filepath"
 	"runtime"
-	"slices"
 	"testing"
 	"time"
 
-	"github.com/kyleseneker/tinybpf/internal/pipeline"
+	"github.com/kyleseneker/tinybpf"
 )
 
 // KitchenSinkSections are the sections of the kitchen-sink fixture's programs. Its other functions aren't programs:
@@ -43,14 +40,12 @@ func KitchenSink(t *testing.T) string {
 	t.Helper()
 	input := KitchenSinkIR(t)
 	output := filepath.Join(t.TempDir(), "kitchensink.bpf.o")
-	_, err := pipeline.Run(context.Background(), pipeline.Config{
+	_, err := tinybpf.Build(context.Background(), tinybpf.Config{
 		Inputs:   []string{input},
 		Output:   output,
-		Programs: slices.Sorted(maps.Keys(KitchenSinkSections)),
-		Sections: KitchenSinkSections,
+		Programs: KitchenSinkSections,
+		Cache:    new(false),
 		Timeout:  time.Minute,
-		Stdout:   io.Discard,
-		Stderr:   io.Discard,
 	})
 	if err != nil {
 		t.Fatal(err)

@@ -67,71 +67,18 @@ func newPipelineEnv(t *testing.T) *pipelineEnv {
 }
 
 func (e *pipelineEnv) cfg() Config {
-	return Config{
-		Inputs:   []string{e.Input},
-		Output:   e.Output,
-		Sections: map[string]string{"handle_connect": "kprobe/sys_connect"},
-		Tools:    e.Tools,
-		Timeout:  10 * time.Second,
-		Stdout:   &bytes.Buffer{},
-		Stderr:   &bytes.Buffer{},
-	}
+	cfg := testConfig(e.Output, e.Input)
+	cfg.Programs = map[string]string{"handle_connect": "kprobe/sys_connect"}
+	cfg.Tools = e.Tools
+	cfg.Stdout, cfg.Stderr = &bytes.Buffer{}, &bytes.Buffer{}
+	return cfg
 }
 
-func TestRunValidation(t *testing.T) {
-	tests := []struct {
-		name  string
-		cfg   Config
-		stage diag.Stage
-	}{
-		{
-			name:  "no inputs",
-			cfg:   Config{Output: "out.o"},
-			stage: diag.StageInput,
-		},
-		{
-			name: "empty output",
-			cfg: Config{
-				Inputs: []string{filepath.Join(t.TempDir(), "in.ll")},
-				Output: "   ",
-			},
-			stage: diag.StageInput,
-		},
-		{
-			name: "unsupported input extension",
-			cfg: func() Config {
-				tmp := t.TempDir()
-				p := filepath.Join(tmp, "foo.txt")
-				os.WriteFile(p, []byte("nope"), 0o600)
-				return Config{Inputs: []string{p}, Output: filepath.Join(tmp, "out.o")}
-			}(),
-			stage: diag.StageInput,
-		},
-		{
-			name: "missing tool",
-			cfg: func() Config {
-				tmp := t.TempDir()
-				p := filepath.Join(tmp, "in.ll")
-				os.WriteFile(p, []byte("target triple = \"bpf\"\n"), 0o600)
-				return Config{
-					Inputs: []string{p},
-					Output: filepath.Join(tmp, "out.o"),
-					Tools:  llvm.ToolOverrides{LLVMLink: testutil.BadPath("llvm-link")},
-				}
-			}(),
-			stage: diag.StageDiscover,
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			_, err := Run(context.Background(), tt.cfg)
-			if err == nil {
-				t.Fatal("expected error")
-			}
-			if !diag.IsStage(err, tt.stage) {
-				t.Fatalf("expected stage %v, got: %v", tt.stage, err)
-			}
-		})
+// testConfig returns the settings of a build of inputs to output, each with the default tinybpf.Build gives it.
+func testConfig(output string, inputs ...string) Config {
+	return Config{
+		Inputs: inputs, Output: output, CPU: "v3", OptProfile: "default", Timeout: 30 * time.Second, Jobs: 1,
+		Stdout: io.Discard, Stderr: io.Discard,
 	}
 }
 
@@ -214,12 +161,22 @@ echo "not-an-elf" > "$out"; exit 0`)
 			wantStage: diag.StageFinalize,
 		},
 		{
-			name: "invalid custom passes",
+			name: "input of no kind it reads",
+			setup: func(t *testing.T, env *pipelineEnv, cfg *Config) {
+				t.Helper()
+				p := filepath.Join(env.Dir, "foo.txt")
+				os.WriteFile(p, []byte("nope"), 0o600)
+				cfg.Inputs = []string{p}
+			},
+			wantStage: diag.StageInput,
+		},
+		{
+			name: "missing tool",
 			setup: func(t *testing.T, _ *pipelineEnv, cfg *Config) {
 				t.Helper()
-				cfg.CustomPasses = []string{"-inline;rm -rf /"}
+				cfg.Tools.LLVMLink = testutil.BadPath("llvm-link")
 			},
-			wantStage: diag.StageOpt,
+			wantStage: diag.StageDiscover,
 		},
 	}
 	for _, tt := range tests {
@@ -250,7 +207,6 @@ func TestRunSuccess(t *testing.T) {
 			name: "full pipeline fake tools",
 			setup: func(t *testing.T, _ *pipelineEnv, cfg *Config) {
 				t.Helper()
-				cfg.Sections = map[string]string{"handle_connect": "kprobe/sys_connect"}
 				cfg.Verbose = true
 			},
 			check: func(t *testing.T, _ *pipelineEnv, a *Artifacts, stdout string) {
@@ -264,7 +220,7 @@ func TestRunSuccess(t *testing.T) {
 			name: "a package TinyGo compiles for Linux in the work dir, which the build keeps",
 			setup: func(t *testing.T, env *pipelineEnv, cfg *Config) {
 				t.Helper()
-				cfg.TinyGo = makeFakeTool(t, env.ToolDir, "tinygo",
+				cfg.Tools.TinyGo = makeFakeTool(t, env.ToolDir, "tinygo",
 					fmt.Sprintf(`for a in "$@"; do [ "$p" = -o ] && out="$a"; p="$a"; done; cat %q > "$out"`, env.Input))
 				cfg.Package, cfg.Arch, cfg.Inputs = "./bpf", "arm64", nil
 				cfg.TempDir, cfg.Verbose = filepath.Join(env.Dir, "work"), true
@@ -451,165 +407,6 @@ func TestRunDumpIR(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-		})
-	}
-}
-
-func TestValidateRequiredFields(t *testing.T) {
-	tests := []struct {
-		name      string
-		cfg       Config
-		wantStage diag.Stage
-		wantErr   string
-	}{
-		{
-			name:      "no inputs",
-			cfg:       Config{Output: "out.o"},
-			wantStage: diag.StageInput,
-			wantErr:   "no inputs provided",
-		},
-		{
-			name:      "empty output",
-			cfg:       Config{Inputs: []string{"in.ll"}, Output: "   "},
-			wantStage: diag.StageInput,
-			wantErr:   "no output path provided",
-		},
-		{
-			name:      "unsupported extension",
-			cfg:       Config{Inputs: []string{"bad.txt"}, Output: "out.o"},
-			wantStage: diag.StageInput,
-			wantErr:   "unsupported input format",
-		},
-		{
-			name: "valid config passes",
-			cfg:  Config{Inputs: []string{"in.ll"}, Output: "out.o"},
-		},
-		{
-			name:      "section named after its program",
-			cfg:       Config{Inputs: []string{"in.ll"}, Output: "out.o", Sections: map[string]string{"my_probe": "my_probe"}},
-			wantStage: diag.StageInput,
-			wantErr:   "section of the same name",
-		},
-		{
-			name: "probe pair without program type passes",
-			cfg: Config{Inputs: []string{"in.ll"}, Output: "out.o", Sections: map[string]string{
-				"entry": "kprobe/do_unlinkat",
-				"exit":  "kretprobe/do_unlinkat",
-			}},
-		},
-		{
-			name: "probe pair with program type fails",
-			cfg: Config{Inputs: []string{"in.ll"}, Output: "out.o", ProgramType: "kprobe", Sections: map[string]string{
-				"entry": "kprobe/do_unlinkat",
-				"exit":  "kretprobe/do_unlinkat",
-			}},
-			wantStage: diag.StageInput,
-			wantErr:   "does not match --program-type",
-		},
-		{
-			name: "iterator section in mixed set fails",
-			cfg: Config{Inputs: []string{"in.ll"}, Output: "out.o", Sections: map[string]string{
-				"entry": "kprobe/do_unlinkat",
-				"dump":  "iter/task",
-			}},
-			wantStage: diag.StageInput,
-			wantErr:   "iterator programs are not supported",
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			err := validateRequiredFields(&tt.cfg)
-			if tt.wantErr == "" {
-				if err != nil {
-					t.Fatalf("unexpected error: %v", err)
-				}
-				return
-			}
-			if err == nil {
-				t.Fatal("expected error")
-			}
-			if !diag.IsStage(err, tt.wantStage) {
-				t.Errorf("expected stage %v, got: %v", tt.wantStage, err)
-			}
-			if !strings.Contains(err.Error(), tt.wantErr) {
-				t.Errorf("expected %q in error, got: %v", tt.wantErr, err)
-			}
-		})
-	}
-}
-
-func TestApplyConfigDefaults(t *testing.T) {
-	tests := []struct {
-		name  string
-		cfg   Config
-		check func(t *testing.T, cfg *Config)
-	}{
-		{
-			name: "CPU defaults to v3",
-			cfg:  Config{},
-			check: func(t *testing.T, cfg *Config) {
-				t.Helper()
-				if cfg.CPU != "v3" {
-					t.Errorf("CPU = %q, want %q", cfg.CPU, "v3")
-				}
-			},
-		},
-		{
-			name: "CPU preserved when set",
-			cfg:  Config{CPU: "v4"},
-			check: func(t *testing.T, cfg *Config) {
-				t.Helper()
-				if cfg.CPU != "v4" {
-					t.Errorf("CPU = %q, want %q", cfg.CPU, "v4")
-				}
-			},
-		},
-		{
-			name: "Timeout defaults to 30s",
-			cfg:  Config{},
-			check: func(t *testing.T, cfg *Config) {
-				t.Helper()
-				if cfg.Timeout != 30*time.Second {
-					t.Errorf("Timeout = %v, want %v", cfg.Timeout, 30*time.Second)
-				}
-			},
-		},
-		{
-			name: "Timeout preserved when set",
-			cfg:  Config{Timeout: 10 * time.Second},
-			check: func(t *testing.T, cfg *Config) {
-				t.Helper()
-				if cfg.Timeout != 10*time.Second {
-					t.Errorf("Timeout = %v, want %v", cfg.Timeout, 10*time.Second)
-				}
-			},
-		},
-		{
-			name: "Stdout defaults to non-nil",
-			cfg:  Config{},
-			check: func(t *testing.T, cfg *Config) {
-				t.Helper()
-				if cfg.Stdout == nil {
-					t.Error("Stdout should not be nil after defaults")
-				}
-			},
-		},
-		{
-			name: "Stderr defaults to non-nil",
-			cfg:  Config{},
-			check: func(t *testing.T, cfg *Config) {
-				t.Helper()
-				if cfg.Stderr == nil {
-					t.Error("Stderr should not be nil after defaults")
-				}
-			},
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			cfg := tt.cfg
-			applyConfigDefaults(&cfg)
-			tt.check(t, &cfg)
 		})
 	}
 }

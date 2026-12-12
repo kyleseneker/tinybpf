@@ -14,18 +14,14 @@ import (
 )
 
 // extractProgramsModule keeps the BPF programs and what they reference, and removes the rest, with LLVM's dead-code
-// passes. The programs are those of programs, the functions variables hold, and those it adds: opts.Programs, or the
-// exported functions if it is empty. Maps and package main's variables are kept whether or not a program uses them,
+// passes. The programs are those of programs, the functions variables hold, and those it adds: those opts.Programs names, or
+// the exported functions if it names none. Maps and package main's variables are kept whether or not a program uses them,
 // as a loader creates and sets them. A runtime function's body is never kept, so a call to one is
 // left for the stages after to rewrite, as panics does a panic's, or to reject, as unsupported does a Go map's. It
-// places each program in its section, and each other function kept in .text. A program or section the build names
-// for a function the package lacks fails it.
+// places each program in its section, and each other function kept in .text. A program the build names that the
+// package lacks fails it.
 func extractProgramsModule(m *ir.Module, opts Options, programs programSet) error {
-	if err := addPrograms(m, opts.Programs, programs); err != nil {
-		return err
-	}
-	if err := fail.WrapErrors(diag.StageTransform, unknownSectionFuncs(m, opts.Sections),
-		programHint); err != nil {
+	if err := addPrograms(m, slices.Sorted(maps.Keys(opts.Programs)), programs); err != nil {
 		return err
 	}
 	for _, fn := range m.Functions {
@@ -40,11 +36,11 @@ func extractProgramsModule(m *ir.Module, opts Options, programs programSet) erro
 		return err
 	}
 	internalizeGlobals(m, internal)
-	subprograms, err := placeFunctions(m, programs, opts.Sections)
+	subprograms, err := placeFunctions(m, programs, opts.Programs)
 	if err != nil {
 		return err
 	}
-	logProgramSelection(opts.log(), opts.Programs, programs, subprograms)
+	logProgramSelection(opts.log(), len(opts.Programs) == 0, programs, subprograms)
 	return nil
 }
 
@@ -75,12 +71,12 @@ func internalizeGlobals(m *ir.Module, names []string) {
 	}
 }
 
-// logProgramSelection reports to w, the progress log, the kept programs and subprograms, and the programs it detected.
-func logProgramSelection(w io.Writer, programNames []string, programSet, subprograms map[string]bool) {
+// logProgramSelection reports to w, the progress log, the kept programs and subprograms, and the programs it detected,
+// if detected.
+func logProgramSelection(w io.Writer, detected bool, programSet, subprograms map[string]bool) {
 	programs := slices.Sorted(maps.Keys(programSet))
-	if len(programNames) == 0 && len(programSet) > 1 {
-		fmt.Fprintf(w, "[transform] auto-detected %d programs: %v (use --program to select explicitly)\n",
-			len(programs), programs)
+	if detected && len(programSet) > 1 {
+		fmt.Fprintf(w, "[transform] auto-detected %d programs: %v\n", len(programs), programs)
 	}
 	for _, name := range programs {
 		fmt.Fprintf(w, "[transform] keeping program: %s\n", name)
@@ -111,9 +107,9 @@ func placeFunctions(m *ir.Module, programs programSet, sections map[string]strin
 		}
 	}
 	return subprograms, fail.WrapErrors(diag.StageTransform, errs,
-		"a program's section, such as kprobe/<function> or xdp, comes from build.programs in tinybpf.json or from "+
-			"--section <program>=<section>, which a bpf.ProgArray's programs need too; a struct_ops program's comes "+
-			"from the bpf.StructOps variable that holds it; a function that is no program stays in .text")
+		"a program's section, such as kprobe/<function> or xdp, comes from Config.Programs, which a bpf.ProgArray's "+
+			"programs need too; a struct_ops program's comes from the bpf.StructOps variable that holds it; a function "+
+			"that is no program stays in .text")
 }
 
 // assignProgramSection places program fn in sec, the section it is mapped to, or keeps the section it has.
@@ -156,21 +152,8 @@ func addPrograms(m *ir.Module, names []string, programs programSet) error {
 	return fail.WrapErrors(diag.StageTransform, errs, programHint)
 }
 
-// unknownSectionFuncs returns an error for each function sections maps that m does not define.
-func unknownSectionFuncs(m *ir.Module, sections map[string]string) []error {
-	var errs []error
-	for _, name := range slices.Sorted(maps.Keys(sections)) {
-		if !slices.ContainsFunc(m.Functions, func(fn *ir.Function) bool { return fn.Name == name }) {
-			errs = append(errs, fmt.Errorf("section %s is mapped to %s, which is not a function of the program's package",
-				sections[name], name))
-		}
-	}
-	return errs
-}
-
 // programHint is the hint for errors naming programs.
-const programHint = "a program is a function marked //export <name>, which build.programs in tinybpf.json or " +
-	"--program <name> names"
+const programHint = "a program is a function marked //export <name>, which Config.Programs names"
 
 // exportedFuncs returns the names of the functions the package exports, which are its programs by default.
 func exportedFuncs(m *ir.Module) []string {

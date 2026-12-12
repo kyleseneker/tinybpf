@@ -5,8 +5,10 @@ Package map for contributors working on `tinybpf` internals.
 ## Public API
 
 ```
-tinybpf.go                 Request, Result, Toolchain types — the public SDK surface
-build.go                   Build() entrypoint — validates, compiles, and orchestrates the pipeline
+tinybpf.go                 Config, Toolchain, and Result types — the public SDK surface
+config.go                  tinybpf.json: LoadConfig, FindConfig, Config's JSON, and Override, which merges settings
+build.go                   Build() entrypoint — gives each setting its default, checks them, and runs the pipeline
+progtype.go                BPF program types, and the check of each program's section
 ```
 
 Import as:
@@ -32,10 +34,6 @@ bpf/                       For BPF programs: helpers, map definitions, register 
   spinlock.go              BpfSpinLock, struct bpf_spin_lock, with Lock and Unlock
   *_stub.go                Panicking bodies for standard Go builds (vet, gopls, and tests)
 
-config/                    Project config loading (tinybpf.json), validation, and merge
-  config.go                Config struct, file parsing, field defaults
-  convert.go               Config-to-Request conversion, tool resolution
-
 diag/                      Structured error types with stage context, hints, and snippets
 ```
 
@@ -44,7 +42,7 @@ diag/                      Structured error types with stage context, hints, and
 ```
 cmd/tinybpf/               CLI entrypoint (main package)
 internal/
-  cli/                     Flag parsing, subcommand dispatch, config/CLI merge
+  cli/                     Flag parsing, subcommand dispatch, flags over tinybpf.json, settings named by flag or key
 ```
 
 ## Internal implementation
@@ -59,7 +57,6 @@ internal/
     pipeline.go            Stage sequencing, caching, the tool runner and its verbose log
     tinygo.go              Compiling the package with TinyGo, the first stage of a package build
     normalize.go           Input normalization (.a expansion, .o bitcode extraction)
-    progtype.go            BPF program type validation and section name mapping
     btf.go                 The kfuncs' BTF, from the kernel's vmlinux BTF
     pipelinetest/          The IR fixtures built into objects, for the tests of packages that read objects
 ```
@@ -166,7 +163,7 @@ container that mounts tracefs, so programs load in it.
 |------|-----------|
 | Use tinybpf as a library | `tinybpf.go` (types), `build.go` (Build function) |
 | Add a CLI flag | `internal/cli/root.go` (shared flags), `internal/cli/build.go` or `link.go` (command-specific) |
-| Add a config field | `tinybpf.go` (Request field), `config/config.go` (struct), `config/convert.go` (to Request), `internal/cli/root.go` (flag + merge logic) |
+| Add a setting | `tinybpf.go` (Config field and its JSON key), `build.go` (its default and check), `internal/cli/root.go` (its flag and its row in `settings`) |
 | Add a transform stage | `internal/transform/stages.go` (the list), a new `pass_<stage>.go` file, and the stage's row in `docs/architecture.md`, which a test holds to the list |
 | Change optimization profiles | `internal/llvm/passes.go` |
 | Change ELF validation | `internal/object/validate.go`, `internal/object/btf_names.go` (BTF name rules) |

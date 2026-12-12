@@ -15,7 +15,7 @@ import (
 func TestFullTransform(t *testing.T) {
 	tests := []struct {
 		name        string
-		sections    map[string]string
+		programs    map[string]string
 		wantContain []string
 		wantAbsent  []string
 		helperIDs   []string
@@ -23,7 +23,7 @@ func TestFullTransform(t *testing.T) {
 	}{
 		{
 			name:     "tinygo probe transform",
-			sections: map[string]string{"handle_connect": "kprobe/sys_connect"},
+			programs: map[string]string{"handle_connect": "kprobe/sys_connect"},
 			wantContain: []string{
 				`target triple = "bpf"`,
 				`section "kprobe/sys_connect"`,
@@ -57,7 +57,7 @@ func TestFullTransform(t *testing.T) {
 			}
 
 			opts := Options{
-				Sections: tt.sections,
+				Programs: tt.programs,
 				Stdout:   io.Discard,
 			}
 			got, err := transformLines(t, context.Background(), strings.Split(string(data), "\n"), opts)
@@ -99,11 +99,11 @@ func TestFullTransform(t *testing.T) {
 func TestFullTransformLLC(t *testing.T) {
 	tests := []struct {
 		name     string
-		sections map[string]string
+		programs map[string]string
 	}{
 		{
 			name:     "llc compiles transformed IR to BPF object",
-			sections: map[string]string{"handle_connect": "kprobe/sys_connect"},
+			programs: map[string]string{"handle_connect": "kprobe/sys_connect"},
 		},
 	}
 	for _, tt := range tests {
@@ -123,7 +123,7 @@ func TestFullTransformLLC(t *testing.T) {
 			outputObj := filepath.Join(tmpDir, "output.o")
 
 			opts := Options{
-				Sections: tt.sections,
+				Programs: tt.programs,
 				Stdout:   io.Discard,
 				Opt:      testOpt(t),
 			}
@@ -166,7 +166,7 @@ func TestAllOptProfilesProduceValidBPF(t *testing.T) {
 	tmpDir := t.TempDir()
 	transformedLL := filepath.Join(tmpDir, "transformed.ll")
 	if err := Run(context.Background(), fixture, transformedLL, Options{
-		Sections: map[string]string{"handle_connect": "kprobe/sys_connect"},
+		Programs: map[string]string{"handle_connect": "kprobe/sys_connect"},
 		Stdout:   io.Discard,
 		Opt:      testOpt(t),
 	}); err != nil {
@@ -178,7 +178,7 @@ func TestAllOptProfilesProduceValidBPF(t *testing.T) {
 			optimizedLL := filepath.Join(tmpDir, name+"-opt.ll")
 			outputObj := filepath.Join(tmpDir, name+".o")
 
-			args := llvm.BuildOptArgs(transformedLL, optimizedLL, "", name)
+			args := append(llvm.OptArgs("", name, nil), "-S", transformedLL, "-o", optimizedLL)
 			cmd := exec.Command(optPath, args...)
 			if out, err := cmd.CombinedOutput(); err != nil {
 				t.Fatalf("opt failed: %v\n%s", err, out)
@@ -208,7 +208,7 @@ func BenchmarkTransformLines(b *testing.B) {
 	}
 	srcLines := strings.Split(string(data), "\n")
 	opts := Options{
-		Sections: map[string]string{"handle_connect": "kprobe/sys_connect"},
+		Programs: map[string]string{"handle_connect": "kprobe/sys_connect"},
 		Stdout:   io.Discard,
 	}
 

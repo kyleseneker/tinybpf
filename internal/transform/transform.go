@@ -18,8 +18,7 @@ import (
 
 // Options configures the IR transformation pass.
 type Options struct {
-	Programs []string
-	Sections map[string]string
+	Programs map[string]string // each program the build names, and its section, or "" for none
 	Verbose  bool
 	Stdout   io.Writer
 	DumpDir  string

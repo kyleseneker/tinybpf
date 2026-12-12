@@ -186,13 +186,13 @@ Each example has its own README with attach/run details.
 Use `tinybpf` as a Go library to compile BPF objects programmatically:
 
 ```go
-result, err := tinybpf.Build(context.Background(), tinybpf.Request{
+result, err := tinybpf.Build(context.Background(), tinybpf.Config{
     Package: "./bpf",
     Output:  "probe.bpf.o",
 })
 ```
 
-See the [`Request`](https://pkg.go.dev/github.com/kyleseneker/tinybpf#Request) documentation for all options.
+See the [`Config`](https://pkg.go.dev/github.com/kyleseneker/tinybpf#Config) documentation for all settings, and [`LoadConfig`](https://pkg.go.dev/github.com/kyleseneker/tinybpf#LoadConfig) to build with a project's `tinybpf.json`.
 
 ## How it compares
 

@@ -25,10 +25,8 @@ func TestRunLink(t *testing.T) {
 			name: "explicit subcommand dispatches correctly",
 			setup: func(t *testing.T) []string {
 				t.Helper()
-				return []string{
-					"link", "--input", "/dev/null", "--output", "/tmp/test-link.o",
-					"--llvm-link", testutil.BadPath("llvm-link"),
-				}
+				return append([]string{"link", "--input", "/dev/null", "--output", filepath.Join(t.TempDir(), "out.o")},
+					testutil.FakeLLVMArgs(testutil.FakeToolDir(t))...)
 			},
 			wantCode: 1,
 			wantErr:  `error: unsupported input format "/dev/null"`,

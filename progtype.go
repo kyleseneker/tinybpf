@@ -1,4 +1,4 @@
-package pipeline
+package tinybpf
 
 import (
 	"fmt"
@@ -135,45 +135,45 @@ var rejectedSections = map[string]string{
 	"struct_ops.s/": "sleepable struct_ops programs are not supported",
 }
 
-// ValidateProgramType checks that each section is the section of a BPF program type that tinybpf builds, and of
-// programType, if set.
-func ValidateProgramType(programType string, sections map[string]string) error {
+// checkPrograms returns an error for programType, if it is not a program type tinybpf builds, and for each program of
+// programs whose section is not the section of one, or not of programType, if it is set.
+func checkPrograms(programs map[string]string, programType string) []error {
+	var errs []error
 	if reason, ok := rejectedSectionReason(programType); ok {
-		return fmt.Errorf("--program-type %q: %s", programType, reason)
+		errs = append(errs, fmt.Errorf("Config.ProgramType %q: %s", programType, reason))
+		programType = ""
+	} else if programType != "" && !isKnownType(programType) {
+		errs = append(errs, fmt.Errorf("Config.ProgramType %q is not a BPF program type; the types are %s", programType,
+			knownTypeList()))
+		programType = ""
 	}
-	programs := slices.Sorted(maps.Keys(sections))
-	for _, fn := range programs {
-		if err := validateSection(fn, sections[fn]); err != nil {
-			return err
+	for _, fn := range slices.Sorted(maps.Keys(programs)) {
+		if err := checkSection(fn, programs[fn], programType); err != nil {
+			errs = append(errs, err)
 		}
 	}
-
-	if programType == "" {
-		return nil
-	}
-
-	if !isKnownType(programType) {
-		return fmt.Errorf("unknown --program-type %q; known types: %s",
-			programType, knownTypeList())
-	}
-
-	for _, fn := range programs {
-		if !matchesProgramType(sections[fn], programType) {
-			return fmt.Errorf("section %q for program %q does not match --program-type %q",
-				sections[fn], fn, programType)
-		}
-	}
-	return nil
+	return errs
 }
 
-// validateSection returns an error unless section, program fn's, is the section of a program type tinybpf builds.
-func validateSection(fn, section string) error {
+// checkSection returns an error unless section, program fn's, is "", or is the section of a program type tinybpf
+// builds, and of programType, if it is set, other than fn, which llc cannot emit.
+func checkSection(fn, section, programType string) error {
+	if section == "" {
+		return nil
+	}
+	if section == fn {
+		return fmt.Errorf("program %q is placed in a section of the same name, which llc cannot emit; use the section "+
+			"of its BPF type, such as kprobe/<function> or tracepoint/<category>/<event>", fn)
+	}
 	if reason, ok := rejectedSectionReason(section); ok {
 		return fmt.Errorf("section %q for program %q: %s", section, fn, reason)
 	}
 	if programTypeFromSection(section) == "" {
 		return fmt.Errorf("section %q for program %q is not the section of a BPF program type%s",
 			section, fn, suggestSection(section))
+	}
+	if programType != "" && !matchesProgramType(section, programType) {
+		return fmt.Errorf("section %q for program %q is not of Config.ProgramType %q", section, fn, programType)
 	}
 	return nil
 }

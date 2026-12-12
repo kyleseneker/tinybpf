@@ -15,7 +15,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/kyleseneker/tinybpf/config"
+	"github.com/kyleseneker/tinybpf"
 	"github.com/kyleseneker/tinybpf/internal/codegen"
 	"github.com/kyleseneker/tinybpf/internal/files"
 	"github.com/kyleseneker/tinybpf/internal/object"
@@ -58,7 +58,7 @@ func Run(cfg Config) error {
 // buildPlan returns the list of files to create for a new project.
 func buildPlan(dir, bpfDir, program string) []plannedFile {
 	return []plannedFile{
-		{filepath.Join(dir, config.Filename), projectConfig(program)},
+		{filepath.Join(dir, tinybpf.ConfigFile), projectConfig(program)},
 		{filepath.Join(bpfDir, program+".go"), programGo(program)},
 		{filepath.Join(bpfDir, program+"_stub.go"), programStubGo()},
 		{filepath.Join(dir, "gen.go"), genGo(program)},
@@ -282,20 +282,11 @@ clean:
 // has, so the scaffolded program loads and reports each exec's pid without changes.
 const defaultSection = "tracepoint/syscalls/sys_enter_execve"
 
-// projectConfig returns the tinybpf.json template for a new project.
+// projectConfig returns the tinybpf.json of a new project.
 func projectConfig(programName string) string {
-	type build struct {
-		Output   string            `json:"output"`
-		Programs map[string]string `json:"programs"`
-	}
-	cfg := struct {
-		Build build `json:"build"`
-	}{
-		Build: build{
-			Output:   "build/" + programName + ".bpf.o",
-			Programs: map[string]string{programName: defaultSection},
-		},
-	}
-	data, _ := json.MarshalIndent(cfg, "", "  ")
+	data, _ := json.MarshalIndent(tinybpf.Config{
+		Output:   "build/" + programName + ".bpf.o",
+		Programs: map[string]string{programName: defaultSection},
+	}, "", "  ")
 	return string(data) + "\n"
 }

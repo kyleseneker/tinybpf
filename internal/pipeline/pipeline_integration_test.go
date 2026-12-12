@@ -10,7 +10,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/cilium/ebpf"
 	"github.com/cilium/ebpf/asm"
@@ -31,8 +30,7 @@ func TestRunE2E(t *testing.T) {
 	tests := []struct {
 		name      string
 		fixture   string
-		programs  []string
-		sections  map[string]string
+		programs  map[string]string
 		wantErr   bool
 		wantStage diag.Stage
 		want      []string // what the object holds, as objectSummary lists it
@@ -43,8 +41,7 @@ func TestRunE2E(t *testing.T) {
 			name:    "every feature of the bpf package",
 			fixture: "tinygo_kitchensink.ll",
 			// double is exported, as a program's function, but is no program.
-			programs: []string{"handle_exec", "tail_target", "kprobe_open", "xdp_count"},
-			sections: map[string]string{
+			programs: map[string]string{
 				"handle_exec": "tracepoint/sched/sched_process_exec",
 				"tail_target": "tracepoint/sched/sched_process_exec",
 				"kprobe_open": "kprobe/do_sys_openat2",
@@ -82,10 +79,9 @@ func TestRunE2E(t *testing.T) {
 				t.Fatalf("missing test fixture: %v", err)
 			}
 			output := filepath.Join(t.TempDir(), "prog.o")
-			artifacts, err := Run(context.Background(), Config{
-				Inputs: []string{input}, Output: output, Programs: tt.programs, Sections: tt.sections,
-				Timeout: 30 * time.Second,
-			})
+			cfg := testConfig(output, input)
+			cfg.Programs = tt.programs
+			artifacts, err := Run(context.Background(), cfg)
 			if tt.wantErr {
 				if err == nil {
 					t.Fatal("expected error")
@@ -177,15 +173,12 @@ func TestRunCORERelocations(t *testing.T) {
 	}
 	wd, _ := os.Getwd()
 	output := filepath.Join(t.TempDir(), "core.o")
-	_, err := Run(context.Background(), Config{
-		Inputs: []string{filepath.Join(wd, "..", "ir", "testdata", "tinygo_core.ll")},
-		Output: output,
-		Sections: map[string]string{
-			"handle_exec": "tracepoint/sched/sched_process_exec",
-			"handle_exit": "tracepoint/sched/sched_process_exit",
-		},
-		Timeout: 30 * time.Second,
-	})
+	cfg := testConfig(output, filepath.Join(wd, "..", "ir", "testdata", "tinygo_core.ll"))
+	cfg.Programs = map[string]string{
+		"handle_exec": "tracepoint/sched/sched_process_exec",
+		"handle_exit": "tracepoint/sched/sched_process_exit",
+	}
+	_, err := Run(context.Background(), cfg)
 	if err != nil {
 		t.Fatal(err)
 	}

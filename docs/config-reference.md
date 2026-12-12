@@ -44,13 +44,15 @@ Relative paths are relative to the directory of `tinybpf.json`, not the working 
 | Field | JSON key | Type | Default | Description |
 |-------|----------|------|---------|-------------|
 | Output | `output` | string | `"bpf.o"` | Output ELF path |
-| CPU | `cpu` | string | `"v3"` | BPF CPU version for `llc -mcpu` |
+| CPU | `cpu` | string | `"v3"` | BPF CPU version for `llc -mcpu`: `generic`, `probe`, `v1`, `v2`, `v3`, or `v4` |
 | Architecture | `arch` | string | `$GOARCH`, or the host's | Architecture of the kernels the object is for: `"amd64"` or `"arm64"`. Used by `tinybpf build` |
+| Programs | `programs` | map[string]string | every exported function | Each program, an exported function, and its ELF section |
+| Program type | `program_type` | string | | The BPF program type every program's section must be of, named as in libbpf (`kprobe`, `xdp`, `tc`) |
 | Optimization profile | `opt_profile` | string | `"default"` | Named optimization profile |
-| Cache | `cache` | bool (optional) | `true` | Enable content-addressed build cache. Omit to inherit CLI default. |
-| Timeout | `timeout` | string | `"30s"` | Per-stage timeout (Go duration format) |
-| Programs | `programs` | map[string]string | | Program function name to ELF section mapping |
-| Custom passes | `custom_passes` | []string | | Additional LLVM opt passes to append |
+| Pass pipeline | `pass_pipeline` | string | | `opt` pass pipeline to run in place of the profile's |
+| Custom passes | `custom_passes` | []string | | LLVM function passes `opt` runs after the pipeline |
+| Cache | `cache` | bool | `true` | Enable the content-addressed build cache |
+| Timeout | `timeout` | string | `"30s"` | Per-stage timeout (Go duration format); `"0s"` is the default |
 
 ### Programs
 
@@ -67,11 +69,11 @@ Maps exported Go function names to ELF section names. The section name determine
 }
 ```
 
-When omitted, programs are auto-detected from exported functions. Every program needs a section, from here or from `--section`, except a struct_ops program, whose section comes from the `bpf.StructOps` variable that holds it. A program without a section, or a section for a name that isn't a function of the package, fails the build.
+When omitted, every exported function is a program. When given, the programs it names are the only ones, with those a `bpf.ProgArray` or `bpf.StructOps` variable holds. Every program needs a section, except a struct_ops program, whose section comes from the `bpf.StructOps` variable that holds it. A program without a section, or one that isn't an exported function of the package, fails the build.
 
 ### Custom passes
 
-Additional LLVM opt passes appended to the optimization pipeline. Each pass
+LLVM function passes `opt` runs after the optimization pipeline. Each pass
 name is validated against `^-?[a-zA-Z][a-zA-Z0-9-]*(<[a-zA-Z0-9=,;-]*>)?$`
 (see `internal/llvm/passes.go`). The "Prohibited characters" list in
 [Validation](#validation) below applies to the top level only -- `;` *is*
@@ -85,12 +87,8 @@ allowed inside the angle brackets so multi-argument pass options work.
 }
 ```
 
-Custom passes are appended regardless of `opt_profile`. `build.custom_passes`
-is always applied from config when present; there is no flag-based override.
-To replace the entire pipeline, use the `--pass-pipeline` CLI flag instead.
-
-`pass_pipeline` is available only as a CLI flag (`--pass-pipeline`); it is
-not a config field by design.
+Custom passes run after the pipeline of `opt_profile` or `pass_pipeline`.
+To replace the entire pipeline, use `pass_pipeline` instead.
 
 ### Optimization profiles
 
@@ -133,27 +131,31 @@ TinyGo is not an LLVM tool, so `llvm_dir` does not apply to it: `toolchain.tinyg
 
 ## Precedence
 
-CLI flags always override config file values. For each field, the config value is only used when the corresponding CLI flag is not set.
+A flag that is given overrides the config file's value, which overrides the default. A list or map, such as `programs`, is overridden whole.
 
-| Config field | CLI flag | Behavior |
-|-------------|----------|----------|
-| `build.output` | `--output` / `-o` | Flag wins if set |
-| `build.cpu` | `--cpu` | Flag wins if set |
-| `build.arch` | `--arch` | Flag wins if set |
-| `build.opt_profile` | `--opt-profile` | Flag wins if set |
-| `build.cache` | `--cache` | Flag wins if set |
-| `build.timeout` | `--timeout` | Flag wins if set |
-| `build.programs` | `--program` + `--section` | Flags win if set |
-| `build.custom_passes` | *(none)* | Always applied from config; no flag override |
-| *(none)* | `--program-type` | CLI-only flag |
-| *(none)* | `--pass-pipeline` | CLI-only flag |
-| `toolchain.*` | `--llvm-link`, `--opt`, etc. | Flag wins if set |
+| Config field | CLI flag |
+|-------------|----------|
+| `build.output` | `--output` / `-o` |
+| `build.cpu` | `--cpu` |
+| `build.arch` | `--arch` |
+| `build.programs` | `--program` and `--section` |
+| `build.program_type` | `--program-type` |
+| `build.opt_profile` | `--opt-profile` |
+| `build.pass_pipeline` | `--pass-pipeline` |
+| `build.custom_passes` | `--custom-pass` |
+| `build.cache` | `--cache` |
+| `build.timeout` | `--timeout` |
+| `toolchain.llvm_dir` | `--llvm-dir` |
+| `toolchain.llvm_link`, `opt`, `llc`, `llvm_ar`, `tinygo` | `--llvm-link`, `--opt`, `--llc`, `--llvm-ar`, `--tinygo` |
 
 ## Validation
 
+A build checks its settings before it runs any tool, and reports every one that is wrong at once.
+
 - **Keys**: An unknown key, such as a misspelled one, fails the build.
+- **CPU**: Must be one of the BPF CPU versions `llc` knows, which builds for `generic` on any other.
 - **Optimization profile**: Must be one of the [profiles](#optimization-profiles), in `opt_profile` or `--opt-profile`.
 - **Timeout**: Must be a valid Go duration string and non-negative.
 - **Custom passes**: Each pass is validated against a strict pattern. Prohibited characters: `/ \ $ \` | ; & ( ) { } [ ] ! ~`.
 - **Section format**: When using `--section` flags, the format must be `name=section` with both sides non-empty.
-- **Section names**: A program's section must be the section of a BPF program type, named as in libbpf (`kprobe/<function>`, `xdp`, `tracepoint/<category>/<event>`). A misspelled one fails the build, with the nearest type's section suggested.
+- **Section names**: A program's section must be the section of a BPF program type, named as in libbpf (`kprobe/<function>`, `xdp`, `tracepoint/<category>/<event>`), and of `program_type`, if given. A misspelled one fails the build, with the nearest type's section suggested.

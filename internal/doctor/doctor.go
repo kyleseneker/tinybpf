@@ -21,8 +21,7 @@ const minLLVMMajor = 22
 
 // Config holds settings for the doctor check.
 type Config struct {
-	Tools   llvm.ToolOverrides
-	TinyGo  string // the tinygo to check; "" for PATH's
+	Tools   llvm.ToolOverrides // the tools to check; Tools.TinyGo "" for PATH's
 	Stdout  io.Writer
 	Stderr  io.Writer
 	Timeout time.Duration
@@ -102,14 +101,14 @@ func reportLLVMTools(ctx context.Context, cfg Config, found []llvm.FoundTool) (i
 	return llvmMajor, errs
 }
 
-// checkTinyGo reports the path and version of the TinyGo a build would use, cfg.TinyGo or PATH's, and returns its
+// checkTinyGo reports the path and version of the TinyGo a build would use, cfg.Tools.TinyGo or PATH's, and returns its
 // path and version line, or a not-found warning.
 func checkTinyGo(ctx context.Context, cfg Config) (path, versionLine, warning string) {
-	path, err := exec.LookPath(cmp.Or(cfg.TinyGo, "tinygo"))
+	path, err := exec.LookPath(cmp.Or(cfg.Tools.TinyGo, "tinygo"))
 	if err != nil {
 		fmt.Fprintf(cfg.Stdout, "  %-14s (not found)\n", "tinygo:")
-		if cfg.TinyGo != "" {
-			return "", "", fmt.Sprintf("tinygo not found at %q", cfg.TinyGo)
+		if cfg.Tools.TinyGo != "" {
+			return "", "", fmt.Sprintf("tinygo not found at %q", cfg.Tools.TinyGo)
 		}
 		return "", "", "TinyGo is not installed; install from https://tinygo.org/getting-started/install/"
 	}
@@ -199,7 +198,7 @@ func llvmVersionWarning(llvmMajor int, tinygoVersionLine string) string {
 		if llvmMajor < tinygoMajor {
 			return fmt.Sprintf("system LLVM %d is older than TinyGo's bundled LLVM %d (%s); "+
 				"llvm-link cannot read newer IR. Install LLVM %d+ from https://apt.llvm.org "+
-				"or set toolchain.llvm_dir in tinybpf.json.",
+				"or name its directory with --llvm-dir or toolchain.llvm_dir in tinybpf.json.",
 				llvmMajor, tinygoMajor, strings.TrimSpace(tinygoVersionLine), tinygoMajor)
 		}
 		return ""

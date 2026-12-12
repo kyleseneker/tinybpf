@@ -4,7 +4,14 @@ All notable changes to tinybpf are documented in this file. Format follows [Keep
 
 ## [Unreleased]
 
+### Added
+- `build.program_type`, `build.pass_pipeline`, `--custom-pass`, and `--llvm-dir`
+
 ### Changed
+- `Request` is `Config`, which `LoadConfig` reads from `tinybpf.json` and `Override` merges
+- `--program`, `--section`, and `build.programs` name the only programs, and the flags replace the file's
+- A build checks every setting before it runs a tool, and reports all that are wrong at once
+- The library uses the cache by default, as the CLI does
 - Errors give their Go line after the problem, as `(prog.go:12)`, and those about programs, maps, helpers, and variables now give one
 - `tinybpf generate` checks the object as `tinybpf verify` does
 - Every input that cannot be read is reported at once, with one job as with many
@@ -16,8 +23,12 @@ All notable changes to tinybpf are documented in this file. Format follows [Keep
 - The `elfcheck` package, which only tinybpf used; `tinybpf verify` checks objects as it did
 - `--llvm-objcopy`, `toolchain.llvm_objcopy`, and `Toolchain.Objcopy`: tinybpf reads `.llvmbc` itself
 - `--btf`, `--pahole`, `build.btf`, `toolchain.pahole`, and `Request.EnableBTF`: `llc` emits `.BTF` whenever pahole could
+- The `config` package: `tinybpf.LoadConfig` and `tinybpf.FindConfig` read `tinybpf.json`
 
 ### Fixed
+- An unknown `--cpu` fails the build instead of building for `generic`
+- A negative `--timeout` fails the build instead of meaning 30s
+- Library errors name `Config` fields, not CLI flags
 - A new object, like a new file of `tinybpf generate`, gets the mode `os.Create` gives, 0644 under the usual umask, not 0600
 - Cache entries in use are no longer evicted 30 days after they were stored
 - Programs or sections whose names hold `,` or `=` no longer share cached output with others

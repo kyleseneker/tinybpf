@@ -25,30 +25,28 @@ import (
 	"github.com/kyleseneker/tinybpf/internal/transform"
 )
 
-// Config holds all user-provided settings for a linker pipeline run.
+// Config is a build's settings, as tinybpf.Config documents them, which tinybpf.Build checked and gave each its
+// default. Programs maps each program to its section, or to "" for none.
 type Config struct {
-	Package      string // the TinyGo package to compile, instead of Inputs
+	Package      string // the Go package to compile with TinyGo, instead of Inputs
 	Arch         string // the GOARCH to compile Package for
-	TinyGo       string // the tinygo to compile Package with; "" for PATH's
 	Inputs       []string
 	Output       string
 	CPU          string
-	KeepTemp     bool
-	Verbose      bool
-	PassPipeline string
+	Programs     map[string]string
 	OptProfile   string
+	PassPipeline string
+	CustomPasses []string
+	Cache        bool
 	Timeout      time.Duration
-	TempDir      string
-	Programs     []string
-	Sections     map[string]string
 	Tools        llvm.ToolOverrides
+	KeepTemp     bool
+	TempDir      string
+	DumpIR       bool
+	Verbose      bool
+	Jobs         int
 	Stdout       io.Writer
 	Stderr       io.Writer
-	Jobs         int
-	CustomPasses []string
-	DumpIR       bool
-	ProgramType  string
-	Cache        bool
 }
 
 // Artifacts records the paths of intermediate and final build products, and what the output object holds. TempDir is
@@ -99,14 +97,8 @@ func Run(ctx context.Context, cfg Config) (*Artifacts, error) {
 	return rc.artifacts, nil
 }
 
-// prepareRunContext validates the config, discovers tools, creates the work
-// directory, and initializes artifact paths.
+// prepareRunContext discovers the tools, creates the work directory, and sets the artifacts' paths.
 func prepareRunContext(ctx context.Context, cfg Config) (*runContext, func(), error) {
-	if err := validateRequiredFields(&cfg); err != nil {
-		return nil, nil, err
-	}
-	applyConfigDefaults(&cfg)
-
 	tools, err := llvm.DiscoverTools(cfg.Tools)
 	if err != nil {
 		return nil, nil, err
@@ -185,13 +177,11 @@ func (rc *runContext) transform() error {
 	in, out := rc.artifacts.LinkedLL, rc.artifacts.TransformedLL
 	var key string
 	if dumpDir == "" {
-		key = rc.stageKey(diag.StageTransform, []string{in}, slices.Sorted(slices.Values(rc.cfg.Programs)),
-			rc.cfg.Sections)
+		key = rc.stageKey(diag.StageTransform, []string{in}, rc.cfg.Programs)
 	}
 	return rc.cachedStage(diag.StageTransform, key, out, func() error {
 		return transform.Run(rc.ctx, in, out, transform.Options{
 			Programs: rc.cfg.Programs,
-			Sections: rc.cfg.Sections,
 			Verbose:  rc.cfg.Verbose,
 			Stdout:   rc.cfg.Stdout,
 			DumpDir:  dumpDir,
@@ -218,16 +208,10 @@ func (rc *runContext) transformOpt(ir string, args ...string) (string, error) {
 // optimize runs opt's pass pipeline, with the custom passes, on the transformed module.
 func (rc *runContext) optimize() error {
 	in, out := rc.artifacts.TransformedLL, rc.artifacts.OptimizedLL
-	args := llvm.BuildOptArgs(in, out, rc.cfg.PassPipeline, rc.cfg.OptProfile)
-	if len(rc.cfg.CustomPasses) > 0 {
-		var err error
-		if args, err = llvm.AppendCustomPasses(args, rc.cfg.CustomPasses); err != nil {
-			return fail.Wrap(diag.StageOpt, err, "check custom_passes in tinybpf.json")
-		}
-	}
+	args := append(llvm.OptArgs(rc.cfg.PassPipeline, rc.cfg.OptProfile, rc.cfg.CustomPasses), "-S", in, "-o", out)
 	return rc.runToolStage(toolStage{
 		stage: diag.StageOpt, bin: rc.tools.Opt, args: args, inputs: []string{in}, output: out,
-		hint: fixedHint("try a less aggressive --pass-pipeline or inspect linked IR"),
+		hint: fixedHint("try another Config.OptProfile or Config.PassPipeline, or inspect the transformed IR"),
 	})
 }
 
@@ -316,7 +300,7 @@ func (rc *runContext) stageKey(stage diag.Stage, inputs []string, parts ...any) 
 func llcHint(stderr string) string {
 	switch {
 	case strings.Contains(stderr, "unsupported signed division"):
-		return "BPF CPU v3 has no signed division or remainder: divide unsigned values, or build with --cpu v4, " +
+		return "BPF CPU v3 has no signed division or remainder: divide unsigned values, or set Config.CPU to v4, " +
 			"which needs Linux 6.6 or later"
 	case reSoftFloat.MatchString(stderr):
 		return "BPF has no floating point: use integer arithmetic, such as values scaled by a power of ten"
@@ -388,55 +372,6 @@ func setupDumpIR(cfg Config, workDir string) (string, error) {
 		fmt.Fprintf(cfg.Stdout, "[dump-ir] writing stage snapshots to %s\n", dir)
 	}
 	return dir, nil
-}
-
-// validateRequiredFields rejects configs missing mandatory inputs/output or
-// containing unsupported file types and inconsistent program-type flags.
-func validateRequiredFields(cfg *Config) error {
-	if cfg.Package == "" && len(cfg.Inputs) == 0 {
-		return fail.Wrap(diag.StageInput, fmt.Errorf("no inputs provided"),
-			"provide at least one --input file")
-	}
-	if strings.TrimSpace(cfg.Output) == "" {
-		return fail.Wrap(diag.StageInput, fmt.Errorf("no output path provided"),
-			"provide --output path")
-	}
-
-	for _, in := range cfg.Inputs {
-		if _, err := kindOf(input{path: in, name: in}); err != nil {
-			return err
-		}
-	}
-
-	for fn, section := range cfg.Sections {
-		if section == fn {
-			return fail.Wrap(diag.StageInput,
-				fmt.Errorf("program %q is placed in a section of the same name, which llc cannot emit", fn),
-				"use the section of the program's BPF type, such as kprobe/<function> or tracepoint/<category>/<event>")
-		}
-	}
-
-	if err := ValidateProgramType(cfg.ProgramType, cfg.Sections); err != nil {
-		return fail.Wrap(diag.StageInput, err, "check --program-type and --section flags are consistent")
-	}
-	return nil
-}
-
-// applyConfigDefaults fills in zero-valued optional fields with sensible
-// production defaults.
-func applyConfigDefaults(cfg *Config) {
-	if cfg.CPU == "" {
-		cfg.CPU = "v3"
-	}
-	if cfg.Timeout <= 0 {
-		cfg.Timeout = 30 * time.Second
-	}
-	if cfg.Stdout == nil {
-		cfg.Stdout = io.Discard
-	}
-	if cfg.Stderr == nil {
-		cfg.Stderr = io.Discard
-	}
 }
 
 // runTool runs the tool bin with args and the variables env sets, as stage. With -v it logs the command and what the
