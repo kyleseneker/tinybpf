@@ -90,27 +90,32 @@ func TestSplitOperands(t *testing.T) {
 	}
 }
 
-func TestSplitTypedValue(t *testing.T) {
+func TestParseOperand(t *testing.T) {
 	tests := []struct {
-		s, wantType, wantValue string
+		s    string
+		want Operand
 	}{
-		{"i32 1", "i32", "1"},
-		{"i1 true", "i1", "true"},
-		{"  i64 noundef 5 ", "i64", "5"},
-		{"ptr nonnull align 8 dereferenceable(16) @counts", "ptr", "@counts"},
-		{"ptr getelementptr inbounds (i8, ptr @m, i64 8)", "ptr", "getelementptr inbounds (i8, ptr @m, i64 8)"},
-		{"{ ptr, ptr } { ptr null, ptr @f }", "{ ptr, ptr }", "{ ptr null, ptr @f }"},
-		{`[2 x i8] c"ab"`, "[2 x i8]", `c"ab"`},
-		{"ptr", "ptr", ""},
-		{`%"bpf.Map[uint32, uint64]" { i32 1, i32 2 }`, `%"bpf.Map[uint32, uint64]"`, "{ i32 1, i32 2 }"},
-		{`%"bpf.Map[uint32, uint64]" zeroinitializer`, `%"bpf.Map[uint32, uint64]"`, "zeroinitializer"},
-		{"", "", ""},
+		{"i32 1", Operand{Type: "i32", Value: "1"}},
+		{"i1 true", Operand{Type: "i1", Value: "true"}},
+		{"  i64 noundef 5 ", Operand{Type: "i64", Attrs: "noundef", Value: "5"}},
+		{"ptr nonnull align 8 dereferenceable(16) @counts",
+			Operand{Type: "ptr", Attrs: "nonnull align 8 dereferenceable(16)", Value: "@counts"}},
+		{"ptr elementtype(%main.t) %p", Operand{Type: "ptr", Attrs: "elementtype(%main.t)", Value: "%p"}},
+		{"ptr getelementptr inbounds (i8, ptr @m, i64 8)",
+			Operand{Type: "ptr", Value: "getelementptr inbounds (i8, ptr @m, i64 8)"}},
+		{"{ ptr, ptr } { ptr null, ptr @f }", Operand{Type: "{ ptr, ptr }", Value: "{ ptr null, ptr @f }"}},
+		{`[2 x i8] c"ab"`, Operand{Type: "[2 x i8]", Value: `c"ab"`}},
+		{"metadata !5", Operand{Type: "metadata", Value: "!5"}},
+		{"ptr", Operand{Type: "ptr"}},
+		{`%"bpf.Map[uint32, uint64]" { i32 1, i32 2 }`,
+			Operand{Type: `%"bpf.Map[uint32, uint64]"`, Value: "{ i32 1, i32 2 }"}},
+		{`%"bpf.Map[uint32, uint64]" zeroinitializer`, Operand{Type: `%"bpf.Map[uint32, uint64]"`, Value: "zeroinitializer"}},
+		{"", Operand{}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.s, func(t *testing.T) {
-			typ, val := SplitTypedValue(tt.s)
-			if typ != tt.wantType || val != tt.wantValue {
-				t.Errorf("SplitTypedValue(%q) = %q, %q, want %q, %q", tt.s, typ, val, tt.wantType, tt.wantValue)
+			if got := ParseOperand(tt.s); got != tt.want {
+				t.Errorf("ParseOperand(%q) = %+v, want %+v", tt.s, got, tt.want)
 			}
 		})
 	}

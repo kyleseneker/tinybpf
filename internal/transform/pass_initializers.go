@@ -119,8 +119,8 @@ func storePointer(inst *ir.Instruction) string {
 	if len(ops) < 2 {
 		return ""
 	}
-	if typ, ptr := ir.SplitTypedValue(ops[1]); typ == "ptr" {
-		return ptr
+	if ptr := ir.ParseOperand(ops[1]); ptr.Type == "ptr" {
+		return ptr.Value
 	}
 	return ""
 }

@@ -522,6 +522,16 @@ func TestTryParseCall(t *testing.T) {
 			wantNil: true,
 		},
 		{
+			name:    "an argument without a value",
+			work:    "call void @f(ptr)",
+			wantNil: true,
+		},
+		{
+			name:    "arguments not as LLVM writes them",
+			work:    "call void @f(i32 1,i32 2)",
+			wantNil: true,
+		},
+		{
 			name:    "call in a quoted name",
 			work:    `load ptr, ptr @"call me", align 8`,
 			wantNil: true,
@@ -546,11 +556,37 @@ func TestTryParseCall(t *testing.T) {
 			if ci.RetAttrs != tt.wantRetAttrs || ci.RetType != tt.wantRet {
 				t.Errorf("RetAttrs, RetType = %q, %q, want %q, %q", ci.RetAttrs, ci.RetType, tt.wantRetAttrs, tt.wantRet)
 			}
-			if ci.Args != tt.wantArgs || ci.Attrs != tt.wantAttrs {
-				t.Errorf("Args, Attrs = %q, %q, want %q, %q", ci.Args, ci.Attrs, tt.wantArgs, tt.wantAttrs)
+			if args := joinOperands(ci.Args); args != tt.wantArgs || ci.Attrs != tt.wantAttrs {
+				t.Errorf("Args, Attrs = %q, %q, want %q, %q", args, ci.Attrs, tt.wantArgs, tt.wantAttrs)
 			}
 			if ci.Tail != tt.wantTail {
 				t.Errorf("Tail = %q, want %q", ci.Tail, tt.wantTail)
+			}
+		})
+	}
+}
+
+func TestParseArgs(t *testing.T) {
+	tests := []struct {
+		name   string
+		s      string
+		want   []Operand
+		wantOK bool
+	}{
+		{"none", "", nil, true},
+		{"typed values", "ptr noundef %ctx, i64 8",
+			[]Operand{{Type: "ptr", Attrs: "noundef", Value: "%ctx"}, {Type: "i64", Value: "8"}}, true},
+		{"a constant expression", "ptr getelementptr (i8, ptr @m, i64 8)",
+			[]Operand{{Type: "ptr", Value: "getelementptr (i8, ptr @m, i64 8)"}}, true},
+		{"metadata", `metadata !"a)b"`, []Operand{{Type: "metadata", Value: `!"a)b"`}}, true},
+		{"a type without a value", "ptr", nil, false},
+		{"not as LLVM writes them", "i32 1,i32 2", []Operand{{Type: "i32", Value: "1"}, {Type: "i32", Value: "2"}}, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, ok := parseArgs(tt.s)
+			if ok != tt.wantOK || !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("parseArgs(%q) = %+v, %v, want %+v, %v", tt.s, got, ok, tt.want, tt.wantOK)
 			}
 		})
 	}
@@ -630,13 +666,19 @@ func TestTryParseGEP(t *testing.T) {
 			wantIndices:  []string{"i32 0", "i32 1", "i32 2"},
 		},
 		{
-			name:         "single ptr part in operand",
-			operands:     "i8, %p, i64 0",
-			wantInbounds: false,
-			wantBaseType: "i8",
-			wantPtrType:  "",
-			wantBase:     "%p",
-			wantIndices:  []string{"i64 0"},
+			name:     "an untyped pointer",
+			operands: "i8, %p, i64 0",
+			wantNil:  true,
+		},
+		{
+			name:     "a pointer it does not read",
+			operands: "0, ( 0 ), 0",
+			wantNil:  true,
+		},
+		{
+			name:     "an untyped index",
+			operands: "i8, ptr %p, 0",
+			wantNil:  true,
 		},
 	}
 

@@ -68,7 +68,7 @@ func bpfCallUnsupported(fn *ir.Function) string {
 		return fmt.Sprintf("has %d parameters", len(params))
 	}
 	for _, p := range params {
-		if typ, _ := ir.SplitTypedValue(p); isAggregateType(typ) {
+		if isAggregateType(ir.ParseOperand(p).Type) {
 			return "takes an aggregate by value"
 		}
 	}

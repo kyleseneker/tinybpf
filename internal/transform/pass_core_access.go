@@ -371,7 +371,7 @@ func rewriteCoreGEPInst(inst *ir.Instruction, fn *ir.Function, accesses map[stri
 	inst.Call = &ir.CallInst{
 		RetType: "ptr",
 		Callee:  coreIntrinsicName,
-		Args:    formatPreserveAccessIndexArgs(elementType, base, gepIndex, gepIndex),
+		Args:    preserveAccessIndexArgs(elementType, base, gepIndex, gepIndex),
 	}
 	inst.Metadata = append(inst.Metadata, ir.MetaAttach{
 		Key: "llvm.preserve.access.index", Value: comp.Ref(),

@@ -87,14 +87,15 @@ func SplitOperands(s string) []string {
 	return ops
 }
 
-// SplitTypedValue splits a typed value, such as "i32 7", "ptr nonnull align 8 @counts",
-// "{ ptr, ptr } { ptr null, ptr @f }", or `%"bpf.Map[uint32, uint64]" zeroinitializer`, into its type and its value,
-// without the attributes between them.
-func SplitTypedValue(s string) (string, string) {
+// ParseOperand parses s, a typed value such as "i32 7", "ptr nonnull align 8 @counts",
+// "{ ptr, ptr } { ptr null, ptr @f }", or `%"bpf.Map[uint32, uint64]" zeroinitializer`, into its type, the attributes
+// between them, and its value.
+func ParseOperand(s string) Operand {
 	s = strings.TrimSpace(s)
 	end := typeEnd(s)
-	rest := s[end:]
-	return s[:end], strings.TrimSpace(rest[prefixEnd(rest):])
+	rest := strings.TrimSpace(s[end:])
+	p := prefixEnd(rest)
+	return Operand{Type: s[:end], Attrs: strings.TrimSpace(rest[:p]), Value: strings.TrimSpace(rest[p:])}
 }
 
 // typeEnd returns where the type that s starts with ends: a named type such as %main.event or %"a b", a bracketed

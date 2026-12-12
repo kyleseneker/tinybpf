@@ -117,22 +117,22 @@ func TestMapArgument(t *testing.T) {
 	}
 }
 
-func TestOperandValue(t *testing.T) {
+func TestValueRef(t *testing.T) {
 	tests := []struct {
-		arg  string
+		v    string
 		want string
 	}{
-		{"ptr @counts", "@counts"},
-		{"ptr nonnull dereferenceable_or_null(32) %2", "%2"},
-		{`ptr @"example.com/pkg.Counts"`, `@"example.com/pkg.Counts"`},
-		{"ptr getelementptr inbounds (i8, ptr @total, i64 8)", "@total"},
-		{"ptr null", "null"},
+		{"@counts", "@counts"},
+		{"%2", "%2"},
+		{`@"example.com/pkg.Counts"`, `@"example.com/pkg.Counts"`},
+		{"getelementptr inbounds (i8, ptr @total, i64 8)", "@total"},
+		{"null", "null"},
 		{"", ""},
 	}
 	for _, tt := range tests {
-		t.Run(tt.arg, func(t *testing.T) {
-			if got := operandValue(tt.arg); got != tt.want {
-				t.Errorf("operandValue(%q) = %q, want %q", tt.arg, got, tt.want)
+		t.Run(tt.v, func(t *testing.T) {
+			if got := valueRef(tt.v); got != tt.want {
+				t.Errorf("valueRef(%q) = %q, want %q", tt.v, got, tt.want)
 			}
 		})
 	}

@@ -201,7 +201,7 @@ func serializeCallInst(b *strings.Builder, inst *Instruction) {
 		b.WriteString(ci.RetAttrs)
 		b.WriteByte(' ')
 	}
-	fmt.Fprintf(b, "%s %s(%s)", ci.RetType, callee, ci.Args)
+	fmt.Fprintf(b, "%s %s(%s)", ci.RetType, callee, joinOperands(ci.Args))
 	if ci.Attrs != "" {
 		b.WriteString(" " + ci.Attrs)
 	}

@@ -3,7 +3,10 @@ package transform
 import (
 	"os"
 	"regexp"
+	"slices"
 	"testing"
+
+	"github.com/kyleseneker/tinybpf/internal/ir"
 )
 
 func TestSnakeToCamel(t *testing.T) {
@@ -46,9 +49,16 @@ func TestStripTrailingUndef(t *testing.T) {
 		{"i64 1, ptr undef, i32 2", "i64 1, ptr undef, i32 2"},
 		{"", ""},
 	}
+	operands := func(s string) []ir.Operand {
+		var ops []ir.Operand
+		for _, a := range ir.SplitOperands(s) {
+			ops = append(ops, ir.ParseOperand(a))
+		}
+		return ops
+	}
 	for _, tt := range tests {
-		if got := stripTrailingUndef(tt.in); got != tt.want {
-			t.Errorf("stripTrailingUndef(%q) = %q, want %q", tt.in, got, tt.want)
+		if got := stripTrailingUndef(operands(tt.in)); !slices.Equal(got, operands(tt.want)) {
+			t.Errorf("stripTrailingUndef(%q) = %v, want %q", tt.in, got, tt.want)
 		}
 	}
 }

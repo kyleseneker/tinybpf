@@ -51,8 +51,8 @@ func rewriteCoreTypeInfoModule(m *ir.Module) error {
 // seq makes each call distinct, so that opt does not merge relocations, as clang numbers them.
 func rewriteTypeInfoCall(inst *ir.Instruction, comp *ir.MetadataNode, seq int) error {
 	var typ, arg string
-	if args := ir.SplitOperands(stripTrailingUndef(inst.Call.Args)); len(args) == 1 {
-		typ, arg = ir.SplitTypedValue(args[0])
+	if args := stripTrailingUndef(inst.Call.Args); len(args) == 1 {
+		typ, arg = args[0].Type, args[0].Value
 	}
 	if typ != "i64" {
 		return fmt.Errorf("call to bpf.coreTypeInfo does not match the expected pattern: %s", inst)
@@ -62,7 +62,7 @@ func rewriteTypeInfoCall(inst *ir.Instruction, comp *ir.MetadataNode, seq int) e
 		return fmt.Errorf("bpf.coreTypeInfo's flag is not a constant: %s", inst)
 	}
 	inst.Call.Callee = typeInfoIntrinsic
-	inst.Call.Args = fmt.Sprintf("i32 %d, i64 %d", seq, flag)
+	inst.Call.Args = []ir.Operand{{Type: "i32", Value: strconv.Itoa(seq)}, {Type: "i64", Value: strconv.FormatInt(flag, 10)}}
 	inst.Metadata = append(inst.Metadata, ir.MetaAttach{Key: "llvm.preserve.access.index", Value: comp.Ref()})
 	return nil
 }

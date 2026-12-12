@@ -76,7 +76,8 @@ func tryParseAllocSite(inst *ir.Instruction, bi, ii int) (*allocSite, error) {
 	if inst.CalleeName() != "runtime.alloc" {
 		return nil, nil
 	}
-	typ, size := ir.SplitTypedValue(inst.Call.Arg(0))
+	arg := inst.Call.Arg(0)
+	typ, size := arg.Type, arg.Value
 	// An alloca's size is a constant; the unsupported pass reports an allocation of a size known only at run time.
 	if typ != "i64" || !isDecimal(size) || inst.SSAName == "" {
 		return nil, allocErr()

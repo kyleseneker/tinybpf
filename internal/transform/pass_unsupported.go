@@ -206,7 +206,7 @@ func unsupportedUse(insts []*ir.Instruction, i int, defined map[string]bool) (c 
 	case strings.HasPrefix(inst.SSAName, "%defer.next"):
 		return deferConstruct, false, true
 	case inst.CalleeName() == "runtime.alloc":
-		if typ, size := ir.SplitTypedValue(inst.Call.Arg(0)); typ == "i64" && isDecimal(size) {
+		if arg := inst.Call.Arg(0); arg.Type == "i64" && isDecimal(arg.Value) {
 			return goConstruct{}, false, false
 		}
 		return runtimeSizedAlloc, false, true

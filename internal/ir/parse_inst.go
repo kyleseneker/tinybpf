@@ -100,7 +100,7 @@ func extractSSAAssign(trimmed string) (string, string) {
 // tryParseCall parses body, a call after its result's name, as LLVM's grammar has one:
 // [tail | musttail | notail] call [flags] [cconv] [return attributes] <type> <callee>(<args>) [function attributes],
 // in which the callee is a function, such as @main.f, or a value, such as %fp or inttoptr (i64 35 to ptr). It returns
-// nil if body has no callee or argument list.
+// nil if body has no callee or argument list, or an argument it does not read.
 func tryParseCall(body string) *CallInst {
 	marker, afterCall, _ := strings.Cut(body, "call ")
 	ci := &CallInst{Tail: strings.TrimSpace(marker)}
@@ -121,9 +121,24 @@ func tryParseCall(body string) *CallInst {
 	if argsEnd < 0 {
 		return nil
 	}
-	ci.Args = afterCall[argsStart+1 : argsEnd]
+	var ok bool
+	if ci.Args, ok = parseArgs(afterCall[argsStart+1 : argsEnd]); !ok {
+		return nil
+	}
 	ci.Attrs = strings.TrimSpace(afterCall[argsEnd+1:])
 	return ci
+}
+
+// parseArgs parses s, a call's argument list such as "ptr noundef %ctx, i64 8", into its operands, and reports
+// whether each is a typed value as LLVM writes it.
+func parseArgs(s string) ([]Operand, bool) {
+	var args []Operand
+	for _, a := range SplitOperands(s) {
+		if args = append(args, ParseOperand(a)); args[len(args)-1].Value == "" {
+			return nil, false
+		}
+	}
+	return args, joinOperands(args) == s
 }
 
 // callOperands returns where the callee and the parenthesis of the arguments start in s, a call after its call
@@ -201,7 +216,8 @@ func nameBefore(s string, end int) int {
 	return -1
 }
 
-// tryParseGEP parses operands, a getelementptr's, returning nil if they are not a getelementptr's.
+// tryParseGEP parses operands, a getelementptr's, returning nil if they are not a getelementptr's: a type, a typed
+// pointer, and typed indices.
 func tryParseGEP(operands string) *GEPInst {
 	gi := &GEPInst{}
 	after := operands
@@ -226,17 +242,17 @@ func tryParseGEP(operands string) *GEPInst {
 	}
 
 	gi.BaseType = parts[0]
-
-	ptrParts := strings.Fields(parts[1])
-	if len(ptrParts) >= 2 {
-		gi.PtrType = ptrParts[0]
-		gi.Base = ptrParts[1]
-	} else if len(ptrParts) == 1 {
-		gi.Base = ptrParts[0]
+	if typeEnd(gi.BaseType) != len(gi.BaseType) {
+		return nil
 	}
-
+	for _, part := range parts[1:] {
+		if op := ParseOperand(part); op.Value == "" || op.Attrs != "" || op.String() != part {
+			return nil
+		}
+	}
+	ptr := ParseOperand(parts[1])
+	gi.PtrType, gi.Base = ptr.Type, ptr.Value
 	gi.Indices = parts[2:]
-
 	return gi
 }
 

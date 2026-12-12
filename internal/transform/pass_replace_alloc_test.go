@@ -85,11 +85,11 @@ func TestReplaceAllocMultiError(t *testing.T) {
 		wantError bool
 	}{
 		{
-			name: "two bad patterns produce two errors",
+			name: "two calls without a size produce two errors",
 			bodyRaw: []string{
 				"entry:",
-				"  call void @runtime.alloc(badpattern1)",
-				"  call void @runtime.alloc(badpattern2)",
+				"  call void @runtime.alloc(ptr null)",
+				"  call void @runtime.alloc(ptr undef)",
 			},
 			wantErrs:  2,
 			wantError: true,

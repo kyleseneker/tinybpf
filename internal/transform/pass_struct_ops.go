@@ -34,12 +34,12 @@ func structOpsModule(m *ir.Module) error {
 					continue
 				}
 				var g *ir.Global
-				if typ, v := ir.SplitTypedValue(inst.Call.Arg(0)); typ == "ptr" && strings.HasPrefix(v, "@") {
-					g = globals[ir.RefName(v)]
+				if arg := inst.Call.Arg(0); arg.Type == "ptr" && strings.HasPrefix(arg.Value, "@") {
+					g = globals[ir.RefName(arg.Value)]
 				}
 				if g == nil {
 					errs = append(errs, fmt.Errorf("%s: bpf.StructOps takes the address of a package-level variable, got %q",
-						fn.Name, strings.TrimSpace(inst.Call.Args)))
+						fn.Name, inst.Call.Arg(0)))
 					continue
 				}
 				g.Section = structOpsSection
@@ -97,13 +97,13 @@ func lowerStructOpsFuncs(m *ir.Module, g *ir.Global) ([]symbolRename, error) {
 	types := make([]string, len(elems))
 	var renames []symbolRename
 	for i, elem := range elems {
-		typ, val := ir.SplitTypedValue(elem)
-		types[i] = typ
+		op := ir.ParseOperand(elem)
+		types[i] = op.Type
 		if !isFuncMember(m, members[i]) {
 			continue
 		}
 		types[i] = "ptr"
-		lowered, rename, err := lowerFuncMember(m, members[i], val, funcs)
+		lowered, rename, err := lowerFuncMember(m, members[i], op.Value, funcs)
 		if err != nil {
 			return nil, err
 		}

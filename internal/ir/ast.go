@@ -299,17 +299,44 @@ type CallInst struct {
 	RetType  string // return type, e.g. "i64", "ptr", "void"
 	Callee   string // the called function's name, e.g. "main.bpfGetCurrentPidTgid", or the called value if Indirect
 	Indirect bool   // the call is through a value, such as %fp or inttoptr (i64 35 to ptr), not to a function by name
-	Args     string // raw argument list text
+	Args     []Operand
 	Attrs    string // what follows the argument list: function attributes and operand bundles, such as #6
 	Tail     string // the call's marker, such as tail or musttail
 }
 
-// Arg returns c's argument i, such as "ptr nonnull @counts", or "" if c has no argument i.
-func (c *CallInst) Arg(i int) string {
-	if args := SplitOperands(c.Args); i < len(args) {
-		return args[i]
+// Arg returns c's argument i, such as ptr nonnull @counts, or the zero Operand if c has no argument i.
+func (c *CallInst) Arg(i int) Operand {
+	if i < len(c.Args) {
+		return c.Args[i]
 	}
-	return ""
+	return Operand{}
+}
+
+// Operand is a value an instruction uses, as LLVM writes it: its type, a call argument's attributes, and the value.
+type Operand struct {
+	Type  string // such as i64 or ptr
+	Attrs string // a call argument's attributes, such as noundef nonnull
+	Value string // such as %0, @main.x, 42, null, or a constant expression
+}
+
+// String returns o as LLVM writes it, such as ptr nonnull @counts.
+func (o Operand) String() string {
+	s := o.Type
+	for _, part := range []string{o.Attrs, o.Value} {
+		if part != "" {
+			s += " " + part
+		}
+	}
+	return s
+}
+
+// joinOperands returns ops as LLVM writes a list of them, such as ptr %ctx, i64 8.
+func joinOperands(ops []Operand) string {
+	text := make([]string, len(ops))
+	for i, op := range ops {
+		text[i] = op.String()
+	}
+	return strings.Join(text, ", ")
 }
 
 // SetText makes inst the instruction line is, parsed.

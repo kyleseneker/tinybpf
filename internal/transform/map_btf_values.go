@@ -157,7 +157,8 @@ func readMapOfMaps(m *ir.Module, g *ir.Global, globals map[string]*ir.Global) (v
 // readInnerMap reads a map of maps' Inner, field, a bpf.Map or bpf.MapDef whose debug type is the node of m that ref
 // refers to. It returns nil when Inner is zero, for the definition of the map of maps' first map.
 func readInnerMap(m *ir.Module, field, ref string) (*mapDefinition, error) {
-	typ, val := ir.SplitTypedValue(field)
+	op := ir.ParseOperand(field)
+	typ, val := op.Type, op.Value
 	var def mapDefinition
 	switch {
 	case strings.HasPrefix(typ, bpfPackageMapPrefix):

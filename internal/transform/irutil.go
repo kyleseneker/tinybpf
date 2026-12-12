@@ -104,7 +104,7 @@ func sliceBacking(g *ir.Global, i int, globals map[string]*ir.Global) (*ir.Globa
 	if i >= len(fields) {
 		return nil, 0, fmt.Errorf("its initializer has %d fields, not %d", len(fields), i+1)
 	}
-	_, val := ir.SplitTypedValue(fields[i])
+	val := ir.ParseOperand(fields[i]).Value
 	if isZeroInitializer(val) {
 		return nil, 0, nil
 	}
@@ -185,7 +185,8 @@ func aggregatePointerWords(val, open, closing string) ([]string, error) {
 	}
 	var words []string
 	for _, elem := range ir.SplitOperands(val[len(open) : len(val)-len(closing)]) {
-		w, err := pointerWords(ir.SplitTypedValue(elem))
+		op := ir.ParseOperand(elem)
+		w, err := pointerWords(op.Type, op.Value)
 		if err != nil {
 			return nil, err
 		}
@@ -229,7 +230,8 @@ func identReferencedElsewhere(refs map[string][]int, name string, defIdx int) bo
 // phiIncoming returns the type of a phi whose operands are operands, such as "i64 [ %a, %entry ], [ 0, %loop ]", and
 // the values it chooses between, and reports whether operands are a phi's.
 func phiIncoming(operands string) (string, []string, bool) {
-	typ, pairs := ir.SplitTypedValue(operands)
+	op := ir.ParseOperand(operands)
+	typ, pairs := op.Type, op.Value
 	var values []string
 	for _, pair := range ir.SplitOperands(pairs) {
 		inner, open := strings.CutPrefix(pair, "[")

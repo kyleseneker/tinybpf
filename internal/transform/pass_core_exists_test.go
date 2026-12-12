@@ -81,10 +81,10 @@ func TestRewriteCoreExistsInFunc(t *testing.T) {
 			wantErr: "bpfCoreFieldExists needs the address of a field of a bpfCore struct",
 		},
 		{
-			name: "unparsed bpfCore Exists call produces error",
+			name: "an argument that is no field's address",
 			bodyRaw: []string{
 				"entry:",
-				"  call void @main.bpfCoreFieldExists(badargs)",
+				"  call void @main.bpfCoreFieldExists(i64 1)",
 			},
 			wantErr: "bpfCoreFieldExists needs the address of a field of a bpfCore struct",
 		},

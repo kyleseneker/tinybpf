@@ -1,7 +1,6 @@
 package transform
 
 import (
-	"fmt"
 	"strings"
 
 	"github.com/kyleseneker/tinybpf/internal/ir"
@@ -15,9 +14,13 @@ const (
 	bpfFieldExists         = 2
 )
 
-// formatPreserveAccessIndexArgs formats the Args string for a preserve.struct.access.index call.
-func formatPreserveAccessIndexArgs(elementType, base, gepIndex, diIndex string) string {
-	return fmt.Sprintf("ptr elementtype(%s) %s, i32 %s, i32 %s", elementType, base, gepIndex, diIndex)
+// preserveAccessIndexArgs returns the arguments of a preserve.struct.access.index call.
+func preserveAccessIndexArgs(elementType, base, gepIndex, diIndex string) []ir.Operand {
+	return []ir.Operand{
+		{Type: "ptr", Attrs: "elementtype(" + elementType + ")", Value: base},
+		{Type: "i32", Value: gepIndex},
+		{Type: "i32", Value: diIndex},
+	}
 }
 
 // coreTypeMeta maps bpfCore type names ("%main.bpfCoreX") to their struct DI nodes, naming anonymous

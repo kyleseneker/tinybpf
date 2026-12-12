@@ -51,10 +51,9 @@ func snakeToCamel(s string) string {
 }
 
 // stripTrailingUndef removes the TinyGo context pointer, a last argument ptr undef, from args, a call's arguments.
-func stripTrailingUndef(args string) string {
-	ops := ir.SplitOperands(args)
-	if n := len(ops); n > 0 && ops[n-1] == "ptr undef" {
-		return strings.Join(ops[:n-1], ", ")
+func stripTrailingUndef(args []ir.Operand) []ir.Operand {
+	if n := len(args); n > 0 && args[n-1] == (ir.Operand{Type: "ptr", Value: "undef"}) {
+		return args[:n-1]
 	}
 	return args
 }

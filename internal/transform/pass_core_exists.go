@@ -2,6 +2,7 @@ package transform
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/kyleseneker/tinybpf/diag"
@@ -62,7 +63,7 @@ func addCoreExistsIntrinsics(m *ir.Module, needField bool) {
 // must be the address of a bpfCore struct's field: a relocated field access that the core-access pass made. Any other
 // argument fails, since the relocation would not know which field it asks about.
 func rewriteFieldExistsInst(fn *ir.Function, inst *ir.Instruction) error {
-	_, ref := ir.SplitTypedValue(inst.Call.Arg(0))
+	ref := inst.Call.Arg(0).Value
 	var def *ir.Instruction
 	if ir.IsLocal(ref) {
 		def = findSSADef(fn.Blocks, ref)
@@ -72,6 +73,6 @@ func rewriteFieldExistsInst(fn *ir.Function, inst *ir.Instruction) error {
 			"pointer variable, such as bpfCoreFieldExists(unsafe.Pointer(&task.Tgid)): %s", inst)
 	}
 	inst.Call.Callee = "llvm.bpf.preserve.field.info.p0"
-	inst.Call.Args = fmt.Sprintf("ptr %s, i64 %d", ref, bpfFieldExists)
+	inst.Call.Args = []ir.Operand{{Type: "ptr", Value: ref}, {Type: "i64", Value: strconv.Itoa(bpfFieldExists)}}
 	return nil
 }

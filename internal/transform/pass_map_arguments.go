@@ -65,16 +65,10 @@ func mapArgument(inst *ir.Instruction) (int64, string, bool) {
 	}
 	i, ok := bpfHelperMapArgs[id]
 	arg := inst.Call.Arg(i)
-	if !ok || arg == "" {
+	if !ok || arg.Value == "" {
 		return 0, "", false
 	}
-	return id, operandValue(arg), true
-}
-
-// operandValue returns the value of arg, a typed operand such as "ptr nonnull @counts", as valueRef reads it.
-func operandValue(arg string) string {
-	_, v := ir.SplitTypedValue(arg)
-	return valueRef(v)
+	return id, valueRef(arg.Value), true
 }
 
 // valueRef returns v, a value such as @counts or %3, or, if v is a constant expression such as
@@ -133,7 +127,7 @@ func chosenValues(inst *ir.Instruction) []string {
 		return values
 	case "select":
 		if ops := ir.SplitOperands(inst.Operands); len(ops) == 3 {
-			return []string{operandValue(ops[1]), operandValue(ops[2])}
+			return []string{valueRef(ir.ParseOperand(ops[1]).Value), valueRef(ir.ParseOperand(ops[2]).Value)}
 		}
 	}
 	return nil
