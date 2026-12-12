@@ -10,47 +10,6 @@ import (
 	"github.com/kyleseneker/tinybpf/internal/ir"
 )
 
-func TestIsRuntimeFunc(t *testing.T) {
-	tests := []struct {
-		name string
-		want bool
-	}{
-		{"main", true},
-		{"__dynamic_loader", true},
-		{"tinygo_signal_handler", true},
-		{"runtime.runMain", true},
-		{"internal/task.start", true},
-		{"my_program", false},
-		{"handle_connect", false},
-		{"", false},
-	}
-	for _, tt := range tests {
-		if got := isRuntimeFunc(tt.name); got != tt.want {
-			t.Errorf("isRuntimeFunc(%q) = %v, want %v", tt.name, got, tt.want)
-		}
-	}
-}
-
-func TestIsRuntimeGlobal(t *testing.T) {
-	tests := []struct {
-		name string
-		want bool
-	}{
-		{"runtime.scheduler", true},
-		{"internal/task.state", true},
-		{"reflect.typemap", true},
-		{"llvm.used", true},
-		{"main.events", false},
-		{"my_global", false},
-		{"", false},
-	}
-	for _, tt := range tests {
-		if got := isRuntimeGlobal(tt.name); got != tt.want {
-			t.Errorf("isRuntimeGlobal(%q) = %v, want %v", tt.name, got, tt.want)
-		}
-	}
-}
-
 func TestFindSSADef(t *testing.T) {
 	blocks := []*ir.BasicBlock{
 		{
@@ -87,31 +46,6 @@ func TestFindSSADef(t *testing.T) {
 				t.Errorf("findSSADef(_, %q) = %q, want %q", tt.ssaName, got, tt.wantRaw)
 			}
 		})
-	}
-}
-
-func TestIsRuntimeFuncInModule(t *testing.T) {
-	src := `define double @fminimum(double %x, double %y) local_unnamed_addr #4 !dbg !1 {
-  ret double %x
-}
-define noundef i32 @handle_connect(ptr %ctx) local_unnamed_addr #5 !dbg !2 {
-  ret i32 0
-}
-define i32 @nodebug(ptr %ctx) {
-  ret i32 0
-}
-!1 = distinct !DISubprogram(name: "runtime.fminimum", linkageName: "fminimum", spFlags: DISPFlagDefinition)
-!2 = distinct !DISubprogram(name: "main.handle_connect", linkageName: "handle_connect", spFlags: DISPFlagDefinition)
-`
-	m, err := ir.Parse(src)
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := map[string]bool{"fminimum": true, "handle_connect": false, "nodebug": false}
-	for _, fn := range m.Functions {
-		if got := isRuntimeFuncInModule(m, fn); got != want[fn.Name] {
-			t.Errorf("isRuntimeFuncInModule(%s) = %v, want %v", fn.Name, got, want[fn.Name])
-		}
 	}
 }
 

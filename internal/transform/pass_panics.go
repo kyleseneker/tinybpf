@@ -2,7 +2,6 @@ package transform
 
 import (
 	"strconv"
-	"strings"
 
 	"github.com/kyleseneker/tinybpf/internal/ir"
 )
@@ -65,7 +64,7 @@ func isRuntimePanicCall(insts []*ir.Instruction, i int) bool {
 	if inst.Call == nil {
 		return false
 	}
-	if !strings.HasPrefix(inst.CalleeName(), "runtime.") {
+	if !isRuntimeSymbol(inst.CalleeName()) {
 		return false
 	}
 	for _, next := range insts[i+1:] {

@@ -51,8 +51,7 @@ func extractProgramsModule(m *ir.Module, opts Options, tailCallTargets []string)
 // keeps them.
 func exportKeptGlobals(m *ir.Module) (kept, internal []string) {
 	for _, g := range m.Globals {
-		if g.Initializer == "" || !isMapType(g.Type) && g.Section != structOpsSection &&
-			(!strings.HasPrefix(g.Name, "main.") || isTinyGoData(g.Name)) {
+		if g.Initializer == "" || !isMapType(g.Type) && g.Section != structOpsSection && !isMainVariable(g.Name) {
 			continue
 		}
 		kept = append(kept, g.Name)

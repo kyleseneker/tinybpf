@@ -9,39 +9,6 @@ import (
 	"github.com/kyleseneker/tinybpf/internal/ir"
 )
 
-// isRuntimeFunc reports whether name belongs to TinyGo's runtime.
-func isRuntimeFunc(name string) bool {
-	if name == "main" || name == "__dynamic_loader" {
-		return true
-	}
-	for _, prefix := range []string{"tinygo_", "runtime.", "internal/"} {
-		if strings.HasPrefix(name, prefix) {
-			return true
-		}
-	}
-	return false
-}
-
-// isRuntimeFuncInModule reports whether fn, a function of m, is a TinyGo runtime function by symbol name or
-// DISubprogram name.
-func isRuntimeFuncInModule(m *ir.Module, fn *ir.Function) bool {
-	if isRuntimeFunc(fn.Name) {
-		return true
-	}
-	sp := subprogram(m, fn)
-	return sp != nil && isRuntimeFunc(sp.Fields["name"])
-}
-
-// isRuntimeGlobal reports whether a global name belongs to the TinyGo runtime or standard library.
-func isRuntimeGlobal(name string) bool {
-	for _, prefix := range []string{"runtime.", "internal/", "reflect.", "llvm."} {
-		if strings.HasPrefix(name, prefix) {
-			return true
-		}
-	}
-	return false
-}
-
 // bpfPackage is the import path of the bpf package, whose helper declarations and map types tinybpf recognizes
 // alongside the bpfXxx functions a program declares itself.
 const bpfPackage = "github.com/kyleseneker/tinybpf/bpf"

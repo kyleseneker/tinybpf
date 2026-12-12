@@ -167,50 +167,6 @@ func TestConstructOf(t *testing.T) {
 	}
 }
 
-func TestIsUserFunc(t *testing.T) {
-	tests := []struct {
-		name string
-		want bool
-	}{
-		{"prog", true},
-		{"main.helper", true},
-		{"(main.rect).area", true},
-		{"(*main.rect).grow", true},
-		{"main.prog$1", true},
-		{"fmt.Sprintf", false},
-		{"(*fmt.pp).doPrintf", false},
-		{"github.com/kyleseneker/tinybpf/bpf.Printk", false},
-		{"internal/stringslite.HasPrefix", false},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			if got := isUserFunc(tt.name); got != tt.want {
-				t.Errorf("isUserFunc(%q) = %v, want %v", tt.name, got, tt.want)
-			}
-		})
-	}
-}
-
-func TestIsGeneratedFunc(t *testing.T) {
-	tests := []struct {
-		name string
-		want bool
-	}{
-		{"interface:{main.area:func:{}{basic:uint64}}.area$invoke", true},
-		{"(main.sq).area$invoke", true},
-		{"(main.sq).area$bound", true},
-		{"main.helper$thunk", true},
-		{"fmt.Sprintf", false},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			if got := isGeneratedFunc(tt.name); got != tt.want {
-				t.Errorf("isGeneratedFunc(%q) = %v, want %v", tt.name, got, tt.want)
-			}
-		})
-	}
-}
-
 func TestCompareLocs(t *testing.T) {
 	tests := []struct {
 		a, b string

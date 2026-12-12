@@ -58,27 +58,6 @@ func TestAssignDataSectionsModule(t *testing.T) {
 	}
 }
 
-func TestIsTinyGoData(t *testing.T) {
-	tests := []struct {
-		name string
-		want bool
-	}{
-		{"main$string", true},
-		{"main$string.3", true},
-		{"main$alloc.1", true},
-		{"runtime$pack.46", true},
-		{"main.count", false},
-		{"count", false},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			if got := isTinyGoData(tt.name); got != tt.want {
-				t.Errorf("isTinyGoData(%q) = %v, want %v", tt.name, got, tt.want)
-			}
-		})
-	}
-}
-
 func TestDataSection(t *testing.T) {
 	tests := []struct {
 		name   string

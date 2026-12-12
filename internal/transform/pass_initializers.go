@@ -25,7 +25,7 @@ func initializersModule(m *ir.Module) error {
 	}
 	globals := make(map[string]bool, len(m.Globals))
 	for _, g := range m.Globals {
-		if !isRuntimeGlobal(g.Name) {
+		if !isRuntimeSymbol(g.Name) {
 			globals[g.Name] = true
 		}
 	}
@@ -114,13 +114,4 @@ func storePointer(inst *ir.Instruction) string {
 		return ""
 	}
 	return inst.Operands[1].Value
-}
-
-// goVarName returns the Go name of the package variable whose symbol is sym: "count" for main.count, and "pkg.count"
-// for example.com/pkg.count.
-func goVarName(sym string) string {
-	if name, ok := strings.CutPrefix(sym, "main."); ok {
-		return name
-	}
-	return sym[strings.LastIndexByte(sym, '/')+1:]
 }

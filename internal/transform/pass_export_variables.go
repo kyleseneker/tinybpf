@@ -42,7 +42,7 @@ func exportUserGlobalsModule(m *ir.Module) error {
 // isUserVariable reports whether g is a main-package variable placed in a data or struct_ops section, which loaders
 // can set.
 func isUserVariable(g *ir.Global) bool {
-	if !strings.HasPrefix(g.Name, "main.") || strings.Contains(g.Linkage, "constant") ||
+	if !isMainVariable(g.Name) || strings.Contains(g.Linkage, "constant") ||
 		strings.Contains(g.Linkage, "unnamed_addr") || !strings.HasSuffix(g.Linkage, "global") {
 		return false
 	}

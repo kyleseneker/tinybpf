@@ -189,11 +189,6 @@ func definedSymbols(m *ir.Module) map[string]bool {
 	return defined
 }
 
-// isRuntimeSymbol reports whether name is a symbol of TinyGo's runtime or of the standard library's internal packages.
-func isRuntimeSymbol(name string) bool {
-	return strings.HasPrefix(name, "runtime.") || strings.HasPrefix(name, "internal/")
-}
-
 // unsupportedUse returns the Go construct of the first unsupported symbol that insts[i] refers to: one the module
 // does not define, or a type descriptor. A panic path, and an allocation of a constant size, are supported. It also
 // reports whether the use is TinyGo's setup of the function's defers, at its first line, or their run, at a return,
@@ -212,7 +207,7 @@ func unsupportedUse(insts []*ir.Instruction, i int, defined map[string]bool) (c 
 		return runtimeSizedAlloc, false, true
 	}
 	for _, sym := range ir.GlobalRefs(inst.String()) {
-		if strings.HasPrefix(sym, "reflect/types.") || !defined[sym] && !strings.HasPrefix(sym, "llvm.") {
+		if pkg, _ := symbolPackage(sym); pkg == "reflect/types" || !defined[sym] && !isLLVMName(sym) {
 			c := constructOf(sym)
 			return c, c == deferConstruct, true
 		}
@@ -259,19 +254,6 @@ func inParens(s string) string {
 		return ""
 	}
 	return " (" + s + ")"
-}
-
-// isUserFunc reports whether the function named name is the program's own code: a program, or a function or method
-// of package main.
-func isUserFunc(name string) bool {
-	return strings.HasPrefix(strings.TrimLeft(name, "(*"), "main.") || !strings.ContainsAny(name, "./")
-}
-
-// isGeneratedFunc reports whether the function named name is one that TinyGo writes for the program's own code, such
-// as the dispatcher of an interface's method.
-func isGeneratedFunc(name string) bool {
-	return strings.HasPrefix(name, "interface:") || strings.Contains(name, "$invoke") ||
-		strings.Contains(name, "$thunk") || strings.Contains(name, "$bound")
 }
 
 // callGraph records, for each function, the instructions of other functions that refer to it.

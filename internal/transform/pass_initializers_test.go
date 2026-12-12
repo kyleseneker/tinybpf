@@ -273,21 +273,3 @@ func TestStorePointer(t *testing.T) {
 		})
 	}
 }
-
-func TestGoVarName(t *testing.T) {
-	tests := []struct {
-		sym  string
-		want string
-	}{
-		{"main.count", "count"},
-		{"example.com/pkg.count", "pkg.count"},
-		{"github.com/a/b/c.v", "c.v"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.sym, func(t *testing.T) {
-			if got := goVarName(tt.sym); got != tt.want {
-				t.Errorf("goVarName(%q) = %q, want %q", tt.sym, got, tt.want)
-			}
-		})
-	}
-}
