@@ -69,10 +69,9 @@ func rewriteFieldExistsInst(fn *ir.Function, inst *ir.Instruction) error {
 	}
 	if def == nil || def.CalleeName() != coreIntrinsicName {
 		return fmt.Errorf("bpfCoreFieldExists needs the address of a field of a bpfCore struct read through a typed "+
-			"pointer variable, such as bpfCoreFieldExists(unsafe.Pointer(&task.Tgid)): %s", strings.TrimSpace(inst.Raw))
+			"pointer variable, such as bpfCoreFieldExists(unsafe.Pointer(&task.Tgid)): %s", inst)
 	}
 	inst.Call.Callee = "llvm.bpf.preserve.field.info.p0"
 	inst.Call.Args = fmt.Sprintf("ptr %s, i64 %d", ref, bpfFieldExists)
-	inst.Modified = true
 	return nil
 }

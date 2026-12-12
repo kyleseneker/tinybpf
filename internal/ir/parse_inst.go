@@ -5,10 +5,13 @@ import (
 	"strings"
 )
 
-// ParseInstruction parses line, a single IR instruction such as "  %0 = call i64 @f()".
+// ParseInstruction parses line, a single IR instruction such as "  %0 = call i64 @f()", or a debug record.
 func ParseInstruction(line string) *Instruction {
-	inst := &Instruction{Raw: line}
+	inst := &Instruction{}
 	rhs := strings.TrimSpace(line)
+	if strings.HasPrefix(rhs, "#dbg_") {
+		return parseDebugRecord(rhs)
+	}
 	if name, after := extractSSAAssign(rhs); name != "" {
 		inst.SSAName, rhs = name, after
 	}
@@ -24,7 +27,20 @@ func ParseInstruction(line string) *Instruction {
 	case "alloca":
 		inst.Alloca = parseAlloca(inst.Operands)
 	}
+	if inst.Call != nil || inst.GEP != nil || inst.Alloca != nil {
+		inst.Operands = ""
+	}
 	return inst
+}
+
+// parseDebugRecord parses trimmed, a debug record such as #dbg_value(ptr %x, !12, !DIExpression(), !15), into an
+// instruction whose Op is its kind and whose Operands are its arguments. One it does not read has no Op.
+func parseDebugRecord(trimmed string) *Instruction {
+	open := strings.IndexByte(trimmed, '(')
+	if open < 0 || closeBracket(trimmed, open) != len(trimmed)-1 {
+		return &Instruction{Operands: trimmed}
+	}
+	return &Instruction{Op: trimmed[:open], Operands: trimmed[open+1 : len(trimmed)-1]}
 }
 
 // llvmOpcodes are the opcodes of LLVM's instructions.
@@ -42,15 +58,15 @@ var llvmOpcodes = map[string]bool{
 	"catchpad": true, "cleanuppad": true,
 }
 
-// check returns an error if inst is not an instruction of LLVM's, or is a call, getelementptr, or alloca whose parts
-// ParseInstruction did not read.
-func (inst *Instruction) check() error {
+// check returns an error if inst, which line was parsed into, is not an instruction of LLVM's or a debug record, or
+// is a call, getelementptr, or alloca whose parts ParseInstruction did not read.
+func (inst *Instruction) check(line string) error {
 	switch {
-	case !llvmOpcodes[inst.Op]:
-		return fmt.Errorf("tinybpf does not read this line: %s", strings.TrimSpace(inst.Raw))
+	case !llvmOpcodes[inst.Op] && !inst.DebugRecord():
+		return fmt.Errorf("tinybpf does not read this line: %s", strings.TrimSpace(line))
 	case inst.Op == "call" && inst.Call == nil, inst.Op == "getelementptr" && inst.GEP == nil,
 		inst.Op == "alloca" && inst.Alloca == nil:
-		return fmt.Errorf("tinybpf does not read this %s: %s", inst.Op, strings.TrimSpace(inst.Raw))
+		return fmt.Errorf("tinybpf does not read this %s: %s", inst.Op, strings.TrimSpace(line))
 	}
 	return nil
 }

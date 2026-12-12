@@ -53,6 +53,44 @@ func TestFunctionAttrRef(t *testing.T) {
 	}
 }
 
+func TestInstructionString(t *testing.T) {
+	tests := []struct {
+		name string
+		line string
+	}{
+		{"an opcode and operands", "  %v = load i32, ptr %p, align 4, !dbg !5"},
+		{"a call", "  %r = tail call i64 @f(i64 1) #3, !dbg !7"},
+		{"a getelementptr", "  %1 = getelementptr inbounds i8, ptr %core, i64 4"},
+		{"an alloca", "  %a = alloca i32, align 4"},
+		{"a switch", "  switch i32 %x, label %d [\n    i32 1, label %a\n  ]"},
+		{"a debug record", "    #dbg_value(ptr %x, !12, !DIExpression(), !15)"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := ParseInstruction(tt.line).String(); got != strings.TrimSpace(tt.line) {
+				t.Errorf("String() = %q, want %q", got, strings.TrimSpace(tt.line))
+			}
+		})
+	}
+}
+
+func TestInstructionDebugRecord(t *testing.T) {
+	tests := []struct {
+		op   string
+		want bool
+	}{
+		{"#dbg_value", true},
+		{"#dbg_declare", true},
+		{"call", false},
+		{"", false},
+	}
+	for _, tt := range tests {
+		if got := (&Instruction{Op: tt.op}).DebugRecord(); got != tt.want {
+			t.Errorf("DebugRecord() of %q = %v, want %v", tt.op, got, tt.want)
+		}
+	}
+}
+
 func TestCallInstArg(t *testing.T) {
 	tests := []struct {
 		name string

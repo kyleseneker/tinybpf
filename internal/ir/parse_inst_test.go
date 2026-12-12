@@ -1,6 +1,9 @@
 package ir
 
 import (
+	"fmt"
+	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -19,7 +22,7 @@ func TestParseInstruction(t *testing.T) {
 			name:         "call with SSA assignment",
 			line:         "  %0 = call i64 @main.bpfGetCurrentPidTgid(ptr undef)",
 			wantOp:       "call",
-			wantOperands: "i64 @main.bpfGetCurrentPidTgid(ptr undef)",
+			wantOperands: "",
 			wantSSA:      "%0",
 			wantCall:     true,
 		},
@@ -27,7 +30,7 @@ func TestParseInstruction(t *testing.T) {
 			name:         "call without SSA assignment",
 			line:         "  call void @llvm.memset.p0.i64(ptr null, i8 0, i64 16, i1 false)",
 			wantOp:       "call",
-			wantOperands: "void @llvm.memset.p0.i64(ptr null, i8 0, i64 16, i1 false)",
+			wantOperands: "",
 			wantSSA:      "",
 			wantCall:     true,
 		},
@@ -35,7 +38,7 @@ func TestParseInstruction(t *testing.T) {
 			name:         "getelementptr with SSA",
 			line:         "  %1 = getelementptr inbounds i8, ptr %core, i64 4",
 			wantOp:       "getelementptr",
-			wantOperands: "inbounds i8, ptr %core, i64 4",
+			wantOperands: "",
 			wantSSA:      "%1",
 			wantGEP:      true,
 		},
@@ -43,7 +46,7 @@ func TestParseInstruction(t *testing.T) {
 			name:         "alloca with SSA",
 			line:         "  %core = alloca %main.bpfCoreTaskStruct, align 4",
 			wantOp:       "alloca",
-			wantOperands: "%main.bpfCoreTaskStruct, align 4",
+			wantOperands: "",
 			wantSSA:      "%core",
 			wantAlc:      true,
 		},
@@ -69,6 +72,12 @@ func TestParseInstruction(t *testing.T) {
 			wantSSA:      "%val",
 		},
 		{
+			name:         "debug record",
+			line:         "    #dbg_value(ptr %x, !12, !DIExpression(), !15)",
+			wantOp:       "#dbg_value",
+			wantOperands: "ptr %x, !12, !DIExpression(), !15",
+		},
+		{
 			name:         "empty",
 			line:         "",
 			wantOp:       "",
@@ -79,7 +88,7 @@ func TestParseInstruction(t *testing.T) {
 			name:         "call via inttoptr",
 			line:         "  %task = call ptr inttoptr (i64 35 to ptr)()",
 			wantOp:       "call",
-			wantOperands: "ptr inttoptr (i64 35 to ptr)()",
+			wantOperands: "",
 			wantSSA:      "%task",
 			wantCall:     true,
 		},
@@ -87,21 +96,21 @@ func TestParseInstruction(t *testing.T) {
 			name:         "getelementptr without SSA",
 			line:         "  getelementptr inbounds i8, ptr %p, i64 0",
 			wantOp:       "getelementptr",
-			wantOperands: "inbounds i8, ptr %p, i64 0",
+			wantOperands: "",
 			wantGEP:      true,
 		},
 		{
 			name:         "alloca without SSA",
 			line:         "  alloca i32, align 4",
 			wantOp:       "alloca",
-			wantOperands: "i32, align 4",
+			wantOperands: "",
 			wantAlc:      true,
 		},
 		{
 			name:         "tail call with attachments",
 			line:         "  %r = tail call i64 @f(i64 1) #3, !dbg !7",
 			wantOp:       "call",
-			wantOperands: "i64 @f(i64 1) #3",
+			wantOperands: "",
 			wantSSA:      "%r",
 			wantCall:     true,
 		},
@@ -138,8 +147,55 @@ func TestParseInstruction(t *testing.T) {
 			if (inst.Alloca != nil) != tt.wantAlc {
 				t.Errorf("Alloca non-nil = %v, want %v", inst.Alloca != nil, tt.wantAlc)
 			}
-			if inst.Raw != tt.line {
-				t.Errorf("Raw = %q, want %q", inst.Raw, tt.line)
+			if got := inst.String(); got != strings.TrimSpace(tt.line) {
+				t.Errorf("String() = %q, want %q", got, strings.TrimSpace(tt.line))
+			}
+		})
+	}
+}
+
+func TestParseDebugRecord(t *testing.T) {
+	tests := []struct {
+		name    string
+		trimmed string
+		want    Instruction
+	}{
+		{"a value", "#dbg_value(ptr %x, !12, !DIExpression(), !15)",
+			Instruction{Op: "#dbg_value", Operands: "ptr %x, !12, !DIExpression(), !15"}},
+		{"a fragment", "#dbg_value(i64 %b.len, !6713, !DIExpression(DW_OP_LLVM_fragment, 64, 64), !6714)",
+			Instruction{Op: "#dbg_value", Operands: "i64 %b.len, !6713, !DIExpression(DW_OP_LLVM_fragment, 64, 64), !6714"}},
+		{"a declaration", "#dbg_declare(ptr %p, !3, !DIExpression(), !4)",
+			Instruction{Op: "#dbg_declare", Operands: "ptr %p, !3, !DIExpression(), !4"}},
+		{"no arguments", "#dbg_value", Instruction{Operands: "#dbg_value"}},
+		{"text after the arguments", "#dbg_value(ptr %x, !1, !DIExpression(), !2) x",
+			Instruction{Operands: "#dbg_value(ptr %x, !1, !DIExpression(), !2) x"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := parseDebugRecord(tt.trimmed); !reflect.DeepEqual(*got, tt.want) {
+				t.Errorf("parseDebugRecord(%q) = %+v, want %+v", tt.trimmed, *got, tt.want)
+			}
+		})
+	}
+}
+
+func TestInstructionCheck(t *testing.T) {
+	tests := []struct {
+		name    string
+		line    string
+		wantErr string // "" for none
+	}{
+		{"an instruction", "  ret void", ""},
+		{"a debug record", "    #dbg_value(ptr %x, !1, !DIExpression(), !2)", ""},
+		{"an unknown opcode", "  frobnicate i32 %x", "tinybpf does not read this line: frobnicate i32 %x"},
+		{"a debug record it does not read", "    #dbg_value", "tinybpf does not read this line: #dbg_value"},
+		{"a call it does not read", "  call void", "tinybpf does not read this call: call void"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := ParseInstruction(tt.line).check(tt.line)
+			if got := fmt.Sprint(err); tt.wantErr == "" && err != nil || tt.wantErr != "" && got != tt.wantErr {
+				t.Errorf("check() = %v, want %q", err, tt.wantErr)
 			}
 		})
 	}

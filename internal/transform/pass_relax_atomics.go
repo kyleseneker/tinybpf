@@ -20,11 +20,12 @@ func relaxUnusedAtomicAdds(fn *ir.Function) {
 	var adds []*ir.Instruction
 	for _, block := range fn.Blocks {
 		for _, inst := range block.Instructions {
-			if inst.Op == "atomicrmw" && reSeqCstAtomicAdd.MatchString(inst.Raw) {
+			text := inst.String()
+			if inst.Op == "atomicrmw" && reSeqCstAtomicAdd.MatchString(text) {
 				adds = append(adds, inst)
 			}
-			for _, ref := range reSSARef.FindAllString(inst.Operands, -1) {
-				used[ref] = true
+			for _, ref := range reSSARef.FindAllString(text, -1) {
+				used[ref] = used[ref] || ref != inst.SSAName // its text names its own value where it defines it
 			}
 		}
 	}
@@ -32,6 +33,6 @@ func relaxUnusedAtomicAdds(fn *ir.Function) {
 		if used[inst.SSAName] {
 			continue
 		}
-		inst.SetText(reSeqCstAtomicAdd.ReplaceAllString(inst.Raw, "$1 monotonic$2"))
+		inst.SetText(reSeqCstAtomicAdd.ReplaceAllString(inst.String(), "$1 monotonic$2"))
 	}
 }

@@ -39,6 +39,16 @@ func TestRelaxUnusedAtomicAddsModule(t *testing.T) {
 			want: "  %1 = atomicrmw add ptr %0, i32 1 seq_cst, align 4",
 		},
 		{
+			name: "result used by a call",
+			body: "  %1 = atomicrmw add ptr %0, i32 1 seq_cst, align 4\n  call void @f(i32 %1)\n  ret i32 2",
+			want: "  %1 = atomicrmw add ptr %0, i32 1 seq_cst, align 4",
+		},
+		{
+			name: "result used by a getelementptr",
+			body: "  %1 = atomicrmw add ptr %0, i64 1 seq_cst, align 8\n  %2 = getelementptr i8, ptr %0, i64 %1\n  ret i32 2",
+			want: "  %1 = atomicrmw add ptr %0, i64 1 seq_cst, align 8",
+		},
+		{
 			name: "name is a prefix of a used name",
 			body: "  %1 = atomicrmw add ptr %0, i32 1 seq_cst, align 4\n  %10 = load i32, ptr %0, align 4\n  ret i32 %10",
 			want: "  %1 = atomicrmw add ptr %0, i32 1 monotonic, align 4",

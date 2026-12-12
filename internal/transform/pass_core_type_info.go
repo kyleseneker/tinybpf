@@ -55,16 +55,15 @@ func rewriteTypeInfoCall(inst *ir.Instruction, comp *ir.MetadataNode, seq int) e
 		typ, arg = ir.SplitTypedValue(args[0])
 	}
 	if typ != "i64" {
-		return fmt.Errorf("call to bpf.coreTypeInfo does not match the expected pattern: %s", strings.TrimSpace(inst.Raw))
+		return fmt.Errorf("call to bpf.coreTypeInfo does not match the expected pattern: %s", inst)
 	}
 	flag, err := strconv.ParseInt(arg, 10, 64)
 	if err != nil {
-		return fmt.Errorf("bpf.coreTypeInfo's flag is not a constant: %s", strings.TrimSpace(inst.Raw))
+		return fmt.Errorf("bpf.coreTypeInfo's flag is not a constant: %s", inst)
 	}
 	inst.Call.Callee = typeInfoIntrinsic
 	inst.Call.Args = fmt.Sprintf("i32 %d, i64 %d", seq, flag)
 	inst.Metadata = append(inst.Metadata, ir.MetaAttach{Key: "llvm.preserve.access.index", Value: comp.Ref()})
-	inst.Modified = true
 	return nil
 }
 

@@ -239,17 +239,16 @@ type BasicBlock struct {
 	Instructions []*Instruction
 }
 
-// Instruction represents a single IR instruction within a basic block.
+// Instruction represents a single IR instruction, or debug record, within a basic block. It is written from its
+// fields: a call, getelementptr, or alloca from Call, GEP, or Alloca, and any other from Op and Operands.
 type Instruction struct {
 	SSAName  string      // "%4" if this is an SSA assignment (empty otherwise)
-	Op       string      // the opcode, such as "load" or "call", or "" for a blank line, comment, or debug record
-	Operands string      // what follows the opcode, without metadata attachments, such as "i32, ptr %p, align 4"
+	Op       string      // the opcode, such as "load" or "call", or a debug record's kind, such as "#dbg_value"
+	Operands string      // what follows the opcode, without metadata attachments, such as "i32, ptr %p, align 4", or a debug record's arguments; "" if Call, GEP, or Alloca holds them
 	Call     *CallInst   // the call's fields, if Op is call
 	GEP      *GEPInst    // the getelementptr's fields, if Op is getelementptr
 	Alloca   *AllocaInst // the alloca's fields, if Op is alloca
 	Metadata Attachments // trailing !dbg !N, !llvm.preserve.access.index !N
-	Raw      string      // always preserved
-	Modified bool
 }
 
 // CallInst holds parsed fields for a call instruction.
@@ -271,9 +270,22 @@ func (c *CallInst) Arg(i int) string {
 	return ""
 }
 
-// SetText makes inst the instruction line is, parsed, so its fields and its text agree.
+// SetText makes inst the instruction line is, parsed.
 func (inst *Instruction) SetText(line string) {
 	*inst = *ParseInstruction(line)
+}
+
+// String returns inst's text, as it is written without its indentation, such as "%0 = load i32, ptr %p, align 4".
+func (inst *Instruction) String() string {
+	var b strings.Builder
+	writeInstruction(&b, inst)
+	return b.String()
+}
+
+// DebugRecord reports whether inst is a debug record, such as #dbg_value(ptr %x, !12, !DIExpression(), !15), which
+// LLVM keeps beside the instruction that follows it.
+func (inst *Instruction) DebugRecord() bool {
+	return strings.HasPrefix(inst.Op, "#dbg_")
 }
 
 // CalleeName returns the name of the function inst calls directly, such as "main.bpfGetCurrentPidTgid", or "" if inst

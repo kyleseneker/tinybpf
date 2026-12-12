@@ -95,7 +95,7 @@ func assertUnreachableRewritten(t *testing.T, fn *ir.Function, wantRet string, w
 func blockContainsRaw(fn *ir.Function, want string) bool {
 	for _, block := range fn.Blocks {
 		for _, inst := range block.Instructions {
-			if strings.TrimSpace(inst.Raw) == want {
+			if inst.String() == want {
 				return true
 			}
 		}

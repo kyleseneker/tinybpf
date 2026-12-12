@@ -250,72 +250,19 @@ entry:
 func TestRenameInFunction(t *testing.T) {
 	tests := []struct {
 		name     string
-		fn       *ir.Function
-		old      string
-		new      string
-		wantInst string // expected Raw of first instruction in first block
+		line     string // the function's one instruction
+		wantInst string
 	}{
-		{
-			name: "rename in instruction Raw",
-			fn: &ir.Function{
-				Name: "caller", RetType: "void",
-				Blocks: []*ir.BasicBlock{
-					{
-						Label: "entry",
-						Instructions: []*ir.Instruction{
-							{Raw: "  call void @old_func()"},
-						},
-					},
-				},
-			},
-			old:      "old_func",
-			new:      "new_func",
-			wantInst: "  call void @new_func()",
-		},
-		{
-			name: "rename in modified instruction AST fields",
-			fn: &ir.Function{
-				Name: "caller", RetType: "void",
-				Blocks: []*ir.BasicBlock{
-					{
-						Label: "entry",
-						Instructions: []*ir.Instruction{
-							{
-								Modified: true,
-								Raw:      "  call void @old_func(ptr @old_func)",
-								Call: &ir.CallInst{
-									RetType: "void",
-									Callee:  "old_func",
-									Args:    "ptr @old_func",
-								},
-							},
-						},
-					},
-				},
-			},
-			old:      "old_func",
-			new:      "new_func",
-			wantInst: "  call void @new_func(ptr @new_func)",
-		},
+		{"a callee", "  call void @old_func()", "call void @new_func()"},
+		{"a callee and an argument", "  call void @old_func(ptr @old_func)", "call void @new_func(ptr @new_func)"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			renameInFunction(tt.fn, map[string]string{tt.old: tt.new})
-			if tt.wantInst != "" {
-				inst := tt.fn.Blocks[0].Instructions[0]
-				if inst.Raw != tt.wantInst {
-					t.Errorf("inst.Raw = %q, want %q", inst.Raw, tt.wantInst)
-				}
-			}
-			// Check AST fields were updated for modified instructions
-			if tt.name == "rename in modified instruction AST fields" {
-				call := tt.fn.Blocks[0].Instructions[0].Call
-				if call.Callee != "new_func" {
-					t.Errorf("Call.Callee = %q, want %q", call.Callee, "new_func")
-				}
-				if call.Args != "ptr @new_func" {
-					t.Errorf("Call.Args = %q, want %q", call.Args, "ptr @new_func")
-				}
+			fn := &ir.Function{Name: "caller", RetType: "void",
+				Blocks: []*ir.BasicBlock{{Label: "entry", Instructions: []*ir.Instruction{ir.ParseInstruction(tt.line)}}}}
+			renameInFunction(fn, map[string]string{"old_func": "new_func"})
+			if got := fn.Blocks[0].Instructions[0].String(); got != tt.wantInst {
+				t.Errorf("instruction = %q, want %q", got, tt.wantInst)
 			}
 		})
 	}
@@ -324,75 +271,15 @@ func TestRenameInFunction(t *testing.T) {
 func TestRenameInInstruction(t *testing.T) {
 	tests := []struct {
 		name     string
-		inst     *ir.Instruction
-		old      string
-		new      string
-		wantRaw  string
+		line     string
+		old, new string
+		want     string
 		checkAST func(t *testing.T, inst *ir.Instruction)
 	}{
+		{name: "a callee", line: "  call void @old_fn()", old: "old_fn", new: "new_fn", want: "call void @new_fn()"},
 		{
-			name:    "unmodified instruction updates Raw",
-			inst:    &ir.Instruction{Raw: "  call void @old_fn()"},
-			old:     "old_fn",
-			new:     "new_fn",
-			wantRaw: "  call void @new_fn()",
-		},
-		{
-			name: "modified call updates Callee and Args",
-			inst: &ir.Instruction{
-				Modified: true,
-				Raw:      "  call void @old_fn(ptr @old_fn)",
-				Call: &ir.CallInst{
-					RetType: "void",
-					Callee:  "old_fn",
-					Args:    "ptr @old_fn",
-				},
-			},
-			old:     "old_fn",
-			new:     "new_fn",
-			wantRaw: "  call void @new_fn(ptr @new_fn)",
-			checkAST: func(t *testing.T, inst *ir.Instruction) {
-				t.Helper()
-				if inst.Call.Callee != "new_fn" {
-					t.Errorf("Call.Callee = %q, want %q", inst.Call.Callee, "new_fn")
-				}
-				if inst.Call.Args != "ptr @new_fn" {
-					t.Errorf("Call.Args = %q, want %q", inst.Call.Args, "ptr @new_fn")
-				}
-			},
-		},
-		{
-			name: "modified getelementptr updates Base",
-			inst: &ir.Instruction{
-				Modified: true,
-				Raw:      "  %1 = getelementptr inbounds i8, ptr @old_global, i32 0",
-				GEP: &ir.GEPInst{
-					Inbounds: true,
-					BaseType: "i8",
-					PtrType:  "ptr",
-					Base:     "@old_global",
-					Indices:  []string{"i32 0"},
-				},
-			},
-			old:     "old_global",
-			new:     "new_global",
-			wantRaw: "  %1 = getelementptr inbounds i8, ptr @new_global, i32 0",
-			checkAST: func(t *testing.T, inst *ir.Instruction) {
-				t.Helper()
-				if inst.GEP.Base != "@new_global" {
-					t.Errorf("GEP.Base = %q, want %q", inst.GEP.Base, "@new_global")
-				}
-			},
-		},
-		{
-			name: "unmodified call is parsed again",
-			inst: &ir.Instruction{
-				Raw:  "  call void @old_fn(ptr @old_fn, ptr undef)",
-				Call: &ir.CallInst{RetType: "void", Callee: "old_fn", Args: "ptr @old_fn, ptr undef"},
-			},
-			old:     "old_fn",
-			new:     "new_fn",
-			wantRaw: "  call void @new_fn(ptr @new_fn, ptr undef)",
+			name: "a call's callee and arguments", line: "  call void @old_fn(ptr @old_fn, ptr undef)", old: "old_fn",
+			new: "new_fn", want: "call void @new_fn(ptr @new_fn, ptr undef)",
 			checkAST: func(t *testing.T, inst *ir.Instruction) {
 				t.Helper()
 				if inst.Call.Callee != "new_fn" || inst.Call.Args != "ptr @new_fn, ptr undef" {
@@ -401,21 +288,30 @@ func TestRenameInInstruction(t *testing.T) {
 			},
 		},
 		{
-			name:    "instruction without match no change",
-			inst:    &ir.Instruction{Raw: "  ret void"},
-			old:     "nonexistent",
-			new:     "replacement",
-			wantRaw: "  ret void",
+			name: "a getelementptr's base", line: "  %1 = getelementptr inbounds i8, ptr @old_global, i32 0",
+			old: "old_global", new: "new_global", want: "%1 = getelementptr inbounds i8, ptr @new_global, i32 0",
+			checkAST: func(t *testing.T, inst *ir.Instruction) {
+				t.Helper()
+				if inst.GEP.Base != "@new_global" {
+					t.Errorf("GEP.Base = %q, want %q", inst.GEP.Base, "@new_global")
+				}
+			},
 		},
+		{name: "a call's attributes", line: `  call void @f() [ "x"(ptr @old_global) ]`, old: "old_global",
+			new: "new_global", want: `call void @f() [ "x"(ptr @new_global) ]`},
+		{name: "an operand", line: "  %v = load i32, ptr @old_global, align 4", old: "old_global", new: "new_global",
+			want: "%v = load i32, ptr @new_global, align 4"},
+		{name: "no reference", line: "  ret void", old: "nonexistent", new: "replacement", want: "ret void"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			renameInInstruction(tt.inst, map[string]string{tt.old: tt.new})
-			if tt.inst.Raw != tt.wantRaw {
-				t.Errorf("inst.Raw = %q, want %q", tt.inst.Raw, tt.wantRaw)
+			inst := ir.ParseInstruction(tt.line)
+			renameInInstruction(inst, map[string]string{tt.old: tt.new})
+			if got := inst.String(); got != tt.want {
+				t.Errorf("instruction = %q, want %q", got, tt.want)
 			}
 			if tt.checkAST != nil {
-				tt.checkAST(t, tt.inst)
+				tt.checkAST(t, inst)
 			}
 		})
 	}

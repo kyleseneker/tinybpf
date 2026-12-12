@@ -3,7 +3,6 @@ package transform
 import (
 	"fmt"
 	"io"
-	"strings"
 
 	"github.com/kyleseneker/tinybpf/diag"
 	"github.com/kyleseneker/tinybpf/internal/ir"
@@ -64,7 +63,7 @@ func rewriteUnreachableInFunction(fn *ir.Function) (int, int, *ir.Instruction) {
 				continue
 			}
 			if inst.Op == "unreachable" {
-				inst.SetText(leadingWhitespace(inst.Raw) + retStmt)
+				inst.SetText(retStmt)
 				count++
 			}
 			kept = append(kept, inst)
@@ -72,11 +71,6 @@ func rewriteUnreachableInFunction(fn *ir.Function) (int, int, *ir.Instruction) {
 		block.Instructions = kept
 	}
 	return count, panics, first
-}
-
-// leadingWhitespace returns the leading whitespace characters of line.
-func leadingWhitespace(line string) string {
-	return line[:len(line)-len(strings.TrimLeft(line, " \t"))]
 }
 
 // defaultRetForType returns a ret instruction that returns the zero value of retType, a function's return type.

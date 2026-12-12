@@ -34,8 +34,9 @@ func estimateSize(m *Module) int {
 		n += len(e.Raw) + 1
 		if e.Function != nil {
 			for _, block := range e.Function.Blocks {
+				n += len(block.Label) + len(block.Comment) + 2
 				for _, inst := range block.Instructions {
-					n += len(inst.Raw) + 1
+					n += len(inst.Operands) + 64
 				}
 			}
 		}
@@ -173,32 +174,27 @@ func serializeFunction(b *strings.Builder, fn *Function) {
 		fmt.Fprintf(b, " !%s %s", ma.Key, ma.Value)
 	}
 	b.WriteString(" {")
-	for _, block := range fn.Blocks {
+	for i, block := range fn.Blocks {
 		if block.Label != "" {
-			b.WriteByte('\n')
-			fmt.Fprintf(b, "%s:%s", block.Label, block.Comment)
+			if i > 0 {
+				b.WriteByte('\n')
+			}
+			fmt.Fprintf(b, "\n%s:%s", block.Label, block.Comment)
 		}
 		for _, inst := range block.Instructions {
-			b.WriteByte('\n')
-			if inst.Modified {
-				serializeInstruction(b, inst)
-			} else {
-				b.WriteString(inst.Raw)
+			b.WriteString("\n  ")
+			if inst.DebugRecord() {
+				b.WriteString("  ")
 			}
+			writeInstruction(b, inst)
 		}
 	}
 	b.WriteString("\n}")
 }
 
-// SerializeInstruction returns the text representation of a modified instruction.
-func SerializeInstruction(inst *Instruction) string {
-	var b strings.Builder
-	serializeInstruction(&b, inst)
-	return b.String()
-}
-
-// serializeInstruction dispatches to the appropriate instruction serializer by kind.
-func serializeInstruction(b *strings.Builder, inst *Instruction) {
+// writeInstruction writes inst without its indentation: a call, getelementptr, or alloca from its parts, and any other
+// instruction from its opcode and operands.
+func writeInstruction(b *strings.Builder, inst *Instruction) {
 	switch {
 	case inst.Call != nil:
 		serializeCallInst(b, inst)
@@ -206,15 +202,23 @@ func serializeInstruction(b *strings.Builder, inst *Instruction) {
 		serializeGEPInst(b, inst)
 	case inst.Alloca != nil:
 		serializeAllocaInst(b, inst)
+	case inst.DebugRecord():
+		fmt.Fprintf(b, "%s(%s)", inst.Op, inst.Operands)
 	default:
-		b.WriteString(inst.Raw)
+		if inst.SSAName != "" {
+			fmt.Fprintf(b, "%s = ", inst.SSAName)
+		}
+		b.WriteString(inst.Op)
+		if inst.Operands != "" {
+			b.WriteString(" " + inst.Operands)
+		}
+		serializeMetaAttachments(b, inst.Metadata)
 	}
 }
 
-// serializeCallInst writes a modified call instruction.
+// serializeCallInst writes a call instruction from its parts.
 func serializeCallInst(b *strings.Builder, inst *Instruction) {
 	ci := inst.Call
-	b.WriteString("  ")
 	if inst.SSAName != "" {
 		fmt.Fprintf(b, "%s = ", inst.SSAName)
 	}
@@ -238,10 +242,9 @@ func serializeCallInst(b *strings.Builder, inst *Instruction) {
 	serializeMetaAttachments(b, inst.Metadata)
 }
 
-// serializeGEPInst writes a modified getelementptr instruction.
+// serializeGEPInst writes a getelementptr instruction from its parts.
 func serializeGEPInst(b *strings.Builder, inst *Instruction) {
 	gi := inst.GEP
-	b.WriteString("  ")
 	if inst.SSAName != "" {
 		fmt.Fprintf(b, "%s = ", inst.SSAName)
 	}
@@ -268,10 +271,9 @@ func serializeGEPInst(b *strings.Builder, inst *Instruction) {
 	serializeMetaAttachments(b, inst.Metadata)
 }
 
-// serializeAllocaInst writes a modified alloca instruction.
+// serializeAllocaInst writes an alloca instruction from its parts.
 func serializeAllocaInst(b *strings.Builder, inst *Instruction) {
 	ai := inst.Alloca
-	b.WriteString("  ")
 	if inst.SSAName != "" {
 		fmt.Fprintf(b, "%s = ", inst.SSAName)
 	}

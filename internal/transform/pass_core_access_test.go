@@ -9,11 +9,7 @@ import (
 
 func TestRewriteCoreGEPInst(t *testing.T) {
 	gep := func() *ir.Instruction {
-		return &ir.Instruction{
-			SSAName: "%0",
-			GEP:     &ir.GEPInst{BaseType: "%main.bpfCoreTaskStruct", Base: "%p", Indices: []string{"i32 0", "i32 2"}},
-			Raw:     "  %0 = getelementptr %main.bpfCoreTaskStruct, ptr %p, i32 0, i32 2",
-		}
+		return ir.ParseInstruction("  %0 = getelementptr %main.bpfCoreTaskStruct, ptr %p, i32 0, i32 2")
 	}
 	tests := []struct {
 		name     string
@@ -43,7 +39,7 @@ func TestRewriteCoreGEPInst(t *testing.T) {
 				t.Errorf("ok = %v, want %v", ok, tt.wantOk)
 			}
 			if ok {
-				got := ir.SerializeInstruction(tt.inst)
+				got := tt.inst.String()
 				want := "call ptr @llvm.preserve.struct.access.index.p0.p0(ptr elementtype(%main.bpfCoreTaskStruct) %p, " +
 					"i32 2, i32 2), !llvm.preserve.access.index !7"
 				if !strings.Contains(got, want) {

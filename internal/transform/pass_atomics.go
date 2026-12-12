@@ -27,8 +27,8 @@ func systemScopeAtomicsModule(m *ir.Module) {
 	for _, fn := range m.Functions {
 		for _, block := range fn.Blocks {
 			for _, inst := range block.Instructions {
-				if strings.Contains(inst.Raw, singleThreadScope) {
-					inst.SetText(strings.ReplaceAll(inst.Raw, singleThreadScope, ""))
+				if text := inst.String(); strings.Contains(text, singleThreadScope) {
+					inst.SetText(strings.ReplaceAll(text, singleThreadScope, ""))
 				}
 			}
 		}
@@ -50,7 +50,8 @@ func lowerAtomicLoadsStoresModule(m *ir.Module) {
 	for _, fn := range m.Functions {
 		for _, block := range fn.Blocks {
 			for _, inst := range block.Instructions {
-				if lowered := reAtomicLoadStore.ReplaceAllString(inst.Raw, "${1}volatile ${2}${3}"); lowered != inst.Raw {
+				text := inst.String()
+				if lowered := reAtomicLoadStore.ReplaceAllString(text, "${1}volatile ${2}${3}"); lowered != text {
 					inst.SetText(lowered)
 				}
 			}

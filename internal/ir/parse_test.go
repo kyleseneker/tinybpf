@@ -525,13 +525,13 @@ func TestParseFunctionBody(t *testing.T) {
 			body: "entry:\n  br i1 %c, label %5, label %\"a b\"\n\n5:                                                ; preds = %entry\n" +
 				"  br label %\"a b\"\n\n\"a b\":                                            ; preds = %5, %entry\n  ret void",
 			wantLabels: []string{"entry", "5", `"a b"`},
-			wantOps:    [][]string{{"br", ""}, {"br", ""}, {"ret"}},
+			wantOps:    [][]string{{"br"}, {"br"}, {"ret"}},
 		},
 		{
-			name:       "comments and blank lines within a block",
+			name:       "comments and blank lines, which are not kept",
 			body:       "entry:\n  ; this is a comment\n\n  store i32 0, ptr %0\n  ret void",
 			wantLabels: []string{"entry"},
-			wantOps:    [][]string{{"", "", "store", "ret"}},
+			wantOps:    [][]string{{"store", "ret"}},
 		},
 		{
 			name:       "a brace in a string",
@@ -553,6 +553,12 @@ func TestParseFunctionBody(t *testing.T) {
 			wantOps:    [][]string{{"switch"}, {"ret"}},
 		},
 		{
+			name:       "a debug record",
+			body:       "entry:\n    #dbg_value(ptr %0, !1, !DIExpression(), !2)\n  ret void",
+			wantLabels: []string{"entry"},
+			wantOps:    [][]string{{"#dbg_value", "ret"}},
+		},
+		{
 			name:       "instructions before any label",
 			body:       "  ret void",
 			wantLabels: []string{""},
@@ -564,7 +570,7 @@ func TestParseFunctionBody(t *testing.T) {
 				"  call void @llvm.memset.p0.i64(ptr %1, i8 0, i64 16, i1 false)\n  ; done with init\n  br label %exit\n" +
 				"exit:\n  ret void",
 			wantLabels: []string{"entry", "exit"},
-			wantOps:    [][]string{{"alloca", "getelementptr", "call", "", "br"}, {"ret"}},
+			wantOps:    [][]string{{"alloca", "getelementptr", "call", "br"}, {"ret"}},
 		},
 	}
 	for _, tt := range tests {

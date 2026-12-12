@@ -71,7 +71,6 @@ func rewriteHelperInst(inst *ir.Instruction, fn *ir.Function, defined map[string
 	args := stripTrailingUndef(inst.Call.Args)
 	inst.Call.Callee, inst.Call.Indirect = fmt.Sprintf("inttoptr (i64 %d to ptr)", helperID), true
 	inst.Call.Args = args
-	inst.Modified = true
 	return helperID, nil
 }
 
@@ -100,7 +99,6 @@ func signExtendResult(inst *ir.Instruction, helperID int64, n int) []*ir.Instruc
 	raw := fmt.Sprintf("%%helper.%d", n)
 	low := raw + ".lo"
 	inst.SSAName = raw
-	inst.Modified = true
 	return []*ir.Instruction{
 		ir.ParseInstruction(fmt.Sprintf("  %s = trunc i64 %s to i32", low, raw)),
 		ir.ParseInstruction(fmt.Sprintf("  %s = sext i32 %s to i64", result, low)),

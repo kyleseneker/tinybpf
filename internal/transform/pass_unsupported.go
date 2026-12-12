@@ -201,7 +201,7 @@ func isRuntimeSymbol(name string) bool {
 func unsupportedUse(insts []*ir.Instruction, i int, defined map[string]bool) (c goConstruct, frame, ok bool) {
 	inst := insts[i]
 	switch {
-	case inst.Op == "" || inst.CalleeName() == "abort" || isRuntimePanicCall(insts, i):
+	case inst.DebugRecord() || inst.CalleeName() == "abort" || isRuntimePanicCall(insts, i):
 		return goConstruct{}, false, false
 	case strings.HasPrefix(inst.SSAName, "%defer.next"):
 		return deferConstruct, false, true
@@ -211,7 +211,7 @@ func unsupportedUse(insts []*ir.Instruction, i int, defined map[string]bool) (c 
 		}
 		return runtimeSizedAlloc, false, true
 	}
-	for _, sym := range ir.GlobalRefs(inst.Raw) {
+	for _, sym := range ir.GlobalRefs(inst.String()) {
 		if strings.HasPrefix(sym, "reflect/types.") || !defined[sym] && !strings.HasPrefix(sym, "llvm.") {
 			c := constructOf(sym)
 			return c, c == deferConstruct, true
@@ -292,7 +292,7 @@ func newCallGraph(m *ir.Module) *callGraph {
 	for _, fn := range m.Functions {
 		for _, block := range fn.Blocks {
 			for _, inst := range block.Instructions {
-				for _, name := range ir.GlobalRefs(inst.Raw) {
+				for _, name := range ir.GlobalRefs(inst.String()) {
 					if funcs[name] != nil && name != fn.Name {
 						g.callers[name] = append(g.callers[name], callSite{caller: fn, inst: inst})
 					}

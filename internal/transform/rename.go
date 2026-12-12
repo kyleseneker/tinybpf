@@ -113,27 +113,10 @@ func renameInFunction(fn *ir.Function, names map[string]string) {
 	}
 }
 
-// renameInInstruction renames references in an instruction, by names, which maps old names to new ones: in its text,
-// from which an unmodified instruction is parsed again, and in a modified one's fields, from which it is written.
+// renameInInstruction renames references in an instruction, by names, which maps old names to new ones.
 func renameInInstruction(inst *ir.Instruction, names map[string]string) {
-	raw := ir.RenameRefs(inst.Raw, names)
-	if !inst.Modified {
-		if raw != inst.Raw {
-			inst.SetText(raw)
-		}
-		return
-	}
-	inst.Raw = raw
-	switch {
-	case inst.Call != nil:
-		if !inst.Call.Indirect {
-			renameSymbol(&inst.Call.Callee, names)
-		}
-		inst.Call.Args = ir.RenameRefs(inst.Call.Args, names)
-	case inst.GEP != nil:
-		inst.GEP.Base = ir.RenameRefs(inst.GEP.Base, names)
-		for j, idx := range inst.GEP.Indices {
-			inst.GEP.Indices[j] = ir.RenameRefs(idx, names)
-		}
+	text := inst.String()
+	if renamed := ir.RenameRefs(text, names); renamed != text {
+		inst.SetText(renamed)
 	}
 }

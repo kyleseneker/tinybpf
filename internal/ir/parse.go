@@ -373,7 +373,8 @@ func parseDefineTail(fn *Function, tail string) bool {
 }
 
 // parseFunctionBody parses the body lines of a function definition into basic blocks, up to the line that closes it.
-// An instruction it does not read, or reads only in part, is an error, as is a body with no closing line.
+// An instruction it does not read, or reads only in part, is an error, as is a body with no closing line. Comments and
+// blank lines, which LLVM writes only around a block's label, are not kept.
 func (p *parser) parseFunctionBody(fn *Function) error {
 	var curBlock *BasicBlock
 	for !p.atEnd() {
@@ -383,10 +384,7 @@ func (p *parser) parseFunctionBody(fn *Function) error {
 			return nil
 		}
 
-		if btrimmed == "" || strings.HasPrefix(btrimmed, ";") || strings.HasPrefix(btrimmed, "#dbg_") {
-			if curBlock != nil {
-				curBlock.Instructions = append(curBlock.Instructions, &Instruction{Raw: bline})
-			}
+		if btrimmed == "" || strings.HasPrefix(btrimmed, ";") {
 			continue
 		}
 
@@ -401,7 +399,7 @@ func (p *parser) parseFunctionBody(fn *Function) error {
 			bline += "\n" + p.advance()
 		}
 		inst := ParseInstruction(bline)
-		if err := inst.check(); err != nil {
+		if err := inst.check(bline); err != nil {
 			return fmt.Errorf("line %d: %w", at, err)
 		}
 		if curBlock == nil {

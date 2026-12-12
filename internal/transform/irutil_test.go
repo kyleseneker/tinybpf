@@ -56,15 +56,15 @@ func TestFindSSADef(t *testing.T) {
 		{
 			Label: "entry",
 			Instructions: []*ir.Instruction{
-				{SSAName: "%0", Raw: "  %0 = alloca i32"},
-				{SSAName: "%1", Raw: "  %1 = load i32, ptr %0"},
+				ir.ParseInstruction("  %0 = alloca i32"),
+				ir.ParseInstruction("  %1 = load i32, ptr %0"),
 			},
 		},
 		{
 			Label: "body",
 			Instructions: []*ir.Instruction{
-				{SSAName: "%2", Raw: "  %2 = add i32 %1, 1"},
-				{SSAName: "", Raw: "  store i32 %2, ptr %0"},
+				ir.ParseInstruction("  %2 = add i32 %1, 1"),
+				ir.ParseInstruction("  store i32 %2, ptr %0"),
 			},
 		},
 	}
@@ -73,15 +73,15 @@ func TestFindSSADef(t *testing.T) {
 		ssaName string
 		wantRaw string
 	}{
-		{"first block", "%0", "  %0 = alloca i32"},
-		{"later block", "%2", "  %2 = add i32 %1, 1"},
+		{"first block", "%0", "%0 = alloca i32"},
+		{"later block", "%2", "%2 = add i32 %1, 1"},
 		{"not defined", "%99", ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			got := ""
 			if inst := findSSADef(blocks, tt.ssaName); inst != nil {
-				got = inst.Raw
+				got = inst.String()
 			}
 			if got != tt.wantRaw {
 				t.Errorf("findSSADef(_, %q) = %q, want %q", tt.ssaName, got, tt.wantRaw)
@@ -367,7 +367,7 @@ func TestBuildModuleIdentRefs(t *testing.T) {
 				{Kind: ir.TopFunction, Function: &ir.Function{
 					Name: "my_func", RetType: "i32", Params: "ptr %ctx",
 					Blocks: []*ir.BasicBlock{{Label: "entry", Instructions: []*ir.Instruction{
-						{Raw: "  %0 = load i32, ptr @my_global"},
+						ir.ParseInstruction("  %0 = load i32, ptr @my_global"),
 					}}},
 				}},
 			},

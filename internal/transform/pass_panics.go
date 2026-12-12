@@ -69,7 +69,7 @@ func isRuntimePanicCall(insts []*ir.Instruction, i int) bool {
 		return false
 	}
 	for _, next := range insts[i+1:] {
-		if next.Op != "" {
+		if !next.DebugRecord() {
 			return next.Op == "unreachable"
 		}
 	}

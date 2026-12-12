@@ -131,7 +131,7 @@ func TestEstimateSize(t *testing.T) {
 			want: 0,
 		},
 		{
-			name: "two raw entries",
+			name: "two entries",
 			mod: &Module{
 				Entries: []TopLevelEntry{
 					{Raw: "hello"},
@@ -147,12 +147,12 @@ func TestEstimateSize(t *testing.T) {
 					{
 						Raw: "define void @f() {",
 						Function: &Function{
-							Blocks: []*BasicBlock{{Label: "entry", Instructions: []*Instruction{{Raw: "  ret void"}}}},
+							Blocks: []*BasicBlock{{Label: "entry", Instructions: []*Instruction{{Op: "ret", Operands: "void"}}}},
 						},
 					},
 				},
 			},
-			want: 30,
+			want: 94,
 		},
 	}
 	for _, tt := range tests {
@@ -416,7 +416,7 @@ func TestSerializeFunctionEntry(t *testing.T) {
 				Kind: TopFunction,
 				Function: &Function{
 					Name: "f", RetType: "void",
-					Blocks: []*BasicBlock{{Label: "entry", Instructions: []*Instruction{{Raw: "  ret void"}}}},
+					Blocks: []*BasicBlock{{Label: "entry", Instructions: []*Instruction{{Op: "ret", Operands: "void"}}}},
 				},
 			},
 			want: "define void @f() {\nentry:\n  ret void\n}",
@@ -454,7 +454,7 @@ func TestSerializeFunction(t *testing.T) {
 				Blocks: []*BasicBlock{{
 					Label: "entry",
 					Instructions: []*Instruction{
-						{Raw: "  ret void"},
+						{Op: "ret", Operands: "void"},
 					},
 				}},
 			},
@@ -467,7 +467,7 @@ func TestSerializeFunction(t *testing.T) {
 				Blocks: []*BasicBlock{{
 					Label: "",
 					Instructions: []*Instruction{
-						{Raw: "  ret void"},
+						{Op: "ret", Operands: "void"},
 					},
 				}},
 			},
@@ -481,40 +481,39 @@ func TestSerializeFunction(t *testing.T) {
 					{
 						Label: "entry",
 						Instructions: []*Instruction{
-							{Raw: "  br i1 %cond, label %then, label %else"},
+							{Op: "br", Operands: "i1 %cond, label %then, label %else"},
 						},
 					},
 					{
 						Label: "then",
 						Instructions: []*Instruction{
-							{Raw: "  ret i32 1"},
+							{Op: "ret", Operands: "i32 1"},
 						},
 					},
 					{
 						Label: "else",
 						Instructions: []*Instruction{
-							{Raw: "  ret i32 0"},
+							{Op: "ret", Operands: "i32 0"},
 						},
 					},
 				},
 			},
 			want: "define i32 @f(i1 %cond) {\n" +
 				"entry:\n  br i1 %cond, label %then, label %else\n" +
-				"then:\n  ret i32 1\n" +
-				"else:\n  ret i32 0\n}",
+				"\nthen:\n  ret i32 1\n" +
+				"\nelse:\n  ret i32 0\n}",
 		},
 		{
-			name: "mixed modified and unmodified instructions",
+			name: "instructions with and without parts",
 			fn: &Function{
 				Name: "f", RetType: "void",
 				Blocks: []*BasicBlock{{
 					Label: "entry",
 					Instructions: []*Instruction{
 						{
-							Modified: true,
-							Call:     &CallInst{RetType: "void", Callee: "foo", Args: ""},
+							Call: &CallInst{RetType: "void", Callee: "foo", Args: ""},
 						},
-						{Raw: "  ret void"},
+						{Op: "ret", Operands: "void"},
 					},
 				}},
 			},
@@ -553,33 +552,38 @@ func TestSerializeFunction(t *testing.T) {
 	}
 }
 
-func TestSerializeInstruction(t *testing.T) {
+func TestWriteInstruction(t *testing.T) {
 	tests := []struct {
 		name     string
 		inst     *Instruction
 		wantLine string
 	}{
 		{
-			name: "an instruction without fields uses raw",
-			inst: &Instruction{
-				Modified: true,
-				Raw:      "  ret void",
-			},
-			wantLine: "  ret void",
+			name:     "an opcode and operands",
+			inst:     &Instruction{SSAName: "%v", Op: "load", Operands: "i32, ptr %p, align 4", Metadata: Attachments{{Key: "dbg", Value: "!5"}}},
+			wantLine: "  %v = load i32, ptr %p, align 4, !dbg !5",
+		},
+		{
+			name:     "an opcode alone",
+			inst:     &Instruction{Op: "unreachable"},
+			wantLine: "  unreachable",
+		},
+		{
+			name:     "a debug record, indented as LLVM indents it",
+			inst:     &Instruction{Op: "#dbg_value", Operands: "ptr %x, !12, !DIExpression(), !15"},
+			wantLine: "    #dbg_value(ptr %x, !12, !DIExpression(), !15)",
 		},
 		{
 			name: "a call dispatches",
 			inst: &Instruction{
-				Modified: true,
-				Call:     &CallInst{RetType: "void", Callee: "nop", Args: ""},
+				Call: &CallInst{RetType: "void", Callee: "nop", Args: ""},
 			},
 			wantLine: "  call void @nop()",
 		},
 		{
 			name: "a getelementptr dispatches",
 			inst: &Instruction{
-				Modified: true,
-				SSAName:  "%p",
+				SSAName: "%p",
 				GEP: &GEPInst{
 					BaseType: "i8",
 					PtrType:  "ptr",
@@ -591,9 +595,8 @@ func TestSerializeInstruction(t *testing.T) {
 		{
 			name: "an alloca dispatches",
 			inst: &Instruction{
-				Modified: true,
-				SSAName:  "%a",
-				Alloca:   &AllocaInst{Type: "i32"},
+				SSAName: "%a",
+				Alloca:  &AllocaInst{Type: "i32"},
 			},
 			wantLine: "  %a = alloca i32",
 		},
@@ -618,24 +621,21 @@ func TestSerializeCallInst(t *testing.T) {
 		{
 			name: "no SSAName no Tail",
 			inst: &Instruction{
-				Modified: true,
-				Call:     &CallInst{RetType: "void", Callee: "foo", Args: ""},
+				Call: &CallInst{RetType: "void", Callee: "foo", Args: ""},
 			},
 			wantLine: "  call void @foo()",
 		},
 		{
 			name: "with SSAName",
 			inst: &Instruction{
-				Modified: true,
-				SSAName:  "%0",
-				Call:     &CallInst{RetType: "i32", Callee: "bar", Args: "i32 1"},
+				SSAName: "%0",
+				Call:    &CallInst{RetType: "i32", Callee: "bar", Args: "i32 1"},
 			},
 			wantLine: "  %0 = call i32 @bar(i32 1)",
 		},
 		{
 			name: "with attributes after the arguments",
 			inst: &Instruction{
-				Modified: true,
 				Call:     &CallInst{RetType: "void", Callee: "foo", Args: "i32 1", Attrs: "#6"},
 				Metadata: Attachments{{Key: "dbg", Value: "!5"}},
 			},
@@ -644,24 +644,21 @@ func TestSerializeCallInst(t *testing.T) {
 		{
 			name: "with Tail",
 			inst: &Instruction{
-				Modified: true,
-				Call:     &CallInst{RetType: "void", Callee: "baz", Args: "", Tail: "tail"},
+				Call: &CallInst{RetType: "void", Callee: "baz", Args: "", Tail: "tail"},
 			},
 			wantLine: "  tail call void @baz()",
 		},
 		{
 			name: "with SSAName and Tail",
 			inst: &Instruction{
-				Modified: true,
-				SSAName:  "%1",
-				Call:     &CallInst{RetType: "i64", Callee: "qux", Args: "ptr %p", Tail: "musttail"},
+				SSAName: "%1",
+				Call:    &CallInst{RetType: "i64", Callee: "qux", Args: "ptr %p", Tail: "musttail"},
 			},
 			wantLine: "  %1 = musttail call i64 @qux(ptr %p)",
 		},
 		{
 			name: "with metadata",
 			inst: &Instruction{
-				Modified: true,
 				Call:     &CallInst{RetType: "void", Callee: "foo", Args: ""},
 				Metadata: []MetaAttach{{Key: "dbg", Value: "!3"}},
 			},
@@ -670,16 +667,14 @@ func TestSerializeCallInst(t *testing.T) {
 		{
 			name: "quoted name",
 			inst: &Instruction{
-				Modified: true,
-				Call:     &CallInst{RetType: "void", Callee: "main$1"},
+				Call: &CallInst{RetType: "void", Callee: "main$1"},
 			},
 			wantLine: `  call void @"main$1"()`,
 		},
 		{
 			name: "indirect",
 			inst: &Instruction{
-				Modified: true,
-				Call:     &CallInst{RetType: "i64", Callee: "inttoptr (i64 1 to ptr)", Indirect: true, Args: "ptr %p"},
+				Call: &CallInst{RetType: "i64", Callee: "inttoptr (i64 1 to ptr)", Indirect: true, Args: "ptr %p"},
 			},
 			wantLine: "  call i64 inttoptr (i64 1 to ptr)(ptr %p)",
 		},
@@ -704,7 +699,6 @@ func TestSerializeGEPInst(t *testing.T) {
 		{
 			name: "minimal without inbounds or PtrType",
 			inst: &Instruction{
-				Modified: true,
 				GEP: &GEPInst{
 					BaseType: "i8",
 					Base:     "%p",
@@ -715,8 +709,7 @@ func TestSerializeGEPInst(t *testing.T) {
 		{
 			name: "with inbounds",
 			inst: &Instruction{
-				Modified: true,
-				SSAName:  "%gep",
+				SSAName: "%gep",
 				GEP: &GEPInst{
 					Inbounds: true,
 					BaseType: "i8",
@@ -730,7 +723,6 @@ func TestSerializeGEPInst(t *testing.T) {
 		{
 			name: "with flags",
 			inst: &Instruction{
-				Modified: true,
 				GEP: &GEPInst{
 					Inbounds: true,
 					Flags:    "nuw",
@@ -745,8 +737,7 @@ func TestSerializeGEPInst(t *testing.T) {
 		{
 			name: "with PtrType and multiple indices",
 			inst: &Instruction{
-				Modified: true,
-				SSAName:  "%ptr",
+				SSAName: "%ptr",
 				GEP: &GEPInst{
 					Inbounds: true,
 					BaseType: "%main.Task",
@@ -760,8 +751,7 @@ func TestSerializeGEPInst(t *testing.T) {
 		{
 			name: "with metadata",
 			inst: &Instruction{
-				Modified: true,
-				SSAName:  "%g",
+				SSAName: "%g",
 				GEP: &GEPInst{
 					Inbounds: true,
 					BaseType: "i8",
@@ -794,33 +784,29 @@ func TestSerializeAllocaInst(t *testing.T) {
 		{
 			name: "without align",
 			inst: &Instruction{
-				Modified: true,
-				SSAName:  "%a",
-				Alloca:   &AllocaInst{Type: "i32"},
+				SSAName: "%a",
+				Alloca:  &AllocaInst{Type: "i32"},
 			},
 			wantLine: "  %a = alloca i32",
 		},
 		{
 			name: "with align",
 			inst: &Instruction{
-				Modified: true,
-				SSAName:  "%buf",
-				Alloca:   &AllocaInst{Type: "[16 x i8]", Align: 4},
+				SSAName: "%buf",
+				Alloca:  &AllocaInst{Type: "[16 x i8]", Align: 4},
 			},
 			wantLine: "  %buf = alloca [16 x i8], align 4",
 		},
 		{
 			name: "no SSAName",
 			inst: &Instruction{
-				Modified: true,
-				Alloca:   &AllocaInst{Type: "i8"},
+				Alloca: &AllocaInst{Type: "i8"},
 			},
 			wantLine: "  alloca i8",
 		},
 		{
 			name: "with metadata",
 			inst: &Instruction{
-				Modified: true,
 				SSAName:  "%s",
 				Alloca:   &AllocaInst{Type: "%myStruct", Align: 8},
 				Metadata: []MetaAttach{{Key: "dbg", Value: "!2"}},
@@ -1064,7 +1050,6 @@ func TestSerializeMetaAttachments(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			inst := &Instruction{
-				Modified: true,
 				Call:     &CallInst{RetType: "void", Callee: "target", Args: ""},
 				Metadata: tt.meta,
 			}
@@ -1159,7 +1144,7 @@ func TestRoundTrip(t *testing.T) {
 }
 
 // testRegeneratedRoundTrip checks that input, a module, is the same module, as llvm-dis writes it, when every node
-// with fields is written from them.
+// with fields is written from them, as functions always are.
 func testRegeneratedRoundTrip(t *testing.T, input string) {
 	t.Helper()
 	m, err := Parse(input)
@@ -1176,12 +1161,6 @@ func testRegeneratedRoundTrip(t *testing.T, input string) {
 			e.AttrGroup.Modified = true
 		case e.Metadata != nil:
 			e.Metadata.Modified = true
-		case e.Function != nil:
-			for _, block := range e.Function.Blocks {
-				for _, inst := range block.Instructions {
-					inst.Modified = inst.Call != nil || inst.GEP != nil || inst.Alloca != nil
-				}
-			}
 		}
 	}
 	want := strings.Split(disassemble(t, input), "\n")

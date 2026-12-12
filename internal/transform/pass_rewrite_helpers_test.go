@@ -238,11 +238,11 @@ func TestSignExtendResult(t *testing.T) {
 	}{
 		{
 			name: "numbered result", call: "%5 = call i64 inttoptr (i64 2 to ptr)(ptr null, ptr null, ptr null, i64 0)", helperID: 2,
-			wantName: "%helper.0", want: []string{"  %helper.0.lo = trunc i64 %helper.0 to i32", "  %5 = sext i32 %helper.0.lo to i64"},
+			wantName: "%helper.0", want: []string{"%helper.0.lo = trunc i64 %helper.0 to i32", "%5 = sext i32 %helper.0.lo to i64"},
 		},
 		{
 			name: "named result of a later call", call: "%ret = call i64 inttoptr (i64 3 to ptr)(ptr null, ptr null)", helperID: 3, n: 3,
-			wantName: "%helper.3", want: []string{"  %helper.3.lo = trunc i64 %helper.3 to i32", "  %ret = sext i32 %helper.3.lo to i64"},
+			wantName: "%helper.3", want: []string{"%helper.3.lo = trunc i64 %helper.3 to i32", "%ret = sext i32 %helper.3.lo to i64"},
 		},
 		{name: "unused result", call: "call i64 inttoptr (i64 2 to ptr)(ptr null, ptr null, ptr null, i64 0)", helperID: 2},
 		{name: "helper whose result is 64 bits on every kernel", call: "%0 = call i64 inttoptr (i64 5 to ptr)()", helperID: 5, wantName: "%0"},
@@ -252,12 +252,12 @@ func TestSignExtendResult(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			inst, _ := callInst(t, "define i64 @prog() {\nentry:\n  "+tt.call+"\n  ret i64 0\n}\n")
 			got := signExtendResult(inst, tt.helperID, tt.n)
-			if inst.SSAName != tt.wantName || inst.Modified != (tt.want != nil) {
-				t.Errorf("call named %q (modified %v), want %q", inst.SSAName, inst.Modified, tt.wantName)
+			if inst.SSAName != tt.wantName {
+				t.Errorf("call named %q, want %q", inst.SSAName, tt.wantName)
 			}
 			raws := make([]string, len(got))
 			for i, g := range got {
-				raws[i] = g.Raw
+				raws[i] = g.String()
 			}
 			if strings.Join(raws, "\n") != strings.Join(tt.want, "\n") {
 				t.Errorf("signExtendResult() = %q, want %q", raws, tt.want)

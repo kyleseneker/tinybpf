@@ -2,7 +2,6 @@ package transform
 
 import (
 	"fmt"
-	"strings"
 
 	"github.com/kyleseneker/tinybpf/diag"
 	"github.com/kyleseneker/tinybpf/internal/ir"
@@ -72,7 +71,7 @@ func collectAllocSites(fn *ir.Function, errs *[]error) []allocSite {
 func tryParseAllocSite(inst *ir.Instruction, bi, ii int) (*allocSite, error) {
 	allocErr := func() error {
 		return fmt.Errorf("line references @runtime.alloc but does not match expected call pattern: %s",
-			strings.TrimSpace(inst.Raw))
+			inst)
 	}
 	if inst.CalleeName() != "runtime.alloc" {
 		return nil, nil

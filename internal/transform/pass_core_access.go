@@ -18,9 +18,9 @@ type coreAccessContext struct {
 	typeMeta  map[string]*ir.MetadataNode // bpfCore type name -> struct DI node
 }
 
-// reDbgValuePtr matches a debug record describing a pointer SSA value, with its variable and location:
-// #dbg_value(ptr %x, !N, !DIExpression(), !L).
-var reDbgValuePtr = regexp.MustCompile(`^#dbg_value\(ptr (%[^,\s]+), (!\d+), .*, (!\d+)\)$`)
+// reDbgValuePtr matches the arguments of a #dbg_value record describing a pointer SSA value, with its variable and
+// location: ptr %x, !N, !DIExpression(), !L.
+var reDbgValuePtr = regexp.MustCompile(`^ptr (%[^,\s]+), (!\d+), .*, (!\d+)$`)
 
 // rewriteCoreAccessModule converts GEPs that access a field of a bpfCore struct, or of a struct nested in one, to
 // llvm.preserve.struct.access.index calls, which llc chains into one CO-RE relocation per access.
@@ -128,8 +128,8 @@ func newCorePointers(fn *ir.Function, ctx *coreAccessContext) *corePointers {
 // type the variable points to, and the record's location, or a nil type if inst is not a record of a typed pointer
 // variable.
 func pointerRecord(m *ir.Module, inst *ir.Instruction) (string, string, *ir.MetadataNode, *ir.MetadataNode) {
-	mat := reDbgValuePtr.FindStringSubmatch(strings.TrimSpace(inst.Raw))
-	if mat == nil {
+	mat := reDbgValuePtr.FindStringSubmatch(inst.Operands)
+	if inst.Op != "#dbg_value" || mat == nil {
 		return "", "", nil, nil
 	}
 	v := m.Meta(mat[2])
@@ -242,7 +242,7 @@ func coreAccesses(fn *ir.Function, ptrs *corePointers, ctx *coreAccessContext) (
 func coreAccessMeta(inst *ir.Instruction, accesses map[string]*ir.MetadataNode, ptrs *corePointers,
 	ctx *coreAccessContext) (*ir.MetadataNode, bool, error) {
 	gep := inst.GEP
-	raw := strings.TrimSpace(inst.Raw)
+	raw := inst.String()
 	if !isFieldGEP(gep) {
 		if ctx.coreTypes[gep.BaseType] {
 			return nil, true, fmt.Errorf("getelementptr on bpfCore type is not a single field access: %s", raw)
@@ -294,7 +294,7 @@ func coreStructAccess(inst *ir.Instruction, fields []*ir.Type, pointee *ir.Metad
 		"type, so its type is unknown; hold the pointer in a typed variable, as in t := (*%s)(ptr) then t.Field",
 		where, example)
 	if where == "" {
-		err = fmt.Errorf("%w: %s", err, strings.TrimSpace(inst.Raw))
+		err = fmt.Errorf("%w: %s", err, inst)
 	}
 	return nil, true, err
 }
@@ -367,15 +367,14 @@ func rewriteCoreGEPInst(inst *ir.Instruction, fn *ir.Function, accesses map[stri
 	gepIndex := idxParts[len(idxParts)-1]
 	elementType, base := inst.GEP.BaseType, inst.GEP.Base
 
+	inst.Op, inst.GEP = "call", nil
 	inst.Call = &ir.CallInst{
 		RetType: "ptr",
 		Callee:  coreIntrinsicName,
 		Args:    formatPreserveAccessIndexArgs(elementType, base, gepIndex, gepIndex),
 	}
-	inst.GEP = nil
 	inst.Metadata = append(inst.Metadata, ir.MetaAttach{
 		Key: "llvm.preserve.access.index", Value: comp.Ref(),
 	})
-	inst.SetText(ir.SerializeInstruction(inst))
 	return true, nil
 }
