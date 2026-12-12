@@ -214,7 +214,8 @@ func TestPointerWords(t *testing.T) {
 		{"quoted symbol", "[1 x ptr]", `[ptr @"main$string"]`, []string{`@"main$string"`}, ""},
 		{"integer", "[1 x i64]", "[i64 7]", nil, "is not a pointer"},
 		{"pointer that is not to a symbol", "ptr", "inttoptr (i64 2 to ptr)", nil, "not a pointer to a symbol"},
-		{"array type without a count", "[ptr]", "[ptr null]", nil, "not an array type"},
+		{"array type without a count", "[ptr]", "[ptr null]", nil, "is not a type"},
+		{"packed struct", "<{ ptr, ptr }>", "<{ ptr null, ptr @f }>", []string{"null", "@f"}, ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -229,23 +230,25 @@ func TestPointerWords(t *testing.T) {
 	}
 }
 
-func TestRepeatPointerWords(t *testing.T) {
+func TestZeroPointerWords(t *testing.T) {
 	tests := []struct {
-		name, typ string
-		n         int
-		want      []string
-		wantErr   bool
+		typ     string
+		want    []string
+		wantErr bool
 	}{
-		{"pointers", "ptr", 2, []string{"null", "null"}, false},
-		{"function values", "{ ptr, ptr }", 2, []string{"null", "null", "null", "null"}, false},
-		{"none", "ptr", 0, []string{}, false},
-		{"integers", "i64", 2, nil, true},
+		{"ptr", []string{"null"}, false},
+		{"[2 x ptr]", []string{"null", "null"}, false},
+		{"[2 x { ptr, ptr }]", []string{"null", "null", "null", "null"}, false},
+		{"<{ ptr, [2 x ptr] }>", []string{"null", "null", "null"}, false},
+		{"[0 x ptr]", []string{}, false},
+		{"[2 x i64]", nil, true},
+		{"%main.named", nil, true},
 	}
 	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got, err := repeatPointerWords(tt.typ, tt.n)
+		t.Run(tt.typ, func(t *testing.T) {
+			got, err := zeroPointerWords(mustParseType(t, tt.typ))
 			if (err != nil) != tt.wantErr || !slices.Equal(got, tt.want) {
-				t.Errorf("repeatPointerWords() = %q, %v, want %q, error %v", got, err, tt.want, tt.wantErr)
+				t.Errorf("zeroPointerWords(%s) = %q, %v, want %q, error %v", tt.typ, got, err, tt.want, tt.wantErr)
 			}
 		})
 	}

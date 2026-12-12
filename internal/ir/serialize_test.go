@@ -163,68 +163,6 @@ func TestEstimateSize(t *testing.T) {
 	}
 }
 
-func TestSerializeTypeDef(t *testing.T) {
-	tests := []struct {
-		name  string
-		entry TopLevelEntry
-		want  string
-	}{
-		{
-			name: "modified two fields",
-			entry: TopLevelEntry{
-				Kind: TopTypeDef,
-				TypeDef: &TypeDef{
-					Name:     "%myStruct",
-					Fields:   []string{"i32", "i64"},
-					Modified: true,
-				},
-			},
-			want: "%myStruct = type { i32, i64 }",
-		},
-		{
-			name: "modified single field",
-			entry: TopLevelEntry{
-				Kind: TopTypeDef,
-				TypeDef: &TypeDef{
-					Name:     "%simple",
-					Fields:   []string{"ptr"},
-					Modified: true,
-				},
-			},
-			want: "%simple = type { ptr }",
-		},
-		{
-			name: "unmodified uses raw",
-			entry: TopLevelEntry{
-				Kind: TopTypeDef,
-				Raw:  "%raw = type opaque",
-				TypeDef: &TypeDef{
-					Name:     "%raw",
-					Modified: false,
-				},
-			},
-			want: "%raw = type opaque",
-		},
-		{
-			name: "nil typedef uses raw",
-			entry: TopLevelEntry{
-				Kind: TopTypeDef,
-				Raw:  "%opaque = type opaque",
-			},
-			want: "%opaque = type opaque",
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			mod := &Module{Entries: []TopLevelEntry{tt.entry}}
-			got := Serialize(mod)
-			if got != tt.want {
-				t.Errorf("got %q, want %q", got, tt.want)
-			}
-		})
-	}
-}
-
 func TestSerializeGlobal(t *testing.T) {
 	tests := []struct {
 		name  string

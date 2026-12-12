@@ -229,10 +229,11 @@ func TestMapHolders(t *testing.T) {
 func TestHoldsMap(t *testing.T) {
 	const mapType = `%"github.com/kyleseneker/tinybpf/bpf.Map[uint32, uint64]"`
 	typeDefs := map[string]*ir.TypeDef{
-		"%main.pair":   {Name: "%main.pair", Fields: []string{mapType, "i32"}},
-		"%main.nested": {Name: "%main.nested", Fields: []string{"i64", "%main.pair"}},
-		"%main.list":   {Name: "%main.list", Fields: []string{"i32", "%main.list"}},
-		"%main.config": {Name: "%main.config", Fields: []string{"i32", "ptr"}},
+		"%main.pair":   {Name: "%main.pair", Type: mustParseType(t, "{ "+mapType+", i32 }")},
+		"%main.nested": {Name: "%main.nested", Type: mustParseType(t, "{ i64, %main.pair }")},
+		"%main.list":   {Name: "%main.list", Type: mustParseType(t, "{ i32, %main.list }")},
+		"%main.config": {Name: "%main.config", Type: mustParseType(t, "{ i32, ptr }")},
+		"%main.opaque": {Name: "%main.opaque"},
 	}
 	tests := []struct {
 		t    string
@@ -248,6 +249,7 @@ func TestHoldsMap(t *testing.T) {
 		{"%main.list", false},
 		{"%main.config", false},
 		{"%main.undefined", false},
+		{"%main.opaque", false},
 		{"[4 x i32]", false},
 		{"<4 x i32>", false},
 		{"i64", false},
@@ -255,7 +257,7 @@ func TestHoldsMap(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.t, func(t *testing.T) {
-			if got := holdsMap(tt.t, typeDefs, make(map[string]bool)); got != tt.want {
+			if got := holdsMap(mustParseType(t, tt.t), typeDefs, make(map[string]bool)); got != tt.want {
 				t.Errorf("holdsMap(%q) = %v, want %v", tt.t, got, tt.want)
 			}
 		})

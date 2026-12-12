@@ -1,6 +1,11 @@
 package transform
 
-import "testing"
+import (
+	"slices"
+	"testing"
+
+	"github.com/kyleseneker/tinybpf/internal/ir"
+)
 
 func TestIRLayoutSize(t *testing.T) {
 	tests := []struct {
@@ -24,13 +29,20 @@ func TestIRLayoutSize(t *testing.T) {
 		{"{ i64, i8 }", 16, false},
 		{"{ i32, [3 x i8] }", 8, false},
 		{"{ i8, { ptr, ptr } }", 24, false},
+		{"<{ i8, i32 }>", 5, false},
+		{"{ i8, <{ i8, i32 }> }", 6, false},
 		{"{ i8, half }", 0, true},
+		{"<2 x i32>", 0, true},
 		{"half", 0, true},
 		{"[bad]", 0, true},
 		{"[abc x i8]", 0, true},
 	}
 	for _, tt := range tests {
-		got, err := (irLayout{}).size(tt.in)
+		typ, err := ir.ParseType(tt.in)
+		got := 0
+		if err == nil {
+			got, err = (irLayout{}).size(typ)
+		}
 		if (err != nil) != tt.wantErr {
 			t.Errorf("size(%q) error = %v, wantErr %v", tt.in, err, tt.wantErr)
 			continue
@@ -42,9 +54,11 @@ func TestIRLayoutSize(t *testing.T) {
 }
 
 func TestIRLayout(t *testing.T) {
-	layout := irLayout{named: map[string][]string{
-		"%main.inner": {"i32", "i16", "[16 x i8]"},
-		"%main.outer": {"%main.inner", "i64"},
+	layout := irLayout{named: map[string]*ir.Type{
+		"%main.inner":  mustParseType(t, "{ i32, i16, [16 x i8] }"),
+		"%main.outer":  mustParseType(t, "{ %main.inner, i64 }"),
+		"%main.packed": mustParseType(t, "<{ i8, i64 }>"),
+		"%main.alias":  mustParseType(t, "%main.inner"),
 	}}
 	tests := []struct {
 		name      string
@@ -57,18 +71,21 @@ func TestIRLayout(t *testing.T) {
 		{"named struct holding a named struct", "%main.outer", 32, 8, false},
 		{"literal struct holding a named struct", "{ i8, %main.inner }", 28, 4, false},
 		{"array of a named struct", "[2 x %main.inner]", 48, 4, false},
+		{"named packed struct", "%main.packed", 9, 1, false},
+		{"named type naming another", "%main.alias", 24, 4, false},
 		{"unknown named type", "%main.missing", 0, 1, true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			size, err := layout.size(tt.typ)
+			typ := mustParseType(t, tt.typ)
+			size, err := layout.size(typ)
 			if (err != nil) != tt.wantErr {
 				t.Fatalf("size(%q) error = %v, wantErr %v", tt.typ, err, tt.wantErr)
 			}
 			if size != tt.wantSize {
 				t.Errorf("size(%q) = %d, want %d", tt.typ, size, tt.wantSize)
 			}
-			if align := layout.align(tt.typ); align != tt.wantAlign {
+			if align := layout.align(typ); align != tt.wantAlign {
 				t.Errorf("align(%q) = %d, want %d", tt.typ, align, tt.wantAlign)
 			}
 		})
@@ -91,11 +108,13 @@ func TestIRLayoutAlign(t *testing.T) {
 		{"float", "float", 4},
 		{"function value", "{ ptr, ptr }", 8},
 		{"struct of small fields", "{ i8, i16 }", 2},
+		{"packed struct", "<{ i8, i64 }>", 1},
+		{"array of a packed struct", "[2 x <{ i32 }>]", 1},
 		{"unknown type", "half", 1},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := (irLayout{}).align(tt.typ); got != tt.want {
+			if got := (irLayout{}).align(mustParseType(t, tt.typ)); got != tt.want {
 				t.Errorf("align(%q) = %d, want %d", tt.typ, got, tt.want)
 			}
 		})
@@ -105,49 +124,54 @@ func TestIRLayoutAlign(t *testing.T) {
 func TestIRLayoutFieldOffsets(t *testing.T) {
 	tests := []struct {
 		name    string
-		fields  []string
+		typ     string
 		want    []int
 		wantErr bool
 	}{
 		{
-			name:   "uniform i32 no padding",
-			fields: []string{"i32", "i32", "i32"},
-			want:   []int{0, 4, 8},
+			name: "uniform i32 no padding",
+			typ:  "{ i32, i32, i32 }",
+			want: []int{0, 4, 8},
 		},
 		{
-			name:   "i8 then i64 needs padding",
-			fields: []string{"i8", "i64"},
-			want:   []int{0, 8},
+			name: "i8 then i64 needs padding",
+			typ:  "{ i8, i64 }",
+			want: []int{0, 8},
 		},
 		{
-			name:   "i32 then i64 needs padding",
-			fields: []string{"i32", "i64"},
-			want:   []int{0, 8},
+			name: "i32 then i64 needs padding",
+			typ:  "{ i32, i64 }",
+			want: []int{0, 8},
 		},
 		{
-			name:   "i64 then i8 no padding",
-			fields: []string{"i64", "i8"},
-			want:   []int{0, 8},
+			name: "i64 then i8 no padding",
+			typ:  "{ i64, i8 }",
+			want: []int{0, 8},
 		},
 		{
-			name:   "i8 i16 i32 i64 mixed alignment",
-			fields: []string{"i8", "i16", "i32", "i64"},
-			want:   []int{0, 2, 4, 8},
+			name: "i8 i16 i32 i64 mixed alignment",
+			typ:  "{ i8, i16, i32, i64 }",
+			want: []int{0, 2, 4, 8},
 		},
 		{
-			name:   "single field",
-			fields: []string{"i32"},
-			want:   []int{0},
+			name: "packed fields are not aligned",
+			typ:  "<{ i8, i16, i64 }>",
+			want: []int{0, 1, 3},
+		},
+		{
+			name: "single field",
+			typ:  "{ i32 }",
+			want: []int{0},
 		},
 		{
 			name:    "unsupported type",
-			fields:  []string{"i8", "x86_fp80"},
+			typ:     "{ i8, x86_fp80 }",
 			wantErr: true,
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, err := (irLayout{}).fieldOffsets(tt.fields)
+			got, err := (irLayout{}).fieldOffsets(mustParseType(t, tt.typ))
 			if tt.wantErr {
 				if err == nil {
 					t.Fatal("expected error")
@@ -158,12 +182,70 @@ func TestIRLayoutFieldOffsets(t *testing.T) {
 				t.Fatalf("unexpected error: %v", err)
 			}
 			if len(got) != len(tt.want) {
-				t.Fatalf("fieldOffsets(%v) = %v, want %v", tt.fields, got, tt.want)
+				t.Fatalf("fieldOffsets(%s) = %v, want %v", tt.typ, got, tt.want)
 			}
 			for i := range got {
 				if got[i] != tt.want[i] {
-					t.Errorf("fieldOffsets(%v)[%d] = %d, want %d", tt.fields, got, got[i], tt.want[i])
+					t.Errorf("fieldOffsets(%s)[%d] = %d, want %d", tt.typ, i, got[i], tt.want[i])
 				}
+			}
+		})
+	}
+}
+
+func TestIRLayoutResolve(t *testing.T) {
+	layout := irLayout{named: map[string]*ir.Type{
+		"%main.inner": mustParseType(t, "{ i32 }"),
+		"%main.alias": mustParseType(t, "%main.inner"),
+	}}
+	tests := []struct {
+		typ    string
+		want   string // "" for none
+		wantOK bool
+	}{
+		{"i32", "i32", true},
+		{"{ %main.inner }", "{ %main.inner }", true},
+		{"%main.inner", "{ i32 }", true},
+		{"%main.alias", "{ i32 }", true},
+		{"%main.missing", "", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.typ, func(t *testing.T) {
+			got, ok := layout.resolve(mustParseType(t, tt.typ))
+			gotStr := ""
+			if got != nil {
+				gotStr = got.String()
+			}
+			if gotStr != tt.want || ok != tt.wantOK {
+				t.Errorf("resolve(%s) = %q, %v, want %q, %v", tt.typ, gotStr, ok, tt.want, tt.wantOK)
+			}
+		})
+	}
+}
+
+func TestIRLayoutStructFields(t *testing.T) {
+	layout := irLayout{named: map[string]*ir.Type{"%main.inner": mustParseType(t, "{ i32, ptr }")}}
+	tests := []struct {
+		typ    string
+		want   []string
+		wantOK bool
+	}{
+		{"{ i8, i64 }", []string{"i8", "i64"}, true},
+		{"<{ i8 }>", []string{"i8"}, true},
+		{"%main.inner", []string{"i32", "ptr"}, true},
+		{"%main.missing", nil, false},
+		{"[2 x i32]", nil, false},
+		{"i32 %x", nil, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.typ, func(t *testing.T) {
+			fields, ok := layout.structFields(tt.typ)
+			var got []string
+			for _, f := range fields {
+				got = append(got, f.String())
+			}
+			if !slices.Equal(got, tt.want) || ok != tt.wantOK {
+				t.Errorf("structFields(%q) = %q, %v, want %q, %v", tt.typ, got, ok, tt.want, tt.wantOK)
 			}
 		})
 	}

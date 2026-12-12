@@ -686,7 +686,7 @@ func TestRunPostOpt(t *testing.T) {
 		{
 			name: "unreachable terminator",
 			ir:   "define i32 @prog() section \"xdp\" {\nentry:\n  unreachable\n}\n",
-			want: "ret i32 0",
+			want: "ret i32 zeroinitializer",
 		},
 		{
 			name: "snapshots numbered after the pre-opt stages'",

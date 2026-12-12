@@ -187,11 +187,10 @@ type TopLevelEntry struct {
 	NamedMetadata *NamedMetadata
 }
 
-// TypeDef represents a named struct type: %name = type { fields... }
+// TypeDef is a named type's definition, such as %main.event = type { i32, ptr }.
 type TypeDef struct {
-	Name     string   // e.g. "%main.event"
-	Fields   []string // raw field types: ["i32", "i32", "ptr"]
-	Modified bool
+	Name string // such as %main.event
+	Type *Type  // the type it names, or nil for an opaque type or one tinybpf does not read
 }
 
 // Global represents a module-level global definition: @name = ...

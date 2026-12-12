@@ -60,8 +60,6 @@ func serializeEntry(b *strings.Builder, m *Module, entry *TopLevelEntry) {
 		}
 		b.WriteString(entry.Raw)
 
-	case TopTypeDef:
-		serializeTypeDefEntry(b, entry)
 	case TopGlobal:
 		serializeGlobalEntry(b, entry)
 	case TopDeclare:
@@ -86,15 +84,6 @@ func serializeEntry(b *strings.Builder, m *Module, entry *TopLevelEntry) {
 	default:
 		b.WriteString(entry.Raw)
 	}
-}
-
-// serializeTypeDefEntry writes a type definition entry, regenerating if modified.
-func serializeTypeDefEntry(b *strings.Builder, entry *TopLevelEntry) {
-	if entry.TypeDef != nil && entry.TypeDef.Modified {
-		serializeTypeDef(b, entry.TypeDef)
-		return
-	}
-	b.WriteString(entry.Raw)
 }
 
 // serializeGlobalEntry writes a global variable entry, regenerating if modified.
@@ -122,11 +111,6 @@ func serializeFunctionEntry(b *strings.Builder, entry *TopLevelEntry) {
 		return
 	}
 	b.WriteString(entry.Raw)
-}
-
-// serializeTypeDef writes a modified type definition.
-func serializeTypeDef(b *strings.Builder, td *TypeDef) {
-	fmt.Fprintf(b, "%s = type { %s }", td.Name, strings.Join(td.Fields, ", "))
 }
 
 // SerializeGlobal returns the text representation of a modified global.

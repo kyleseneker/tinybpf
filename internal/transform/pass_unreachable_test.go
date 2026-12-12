@@ -21,8 +21,8 @@ func TestRewriteUnreachableModule(t *testing.T) {
 		wantErr    string
 	}{
 		{name: "void return replaces unreachable", retType: "void", body: "entry:\n  unreachable", wantRet: "ret void", wantDiag: replaced},
-		{name: "i32 return replaces unreachable", retType: "i32", body: "entry:\n  unreachable", wantRet: "ret i32 0", wantDiag: replaced},
-		{name: "ptr return replaces unreachable", retType: "ptr", body: "entry:\n  unreachable", wantRet: "ret ptr null", wantDiag: replaced},
+		{name: "i32 return replaces unreachable", retType: "i32", body: "entry:\n  unreachable", wantRet: "ret i32 zeroinitializer", wantDiag: replaced},
+		{name: "ptr return replaces unreachable", retType: "ptr", body: "entry:\n  unreachable", wantRet: "ret ptr zeroinitializer", wantDiag: replaced},
 		{name: "aggregate return replaces unreachable", retType: "{ i32, i1 }", body: "entry:\n  unreachable", wantRet: "ret { i32, i1 } zeroinitializer", wantDiag: replaced},
 		{name: "named struct return replaces unreachable", retType: "%main.event", body: "entry:\n  unreachable", wantRet: "ret %main.event zeroinitializer", wantDiag: replaced},
 		{name: "no unreachable is no-op", retType: "i32", body: "entry:\n  ret i32 0"},
@@ -30,7 +30,7 @@ func TestRewriteUnreachableModule(t *testing.T) {
 			name:       "strips llvm.trap call",
 			retType:    "i32",
 			body:       "entry:\n  tail call void @llvm.trap()\n  unreachable",
-			wantRet:    "ret i32 0",
+			wantRet:    "ret i32 zeroinitializer",
 			wantNoTrap: true,
 			wantDiag:   "replaced 2 unreachable terminator(s)",
 		},
@@ -39,7 +39,7 @@ func TestRewriteUnreachableModule(t *testing.T) {
 			retType:  "i32",
 			section:  "xdp",
 			body:     "entry:\n  call void @tinybpf.panic(), !dbg !5\n  unreachable",
-			wantRet:  "ret i32 0",
+			wantRet:  "ret i32 zeroinitializer",
 			wantDiag: "1 panic path(s) end their program with a return of 0",
 		},
 		{

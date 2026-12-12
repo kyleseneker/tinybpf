@@ -3,7 +3,6 @@ package transform
 import (
 	"fmt"
 	"slices"
-	"strings"
 
 	"github.com/kyleseneker/tinybpf/diag"
 	"github.com/kyleseneker/tinybpf/internal/ir"
@@ -68,18 +67,17 @@ func bpfCallUnsupported(fn *ir.Function) string {
 		return fmt.Sprintf("has %d parameters", len(params))
 	}
 	for _, p := range params {
-		if isAggregateType(p) {
+		if typ, _ := ir.SplitTypedValue(p); isAggregateType(typ) {
 			return "takes an aggregate by value"
 		}
 	}
 	return ""
 }
 
-// isAggregateType reports whether an LLVM type, or a parameter starting with one, is a struct or array type.
+// isAggregateType reports whether t, an LLVM type, is a struct or array type.
 func isAggregateType(t string) bool {
-	t = strings.TrimSpace(t)
-	return strings.HasPrefix(t, "{") || strings.HasPrefix(t, "<{") || strings.HasPrefix(t, "[") ||
-		strings.HasPrefix(t, "%")
+	typ, err := ir.ParseType(t)
+	return err == nil && typ.Aggregate()
 }
 
 // hasAttr reports whether attrs, an attribute list such as "nounwind noinline", has attr.

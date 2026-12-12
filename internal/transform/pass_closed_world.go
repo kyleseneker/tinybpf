@@ -73,7 +73,8 @@ func mapHolders(m *ir.Module) []error {
 		if e.Kind != ir.TopGlobal || e.Global == nil {
 			continue
 		}
-		if g := e.Global; g.Section != ".maps" && holdsMap(g.Type, typeDefs, make(map[string]bool)) {
+		g := e.Global
+		if t, err := ir.ParseType(g.Type); err == nil && g.Section != ".maps" && holdsMap(t, typeDefs, map[string]bool{}) {
 			errs = append(errs, fmt.Errorf("variable %s holds maps, but is not a map%s", g.Name,
 				inParens(globalLoc(m, g))))
 		}
@@ -81,28 +82,24 @@ func mapHolders(m *ir.Module) []error {
 	return errs
 }
 
-// holdsMap reports whether a value of t, an LLVM type, holds a map: t is a map's type, or an array, vector, or struct
-// with one in it. typeDefs holds the module's named types, and seen those already looked into.
-func holdsMap(t string, typeDefs map[string]*ir.TypeDef, seen map[string]bool) bool {
-	t = strings.TrimSpace(t)
-	switch {
-	case isMapType(t):
-		return true
-	case strings.HasPrefix(t, "%"):
-		td := typeDefs[t]
-		if td == nil || seen[t] {
+// holdsMap reports whether a value of t holds a map: t is a map's type, or an array, vector, or struct with one in it.
+// typeDefs holds the module's named types, and seen those already looked into.
+func holdsMap(t *ir.Type, typeDefs map[string]*ir.TypeDef, seen map[string]bool) bool {
+	switch t.Kind {
+	case ir.NamedType:
+		if isMapType(t.Name) {
+			return true
+		}
+		td := typeDefs[t.Name]
+		if td == nil || td.Type == nil || seen[t.Name] {
 			return false
 		}
-		seen[t] = true
-		return slices.ContainsFunc(td.Fields, func(f string) bool { return holdsMap(f, typeDefs, seen) })
-	case strings.HasPrefix(t, "<{") && strings.HasSuffix(t, "}>"):
-		return holdsMap(t[1:len(t)-1], typeDefs, seen)
-	case strings.HasPrefix(t, "{") && strings.HasSuffix(t, "}"):
-		members := ir.SplitOperands(t[1 : len(t)-1])
-		return slices.ContainsFunc(members, func(f string) bool { return holdsMap(f, typeDefs, seen) })
-	case strings.HasPrefix(t, "[") || strings.HasPrefix(t, "<"):
-		_, elem, ok := strings.Cut(t[1:len(t)-1], " x ")
-		return ok && holdsMap(elem, typeDefs, seen)
+		seen[t.Name] = true
+		return holdsMap(td.Type, typeDefs, seen)
+	case ir.StructType:
+		return slices.ContainsFunc(t.Fields, func(f *ir.Type) bool { return holdsMap(f, typeDefs, seen) })
+	case ir.ArrayType, ir.VectorType:
+		return holdsMap(t.Elem, typeDefs, seen)
 	}
 	return false
 }

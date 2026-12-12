@@ -32,7 +32,7 @@ func rewriteCoreAccessModule(m *ir.Module) error {
 		typeMeta:  coreTypeMeta(m),
 	}
 	for _, td := range m.TypeDefs {
-		if strings.Contains(td.Name, "bpfCore") && len(td.Fields) > 0 {
+		if strings.Contains(td.Name, "bpfCore") && td.Type != nil && len(td.Type.Fields) > 0 {
 			ctx.coreTypes[td.Name] = true
 		}
 	}
@@ -273,7 +273,7 @@ func coreAccessMeta(inst *ir.Instruction, accesses map[string]*ir.MetadataNode, 
 // error if it may read a bpfCore struct: on a bpfCore IR type, or of a bpfCore struct's layout through a pointer a
 // variable types as a bpfCore struct's. Its IR type cannot tell, since TinyGo gives structs of one layout one IR type,
 // and a struct the program holds in no variable has no debug type to compare against.
-func coreStructAccess(inst *ir.Instruction, fields []string, pointee *ir.MetadataNode, ptrs *corePointers,
+func coreStructAccess(inst *ir.Instruction, fields []*ir.Type, pointee *ir.MetadataNode, ptrs *corePointers,
 	ctx *coreAccessContext) (*ir.MetadataNode, bool, error) {
 	irType := inst.GEP.BaseType
 	comp := resolveTypedefs(ctx.m, pointee)
@@ -300,7 +300,7 @@ func coreStructAccess(inst *ir.Instruction, fields []string, pointee *ir.Metadat
 }
 
 // hasCoreLayout reports whether some bpfCore struct's debug type has an IR struct's layout.
-func hasCoreLayout(fields []string, ctx *coreAccessContext) bool {
+func hasCoreLayout(fields []*ir.Type, ctx *coreAccessContext) bool {
 	for _, comp := range ctx.typeMeta {
 		if sameCoreLayout(ctx.m, ctx.layout, fields, comp) {
 			return true
@@ -339,7 +339,7 @@ func gepFieldType(gep *ir.GEPInst, base *ir.MetadataNode, ctx *coreAccessContext
 }
 
 // sameCoreLayout reports whether an IR struct's field sizes match the members of comp, a struct type of m.
-func sameCoreLayout(m *ir.Module, layout irLayout, fields []string, comp *ir.MetadataNode) bool {
+func sameCoreLayout(m *ir.Module, layout irLayout, fields []*ir.Type, comp *ir.MetadataNode) bool {
 	members := elements(m, comp)
 	if len(members) == 0 || len(members) != len(fields) {
 		return false

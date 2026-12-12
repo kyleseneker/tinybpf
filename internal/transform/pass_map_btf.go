@@ -294,8 +294,8 @@ type mapDef struct {
 func collectMapDefs(m *ir.Module) ([]mapDef, error) {
 	n := 0 // the fields bpf.MapDef has in the bpf package the program was built with
 	for _, td := range m.TypeDefs {
-		if td.Name == bpfPackageMapDef {
-			n = len(td.Fields)
+		if td.Name == bpfPackageMapDef && td.Type != nil {
+			n = len(td.Type.Fields)
 		}
 	}
 	var maps []mapDef

@@ -308,6 +308,16 @@ func mustParse(t *testing.T, src string) *ir.Module {
 	return m
 }
 
+// mustParseType parses s, an LLVM type, failing the test if it cannot.
+func mustParseType(t *testing.T, s string) *ir.Type {
+	t.Helper()
+	typ, err := ir.ParseType(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return typ
+}
+
 func TestAtSource(t *testing.T) {
 	m := mustParse(t, strings.NewReplacer("PROG_PANIC", "  ret i32 0", "HELPER_PANIC", "  ret i32 0").Replace(panicsIR)+
 		inlinedMeta)

@@ -654,63 +654,28 @@ func TestParserParseHeader(t *testing.T) {
 
 func TestParseTypeDef(t *testing.T) {
 	tests := []struct {
-		name       string
-		trimmed    string
-		wantName   string
-		wantFields []string
+		name     string
+		trimmed  string
+		wantName string
+		wantType string // "" for none
 	}{
-		{
-			name:       "struct with fields",
-			trimmed:    `%main.bpfMapDef = type { i32, i32, ptr }`,
-			wantName:   "%main.bpfMapDef",
-			wantFields: []string{"i32", "i32", "ptr"},
-		},
-		{
-			name:       "opaque type no braces",
-			trimmed:    `%opaque = type opaque`,
-			wantName:   "%opaque",
-			wantFields: nil,
-		},
-		{
-			name:       "empty struct",
-			trimmed:    `%empty = type {}`,
-			wantName:   "%empty",
-			wantFields: nil,
-		},
-		{
-			name:       "nested array field",
-			trimmed:    `%s = type { i32, [16 x i8] }`,
-			wantName:   "%s",
-			wantFields: []string{"i32", "[16 x i8]"},
-		},
-		{
-			name:       "no = type marker",
-			trimmed:    `%broken`,
-			wantName:   "",
-			wantFields: nil,
-		},
-		{
-			name:       "single field",
-			trimmed:    `%one = type { ptr }`,
-			wantName:   "%one",
-			wantFields: []string{"ptr"},
-		},
+		{"struct with fields", `%main.bpfMapDef = type { i32, i32, ptr }`, "%main.bpfMapDef", "{ i32, i32, ptr }"},
+		{"opaque type", `%opaque = type opaque`, "%opaque", ""},
+		{"empty struct", `%empty = type {}`, "%empty", "{}"},
+		{"nested array field", `%s = type { i32, [16 x i8] }`, "%s", "{ i32, [16 x i8] }"},
+		{"packed struct", `%p = type <{ i8, i32 }>`, "%p", "<{ i8, i32 }>"},
+		{"quoted name", `%"bpf.Map[uint32, uint64]" = type { ptr }`, `%"bpf.Map[uint32, uint64]"`, "{ ptr }"},
+		{"a type tinybpf does not read", `%t = type { i32, token }`, "%t", ""},
 	}
-
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			p := &parser{}
-			td := p.parseTypeDef(tt.trimmed)
-			if td.Name != tt.wantName {
-				t.Errorf("Name = %q, want %q", td.Name, tt.wantName)
+			td := parseTypeDef(tt.trimmed)
+			got := ""
+			if td.Type != nil {
+				got = td.Type.String()
 			}
-			if len(td.Fields) != len(tt.wantFields) {
-				t.Fatalf("Fields = %v, want %v", td.Fields, tt.wantFields)
-			}
-			for i := range tt.wantFields {
-				if td.Fields[i] != tt.wantFields[i] {
-					t.Errorf("Field[%d] = %q, want %q", i, td.Fields[i], tt.wantFields[i])
-				}
+			if td.Name != tt.wantName || got != tt.wantType {
+				t.Errorf("parseTypeDef(%q) = %q, %q, want %q, %q", tt.trimmed, td.Name, got, tt.wantName, tt.wantType)
 			}
 		})
 	}

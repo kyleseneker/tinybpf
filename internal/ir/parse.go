@@ -62,7 +62,7 @@ func (p *parser) parseModule() error {
 			p.advance()
 
 		case strings.HasPrefix(trimmed, "%") && strings.Contains(trimmed, "= type"):
-			td := p.parseTypeDef(trimmed)
+			td := parseTypeDef(trimmed)
 			p.mod.TypeDefs = append(p.mod.TypeDefs, td)
 			p.mod.Entries = append(p.mod.Entries, TopLevelEntry{Kind: TopTypeDef, Raw: line, TypeDef: td})
 			p.advance()
@@ -154,19 +154,11 @@ func (p *parser) handleMetadataLine(line, trimmed string) {
 	}
 }
 
-// parseTypeDef parses a named struct type definition into a TypeDef node.
-func (p *parser) parseTypeDef(trimmed string) *TypeDef {
-	td := &TypeDef{}
-	eqIdx := strings.Index(trimmed, " = type")
-	if eqIdx > 0 {
-		td.Name = trimmed[:eqIdx]
-	}
-	if start := strings.IndexByte(trimmed, '{'); start >= 0 {
-		if end := closeBracket(trimmed, start); end > start {
-			td.Fields = SplitOperands(trimmed[start+1 : end])
-		}
-	}
-	return td
+// parseTypeDef parses a named type's definition, such as %main.event = type { i32, ptr }.
+func parseTypeDef(trimmed string) *TypeDef {
+	name, body, _ := strings.Cut(trimmed, " = type ")
+	t, _ := ParseType(body)
+	return &TypeDef{Name: name, Type: t}
 }
 
 // parseGlobal parses a module-level global definition, returning nil if the line is not a valid global.

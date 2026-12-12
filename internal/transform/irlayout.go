@@ -2,8 +2,6 @@ package transform
 
 import (
 	"fmt"
-	"strconv"
-	"strings"
 
 	"github.com/kyleseneker/tinybpf/internal/ir"
 )
@@ -12,118 +10,104 @@ import (
 // named struct types, such as a bpfCore struct's field of another bpfCore struct, through the module's type
 // definitions.
 type irLayout struct {
-	named map[string][]string // named struct type -> its field types
+	named map[string]*ir.Type // a named type -> the type it names
 }
 
-// newIRLayout returns an irLayout for m's named struct types.
+// scalarSizes are the sizes of the scalar types irLayout lays out, which are also their alignments.
+var scalarSizes = map[string]int{"i1": 1, "i8": 1, "i16": 2, "i32": 4, "float": 4, "i64": 8, "double": 8, "ptr": 8}
+
+// newIRLayout returns an irLayout for m's named types.
 func newIRLayout(m *ir.Module) irLayout {
-	named := make(map[string][]string, len(m.TypeDefs))
+	named := make(map[string]*ir.Type, len(m.TypeDefs))
 	for _, td := range m.TypeDefs {
-		if len(td.Fields) > 0 {
-			named[td.Name] = td.Fields
+		if td.Type != nil {
+			named[td.Name] = td.Type
 		}
 	}
 	return irLayout{named: named}
 }
 
-// structFields returns the field types of t if it is a literal or named struct type.
-func (l irLayout) structFields(t string) ([]string, bool) {
-	t = strings.TrimSpace(t)
-	if strings.HasPrefix(t, "{") && strings.HasSuffix(t, "}") {
-		return ir.SplitOperands(t[1 : len(t)-1]), true
+// resolve returns the type t names, if t is a named type, or else t, and false for a named type l does not know.
+func (l irLayout) resolve(t *ir.Type) (*ir.Type, bool) {
+	for t.Kind == ir.NamedType {
+		if t = l.named[t.Name]; t == nil {
+			return nil, false
+		}
 	}
-	fields, ok := l.named[t]
-	return fields, ok
+	return t, true
 }
 
-// size returns the size in bytes of an LLVM IR type.
-func (l irLayout) size(t string) (int, error) {
-	t = strings.TrimSpace(t)
-	switch t {
-	case "i1", "i8":
-		return 1, nil
-	case "i16":
-		return 2, nil
-	case "i32", "float":
-		return 4, nil
-	case "i64", "double", "ptr":
-		return 8, nil
+// structFields returns the field types of t, an LLVM type, if it is a literal or named struct type.
+func (l irLayout) structFields(t string) ([]*ir.Type, bool) {
+	typ, err := ir.ParseType(t)
+	if err != nil {
+		return nil, false
 	}
-	if fields, ok := l.structFields(t); ok {
+	if typ, ok := l.resolve(typ); ok && typ.Kind == ir.StructType {
+		return typ.Fields, true
+	}
+	return nil, false
+}
+
+// size returns the size in bytes of t.
+func (l irLayout) size(t *ir.Type) (int, error) {
+	r, ok := l.resolve(t)
+	switch {
+	case !ok:
+		return 0, fmt.Errorf("unsupported IR type: %s", t)
+	case r.Kind == ir.StructType:
 		// A struct: its fields laid out with their alignments, and padded to a multiple of the largest.
-		offsets, err := l.fieldOffsets(fields)
-		if err != nil || len(fields) == 0 {
+		offsets, err := l.fieldOffsets(r)
+		if err != nil || len(r.Fields) == 0 {
 			return 0, err
 		}
-		last, err := l.size(fields[len(fields)-1])
+		last, err := l.size(r.Fields[len(r.Fields)-1])
 		if err != nil {
 			return 0, err
 		}
-		align := l.align(t)
-		return (offsets[len(fields)-1] + last + align - 1) / align * align, nil
+		align := l.align(r)
+		return (offsets[len(r.Fields)-1] + last + align - 1) / align * align, nil
+	case r.Kind == ir.ArrayType:
+		n, err := l.size(r.Elem)
+		return r.Len * n, err
 	}
-	if strings.HasPrefix(t, "[") {
-		inner := strings.TrimPrefix(t, "[")
-		inner = strings.TrimSuffix(inner, "]")
-		parts := strings.SplitN(inner, " x ", 2)
-		if len(parts) != 2 {
-			return 0, fmt.Errorf("unsupported array type: %s", t)
-		}
-		n, err := strconv.Atoi(strings.TrimSpace(parts[0]))
-		if err != nil {
-			return 0, fmt.Errorf("unsupported array count in %s: %w", t, err)
-		}
-		elemSize, err := l.size(parts[1])
-		if err != nil {
-			return 0, err
-		}
-		return n * elemSize, nil
+	if n, ok := scalarSizes[r.String()]; ok {
+		return n, nil
 	}
 	return 0, fmt.Errorf("unsupported IR type: %s", t)
 }
 
-// align returns the natural ABI alignment in bytes for an LLVM IR type.
-func (l irLayout) align(t string) int {
-	t = strings.TrimSpace(t)
-	switch t {
-	case "i1", "i8":
+// align returns the ABI alignment in bytes of t: a scalar's size, its largest field's for a struct, or 1 for a packed
+// struct.
+func (l irLayout) align(t *ir.Type) int {
+	r, ok := l.resolve(t)
+	switch {
+	case !ok:
 		return 1
-	case "i16":
-		return 2
-	case "i32", "float":
-		return 4
-	case "i64", "double", "ptr":
-		return 8
-	}
-	if fields, ok := l.structFields(t); ok {
+	case r.Kind == ir.StructType && r.Packed:
+		return 1
+	case r.Kind == ir.StructType:
 		align := 1
-		for _, f := range fields {
+		for _, f := range r.Fields {
 			align = max(align, l.align(f))
 		}
 		return align
+	case r.Kind == ir.ArrayType:
+		return l.align(r.Elem)
 	}
-	if strings.HasPrefix(t, "[") {
-		inner := strings.TrimPrefix(t, "[")
-		inner = strings.TrimSuffix(inner, "]")
-		parts := strings.SplitN(inner, " x ", 2)
-		if len(parts) == 2 {
-			return l.align(parts[1])
-		}
-	}
-	return 1
+	return max(scalarSizes[r.String()], 1)
 }
 
-// fieldOffsets computes byte offsets for struct fields respecting natural alignment.
-func (l irLayout) fieldOffsets(fields []string) ([]int, error) {
-	offsets := make([]int, len(fields))
+// fieldOffsets returns the byte offset of each of a struct type's fields: each aligned, unless the struct is packed.
+func (l irLayout) fieldOffsets(s *ir.Type) ([]int, error) {
+	offsets := make([]int, len(s.Fields))
 	off := 0
-	for i, f := range fields {
+	for i, f := range s.Fields {
 		size, err := l.size(f)
 		if err != nil {
 			return nil, err
 		}
-		align := l.align(f)
-		if align > 1 {
+		if align := l.align(f); !s.Packed && align > 1 {
 			off = (off + align - 1) &^ (align - 1)
 		}
 		offsets[i] = off

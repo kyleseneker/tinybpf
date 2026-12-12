@@ -3,6 +3,7 @@ package transform
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -130,56 +131,51 @@ func sliceBacking(g *ir.Global, i int, globals map[string]*ir.Global) (*ir.Globa
 // pointerWords returns the pointers that val, a constant of type typ made of pointers, holds in order: the symbol each
 // points to, such as @f, or null.
 func pointerWords(typ, val string) ([]string, error) {
-	typ, val = strings.TrimSpace(typ), strings.TrimSpace(val)
-	zero := isZeroInitializer(val)
+	t, err := ir.ParseType(typ)
+	if err != nil {
+		return nil, err
+	}
+	val = strings.TrimSpace(val)
 	switch {
-	case typ == "ptr":
-		if zero {
-			return []string{"null"}, nil
-		}
-		if strings.HasPrefix(val, "@") {
-			return []string{val}, nil
-		}
+	case isZeroInitializer(val):
+		return zeroPointerWords(t)
+	case t.Kind == ir.PointerType && strings.HasPrefix(val, "@"):
+		return []string{val}, nil
+	case t.Kind == ir.PointerType:
 		return nil, fmt.Errorf("%q is not a pointer to a symbol", val)
-	case strings.HasPrefix(typ, "[") && strings.HasSuffix(typ, "]"):
-		count, elemType, ok := strings.Cut(typ[1:len(typ)-1], " x ")
-		n, err := strconv.Atoi(strings.TrimSpace(count))
-		if !ok || err != nil {
-			return nil, fmt.Errorf("%s is not an array type", typ)
-		}
-		if zero {
-			return repeatPointerWords(elemType, n)
-		}
+	case t.Kind == ir.ArrayType:
 		return aggregatePointerWords(val, "[", "]")
-	case strings.HasPrefix(typ, "{") && strings.HasSuffix(typ, "}"):
-		if !zero {
-			return aggregatePointerWords(val, "{", "}")
+	case t.Kind == ir.StructType && t.Packed:
+		return aggregatePointerWords(val, "<{", "}>")
+	case t.Kind == ir.StructType:
+		return aggregatePointerWords(val, "{", "}")
+	}
+	return nil, fmt.Errorf("%s is not a pointer", t)
+}
+
+// zeroPointerWords returns the pointers a zero value of t, a type made of pointers, holds: a null for each.
+func zeroPointerWords(t *ir.Type) ([]string, error) {
+	switch t.Kind {
+	case ir.PointerType:
+		return []string{"null"}, nil
+	case ir.ArrayType:
+		one, err := zeroPointerWords(t.Elem)
+		if err != nil {
+			return nil, err
 		}
+		return slices.Repeat(one, t.Len), nil
+	case ir.StructType:
 		var words []string
-		for _, t := range ir.SplitOperands(typ[1 : len(typ)-1]) {
-			w, err := pointerWords(t, "zeroinitializer")
+		for _, f := range t.Fields {
+			w, err := zeroPointerWords(f)
 			if err != nil {
 				return nil, err
 			}
 			words = append(words, w...)
 		}
 		return words, nil
-	default:
-		return nil, fmt.Errorf("%s is not a pointer", typ)
 	}
-}
-
-// repeatPointerWords returns the pointers of n zero values of type typ.
-func repeatPointerWords(typ string, n int) ([]string, error) {
-	one, err := pointerWords(typ, "zeroinitializer")
-	if err != nil {
-		return nil, err
-	}
-	words := make([]string, 0, n*len(one))
-	for range n {
-		words = append(words, one...)
-	}
-	return words, nil
+	return nil, fmt.Errorf("%s is not a pointer", t)
 }
 
 // aggregatePointerWords returns the pointers of val, an array or struct constant between open and closing, whose

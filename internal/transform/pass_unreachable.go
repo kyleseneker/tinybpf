@@ -79,19 +79,10 @@ func leadingWhitespace(line string) string {
 	return line[:len(line)-len(strings.TrimLeft(line, " \t"))]
 }
 
-// defaultRetForType returns a ret instruction for the given LLVM return type.
+// defaultRetForType returns a ret instruction that returns the zero value of retType, a function's return type.
 func defaultRetForType(retType string) string {
-	if isAggregateType(retType) {
-		return "ret " + retType + " zeroinitializer"
-	}
-	switch retType {
-	case "", "void":
+	if retType == "" || retType == "void" {
 		return "ret void"
-	case "ptr":
-		return "ret ptr null"
-	case "float", "double", "half":
-		return "ret " + retType + " 0.0"
-	default:
-		return "ret " + retType + " 0"
 	}
+	return "ret " + retType + " zeroinitializer"
 }
