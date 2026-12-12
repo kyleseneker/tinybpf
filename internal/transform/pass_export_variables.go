@@ -7,6 +7,7 @@ import (
 	"github.com/kyleseneker/tinybpf/diag"
 	"github.com/kyleseneker/tinybpf/internal/fail"
 	"github.com/kyleseneker/tinybpf/internal/ir"
+	"github.com/kyleseneker/tinybpf/internal/object"
 )
 
 // exportUserGlobalsModule gives main-package variables external linkage and their Go names, so loaders can set them,
@@ -47,5 +48,5 @@ func isUserVariable(g *ir.Global) bool {
 		strings.Contains(g.Linkage, "unnamed_addr") || !strings.HasSuffix(g.Linkage, "global") {
 		return false
 	}
-	return isDataSection(g.Section) || g.Section == structOpsSection
+	return object.IsDataSection(g.Section) || g.Section == structOpsSection
 }

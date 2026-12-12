@@ -7,6 +7,7 @@ import (
 	"github.com/kyleseneker/tinybpf/diag"
 	"github.com/kyleseneker/tinybpf/internal/fail"
 	"github.com/kyleseneker/tinybpf/internal/ir"
+	"github.com/kyleseneker/tinybpf/internal/object"
 )
 
 const (
@@ -71,7 +72,7 @@ func recordArch(m *ir.Module) {
 	}
 	asm := []ir.TopLevelEntry{
 		{Kind: ir.TopModuleAsm, Raw: `module asm ".section .comment,\22MS\22,@progbits,1"`},
-		{Kind: ir.TopModuleAsm, Raw: `module asm ".asciz \22tinybpf arch=` + arch + `\22"`},
+		{Kind: ir.TopModuleAsm, Raw: `module asm ".asciz \22` + object.ArchPrefix + arch + `\22"`},
 	}
 	m.Entries = append(m.Entries[:at], append(asm, m.Entries[at:]...)...)
 }

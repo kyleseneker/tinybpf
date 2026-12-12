@@ -7,6 +7,7 @@ import (
 	"github.com/kyleseneker/tinybpf/diag"
 	"github.com/kyleseneker/tinybpf/internal/fail"
 	"github.com/kyleseneker/tinybpf/internal/ir"
+	"github.com/kyleseneker/tinybpf/internal/object"
 )
 
 // assignDataSectionsModule places each variable without a section in .data, .bss, or .rodata, and returns an error for
@@ -42,18 +43,12 @@ func assignDataSectionsModule(m *ir.Module) error {
 			".rodata, .data.<name>, or .rodata.<name>; extern variables, from //go:extern, are not supported")
 }
 
-// isDataSection reports whether sec is a section that both libbpf and cilium/ebpf read variables from.
-func isDataSection(sec string) bool {
-	return sec == ".data" || sec == ".bss" || sec == ".rodata" ||
-		strings.HasPrefix(sec, ".data.") || strings.HasPrefix(sec, ".rodata.")
-}
-
 // checkVariableSection returns an error unless g, a global of m, is in a data section, the license section, or a
 // section of maps.
 func checkVariableSection(m *ir.Module, g *ir.Global) error {
 	at := goLine(globalLoc(m, g))
 	switch {
-	case isDataSection(g.Section) || g.Section == "license" || g.Section == ".maps" || g.Section == structOpsSection:
+	case object.IsDataSection(g.Section) || g.Section == "license" || g.Section == ".maps" || g.Section == structOpsSection:
 		return nil
 	case strings.HasPrefix(g.Section, ".bss."):
 		return fmt.Errorf("variable %s is in section %s%s; cilium/ebpf reads variables from .bss, but not from "+

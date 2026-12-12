@@ -219,6 +219,7 @@ func TestValidate(t *testing.T) {
 		path       func(t *testing.T) string
 		stripDWARF bool   // validates the object Rewrite makes of it without its DWARF
 		wantErr    string // substring in error message; empty = expect success
+		wantNot    string // a substring the error lacks
 		wantHint   string // substring in diag.Error.Hint
 	}{
 		{
@@ -308,6 +309,26 @@ func TestValidate(t *testing.T) {
 			wantErr:    "which loaders do not relocate (prog.go:12)",
 		},
 		{
+			name: "variable and the compiler's data holding addresses: the variable the debug information declares alone",
+			path: func(t *testing.T) string {
+				t.Helper()
+				return testutil.LLCObject(t, testutil.AddressVariableIR(5)+
+					"@\"main$alloc\" = internal global [1 x ptr] [ptr @s], section \".data\", align 8\n")
+			},
+			wantErr: "variable target holds an address",
+			wantNot: "main$alloc",
+		},
+		{
+			name: "the compiler's data alone holding addresses",
+			path: func(t *testing.T) string {
+				t.Helper()
+				return llcObject(t, "@s = internal constant [4 x i8] c\"bash\", align 1\n"+
+					"@target = global i32 0, section \".data\", align 4\n"+
+					"@\"main$alloc\" = internal global [1 x ptr] [ptr @s], section \".data\", align 8\n")
+			},
+			wantErr: "variable main$alloc holds an address",
+		},
+		{
 			name: "variable holding an address, in a big-endian object",
 			path: func(t *testing.T) string {
 				t.Helper()
@@ -379,22 +400,27 @@ func TestValidate(t *testing.T) {
 				}
 				return
 			}
-			if err == nil {
-				t.Fatal("expected error")
-			}
-			if !strings.Contains(err.Error(), tt.wantErr) {
-				t.Fatalf("error %q does not contain %q", err, tt.wantErr)
-			}
-			if !diag.IsStage(err, diag.StageValidate) {
-				t.Fatalf("expected stage %q, got different stage in: %v", diag.StageValidate, err)
-			}
-			var derr *diag.Error
-			if errors.As(err, &derr) && tt.wantHint != "" {
-				if !strings.Contains(derr.Hint, tt.wantHint) {
-					t.Fatalf("hint %q does not contain %q", derr.Hint, tt.wantHint)
-				}
-			}
+			checkValidateErr(t, err, tt.wantErr, tt.wantNot, tt.wantHint)
 		})
+	}
+}
+
+// checkValidateErr fails t unless err is an error of the validate stage that contains want and not wantNot, with a
+// hint that contains wantHint.
+func checkValidateErr(t *testing.T, err error, want, wantNot, wantHint string) {
+	t.Helper()
+	if err == nil {
+		t.Fatal("expected error")
+	}
+	if !strings.Contains(err.Error(), want) || wantNot != "" && strings.Contains(err.Error(), wantNot) {
+		t.Fatalf("error %q does not contain %q, or contains %q", err, want, wantNot)
+	}
+	if !diag.IsStage(err, diag.StageValidate) {
+		t.Fatalf("expected stage %q, got different stage in: %v", diag.StageValidate, err)
+	}
+	var derr *diag.Error
+	if errors.As(err, &derr) && !strings.Contains(derr.Hint, wantHint) {
+		t.Fatalf("hint %q does not contain %q", derr.Hint, wantHint)
 	}
 }
 
@@ -444,8 +470,8 @@ func TestIsDataSection(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.sec, func(t *testing.T) {
-			if got := isDataSection(tt.sec); got != tt.want {
-				t.Errorf("isDataSection(%q) = %v, want %v", tt.sec, got, tt.want)
+			if got := IsDataSection(tt.sec); got != tt.want {
+				t.Errorf("IsDataSection(%q) = %v, want %v", tt.sec, got, tt.want)
 			}
 		})
 	}

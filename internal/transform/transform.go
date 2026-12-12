@@ -27,11 +27,16 @@ type Options struct {
 	Opt func(ir string, args ...string) (string, error)
 }
 
+// TinyGoFlags are the TinyGo build flags of the IR the transform reads: -gc=none and -scheduler=none leave out the
+// garbage collector and the goroutine scheduler, which BPF can't run, -panic=trap makes a panic a trap, which the
+// transform turns into the program returning 0, and -opt=0 keeps the typed field accesses the CO-RE stages relocate.
+var TinyGoFlags = []string{"-gc=none", "-scheduler=none", "-panic=trap", "-opt=0"}
+
 // Run transforms the IR in inputLL, the module TinyGo's IR was linked into, for opt, and writes it to outputLL. Its
 // errors are the transform stage's.
 func Run(ctx context.Context, inputLL, outputLL string, opts Options) error {
 	return runFile(ctx, inputLL, outputLL, preOptStages(opts), 0, opts, diag.StageTransform,
-		"check that the input IR was produced by TinyGo with -gc=none -scheduler=none -panic=trap -opt=0")
+		"check that the input IR was produced by TinyGo with "+strings.Join(TinyGoFlags, " "))
 }
 
 // RunPostOpt transforms the IR in inputLL, opt's output, for llc, and writes it to outputLL. Its --dump-ir snapshots

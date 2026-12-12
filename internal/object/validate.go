@@ -91,9 +91,9 @@ func validateDataRelocations(f, debug *File) error {
 		return fail.Wrap(diag.StageValidate, fmt.Errorf("reading the symbol table: %w", err), "")
 	}
 	sections := f.elf.Sections
-	var named, generated []string
+	var holders []string
 	for _, rel := range sections {
-		if !isRelocation(rel.Type) || int(rel.Info) >= len(sections) || !isDataSection(sections[rel.Info].Name) {
+		if !isRelocation(rel.Type) || int(rel.Info) >= len(sections) || !IsDataSection(sections[rel.Info].Name) {
 			continue
 		}
 		data, err := rel.Data()
@@ -105,27 +105,23 @@ func validateDataRelocations(f, debug *File) error {
 			return fail.Wrap(diag.StageValidate, fmt.Errorf("reading %s: %w", rel.Name, err), "")
 		}
 		for _, r := range rels {
-			name := variableAt(syms, sections, elf.SectionIndex(rel.Info), r.off)
-			if strings.Contains(name, "$") {
-				generated = append(generated, name)
-			} else {
-				named = append(named, name)
-			}
+			holders = append(holders, variableAt(syms, sections, elf.SectionIndex(rel.Info), r.off))
 		}
 	}
-	// TinyGo's own data, such as a slice's elements in main$alloc, holds addresses when a variable does; report it
-	// only when no variable does.
-	if len(named) == 0 {
-		named = generated
-	}
-	if len(named) == 0 {
+	if len(holders) == 0 {
 		return nil
 	}
+	// A compiler's own data, such as the elements of a Go slice, which TinyGo puts in main$alloc, holds addresses when
+	// a variable does; report it only when no variable that the debug information declares does.
 	lines := debug.declLines()
+	declared := slices.DeleteFunc(slices.Clone(holders), func(name string) bool { return lines[name] == "" })
+	if len(declared) > 0 {
+		holders = declared
+	}
 	var errs []error
-	for _, name := range compactSorted(named) {
+	for _, name := range compactSorted(holders) {
 		where := ""
-		if line, ok := lines[name]; ok {
+		if line := lines[name]; line != "" {
 			where = " (" + line + ")"
 		}
 		errs = append(errs, fmt.Errorf("variable %s holds an address, as a Go string, slice, or pointer does, which "+
@@ -134,9 +130,9 @@ func validateDataRelocations(f, debug *File) error {
 	return fail.WrapErrors(diag.StageValidate, errs, dataAddressHint)
 }
 
-// isDataSection reports whether sec holds variables: .data, .bss, .rodata, or one of their named sections, such as
-// .rodata.str1.1, where llc places literals.
-func isDataSection(sec string) bool {
+// IsDataSection reports whether sec is a section that both libbpf and cilium/ebpf read variables from: .data, .bss,
+// .rodata, or one of the named sections of .data and .rodata, such as .rodata.str1.1, where llc places literals.
+func IsDataSection(sec string) bool {
 	return sec == ".data" || sec == ".bss" || sec == ".rodata" ||
 		strings.HasPrefix(sec, ".data.") || strings.HasPrefix(sec, ".rodata.")
 }

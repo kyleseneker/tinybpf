@@ -18,6 +18,7 @@ import (
 	"github.com/kyleseneker/tinybpf/internal/fail"
 	"github.com/kyleseneker/tinybpf/internal/llvm"
 	"github.com/kyleseneker/tinybpf/internal/pipeline"
+	"github.com/kyleseneker/tinybpf/internal/transform"
 )
 
 // Build compiles Go source or links pre-compiled LLVM IR into a BPF ELF
@@ -151,14 +152,11 @@ func requestToPipelineConfig(req Request, inputs []string) pipeline.Config {
 	}
 }
 
-// tinygoFlags are the TinyGo build flags; -opt=0 keeps the typed field accesses the CO-RE pass relocates.
-var tinygoFlags = []string{"-gc=none", "-scheduler=none", "-panic=trap", "-opt=0"}
-
 // compileTinyGo compiles the TinyGo package for Linux on req.Arch, as the object's kernels run, and returns the IR
 // file. The target sets the layout of bpf.PtRegs and the values of the syscall package's constants.
 func compileTinyGo(ctx context.Context, req Request, tinygo, pkg, workDir string) (string, error) {
 	irFile := filepath.Join(workDir, "program.ll")
-	args := append([]string{"build"}, tinygoFlags...)
+	args := append([]string{"build"}, transform.TinyGoFlags...)
 	args = append(args, "-o", irFile, pkg)
 	target := targetEnv(req.Arch)
 	cmdStr := strings.Join(target, " ") + " " + tinygo + " " + strings.Join(args, " ")
@@ -189,7 +187,7 @@ func targetEnv(arch string) []string {
 
 // tinygoCompileHint picks a user-facing hint for a failed TinyGo compile of pkg for arch.
 func tinygoCompileHint(stderr, pkg, arch string) string {
-	build := strings.Join(targetEnv(arch), " ") + " tinygo build " + strings.Join(tinygoFlags, " ") + " " + pkg
+	build := strings.Join(targetEnv(arch), " ") + " tinygo build " + strings.Join(transform.TinyGoFlags, " ") + " " + pkg
 	switch {
 	case strings.Contains(stderr, "requires go version"):
 		return "this TinyGo release does not support the Go toolchain on PATH; " +
