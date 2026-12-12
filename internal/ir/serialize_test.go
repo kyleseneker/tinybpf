@@ -14,7 +14,7 @@ func makeInstModule(inst *Instruction) *Module {
 		Entries: []TopLevelEntry{{
 			Kind: TopFunction,
 			Function: &Function{
-				Raw: "define void @wrapper() {",
+				Name: "wrapper", RetType: "void",
 				Blocks: []*BasicBlock{{
 					Label:        "entry",
 					Instructions: []*Instruction{inst},
@@ -415,7 +415,7 @@ func TestSerializeFunctionEntry(t *testing.T) {
 			entry: TopLevelEntry{
 				Kind: TopFunction,
 				Function: &Function{
-					Raw:    "define void @f() {",
+					Name: "f", RetType: "void",
 					Blocks: []*BasicBlock{{Label: "entry", Instructions: []*Instruction{{Raw: "  ret void"}}}},
 				},
 			},
@@ -441,61 +441,6 @@ func TestSerializeFunctionEntry(t *testing.T) {
 	}
 }
 
-func TestFunctionDefLine(t *testing.T) {
-	tests := []struct {
-		name string
-		fn   *Function
-		want string
-	}{
-		{
-			name: "no section returns raw unchanged",
-			fn:   &Function{Raw: "define i32 @f(ptr %ctx) #0 {"},
-			want: "define i32 @f(ptr %ctx) #0 {",
-		},
-		{
-			name: "section already in raw returns raw unchanged",
-			fn:   &Function{Raw: `define i32 @f(ptr %ctx) section "xdp" {`, Section: "xdp"},
-			want: `define i32 @f(ptr %ctx) section "xdp" {`,
-		},
-		{
-			name: "section set via AST injected before brace",
-			fn:   &Function{Raw: "define i32 @f(ptr %ctx) #0 {", Section: "kprobe/sys_connect"},
-			want: `define i32 @f(ptr %ctx) #0 section "kprobe/sys_connect" {`,
-		},
-		{
-			name: "section goes before metadata attachments",
-			fn:   &Function{Raw: "define i32 @f(ptr %ctx) #0 !dbg !5 {", Section: "tracepoint/tcp/connect"},
-			want: `define i32 @f(ptr %ctx) #0 section "tracepoint/tcp/connect" !dbg !5 {`,
-		},
-		{
-			name: "section goes before align, ignoring align in params",
-			fn: &Function{
-				Raw:     "define noundef i32 @f(ptr align 8 captures(none) %ctx) local_unnamed_addr #2 align 16 !dbg !9 {",
-				Section: "xdp",
-			},
-			want: `define noundef i32 @f(ptr align 8 captures(none) %ctx) local_unnamed_addr #2 section "xdp" align 16 !dbg !9 {`,
-		},
-		{
-			name: "quoted function name with parens",
-			fn:   &Function{Raw: `define i32 @"main.(*T).m"(ptr %p) #0 !dbg !3 {`, Section: "kprobe/x"},
-			want: `define i32 @"main.(*T).m"(ptr %p) #0 section "kprobe/x" !dbg !3 {`,
-		},
-		{
-			name: "stale section in raw replaced by new section",
-			fn:   &Function{Raw: `define i32 @f(ptr %ctx) section "old" {`, Section: "new"},
-			want: `define i32 @f(ptr %ctx) section "new" {`,
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got := functionDefLine(tt.fn)
-			if got != tt.want {
-				t.Errorf("got  %q\nwant %q", got, tt.want)
-			}
-		})
-	}
-}
-
 func TestSerializeFunction(t *testing.T) {
 	tests := []struct {
 		name string
@@ -505,7 +450,7 @@ func TestSerializeFunction(t *testing.T) {
 		{
 			name: "single block with label",
 			fn: &Function{
-				Raw: "define void @f() {",
+				Name: "f", RetType: "void",
 				Blocks: []*BasicBlock{{
 					Label: "entry",
 					Instructions: []*Instruction{
@@ -518,7 +463,7 @@ func TestSerializeFunction(t *testing.T) {
 		{
 			name: "block without label",
 			fn: &Function{
-				Raw: "define void @f() {",
+				Name: "f", RetType: "void",
 				Blocks: []*BasicBlock{{
 					Label: "",
 					Instructions: []*Instruction{
@@ -531,7 +476,7 @@ func TestSerializeFunction(t *testing.T) {
 		{
 			name: "multiple blocks",
 			fn: &Function{
-				Raw: "define i32 @f(i1 %cond) {",
+				Name: "f", RetType: "i32", Params: "i1 %cond",
 				Blocks: []*BasicBlock{
 					{
 						Label: "entry",
@@ -561,7 +506,7 @@ func TestSerializeFunction(t *testing.T) {
 		{
 			name: "mixed modified and unmodified instructions",
 			fn: &Function{
-				Raw: "define void @f() {",
+				Name: "f", RetType: "void",
 				Blocks: []*BasicBlock{{
 					Label: "entry",
 					Instructions: []*Instruction{
@@ -577,10 +522,19 @@ func TestSerializeFunction(t *testing.T) {
 		},
 		{
 			name: "no blocks",
-			fn: &Function{
-				Raw: "define void @empty() {",
-			},
+			fn:   &Function{Name: "empty", RetType: "void"},
 			want: "define void @empty() {\n}",
+		},
+		{
+			name: "every part of the define line",
+			fn: &Function{Name: "main.f", Linkage: "internal", RetAttrs: "noundef", RetType: "i32", Params: "ptr %ctx",
+				Attrs: "unnamed_addr #0 alwaysinline", Section: "kprobe/x", Metadata: Attachments{{Key: "dbg", Value: "!5"}}},
+			want: `define internal noundef i32 @main.f(ptr %ctx) unnamed_addr #0 alwaysinline section "kprobe/x" !dbg !5 {` + "\n}",
+		},
+		{
+			name: "a linkage and a quoted name",
+			fn:   &Function{Name: "main.(*T).m", Linkage: "available_externally", RetType: "void", Attrs: "unnamed_addr"},
+			want: `define available_externally void @"main.(*T).m"() unnamed_addr {` + "\n}",
 		},
 	}
 	for _, tt := range tests {

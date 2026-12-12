@@ -30,7 +30,7 @@ func extractProgramsModule(m *ir.Module, opts Options, tailCallTargets []string)
 	}
 	for _, fn := range m.Functions {
 		if !programSet[fn.Name] && isRuntimeFuncInModule(m, fn) {
-			fn.SetLinkage("available_externally") // elim-avail-extern makes it a declaration
+			fn.Linkage = "available_externally" // elim-avail-extern makes it a declaration
 		}
 	}
 	kept, internal := exportKeptGlobals(m)
@@ -180,6 +180,5 @@ func exportedList(names []string) string {
 
 // hasLocalLinkage reports whether fn has internal or private linkage, as TinyGo gives non-exported functions.
 func hasLocalLinkage(fn *ir.Function) bool {
-	rest := strings.TrimPrefix(strings.TrimSpace(fn.Raw), "define ")
-	return strings.HasPrefix(rest, "internal ") || strings.HasPrefix(rest, "private ")
+	return fn.Linkage == "internal" || fn.Linkage == "private"
 }

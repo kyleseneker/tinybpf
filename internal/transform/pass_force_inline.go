@@ -3,6 +3,7 @@ package transform
 import (
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/kyleseneker/tinybpf/diag"
 	"github.com/kyleseneker/tinybpf/internal/ir"
@@ -22,12 +23,12 @@ func forceInlineModule(m *ir.Module) error {
 		if reason == "" {
 			continue
 		}
-		if noInline[fn.AttrRef] || hasAttr(fn.Attrs, "noinline") {
+		if noInline[fn.AttrRef()] || hasAttr(fn.Attrs, "noinline") {
 			errs = append(errs, fmt.Errorf("function %s %s and is marked noinline", fn.Name, reason))
 			continue
 		}
 		if !hasAttr(fn.Attrs, "alwaysinline") {
-			fn.AddAttribute("alwaysinline")
+			fn.Attrs = strings.TrimSpace(fn.Attrs + " alwaysinline")
 		}
 	}
 	return diag.WrapErrors(diag.StageTransform, "force-inline", errs,

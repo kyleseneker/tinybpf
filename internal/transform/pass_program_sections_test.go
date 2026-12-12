@@ -17,43 +17,43 @@ func TestAssignProgramSectionsModule(t *testing.T) {
 	}{
 		{
 			name:        "section from map",
-			fn:          &ir.Function{Name: "kprobe_connect", Raw: "define i32 @kprobe_connect(ptr %ctx) #0 {"},
+			fn:          &ir.Function{Name: "kprobe_connect", RetType: "i32", Params: "ptr %ctx", Attrs: "#0"},
 			sections:    map[string]string{"kprobe_connect": "kprobe/sys_connect"},
 			wantSection: "kprobe/sys_connect",
 		},
 		{
 			name:    "program without a section",
-			fn:      &ir.Function{Name: "xdp_prog", Raw: "define i32 @xdp_prog(ptr %ctx) {"},
+			fn:      &ir.Function{Name: "xdp_prog", RetType: "i32", Params: "ptr %ctx"},
 			wantErr: "program xdp_prog has no section",
 		},
 		{
 			name:        "struct_ops program keeps its section",
-			fn:          &ir.Function{Name: "sched_init", Section: "struct_ops/sched_init", Raw: `define i32 @sched_init(ptr %ctx) section "struct_ops/sched_init" {`},
+			fn:          &ir.Function{Name: "sched_init", Section: "struct_ops/sched_init", RetType: "i32", Params: "ptr %ctx"},
 			wantSection: "struct_ops/sched_init",
 		},
 		{
 			name:        "mapped to the section it has",
-			fn:          &ir.Function{Name: "xdp_prog", Section: "xdp", Raw: `define i32 @xdp_prog(ptr %ctx) section "xdp" {`},
+			fn:          &ir.Function{Name: "xdp_prog", Section: "xdp", RetType: "i32", Params: "ptr %ctx"},
 			sections:    map[string]string{"xdp_prog": "xdp"},
 			wantSection: "xdp",
 		},
 		{
 			name:        "mapped to a section other than the one it has",
-			fn:          &ir.Function{Name: "xdp_prog", Section: "xdp", Raw: `define i32 @xdp_prog(ptr %ctx) section "xdp" {`},
+			fn:          &ir.Function{Name: "xdp_prog", Section: "xdp", RetType: "i32", Params: "ptr %ctx"},
 			sections:    map[string]string{"xdp_prog": "xdp/other"},
 			wantSection: "xdp",
 			wantErr:     "program xdp_prog is in section xdp, so it cannot be mapped to xdp/other",
 		},
 		{
 			name:        "struct_ops program mapped to another section",
-			fn:          &ir.Function{Name: "sched_init", Section: "struct_ops/sched_init", Raw: `define i32 @sched_init(ptr %ctx) section "struct_ops/sched_init" {`},
+			fn:          &ir.Function{Name: "sched_init", Section: "struct_ops/sched_init", RetType: "i32", Params: "ptr %ctx"},
 			sections:    map[string]string{"sched_init": "kprobe/sched_init"},
 			wantSection: "struct_ops/sched_init",
 			wantErr:     "program sched_init is in section struct_ops/sched_init, so it cannot be mapped to kprobe/sched_init",
 		},
 		{
 			name:        "subprogram is not a program",
-			fn:          &ir.Function{Name: "main.helper", Section: ".text", Raw: `define internal i32 @main.helper(ptr %context) section ".text" {`},
+			fn:          &ir.Function{Name: "main.helper", Section: ".text", Linkage: "internal", RetType: "i32", Params: "ptr %context"},
 			wantSection: ".text",
 		},
 	}

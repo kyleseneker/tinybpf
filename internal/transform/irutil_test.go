@@ -365,7 +365,7 @@ func TestBuildModuleIdentRefs(t *testing.T) {
 			entries: []ir.TopLevelEntry{
 				{Kind: ir.TopGlobal, Raw: `@my_global = global i32 42`},
 				{Kind: ir.TopFunction, Function: &ir.Function{
-					Raw: `define i32 @my_func(ptr %ctx) {`,
+					Name: "my_func", RetType: "i32", Params: "ptr %ctx",
 					Blocks: []*ir.BasicBlock{{Label: "entry", Instructions: []*ir.Instruction{
 						{Raw: "  %0 = load i32, ptr @my_global"},
 					}}},

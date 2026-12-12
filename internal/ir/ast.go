@@ -219,17 +219,17 @@ type Declare struct {
 	Modified bool
 }
 
-// Function represents a function definition with its body.
+// Function represents a function definition: the parts of its define line, and its body, from which it is written.
 type Function struct {
 	Name     string
-	RetType  string
-	Params   string
-	Attrs    string        // everything between ) and { on the define line (attrs, section, metadata)
-	AttrRef  string        // "#4" style attribute group reference
+	Linkage  string        // such as internal, or "" for LLVM's default, external
+	RetAttrs string        // the words between the linkage and the return type, such as dso_local, hidden, or noundef
+	RetType  string        // such as i32 or void
+	Params   string        // the parameter list's text
+	Attrs    string        // what follows the parameter list, before any section: unnamed_addr and function attributes, such as #4
 	Section  string        // section name if present
 	Metadata Attachments   // !dbg !N on the define line
-	Blocks   []*BasicBlock // the body, from which the function is written
-	Raw      string        // original define line
+	Blocks   []*BasicBlock // the body
 }
 
 // BasicBlock represents a labeled block of instructions.
@@ -399,35 +399,12 @@ func (fn *Function) ParamList() []string {
 	return SplitOperands(fn.Params)
 }
 
-// AddAttribute adds a function attribute, such as alwaysinline, to fn's define line, after its other attributes.
-func (fn *Function) AddAttribute(attr string) {
-	at := sectionInsertPos(fn.Raw)
-	if tail := paramListEnd(fn.Raw); tail >= 0 {
-		if i := strings.Index(fn.Raw[tail:], ` section "`); i >= 0 && tail+i < at {
-			at = tail + i
+// AttrRef returns the attribute group fn's define line refers to, such as #4, or "" if it refers to none.
+func (fn *Function) AttrRef() string {
+	for _, w := range Words(fn.Attrs) {
+		if len(w) > 1 && w[0] == '#' && strings.Trim(w[1:], "0123456789") == "" {
+			return w
 		}
 	}
-	fn.Raw = strings.TrimRight(fn.Raw[:at], " \t") + " " + attr + " " + strings.TrimLeft(fn.Raw[at:], " \t")
-	fn.Attrs = strings.TrimSpace(fn.Attrs + " " + attr)
-}
-
-// linkages are the linkage types an LLVM function definition can have.
-var linkages = []string{
-	"private", "internal", "available_externally", "linkonce", "weak", "common", "appending", "extern_weak",
-	"linkonce_odr", "weak_odr", "external",
-}
-
-// SetLinkage gives fn the linkage named, or LLVM's default, external, if it is "".
-func (fn *Function) SetLinkage(linkage string) {
-	rest, ok := strings.CutPrefix(fn.Raw, "define ")
-	if !ok {
-		return
-	}
-	if word, after, ok := strings.Cut(rest, " "); ok && slices.Contains(linkages, word) {
-		rest = after
-	}
-	if linkage != "" {
-		rest = linkage + " " + rest
-	}
-	fn.Raw = "define " + rest
+	return ""
 }

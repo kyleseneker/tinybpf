@@ -107,9 +107,9 @@ func TestApplyRenames(t *testing.T) {
 		wantAbsent  string
 	}{
 		{
-			name:        "renames refs in entries, function, and body",
+			name:        "renames refs in entries and a function body",
 			global:      `@main.events = global i32 0`,
-			funcRaw:     "define i32 @f(ptr @main.events) {",
+			funcRaw:     "define i32 @f(ptr %p) {",
 			body:        "  store ptr @main.events, ptr %0",
 			renames:     []symbolRename{{old: "main.events", new: "events"}},
 			wantInEntry: "@events",
@@ -253,23 +253,12 @@ func TestRenameInFunction(t *testing.T) {
 		fn       *ir.Function
 		old      string
 		new      string
-		wantRaw  string
 		wantInst string // expected Raw of first instruction in first block
 	}{
 		{
-			name: "rename in define line",
-			fn: &ir.Function{
-				Raw:    "define i32 @old_func(ptr %ctx) {",
-				Blocks: []*ir.BasicBlock{{Label: "entry", Instructions: []*ir.Instruction{}}},
-			},
-			old:     "old_func",
-			new:     "new_func",
-			wantRaw: "define i32 @new_func(ptr %ctx) {",
-		},
-		{
 			name: "rename in instruction Raw",
 			fn: &ir.Function{
-				Raw: "define void @caller() {",
+				Name: "caller", RetType: "void",
 				Blocks: []*ir.BasicBlock{
 					{
 						Label: "entry",
@@ -281,13 +270,12 @@ func TestRenameInFunction(t *testing.T) {
 			},
 			old:      "old_func",
 			new:      "new_func",
-			wantRaw:  "define void @caller() {",
 			wantInst: "  call void @new_func()",
 		},
 		{
 			name: "rename in modified instruction AST fields",
 			fn: &ir.Function{
-				Raw: "define void @caller() {",
+				Name: "caller", RetType: "void",
 				Blocks: []*ir.BasicBlock{
 					{
 						Label: "entry",
@@ -307,16 +295,12 @@ func TestRenameInFunction(t *testing.T) {
 			},
 			old:      "old_func",
 			new:      "new_func",
-			wantRaw:  "define void @caller() {",
 			wantInst: "  call void @new_func(ptr @new_func)",
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			renameInFunction(tt.fn, map[string]string{tt.old: tt.new})
-			if tt.fn.Raw != tt.wantRaw {
-				t.Errorf("fn.Raw = %q, want %q", tt.fn.Raw, tt.wantRaw)
-			}
 			if tt.wantInst != "" {
 				inst := tt.fn.Blocks[0].Instructions[0]
 				if inst.Raw != tt.wantInst {

@@ -207,10 +207,9 @@ func makeProgram(fn *ir.Function) (string, error) {
 	if !reIdentifier.MatchString(name) {
 		return "", fmt.Errorf("%s is not a package-level function of package main", fn.Name)
 	}
-	fn.SetLinkage("")
+	fn.Linkage = ""
 	if params := fn.ParamList(); len(params) > 0 && isContextParam(params[len(params)-1]) {
 		kept := strings.Join(params[:len(params)-1], ", ")
-		fn.Raw = strings.Replace(fn.Raw, "("+fn.Params+")", "("+kept+")", 1)
 		fn.Params = kept
 		for _, block := range fn.Blocks {
 			for _, inst := range block.Instructions {

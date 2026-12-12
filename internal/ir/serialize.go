@@ -156,7 +156,23 @@ func serializeDeclare(b *strings.Builder, d *Declare) {
 
 // serializeFunction writes a function definition: its define line, then its blocks.
 func serializeFunction(b *strings.Builder, fn *Function) {
-	b.WriteString(functionDefLine(fn))
+	b.WriteString("define ")
+	for _, words := range []string{fn.Linkage, fn.RetAttrs} {
+		if words != "" {
+			b.WriteString(words + " ")
+		}
+	}
+	fmt.Fprintf(b, "%s %s(%s)", fn.RetType, Ref(fn.Name), fn.Params)
+	if fn.Attrs != "" {
+		b.WriteString(" " + fn.Attrs)
+	}
+	if fn.Section != "" {
+		fmt.Fprintf(b, ` section "%s"`, fn.Section)
+	}
+	for _, ma := range fn.Metadata {
+		fmt.Fprintf(b, " !%s %s", ma.Key, ma.Value)
+	}
+	b.WriteString(" {")
 	for _, block := range fn.Blocks {
 		if block.Label != "" {
 			b.WriteByte('\n')
@@ -172,63 +188,6 @@ func serializeFunction(b *strings.Builder, fn *Function) {
 		}
 	}
 	b.WriteString("\n}")
-}
-
-// functionDefLine returns the define header line for fn, injecting fn.Section when it is not
-// already present in fn.Raw. When fn.Section is empty or fn.Raw already encodes the same
-// section, fn.Raw is returned unchanged, preserving the round-trip invariant.
-func functionDefLine(fn *Function) string {
-	if fn.Section == "" {
-		return fn.Raw
-	}
-	want := `section "` + fn.Section + `"`
-	if strings.Contains(fn.Raw, want) {
-		return fn.Raw
-	}
-	raw := fn.Raw
-	if idx := strings.Index(raw, ` section "`); idx >= 0 {
-		end := strings.IndexByte(raw[idx+len(` section "`):], '"')
-		if end >= 0 {
-			raw = raw[:idx] + raw[idx+len(` section "`)+end+1:]
-		}
-	}
-	at := sectionInsertPos(raw)
-	return strings.TrimRight(raw[:at], " \t") + " " + want + " " + strings.TrimLeft(raw[at:], " \t")
-}
-
-// defineTrailers are the define-line clauses that LLVM requires to follow `section "..."`.
-var defineTrailers = []string{" partition ", " comdat", " align ", " gc ", " prefix ", " prologue ", " personality ", " !", " {"}
-
-// sectionInsertPos returns the offset in a define line where a section clause belongs.
-func sectionInsertPos(raw string) int {
-	tailStart := paramListEnd(raw)
-	if tailStart < 0 {
-		tailStart = 0
-	}
-	pos := len(raw)
-	tail := raw[tailStart:]
-	for _, tok := range defineTrailers {
-		if i := strings.Index(tail, tok); i >= 0 && tailStart+i < pos {
-			pos = tailStart + i
-		}
-	}
-	return pos
-}
-
-// paramListEnd returns the offset just past a define line's parameter list, or -1 if not found.
-func paramListEnd(raw string) int {
-	at := strings.IndexByte(raw, '@')
-	if at < 0 {
-		return -1
-	}
-	open := identEnd(raw, at+1)
-	if open >= len(raw) || raw[open] != '(' {
-		return -1
-	}
-	if end := closeBracket(raw, open); end >= 0 {
-		return end + 1
-	}
-	return -1
 }
 
 // SerializeInstruction returns the text representation of a modified instruction.

@@ -104,10 +104,8 @@ func checkRenames(m *ir.Module, renames []symbolRename, kind string) ([]symbolRe
 	return checked, errs
 }
 
-// renameInFunction renames references in a function's define line and instructions, by names, which maps old names
-// to new ones.
+// renameInFunction renames references in a function's instructions, by names, which maps old names to new ones.
 func renameInFunction(fn *ir.Function, names map[string]string) {
-	fn.Raw = ir.RenameRefs(fn.Raw, names)
 	for _, block := range fn.Blocks {
 		for _, inst := range block.Instructions {
 			renameInInstruction(inst, names)

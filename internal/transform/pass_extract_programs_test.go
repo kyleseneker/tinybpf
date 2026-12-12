@@ -189,7 +189,7 @@ func TestBuildProgramSet(t *testing.T) {
 			name: "explicit missing name lists the exported functions",
 			funcs: []*ir.Function{
 				{Name: "zeta"}, {Name: "my_prog"}, {Name: "runtime.run"},
-				{Name: "main.helper", Raw: "define internal i32 @main.helper(ptr %context) {"},
+				{Name: "main.helper", Linkage: "internal", RetType: "i32", Params: "ptr %context"},
 			},
 			programs: []string{"my_porg"},
 			wantErr:  "program my_porg is not a function of the package; its exported functions are my_prog, zeta",

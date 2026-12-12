@@ -388,6 +388,107 @@ func TestParseFunctions(t *testing.T) {
 	}
 }
 
+func TestParseDefine(t *testing.T) {
+	tests := []struct {
+		name    string
+		line    string
+		want    Function
+		wantErr bool
+	}{
+		{name: "simple", line: "define i32 @my_func() {", want: Function{Name: "my_func", RetType: "i32"}},
+		{name: "linkage", line: "define internal i32 @f() {", want: Function{Name: "f", Linkage: "internal", RetType: "i32"}},
+		{name: "preemption and visibility", line: "define dso_local hidden i64 @f() {",
+			want: Function{Name: "f", RetAttrs: "dso_local hidden", RetType: "i64"}},
+		{name: "linkage, keywords, and a return attribute", line: "define private dso_local fastcc noundef i32 @f() {",
+			want: Function{Name: "f", Linkage: "private", RetAttrs: "dso_local fastcc noundef", RetType: "i32"}},
+		{name: "available_externally", line: "define available_externally i64 @f() {",
+			want: Function{Name: "f", Linkage: "available_externally", RetType: "i64"}},
+		{name: "named struct", line: "define internal %main.event @main.newEvent(ptr %m) {",
+			want: Function{Name: "main.newEvent", Linkage: "internal", RetType: "%main.event", Params: "ptr %m"}},
+		{name: "literal struct", line: "define internal noundef { i32, i1 } @f(ptr %c) {",
+			want: Function{Name: "f", Linkage: "internal", RetAttrs: "noundef", RetType: "{ i32, i1 }", Params: "ptr %c"}},
+		{name: "nested struct", line: "define internal { ptr, { i64, i64 } } @f() {",
+			want: Function{Name: "f", Linkage: "internal", RetType: "{ ptr, { i64, i64 } }"}},
+		{name: "packed struct", line: "define <{ i8, i32 }> @f() {", want: Function{Name: "f", RetType: "<{ i8, i32 }>"}},
+		{name: "array", line: "define [2 x i64] @f() {", want: Function{Name: "f", RetType: "[2 x i64]"}},
+		{name: "align, a return attribute", line: "define internal align 8 ptr @f() {",
+			want: Function{Name: "f", Linkage: "internal", RetAttrs: "align 8", RetType: "ptr"}},
+		{name: "attributes with arguments", line: "define dereferenceable(16) range(i32 0, 5) i32 @f() {",
+			want: Function{Name: "f", RetAttrs: "dereferenceable(16) range(i32 0, 5)", RetType: "i32"}},
+		{name: "parameters with attributes",
+			line: "define noundef i32 @f(ptr align 8 captures(none) %ctx) local_unnamed_addr #2 {",
+			want: Function{Name: "f", RetAttrs: "noundef", RetType: "i32", Params: "ptr align 8 captures(none) %ctx",
+				Attrs: "local_unnamed_addr #2"}},
+		{name: "a quoted name", line: `define void @"main.(*T).m"(ptr %a) #1 !dbg !3 {`,
+			want: Function{Name: "main.(*T).m", RetType: "void", Params: "ptr %a", Attrs: "#1",
+				Metadata: Attachments{{Key: "dbg", Value: "!3"}}}},
+		{name: "as TinyGo writes a program",
+			line: `define internal i32 @main.f(ptr %ctx) unnamed_addr #0 section "kprobe/x" !dbg !5 {`,
+			want: Function{Name: "main.f", Linkage: "internal", RetType: "i32", Params: "ptr %ctx", Attrs: "unnamed_addr #0",
+				Section: "kprobe/x", Metadata: Attachments{{Key: "dbg", Value: "!5"}}}},
+		{name: "no return type", line: "define internal @f() {", wantErr: true},
+		{name: "no name", line: "define i32 missing() {", wantErr: true},
+		{name: "no parameter list", line: "define i32 @f {", wantErr: true},
+		{name: "no body", line: "define i32 @f()", wantErr: true},
+		{name: "text between the type and the name", line: "define i32 x @f() {", wantErr: true},
+		{name: "a clause tinybpf does not read", line: `define i32 @f() section "x" align 16 {`, wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			fn, err := parseDefine(tt.line)
+			if tt.wantErr {
+				if err == nil {
+					t.Fatalf("parseDefine(%q) = %+v, want an error", tt.line, fn)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(*fn, tt.want) {
+				t.Errorf("parseDefine(%q) = %+v, want %+v", tt.line, *fn, tt.want)
+			}
+		})
+	}
+}
+
+func TestParseDefineTail(t *testing.T) {
+	tests := []struct {
+		name   string
+		tail   string
+		want   Function
+		wantOK bool
+	}{
+		{name: "attributes", tail: "unnamed_addr #0 ", want: Function{Attrs: "unnamed_addr #0"}, wantOK: true},
+		{name: "nothing", tail: "", wantOK: true},
+		{name: "a section", tail: `#0 section "xdp" `, want: Function{Attrs: "#0", Section: "xdp"}, wantOK: true},
+		{name: "a section and metadata", tail: `#0 section "kprobe/x" !dbg !5 `,
+			want:   Function{Attrs: "#0", Section: "kprobe/x", Metadata: Attachments{{Key: "dbg", Value: "!5"}}},
+			wantOK: true},
+		{name: "metadata", tail: "#1 !dbg !3 ", want: Function{Attrs: "#1", Metadata: Attachments{{Key: "dbg", Value: "!3"}}},
+			wantOK: true},
+		{name: "quoted text", tail: `"frame-pointer"="all" section "a b"`,
+			want: Function{Attrs: `"frame-pointer"="all"`, Section: "a b"}, wantOK: true},
+		{name: "comdat", tail: "#0 comdat"},
+		{name: "comdat with a name", tail: "#0 comdat($f)"},
+		{name: "align after the section", tail: `#0 section "x" align 16`},
+		{name: "personality", tail: "personality ptr @p"},
+		{name: "an unquoted section", tail: "section xdp"},
+		{name: "text after metadata", tail: "!dbg !5 #0"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			fn := &Function{}
+			if ok := parseDefineTail(fn, tt.tail); ok != tt.wantOK {
+				t.Fatalf("parseDefineTail(%q) = %v, want %v", tt.tail, ok, tt.wantOK)
+			}
+			if tt.wantOK && !reflect.DeepEqual(*fn, tt.want) {
+				t.Errorf("parseDefineTail(%q) read %+v, want %+v", tt.tail, *fn, tt.want)
+			}
+		})
+	}
+}
+
 func TestParseFunctionBody(t *testing.T) {
 	tests := []struct {
 		name       string
@@ -1218,67 +1319,6 @@ func TestExtractQuoted(t *testing.T) {
 	}
 }
 
-func TestExtractAttrRef(t *testing.T) {
-	tests := []struct {
-		name  string
-		attrs string
-		want  string
-	}{
-		{"found single digit", `section "xdp" #0`, "#0"},
-		{"found multi digit", `#42 nounwind`, "#42"},
-		{"not found", `section "xdp"`, ""},
-		{"hash without digits", `# nounwind`, ""},
-		{"empty", "", ""},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got := extractAttrRef(tt.attrs)
-			if got != tt.want {
-				t.Errorf("extractAttrRef(%q) = %q, want %q", tt.attrs, got, tt.want)
-			}
-		})
-	}
-}
-
-func TestExtractDefineRetType(t *testing.T) {
-	tests := []struct {
-		name string
-		line string
-		want string
-	}{
-		{"simple i32", "define i32 @my_func() {", "i32"},
-		{"void", "define void @my_func() {", "void"},
-		{"with internal", "define internal i32 @my_func() {", "i32"},
-		{"with dso_local", "define dso_local i64 @f() {", "i64"},
-		{"with hidden", "define hidden ptr @f() {", "ptr"},
-		{"with multiple keywords", "define private dso_local local_unnamed_addr i32 @f() {", "i32"},
-		{"all keywords no type", "define internal @f() {", ""},
-		{"no @ sign", "define i32 missing() {", ""},
-		{"noundef keyword", "define noundef i32 @f() {", "i32"},
-		{"linkonce_odr", "define linkonce_odr i32 @f() {", "i32"},
-		{"weak_odr", "define weak_odr void @f() {", "void"},
-		{"available_externally", "define available_externally i64 @f() {", "i64"},
-		{"named struct", "define internal %main.event @main.newEvent(ptr %m) {", "%main.event"},
-		{"literal struct", "define internal noundef { i32, i1 } @f(ptr %c) {", "{ i32, i1 }"},
-		{"nested struct", "define internal { ptr, { i64, i64 } } @f() {", "{ ptr, { i64, i64 } }"},
-		{"packed struct", "define <{ i8, i32 }> @f() {", "<{ i8, i32 }>"},
-		{"array", "define [2 x i64] @f() {", "[2 x i64]"},
-		{"calling convention", "define internal fastcc i64 @f() {", "i64"},
-		{"align", "define internal align 8 ptr @f() {", "ptr"},
-		{"attributes with arguments", "define dereferenceable(16) range(i32 0, 5) i32 @f() {", "i32"},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got := extractDefineRetType(tt.line)
-			if got != tt.want {
-				t.Errorf("extractDefineRetType(%q) = %q, want %q", tt.line, got, tt.want)
-			}
-		})
-	}
-}
-
 func TestBlockLabel(t *testing.T) {
 	tests := []struct {
 		trimmed     string
@@ -1346,6 +1386,8 @@ func TestExtractMetadataID(t *testing.T) {
 	}
 }
 
+// FuzzParse checks that Serialize writes what Parse reads so that Parse reads it again, and Serialize writes it the
+// same.
 func FuzzParse(f *testing.F) {
 	f.Add(minimalIR)
 	f.Add(mapAndHelperIR)
@@ -1365,7 +1407,14 @@ func FuzzParse(f *testing.F) {
 		if err != nil {
 			return
 		}
-		_ = Serialize(m)
+		out := Serialize(m)
+		again, err := Parse(out)
+		if err != nil {
+			t.Fatalf("Parse(Serialize(Parse(%q))): %v\nwritten: %q", input, err, out)
+		}
+		if second := Serialize(again); second != out {
+			t.Fatalf("Serialize(Parse(%q)) does not settle:\nfirst:  %q\nsecond: %q", input, out, second)
+		}
 	})
 }
 

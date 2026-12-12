@@ -291,41 +291,85 @@ func parseDeclare(trimmed string) *Declare {
 
 // parseFunction parses a function definition and its body into a Function node.
 func (p *parser) parseFunction() (*Function, error) {
-	line := p.advance()
-	trimmed := strings.TrimSpace(line)
-	fn := &Function{Raw: line}
-
-	atIdx := strings.IndexByte(trimmed, '@')
-	if atIdx < 0 {
-		return nil, fmt.Errorf("line %d: define without function name: %s", p.pos, trimmed)
-	}
-	fn.RetType = extractDefineRetType(trimmed)
-	nameStart := atIdx + 1
-	nameEnd := identEnd(trimmed, nameStart)
-	if nameEnd == nameStart {
-		return nil, fmt.Errorf("line %d: define without function name: %s", p.pos, trimmed)
-	}
-	fn.Name = unquoteIdent(trimmed[nameStart:nameEnd])
-
-	if nameEnd < len(trimmed) && trimmed[nameEnd] == '(' {
-		parenEnd := closeBracket(trimmed, nameEnd)
-		if parenEnd > nameEnd {
-			fn.Params = trimmed[nameEnd+1 : parenEnd]
-			fn.Attrs = strings.TrimSpace(trimmed[parenEnd+1:])
-		}
-	}
-
-	fn.Section = extractQuoted(clause(trimmed, "section"))
-	fn.AttrRef = extractAttrRef(fn.Attrs)
-	fn.Metadata, _ = parseAttachments(trimmed)
-
-	if !strings.HasSuffix(trimmed, "{") {
-		return nil, fmt.Errorf("line %d: define without a body: %s", p.pos, trimmed)
+	fn, err := parseDefine(strings.TrimSpace(p.advance()))
+	if err != nil {
+		return nil, fmt.Errorf("line %d: %w", p.pos, err)
 	}
 	if err := p.parseFunctionBody(fn); err != nil {
 		return nil, err
 	}
 	return fn, nil
+}
+
+// parseDefine parses trimmed, a function definition's first line, which LLVM's grammar has as
+// define [linkage] [preemption] [visibility] [DLL storage] [cconv] [return attributes] <type> @<name>(<params>)
+// [unnamed_addr] [function attributes] [section "<name>"] [comdat, align, gc, prefix, prologue, personality]
+// [!<kind> !<N>]... {
+// A clause tinybpf does not read, such as comdat or personality, is an error.
+func parseDefine(trimmed string) (*Function, error) {
+	rest := strings.TrimPrefix(trimmed, "define ")
+	at := strings.IndexByte(rest, '@')
+	if at < 0 || identEnd(rest, at+1) == at+1 {
+		return nil, fmt.Errorf("define without function name: %s", trimmed)
+	}
+	nameEnd := identEnd(rest, at+1)
+	fn := &Function{Name: unquoteIdent(rest[at+1 : nameEnd])}
+	head := rest[:at]
+	if word, after, _ := strings.Cut(head, " "); linkages[word] {
+		fn.Linkage, head = word, after
+	}
+	retStart := prefixEnd(head)
+	retEnd := retStart + typeEnd(head[retStart:])
+	fn.RetAttrs, fn.RetType = strings.TrimSpace(head[:retStart]), head[retStart:retEnd]
+	paramsEnd := -1
+	if nameEnd < len(rest) && rest[nameEnd] == '(' {
+		paramsEnd = closeBracket(rest, nameEnd)
+	}
+	if fn.RetType == "" || strings.TrimSpace(head[retEnd:]) != "" || paramsEnd < 0 {
+		return nil, fmt.Errorf("tinybpf does not read this line: %s", trimmed)
+	}
+	fn.Params = rest[nameEnd+1 : paramsEnd]
+	tail, ok := strings.CutSuffix(strings.TrimSpace(rest[paramsEnd+1:]), "{")
+	if !ok {
+		return nil, fmt.Errorf("define without a body: %s", trimmed)
+	}
+	if !parseDefineTail(fn, tail) {
+		return nil, fmt.Errorf("tinybpf does not read this line: %s", trimmed)
+	}
+	return fn, nil
+}
+
+// linkages are the linkage types an LLVM function definition can have.
+var linkages = map[string]bool{
+	"private": true, "internal": true, "available_externally": true, "linkonce": true, "weak": true, "common": true,
+	"appending": true, "extern_weak": true, "linkonce_odr": true, "weak_odr": true, "external": true,
+}
+
+// parseDefineTail parses tail, what follows a define line's parameter list up to its body's brace, into fn's
+// attributes, section, and metadata attachments. It reports whether tail has nothing else.
+func parseDefineTail(fn *Function, tail string) bool {
+	var first int
+	fn.Metadata, first = parseAttachments(tail)
+	if len(Words(tail[first:])) != 2*len(fn.Metadata) {
+		return false
+	}
+	tail = tail[:first]
+	for start, end := nextWord(tail, 0); start < len(tail); start, end = nextWord(tail, end) {
+		switch word, _, _ := strings.Cut(tail[start:end], "("); word {
+		case "section":
+			nameStart, nameEnd := nextWord(tail, end)
+			name := tail[nameStart:nameEnd]
+			if len(name) < 2 || name[0] != '"' || name[len(name)-1] != '"' || strings.TrimSpace(tail[nameEnd:]) != "" {
+				return false
+			}
+			fn.Attrs, fn.Section = strings.TrimSpace(tail[:start]), name[1:len(name)-1]
+			return true
+		case "partition", "comdat", "align", "gc", "prefix", "prologue", "personality":
+			return false
+		}
+	}
+	fn.Attrs = strings.TrimSpace(tail)
+	return true
 }
 
 // parseFunctionBody parses the body lines of a function definition into basic blocks, up to the line that closes it.
@@ -395,27 +439,6 @@ func extractQuoted(line string) string {
 		return ""
 	}
 	return line[idx+1 : idx+1+end]
-}
-
-// extractAttrRef returns the first attribute group reference, such as #3, in attrs, or "".
-func extractAttrRef(attrs string) string {
-	for _, w := range Words(attrs) {
-		if len(w) > 1 && w[0] == '#' && strings.Trim(w[1:], "0123456789") == "" {
-			return w
-		}
-	}
-	return ""
-}
-
-// extractDefineRetType returns the return type of line, a define line, after the keywords and attributes before it.
-func extractDefineRetType(line string) string {
-	atIdx := strings.IndexByte(line, '@')
-	if atIdx < 0 {
-		return ""
-	}
-	rest := line[len("define "):atIdx]
-	rest = rest[prefixEnd(rest):]
-	return rest[:typeEnd(rest)]
 }
 
 // blockLabel returns the label that trimmed, a line of a function body, starts a block with, as LLVM writes it before
