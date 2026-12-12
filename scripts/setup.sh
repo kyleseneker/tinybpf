@@ -43,7 +43,7 @@ setup_macos() {
   # Homebrew's llvm is keg-only, off PATH; tinybpf finds it there.
   echo "[3/5] LLVM..."
   brew list llvm &>/dev/null || brew install llvm
-  echo "  $("$(brew --prefix llvm)/bin/llvm-link" --version 2>&1 | grep -m1 version)"
+  echo "  $(grep -m1 version <<<"$("$(brew --prefix llvm)/bin/llvm-link" --version 2>&1)")"
 
   echo "[4/5] Dev tools (golangci-lint)..."
   brew list golangci-lint &>/dev/null || brew install golangci-lint
@@ -137,7 +137,7 @@ setup_linux() {
 
   # --- Go ---
   echo "[2/5] Go ${GO_VERSION}..."
-  if command -v go >/dev/null 2>&1 && go version | grep -q "go${GO_VERSION}"; then
+  if command -v go >/dev/null 2>&1 && grep -q "go${GO_VERSION}" <<<"$(go version)"; then
     echo "  already installed"
   else
     GO_TAR="go${GO_VERSION}.linux-${ARCH_LABEL}.tar.gz"
@@ -154,7 +154,7 @@ setup_linux() {
 
   # --- TinyGo ---
   echo "[3/5] TinyGo ${TINYGO_VERSION}..."
-  if command -v tinygo >/dev/null 2>&1 && tinygo version | grep -q "${TINYGO_VERSION}"; then
+  if command -v tinygo >/dev/null 2>&1 && grep -q "${TINYGO_VERSION}" <<<"$(tinygo version)"; then
     echo "  already installed"
   else
     TINYGO_DEB="tinygo_${TINYGO_VERSION}_${ARCH_LABEL}.deb"

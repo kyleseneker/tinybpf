@@ -2,60 +2,29 @@
 # Checks fentry's trace pipe output for unlinks whose pid, filename, and result
 # are known: one that succeeds and one that fails with ENOENT.
 set -euo pipefail
+source "$(dirname -- "${BASH_SOURCE[0]}")/../../../scripts/lib.sh"
+example fentry
 
-SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-EXAMPLE_DIR="$(cd -- "${SCRIPT_DIR}/.." && pwd)"
-BUILD_DIR="${EXAMPLE_DIR}/build"
-LOG_FILE="${BUILD_DIR}/fentry.log"
-TRACE_FILE="${BUILD_DIR}/trace_pipe.log"
+trace_pipe
+start fentry "${BUILD_DIR}/fentry" --object "${BUILD_DIR}/fentry.bpf.o"
+ready "${PID}" grep -q "Successfully started" "${WORK}/fentry.log"
 
-if [[ "${EUID}" -ne 0 ]]; then
-  echo "smoke test needs root privileges" >&2
-  exit 1
-fi
-
-TRACE_PIPE=/sys/kernel/tracing/trace_pipe
-[[ -r "${TRACE_PIPE}" ]] || TRACE_PIPE=/sys/kernel/debug/tracing/trace_pipe
-
-"${SCRIPT_DIR}/build.sh"
-(cd "${EXAMPLE_DIR}" && go build -o "${BUILD_DIR}/fentry" ./cmd/fentry)
-
-"${BUILD_DIR}/fentry" --object "${BUILD_DIR}/fentry.bpf.o" >"${LOG_FILE}" 2>&1 &
-FENTRY_PID=$!
-cat "${TRACE_PIPE}" >"${TRACE_FILE}" &
-CAT_PID=$!
-trap 'kill "${FENTRY_PID}" "${CAT_PID}" >/dev/null 2>&1 || true' EXIT
-
-for _ in $(seq 1 100); do
-  grep -q "Successfully started" "${LOG_FILE}" 2>/dev/null && break
-  kill -0 "${FENTRY_PID}" 2>/dev/null || break
-  sleep 0.1
-done
-
-fail() {
-  echo "smoke failed: $1" >&2
-  echo "--- fentry output ---" >&2
-  sed -n '1,20p' "${LOG_FILE}" >&2
-  echo "--- trace pipe ---" >&2
-  grep -E "fentry:|fexit:" "${TRACE_FILE}" | tail -20 >&2
-  exit 1
-}
-
-# exec keeps the shell's pid, so the probes must report exactly these pids.
-PID_FILE="$(mktemp)"
-TARGET="$(mktemp)"
-MISSING="${TARGET}.missing"
-sh -c 'echo $$ > "$1"; exec unlink "$2"' sh "${PID_FILE}" "${TARGET}"
-PID="$(cat "${PID_FILE}")"
-sh -c 'echo $$ > "$1"; exec unlink "$2"' sh "${PID_FILE}" "${MISSING}" 2>/dev/null || true
-MISSING_PID="$(cat "${PID_FILE}")"
+# exec keeps the child's pid, so the probes must report exactly these pids.
+TARGET="${WORK}/target"
+touch "${TARGET}"
+spawn unlink "${TARGET}"
+REMOVED=${SPAWNED}
+spawn unlink "${TARGET}.missing" 2>/dev/null
+MISSING=${SPAWNED}
 sleep 1
-kill "${FENTRY_PID}" "${CAT_PID}" 2>/dev/null || true
-wait "${FENTRY_PID}" "${CAT_PID}" 2>/dev/null || true
+stop "${PID}"
 
-grep -qF "fentry: pid = ${PID}, filename = ${TARGET}" "${TRACE_FILE}" || fail "no fentry line for the unlink of ${TARGET} by pid ${PID}"
-grep -qF "fexit: pid = ${PID}, filename = ${TARGET}, ret = 0" "${TRACE_FILE}" || fail "no fexit line with ret 0 for pid ${PID}"
-grep -qF "fentry: pid = ${MISSING_PID}, filename = ${MISSING}" "${TRACE_FILE}" || fail "no fentry line for the unlink of ${MISSING} by pid ${MISSING_PID}"
-grep -qF "fexit: pid = ${MISSING_PID}, filename = ${MISSING}, ret = -2" "${TRACE_FILE}" || fail "no fexit line with -ENOENT for pid ${MISSING_PID}"
-echo "smoke passed:"
-grep -E "(fentry|fexit): pid = (${PID}|${MISSING_PID})," "${TRACE_FILE}" | sed 's/.*bpf_trace_printk: /  /'
+grep -qF "fentry: pid = ${REMOVED}, filename = ${TARGET}" "${TRACE}" ||
+  fail "no fentry line for the unlink of ${TARGET} by pid ${REMOVED}"
+grep -qF "fexit: pid = ${REMOVED}, filename = ${TARGET}, ret = 0" "${TRACE}" ||
+  fail "no fexit line with ret 0 for pid ${REMOVED}"
+grep -qF "fentry: pid = ${MISSING}, filename = ${TARGET}.missing" "${TRACE}" ||
+  fail "no fentry line for the unlink of ${TARGET}.missing by pid ${MISSING}"
+grep -qF "fexit: pid = ${MISSING}, filename = ${TARGET}.missing, ret = -2" "${TRACE}" ||
+  fail "no fexit line with -ENOENT for pid ${MISSING}"
+pass "the fentry and fexit of the unlinks by pids ${REMOVED} (ret 0) and ${MISSING} (ret -2)"

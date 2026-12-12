@@ -7,19 +7,10 @@
 #
 # The project uses this checkout of tinybpf, as scaffold-smoke.sh does.
 set -euo pipefail
-
-SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-REPO_ROOT="$(cd -- "${SCRIPT_DIR}/.." && pwd)"
+source "$(dirname -- "${BASH_SOURCE[0]}")/lib.sh"
+need_bpf
 TUTORIAL="${REPO_ROOT}/docs/tutorial.md"
-
-if [[ "${EUID}" -ne 0 ]]; then
-  echo "tutorial smoke test needs root privileges" >&2
-  exit 1
-fi
-
-WORK="$(mktemp -d)"
-RUN_PID=""
-trap 'kill "${RUN_PID}" >/dev/null 2>&1 || true; rm -rf "${WORK}"' EXIT
+LOG="${WORK}/execcount.log"
 
 # block LANG N prints the Nth (from 0) code block fenced as LANG in the tutorial.
 block() {
@@ -47,20 +38,12 @@ go build -o execcount .
 
 # A program of a name nothing else runs, started often enough to be among the five most started.
 cp /bin/true "${WORK}/tutorialprobe"
-LOG="${WORK}/execcount.log"
-./execcount >"${LOG}" 2>&1 &
-RUN_PID=$!
+start execcount ./execcount
 sleep 1
 for _ in $(seq 1 50); do "${WORK}/tutorialprobe"; done
 sleep 2.5
-kill -INT "${RUN_PID}"
-wait "${RUN_PID}"
-
-if ! grep -Eq '^  tutorialprobe +50$' "${LOG}"; then
-  echo "tutorial smoke failed: execcount didn't count 50 execs of tutorialprobe" >&2
-  cat "${LOG}" >&2
-  exit 1
-fi
+stop "${PID}" INT
+grep -Eq '^  tutorialprobe +50$' "${LOG}" || fail "execcount didn't count 50 execs of tutorialprobe"
 
 # The page drops the nil check by putting its next Go block in place of the if statement and what follows it, through
 # the return after the Update.
@@ -77,12 +60,8 @@ make build
 make generate
 go build -o execcount .
 if ./execcount >"${LOG}" 2>&1; then
-  echo "tutorial smoke failed: the program without its nil check loaded" >&2
-  exit 1
+  fail "the program without its nil check loaded"
 fi
-if ! grep -q "R0 invalid mem access 'map_value_or_null'" "${LOG}"; then
-  echo "tutorial smoke failed: the verifier refused the program without its nil check otherwise" >&2
-  cat "${LOG}" >&2
-  exit 1
-fi
-echo "tutorial smoke passed: 50 execs of tutorialprobe counted, and the program without its nil check refused"
+grep -q "R0 invalid mem access 'map_value_or_null'" "${LOG}" ||
+  fail "the verifier refused the program without its nil check otherwise"
+pass "50 execs of tutorialprobe counted, and the program without its nil check refused"

@@ -4,51 +4,29 @@
 # addresses of each response, which only the program dns_response_tracker tail
 # calls sends, and not the query, and that the program is detached on exit.
 set -euo pipefail
+source "$(dirname -- "${BASH_SOURCE[0]}")/../../../scripts/lib.sh"
+example rdns respond
+LOG="${WORK}/rdns.log"
 
-SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-EXAMPLE_DIR="$(cd -- "${SCRIPT_DIR}/.." && pwd)"
-BUILD_DIR="${EXAMPLE_DIR}/build"
-LOG_FILE="${BUILD_DIR}/rdns.log"
+loopback
+start rdns "${BUILD_DIR}/rdns" --object "${BUILD_DIR}/rdns.bpf.o" -iface lo
+ready "${PID}" grep -q "^TIME" "${LOG}"
+grep -q "xdp" <<<"$(ip link show dev lo)" || fail "no XDP program on lo"
 
-if [[ "${EUID}" -ne 0 ]]; then
-  echo "smoke test needs root privileges" >&2
-  exit 1
-fi
-
-"${SCRIPT_DIR}/build.sh"
-(cd "${EXAMPLE_DIR}" && go build -o "${BUILD_DIR}/rdns" ./cmd/rdns && go build -o "${BUILD_DIR}/respond" ./cmd/respond)
-
-"${BUILD_DIR}/rdns" --object "${BUILD_DIR}/rdns.bpf.o" -iface lo >"${LOG_FILE}" 2>&1 &
-RDNS_PID=$!
-trap 'kill "${RDNS_PID}" >/dev/null 2>&1 || true' EXIT
-
-fail() {
-  echo "smoke failed: $1" >&2
-  echo "--- rdns output ---" >&2
-  tail -20 "${LOG_FILE}" >&2
-  exit 1
-}
-
-for _ in $(seq 1 100); do
-  grep -q "^TIME" "${LOG_FILE}" 2>/dev/null && break
-  kill -0 "${RDNS_PID}" 2>/dev/null || fail "rdns exited"
-  sleep 0.1
-done
-ip link show dev lo | grep -q "xdp" || fail "no XDP program on lo"
-
-"${BUILD_DIR}/respond" -query -name query.tinybpf.test -a 192.0.2.9 -to 127.0.0.1:5353
-"${BUILD_DIR}/respond" -name v4.tinybpf.test -a 192.0.2.1,192.0.2.2 -to 127.0.0.1:5353
-"${BUILD_DIR}/respond" -name v6.tinybpf.test -a 192.0.2.3 -to '[::1]:5353'
+{
+  "${BUILD_DIR}/respond" -query -name query.tinybpf.test -a 192.0.2.9 -to 127.0.0.1:5353
+  "${BUILD_DIR}/respond" -name v4.tinybpf.test -a 192.0.2.1,192.0.2.2 -to 127.0.0.1:5353
+  "${BUILD_DIR}/respond" -name v6.tinybpf.test -a 192.0.2.3 -to '[::1]:5353'
+} >"${WORK}/respond.log" 2>&1 || fail "respond failed"
 sleep 0.5
-kill "${RDNS_PID}"
-wait "${RDNS_PID}" || fail "rdns exited with status $?"
+stop "${PID}"
 
-grep -qE ' v4\.tinybpf\.test +192\.0\.2\.1,192\.0\.2\.2$' "${LOG_FILE}" || fail "no line for the response over IPv4"
-grep -qE ' v6\.tinybpf\.test +192\.0\.2\.3$' "${LOG_FILE}" || fail "no line for the response over IPv6"
-if grep -q "query.tinybpf.test" "${LOG_FILE}"; then
+grep -qE ' v4\.tinybpf\.test +192\.0\.2\.1,192\.0\.2\.2$' "${LOG}" || fail "no line for the response over IPv4"
+grep -qE ' v6\.tinybpf\.test +192\.0\.2\.3$' "${LOG}" || fail "no line for the response over IPv6"
+if grep -q "query.tinybpf.test" "${LOG}"; then
   fail "rdns printed the query"
 fi
-if ip link show dev lo | grep -q "xdp"; then
+if grep -q "xdp" <<<"$(ip link show dev lo)"; then
   fail "the XDP program is still attached to lo"
 fi
-echo "smoke passed: rdns printed the responses over IPv4 and IPv6, and not the query"
+pass "rdns printed the responses over IPv4 and IPv6, and not the query, and detached on exit"

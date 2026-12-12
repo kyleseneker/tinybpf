@@ -53,14 +53,7 @@ jobs:
           govulncheck ./...
 
       - name: Validate scripts
-        run: |
-          bash -n scripts/setup.sh
-          bash -n scripts/create-vm.sh
-          bash -n scripts/e2e.sh
-          bash -n scripts/check-doc-links.sh
-          bash -n scripts/verify-examples.sh
-          bash -n scripts/scaffold-smoke.sh
-          bash -n scripts/tutorial-smoke.sh
+        run: for f in scripts/*.sh examples/*/scripts/*.sh; do bash -n "$f"; done
 
       - name: Check documentation links
         run: bash scripts/check-doc-links.sh

@@ -40,7 +40,7 @@ jobs:
         run: go build -o tinybpf ./cmd/tinybpf
 
       - name: Run E2E (build + verifier)
-        run: sudo -E env "PATH=$PATH" ./scripts/e2e.sh --skip-attach
+        run: sudo -E env "PATH=$PATH" ./scripts/e2e.sh
 
   e2e-attach:
     runs-on: ubuntu-24.04
@@ -61,65 +61,11 @@ jobs:
       - name: Build tinybpf
         run: go build -o tinybpf ./cmd/tinybpf
 
-      - name: Run E2E (full attach + trace pipe output)
-        run: sudo -E env "PATH=$PATH" ./scripts/e2e.sh
-
       - name: scaffold smoke (a tinybpf init project builds, generates, and reports a known exec)
         run: sudo -E env "PATH=$PATH" ./scripts/scaffold-smoke.sh
 
       - name: tutorial smoke (docs/tutorial.md's code counts a known program's execs, and its verifier rejection happens)
         run: sudo -E env "PATH=$PATH" ./scripts/tutorial-smoke.sh
 
-      - name: bootstrap smoke (pid, ppid, filename, exit code, and lifetime of known processes)
-        run: sudo -E env "PATH=$PATH" TINYBPF_BIN="$PWD/tinybpf" ./examples/bootstrap/scripts/smoke.sh
-
-      - name: execsnoop smoke (pid, ppid, and argv of a known exec)
-        run: sudo -E env "PATH=$PATH" TINYBPF_BIN="$PWD/tinybpf" ./examples/execsnoop/scripts/smoke.sh
-
-      - name: kprobe smoke (pid, filename, and result of known unlinks)
-        run: sudo -E env "PATH=$PATH" TINYBPF_BIN="$PWD/tinybpf" ./examples/kprobe/scripts/smoke.sh
-
-      - name: fentry smoke (pid, filename, and result of known unlinks)
-        run: sudo -E env "PATH=$PATH" TINYBPF_BIN="$PWD/tinybpf" ./examples/fentry/scripts/smoke.sh
-
-      - name: uprobe smoke (arguments and results of known Go calls; the traced process survives)
-        run: sudo -E env "PATH=$PATH" TINYBPF_BIN="$PWD/tinybpf" ./examples/uprobe/scripts/smoke.sh
-
-      - name: profile smoke (a busy Go function, symbolized, in sampled user stacks)
-        run: sudo -E env "PATH=$PATH" TINYBPF_BIN="$PWD/tinybpf" ./examples/profile/scripts/smoke.sh
-
-      - name: minimal smoke (a write() tracepoint prints only for the loader's pid)
-        run: sudo -E env "PATH=$PATH" TINYBPF_BIN="$PWD/tinybpf" ./examples/minimal/scripts/smoke.sh
-
-      - name: attach-types smoke (six attach types each report a known exec)
-        run: sudo -E env "PATH=$PATH" TINYBPF_BIN="$PWD/tinybpf" ./examples/attach-types/scripts/smoke.sh
-
-      - name: tc smoke (total length and TTL of loopback pings)
-        run: sudo -E env "PATH=$PATH" TINYBPF_BIN="$PWD/tinybpf" ./examples/tc/scripts/smoke.sh
-
-      - name: xdp smoke (per-source packet counts of loopback pings)
-        run: sudo -E env "PATH=$PATH" TINYBPF_BIN="$PWD/tinybpf" ./examples/xdp/scripts/smoke.sh
-
-      - name: cgroup_skb smoke (egress packet count grows by the pings sent)
-        run: sudo -E env "PATH=$PATH" TINYBPF_BIN="$PWD/tinybpf" ./examples/cgroup_skb/scripts/smoke.sh
-
-      - name: sockfilter smoke (protocol, addresses, and ports of a known UDP datagram)
-        run: sudo -E env "PATH=$PATH" TINYBPF_BIN="$PWD/tinybpf" ./examples/sockfilter/scripts/smoke.sh
-
-      - name: sched_ext smoke (a struct_ops scheduler is enabled while it runs and disabled after)
-        run: sudo -E env "PATH=$PATH" TINYBPF_BIN="$PWD/tinybpf" ./examples/sched_ext/scripts/smoke.sh
-
-      - name: sched_ext_counter smoke (a struct_ops scheduler's Go running operation counts tasks)
-        run: sudo -E env "PATH=$PATH" TINYBPF_BIN="$PWD/tinybpf" ./examples/sched_ext_counter/scripts/smoke.sh
-
-      - name: off_cpu smoke (samples of known one-second waits, and totals of 50ms waits in forked children)
-        run: sudo -E env "PATH=$PATH" TINYBPF_BIN="$PWD/tinybpf" ./examples/off_cpu/scripts/smoke.sh
-
-      - name: flows smoke (a UDP flow sent from several CPUs at once, counted under its spin lock)
-        run: sudo -E env "PATH=$PATH" TINYBPF_BIN="$PWD/tinybpf" ./examples/flows/scripts/smoke.sh
-
-      - name: rdns smoke (DNS responses over IPv4 and IPv6, sent by a tail-called program, and not a query)
-        run: sudo -E env "PATH=$PATH" TINYBPF_BIN="$PWD/tinybpf" ./examples/rdns/scripts/smoke.sh
-
-      - name: lsm smoke (bpf() fails with EPERM while it runs and works after)
-        run: sudo -E env "PATH=$PATH" TINYBPF_BIN="$PWD/tinybpf" ./examples/lsm/scripts/smoke.sh
+      - name: examples smoke (each example's scripts/smoke.sh runs it and checks what it reports)
+        run: sudo -E env "PATH=$PATH" TINYBPF_BIN="$PWD/tinybpf" ./scripts/smoke-examples.sh

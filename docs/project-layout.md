@@ -138,7 +138,7 @@ examples/
   kfunc-task/              Fentry + BTF-resolved kfunc calls (bpf_task_from_pid)
 ```
 
-Examples are unified under a Go workspace (`go.work`) for IDE navigation and cross-module refactoring. Each example retains its own `go.mod` for independent dependency management. Build any example with `make example NAME=<name>`.
+Examples are unified under a Go workspace (`go.work`) for IDE navigation and cross-module refactoring. Each example retains its own `go.mod` for independent dependency management. Build any example with `make example NAME=<name>`. Each example's `scripts/smoke.sh` runs it and checks what it reports; `scripts/smoke-examples.sh` runs them all.
 
 ## Scripts
 
@@ -146,9 +146,10 @@ Examples are unified under a Go workspace (`go.work`) for IDE navigation and cro
 scripts/
   setup.sh                 Install all development dependencies (macOS + Linux)
   create-vm.sh             Create and boot an Ubuntu 24.04 QEMU VM for testing
-  e2e.sh                   End-to-end validation (TinyGo -> pipeline -> verifier -> attach)
-  inner-test.sh            Guest-side BPF program load test invoked inside a virtme-ng VM (used by kernel-matrix.sh)
-  kernel-matrix.sh         Per-kernel validation of bootstrap, kprobe, fentry, profile, tc, sockfilter, and lsm (used by CI)
+  e2e.sh                   minimal through TinyGo, tinybpf link, ELF checks, and the verifier, by hand (used by E2E)
+  smoke-examples.sh        Run each example's scripts/smoke.sh, its runtime check (used by E2E and kernel-matrix.sh)
+  lib.sh                   What the runtime checks share: starting, waiting for, and stopping commands, and failing
+  kernel-matrix.sh         Boot a kernel in a virtme-ng VM and run smoke-examples.sh there (used by CI)
   verify-examples.sh       Build, validate, and verifier-load every example (used by compat and verifier CI)
   scaffold-smoke.sh        Build and run a tinybpf init project; it must report a known exec (used by E2E)
   tutorial-smoke.sh        Build and run docs/tutorial.md's code; it must count a known program's execs (used by E2E)

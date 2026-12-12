@@ -69,23 +69,14 @@ without configuration. The full allowed-tool basename list lives in
 The `kernel-matrix` job reads the longterm and stable series from
 kernel.org on each run (longterm 5.10, 5.15, 6.1, 6.6, 6.12, and 6.18 and
 stable 7.3 as of November 2026), boots the newest point release of
-each that Ubuntu's mainline builds have published for amd64, and runs the `bootstrap` example: it loads the
-programs and checks that the pid, parent pid, filename, and exit code they read
-through CO-RE match processes with known values. It also runs the `kprobe` and
-`fentry` examples, which must report the pid, filename, and result of a known
-unlink, the `profile` example, which must sample a busy Go program and
-symbolize its function, the `minimal` example, which must print only for its
-own pid, the `attach-types` example, each of whose six programs
-must report a known exec, the `tc` example, which must report a loopback ping,
-the `xdp` example, which must count loopback pings, the `cgroup_skb` example,
-which must count the packets they send, the `sockfilter` example, which must
-report a known UDP datagram, the `lsm` example, which must deny `bpf()` (the
-guest boots with the BPF LSM active), and the `sched_ext` and
-`sched_ext_counter` examples, which must enable their schedulers on kernels
-with sched_ext (6.12+), where the counter's operation must count tasks, and
-report its absence on older ones. The other examples are
-verifier-loaded only on the GitHub runner's kernel, so per-kernel coverage
-beyond these thirteen is untested.
+each that Ubuntu's mainline builds have published for amd64, and runs every
+example's runtime check there, `scripts/smoke.sh`, as E2E does on the GitHub
+runner's kernel: each runs its example and checks what it reports for processes,
+files, and packets with known values. The guest boots with the BPF LSM active,
+for the `lsm` example. On a kernel without what an example needs, its check
+instead requires the example to report what is missing: `sched_ext` and
+`sched_ext_counter` need sched_ext (6.12+), `off_cpu` task storage (5.11+), and
+`kfunc-task` the `bpf_task_from_pid` kfunc.
 
 CO-RE requires `CONFIG_DEBUG_INFO_BTF=y` (default on most distros since 5.4).
 The same kernel-BTF requirement applies to kfuncs -- see the

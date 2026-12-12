@@ -66,6 +66,8 @@ Expected output:
 
 `task_found=1` means the kfunc successfully resolved the current PID to a task struct. `task_found=0` would indicate the PID had already exited by the time the probe ran -- rare but possible under races.
 
+`scripts/smoke.sh` (run in CI) opens a file from a known pid and checks that the program found that pid's task, or, on a kernel without `bpf_task_from_pid`, that loading the program fails for it.
+
 ## Troubleshooting
 
 | Symptom | Resolution |
@@ -76,7 +78,3 @@ Expected output:
 | Attach failure on `do_sys_openat2` | Different kernels expose different openat symbols. Check `ls /sys/kernel/tracing/events/syscalls/` or switch to `fentry/__x64_sys_openat`. |
 
 See [Troubleshooting](../../docs/troubleshooting.md) for general guidance.
-
-## Status
-
-tinybpf preserves kfunc externs and strips the `bpfKfunc` prefix during the IR transform, then adds an extern `FUNC` entry for each kfunc (copied from the build host's kernel BTF) plus the `.ksyms` `DATASEC` that libbpf requires. Build on the Linux host you load on, or one with a compatible kernel. The CI Verifier workflow loads this example with `bpftool` (libbpf).

@@ -102,3 +102,4 @@ sync:
 
 e2e:
 	sudo ./scripts/e2e.sh
+	sudo ./scripts/smoke-examples.sh

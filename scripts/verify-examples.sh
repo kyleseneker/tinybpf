@@ -57,7 +57,7 @@ for dir in "${REPO_ROOT}"/examples/*/; do
     continue
   fi
 
-  if ! $BUILD_ONLY && readelf -SW "${obj}" | grep -q ' \.struct_ops\.link '; then
+  if ! $BUILD_ONLY && grep -q ' \.struct_ops\.link ' <<<"$(readelf -SW "${obj}")"; then
     # A struct_ops object: bpftool registers its maps with the kernel through libbpf, loading any programs, and pins
     # a link for each; removing the links unregisters them.
     links="${bpffs}/tinybpf_${name}_links"
