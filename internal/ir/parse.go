@@ -192,7 +192,7 @@ func parseGlobal(line, trimmed string) *Global {
 	g.Linkage, g.Type, g.Initializer = parseGlobalBody(rest)
 	g.Section = extractSection(line)
 	g.Align = extractAlign(line)
-	g.Metadata = extractMetaAttachments(line)
+	g.Metadata, _ = parseAttachments(line)
 	return g
 }
 
@@ -296,7 +296,7 @@ func (p *parser) parseFunction() (*Function, error) {
 
 	fn.Section = extractSection(trimmed)
 	fn.AttrRef = extractAttrRef(fn.Attrs)
-	fn.Metadata = extractMetaAttachments(trimmed)
+	fn.Metadata, _ = parseAttachments(trimmed)
 
 	if strings.HasSuffix(trimmed, "{") {
 		p.parseFunctionBody(fn)
@@ -317,10 +317,7 @@ func (p *parser) parseFunctionBody(fn *Function) {
 
 		if btrimmed == "" || strings.HasPrefix(btrimmed, ";") || strings.HasPrefix(btrimmed, "#dbg_") {
 			if curBlock != nil {
-				curBlock.Instructions = append(curBlock.Instructions, &Instruction{
-					Kind: InstOther,
-					Raw:  bline,
-				})
+				curBlock.Instructions = append(curBlock.Instructions, &Instruction{Raw: bline})
 			}
 			continue
 		}
@@ -403,55 +400,6 @@ func extractAlign(line string) int {
 	}
 	n, _ := strconv.Atoi(line[start:end])
 	return n
-}
-
-// extractMetaAttachments scans a line for !key !N metadata attachments and returns them.
-func extractMetaAttachments(line string) Attachments {
-	var attachments Attachments
-	pos := 0
-	for pos < len(line) {
-		idx := strings.Index(line[pos:], "!")
-		if idx < 0 {
-			break
-		}
-		absIdx := pos + idx
-		if absIdx > 0 && line[absIdx-1] == '"' {
-			pos = absIdx + 1
-			continue
-		}
-		if absIdx+1 < len(line) && line[absIdx+1] >= '0' && line[absIdx+1] <= '9' {
-			pos = absIdx + 1
-			continue
-		}
-		if absIdx+1 >= len(line) {
-			break
-		}
-		ma, keyEnd, ok := tryParseMetaAttach(line, absIdx)
-		if ok {
-			attachments = append(attachments, ma)
-		}
-		pos = keyEnd
-	}
-	return attachments
-}
-
-// tryParseMetaAttach attempts to parse a "!key !N" metadata attachment starting at absIdx.
-func tryParseMetaAttach(line string, absIdx int) (MetaAttach, int, bool) {
-	keyStart := absIdx + 1
-	keyEnd := keyStart
-	for keyEnd < len(line) && (IsIdentChar(line[keyEnd]) || line[keyEnd] == '.') {
-		keyEnd++
-	}
-	if keyEnd >= len(line) || keyEnd == keyStart {
-		return MetaAttach{}, keyEnd, false
-	}
-	key := line[keyStart:keyEnd]
-	rest := strings.TrimSpace(line[keyEnd:])
-	id, after := metadataID(rest)
-	if id < 0 {
-		return MetaAttach{}, keyEnd, false
-	}
-	return MetaAttach{Key: key, Value: rest[:len(rest)-len(after)]}, keyEnd, true
 }
 
 // extractAttrRef returns the first #N attribute group reference found in attrs, or empty.

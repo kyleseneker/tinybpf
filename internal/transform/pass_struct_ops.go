@@ -29,7 +29,7 @@ func structOpsModule(m *ir.Module) error {
 		for _, block := range fn.Blocks {
 			kept := block.Instructions[:0]
 			for _, inst := range block.Instructions {
-				if inst.Kind != ir.InstCall || inst.Call == nil || inst.CalleeName() != structOpsCallee {
+				if inst.Call == nil || inst.CalleeName() != structOpsCallee {
 					kept = append(kept, inst)
 					continue
 				}

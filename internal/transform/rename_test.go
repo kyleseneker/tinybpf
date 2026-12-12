@@ -254,7 +254,7 @@ func TestRenameInFunction(t *testing.T) {
 					{
 						Label: "entry",
 						Instructions: []*ir.Instruction{
-							{Kind: ir.InstOther, Raw: "  call void @old_func()"},
+							{Raw: "  call void @old_func()"},
 						},
 					},
 				},
@@ -273,7 +273,6 @@ func TestRenameInFunction(t *testing.T) {
 						Label: "entry",
 						Instructions: []*ir.Instruction{
 							{
-								Kind:     ir.InstCall,
 								Modified: true,
 								Raw:      "  call void @old_func(ptr @old_func)",
 								Call: &ir.CallInst{
@@ -329,15 +328,14 @@ func TestRenameInInstruction(t *testing.T) {
 	}{
 		{
 			name:    "unmodified instruction updates Raw",
-			inst:    &ir.Instruction{Kind: ir.InstOther, Raw: "  call void @old_fn()"},
+			inst:    &ir.Instruction{Raw: "  call void @old_fn()"},
 			old:     "old_fn",
 			new:     "new_fn",
 			wantRaw: "  call void @new_fn()",
 		},
 		{
-			name: "modified InstCall updates Callee and Args",
+			name: "modified call updates Callee and Args",
 			inst: &ir.Instruction{
-				Kind:     ir.InstCall,
 				Modified: true,
 				Raw:      "  call void @old_fn(ptr @old_fn)",
 				Call: &ir.CallInst{
@@ -360,9 +358,8 @@ func TestRenameInInstruction(t *testing.T) {
 			},
 		},
 		{
-			name: "modified InstGEP updates Base",
+			name: "modified getelementptr updates Base",
 			inst: &ir.Instruction{
-				Kind:     ir.InstGEP,
 				Modified: true,
 				Raw:      "  %1 = getelementptr inbounds i8, ptr @old_global, i32 0",
 				GEP: &ir.GEPInst{
@@ -384,9 +381,8 @@ func TestRenameInInstruction(t *testing.T) {
 			},
 		},
 		{
-			name: "unmodified InstCall updates Callee and Args",
+			name: "unmodified call is parsed again",
 			inst: &ir.Instruction{
-				Kind: ir.InstCall,
 				Raw:  "  call void @old_fn(ptr @old_fn, ptr undef)",
 				Call: &ir.CallInst{RetType: "void", Callee: "old_fn", Args: "ptr @old_fn, ptr undef"},
 			},
@@ -402,7 +398,7 @@ func TestRenameInInstruction(t *testing.T) {
 		},
 		{
 			name:    "instruction without match no change",
-			inst:    &ir.Instruction{Kind: ir.InstOther, Raw: "  ret void"},
+			inst:    &ir.Instruction{Raw: "  ret void"},
 			old:     "nonexistent",
 			new:     "replacement",
 			wantRaw: "  ret void",

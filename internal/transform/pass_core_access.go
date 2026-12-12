@@ -71,9 +71,6 @@ func rewriteCoreAccessModule(m *ir.Module) error {
 	return nil
 }
 
-// reLoadPtr matches a load of a pointer: %x = load ptr, ptr %p.
-var reLoadPtr = regexp.MustCompile(`^(%[^\s]+) = load ptr, ptr (%[^,\s]+)`)
-
 // selectorUse identifies a field selector on a variable, as in n.Field: the SSA value the variable holds, and the
 // line and column of the field name.
 type selectorUse struct {
@@ -146,7 +143,7 @@ func pointerRecord(m *ir.Module, inst *ir.Instruction) (string, string, *ir.Meta
 // array element whose struct or array type is known, or a load of a pointer from such an address, and is not yet
 // typed.
 func (p *corePointers) derive(inst *ir.Instruction, ctx *coreAccessContext) (string, *ir.MetadataNode) {
-	if inst.Kind == ir.InstGEP && inst.GEP != nil {
+	if inst.GEP != nil {
 		if inst.SSAName == "" || p.derived[inst.SSAName] != nil {
 			return "", nil
 		}
@@ -156,11 +153,14 @@ func (p *corePointers) derive(inst *ir.Instruction, ctx *coreAccessContext) (str
 		}
 		return inst.SSAName, gepFieldType(inst.GEP, base, ctx)
 	}
-	mat := reLoadPtr.FindStringSubmatch(strings.TrimSpace(inst.Raw))
-	if mat == nil || p.derived[mat[1]] != nil {
+	if inst.Op != "load" || inst.SSAName == "" || p.derived[inst.SSAName] != nil {
 		return "", nil
 	}
-	return mat[1], pointerBase(ctx.m, p.derived[mat[2]])
+	ops := ir.SplitOperands(inst.Operands)
+	if len(ops) < 2 || ops[0] != "ptr" || !strings.HasPrefix(ops[1], "ptr %") {
+		return "", nil
+	}
+	return inst.SSAName, pointerBase(ctx.m, p.derived[strings.TrimPrefix(ops[1], "ptr ")])
 }
 
 // baseOf returns the debug type in m that the base of inst, a GEP, points to as the source reads it, or nil if the
@@ -216,7 +216,7 @@ func coreAccesses(fn *ir.Function, ptrs *corePointers, ctx *coreAccessContext) (
 		grew = false
 		for _, block := range fn.Blocks {
 			for _, inst := range block.Instructions {
-				if inst.Kind != ir.InstGEP || inst.GEP == nil || inst.SSAName == "" {
+				if inst.GEP == nil || inst.SSAName == "" {
 					continue
 				}
 				if _, done := accesses[inst.SSAName]; done {
@@ -356,7 +356,7 @@ func sameCoreLayout(m *ir.Module, layout irLayout, fields []string, comp *ir.Met
 // rewriteCoreGEPInst rewrites a GEP that coreAccesses found to be a CO-RE field access to a
 // preserve_struct_access_index call against the struct's debug type.
 func rewriteCoreGEPInst(inst *ir.Instruction, fn *ir.Function, accesses map[string]*ir.MetadataNode) (bool, error) {
-	if inst.Kind != ir.InstGEP || inst.GEP == nil {
+	if inst.GEP == nil {
 		return false, nil
 	}
 	comp := accesses[inst.SSAName]
@@ -367,7 +367,6 @@ func rewriteCoreGEPInst(inst *ir.Instruction, fn *ir.Function, accesses map[stri
 	gepIndex := idxParts[len(idxParts)-1]
 	elementType, base := inst.GEP.BaseType, inst.GEP.Base
 
-	inst.Kind = ir.InstCall
 	inst.Call = &ir.CallInst{
 		RetType: "ptr",
 		Callee:  coreIntrinsicName,
@@ -377,6 +376,6 @@ func rewriteCoreGEPInst(inst *ir.Instruction, fn *ir.Function, accesses map[stri
 	inst.Metadata = append(inst.Metadata, ir.MetaAttach{
 		Key: "llvm.preserve.access.index", Value: comp.Ref(),
 	})
-	inst.Modified = true
+	inst.SetText(ir.SerializeInstruction(inst))
 	return true, nil
 }

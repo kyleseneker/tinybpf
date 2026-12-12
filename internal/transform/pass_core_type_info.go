@@ -25,7 +25,7 @@ func rewriteCoreTypeInfoModule(m *ir.Module) error {
 	for _, fn := range m.Functions {
 		for _, block := range fn.Blocks {
 			for _, inst := range block.Instructions {
-				if inst.Kind != ir.InstCall || inst.Call == nil || inst.CalleeName() != coreTypeInfoName {
+				if inst.Call == nil || inst.CalleeName() != coreTypeInfoName {
 					continue
 				}
 				comp, err := coreTypeInfoTarget(fn, typeMeta)

@@ -371,49 +371,49 @@ func TestParseFunctionBody(t *testing.T) {
 		name       string
 		body       string
 		wantLabels []string
-		wantKinds  [][]InstKind // per block
+		wantOps    [][]string // per block
 	}{
 		{
 			name:       "labels",
 			body:       "entry:\n  ret void\nexit:\n  unreachable",
 			wantLabels: []string{"entry", "exit"},
-			wantKinds:  [][]InstKind{{InstOther}, {InstOther}},
+			wantOps:    [][]string{{"ret"}, {"unreachable"}},
 		},
 		{
 			name:       "call",
 			body:       "entry:\n  call void @foo(i32 %0)\n  ret void",
 			wantLabels: []string{"entry"},
-			wantKinds:  [][]InstKind{{InstCall, InstOther}},
+			wantOps:    [][]string{{"call", "ret"}},
 		},
 		{
 			name:       "getelementptr",
 			body:       "entry:\n  %1 = getelementptr inbounds %struct.task, ptr %0, i32 0, i32 1\n  ret void",
 			wantLabels: []string{"entry"},
-			wantKinds:  [][]InstKind{{InstGEP, InstOther}},
+			wantOps:    [][]string{{"getelementptr", "ret"}},
 		},
 		{
 			name:       "alloca",
 			body:       "entry:\n  %0 = alloca i32, align 4\n  ret void",
 			wantLabels: []string{"entry"},
-			wantKinds:  [][]InstKind{{InstAlloca, InstOther}},
+			wantOps:    [][]string{{"alloca", "ret"}},
 		},
 		{
 			name:       "comments and blank lines within a block",
 			body:       "entry:\n  ; this is a comment\n\n  store i32 0, ptr %0\n  ret void",
 			wantLabels: []string{"entry"},
-			wantKinds:  [][]InstKind{{InstOther, InstOther, InstOther, InstOther}},
+			wantOps:    [][]string{{"", "", "store", "ret"}},
 		},
 		{
 			name:       "a brace in a string",
 			body:       "entry:\n  call void asm sideeffect \"}\", \"\"()\n  br label %exit\nexit:\n  ret void",
 			wantLabels: []string{"entry", "exit"},
-			wantKinds:  [][]InstKind{{InstOther, InstOther}, {InstOther}},
+			wantOps:    [][]string{{"call", "br"}, {"ret"}},
 		},
 		{
 			name:       "instructions before any label",
 			body:       "  ret void",
 			wantLabels: []string{""},
-			wantKinds:  [][]InstKind{{InstOther}},
+			wantOps:    [][]string{{"ret"}},
 		},
 		{
 			name: "instruction kinds across blocks",
@@ -421,7 +421,7 @@ func TestParseFunctionBody(t *testing.T) {
 				"  call void @llvm.memset.p0.i64(ptr %1, i8 0, i64 16, i1 false)\n  ; done with init\n  br label %exit\n" +
 				"exit:\n  ret void",
 			wantLabels: []string{"entry", "exit"},
-			wantKinds:  [][]InstKind{{InstAlloca, InstGEP, InstCall, InstOther, InstOther}, {InstOther}},
+			wantOps:    [][]string{{"alloca", "getelementptr", "call", "", "br"}, {"ret"}},
 		},
 	}
 	for _, tt := range tests {
@@ -431,20 +431,20 @@ func TestParseFunctionBody(t *testing.T) {
 				t.Fatal(err)
 			}
 			var labels []string
-			var kinds [][]InstKind
+			var ops [][]string
 			for _, block := range m.Functions[0].Blocks {
 				labels = append(labels, block.Label)
-				var k []InstKind
+				var o []string
 				for _, inst := range block.Instructions {
-					k = append(k, inst.Kind)
+					o = append(o, inst.Op)
 				}
-				kinds = append(kinds, k)
+				ops = append(ops, o)
 			}
 			if !slices.Equal(labels, tt.wantLabels) {
 				t.Errorf("labels = %q, want %q", labels, tt.wantLabels)
 			}
-			if !reflect.DeepEqual(kinds, tt.wantKinds) {
-				t.Errorf("instruction kinds = %v, want %v", kinds, tt.wantKinds)
+			if !reflect.DeepEqual(ops, tt.wantOps) {
+				t.Errorf("opcodes = %q, want %q", ops, tt.wantOps)
 			}
 		})
 	}
@@ -1170,88 +1170,6 @@ func TestExtractAlign(t *testing.T) {
 			got := extractAlign(tt.line)
 			if got != tt.want {
 				t.Errorf("extractAlign(%q) = %d, want %d", tt.line, got, tt.want)
-			}
-		})
-	}
-}
-
-func TestExtractMetaAttachments(t *testing.T) {
-	tests := []struct {
-		name    string
-		line    string
-		wantLen int
-		wantKey string
-		wantVal string
-	}{
-		{
-			name:    "with dbg",
-			line:    "  call void @foo() !dbg !42",
-			wantLen: 1,
-			wantKey: "dbg",
-			wantVal: "!42",
-		},
-		{
-			name:    "no metadata",
-			line:    "  call void @foo()",
-			wantLen: 0,
-		},
-		{
-			name:    "multiple attachments",
-			line:    "  %x = call i32 @f() !dbg !10 !prof !11",
-			wantLen: 2,
-			wantKey: "dbg",
-			wantVal: "!10",
-		},
-		{
-			name:    "numeric only skipped",
-			line:    "!0 = distinct !DICompileUnit()",
-			wantLen: 0,
-		},
-		{
-			name:    "key after quote skipped",
-			line:    `"x"!meta !5`,
-			wantLen: 0,
-		},
-		{
-			name:    "bang at end of line",
-			line:    "something !",
-			wantLen: 0,
-		},
-		{
-			name:    "key without value",
-			line:    "something !dbg",
-			wantLen: 0,
-		},
-		{
-			name:    "key with non-numeric value",
-			line:    "something !dbg distinct",
-			wantLen: 0,
-		},
-		{
-			name:    "empty string",
-			line:    "",
-			wantLen: 0,
-		},
-		{
-			name:    "bang followed by non-ident non-digit",
-			line:    "x ! y",
-			wantLen: 0,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got := extractMetaAttachments(tt.line)
-			if len(got) != tt.wantLen {
-				t.Fatalf("len = %d, want %d; got %v", len(got), tt.wantLen, got)
-			}
-			if tt.wantLen > 0 {
-				if got[0].Key != tt.wantKey {
-					t.Errorf("Key = %q, want %q", got[0].Key, tt.wantKey)
-				}
-				if got[0].Value != tt.wantVal {
-					t.Errorf("Value = %q, want %q", got[0].Value, tt.wantVal)
-				}
 			}
 		})
 	}

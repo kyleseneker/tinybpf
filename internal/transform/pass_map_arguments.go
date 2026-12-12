@@ -52,7 +52,7 @@ var reHelperCallee = regexp.MustCompile(`^inttoptr \(i64 (\d+) to ptr\)$`)
 
 // mapArgument returns the helper ID and map argument of inst if it calls a helper that takes a map.
 func mapArgument(inst *ir.Instruction) (int64, string, bool) {
-	if inst.Kind != ir.InstCall || inst.Call == nil {
+	if inst.Call == nil {
 		return 0, "", false
 	}
 	mat := reHelperCallee.FindStringSubmatch(inst.Call.Callee)
@@ -108,12 +108,12 @@ func notMap(v string, defs map[string]*ir.Instruction, globals map[string]*ir.Gl
 	switch {
 	case def == nil:
 		return ""
-	case def.Kind == ir.InstAlloca:
+	case def.Alloca != nil:
 		return "a local variable"
-	case def.Kind == ir.InstGEP && def.GEP != nil:
+	case def.GEP != nil:
 		return notMap(def.GEP.Base, defs, globals, seen)
 	}
-	for _, chosen := range chosenValues(def.Raw) {
+	for _, chosen := range chosenValues(def) {
 		if what := notMap(chosen, defs, globals, seen); what != "" {
 			return what
 		}
@@ -121,29 +121,19 @@ func notMap(v string, defs map[string]*ir.Instruction, globals map[string]*ir.Gl
 	return ""
 }
 
-// rePhiIncoming matches an incoming value of a phi instruction, such as "[ @counts, %entry ]".
-var rePhiIncoming = regexp.MustCompile(`\[\s*([^,\s]+),\s*%[^\]]+\]`)
-
-// chosenValues returns the values raw, a phi or select instruction, chooses between, or nil for another instruction.
-func chosenValues(raw string) []string {
-	_, rhs, ok := strings.Cut(raw, "=")
-	if !ok {
-		return nil
-	}
-	rhs = strings.TrimSpace(rhs)
-	switch {
-	case strings.HasPrefix(rhs, "phi "):
-		var values []string
-		for _, mat := range rePhiIncoming.FindAllStringSubmatch(rhs, -1) {
-			values = append(values, mat[1])
+// chosenValues returns the values inst, a phi or select, chooses between, or nil for another instruction.
+func chosenValues(inst *ir.Instruction) []string {
+	switch inst.Op {
+	case "phi":
+		_, values, _ := phiIncoming(inst.Operands)
+		for i, v := range values {
+			values[i] = operandValue(v)
 		}
 		return values
-	case strings.HasPrefix(rhs, "select "):
-		ops := ir.SplitOperands(strings.TrimPrefix(rhs, "select "))
-		if len(ops) < 3 {
-			return nil
+	case "select":
+		if ops := ir.SplitOperands(inst.Operands); len(ops) == 3 {
+			return []string{operandValue(ops[1]), operandValue(ops[2])}
 		}
-		return []string{operandValue(ops[1]), operandValue(ops[2])}
 	}
 	return nil
 }

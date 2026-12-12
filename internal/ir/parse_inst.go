@@ -5,43 +5,38 @@ import (
 	"strings"
 )
 
-// ParseInstruction classifies and parses line, a single IR instruction such as "  %0 = call i64 @f()".
+// ParseInstruction parses line, a single IR instruction such as "  %0 = call i64 @f()".
 func ParseInstruction(line string) *Instruction {
-	trimmed := strings.TrimSpace(line)
 	inst := &Instruction{Raw: line}
-	inst.Metadata = extractMetaAttachments(line)
-
-	ssaName, afterAssign := extractSSAAssign(trimmed)
-	inst.SSAName = ssaName
-
-	work := afterAssign
-	if work == "" {
-		work = trimmed
+	rhs := strings.TrimSpace(line)
+	if name, after := extractSSAAssign(rhs); name != "" {
+		inst.SSAName, rhs = name, after
 	}
-
-	switch {
-	case strings.Contains(work, "call "):
-		if ci := tryParseCall(work); ci != nil {
-			inst.Kind = InstCall
-			inst.Call = ci
-			return inst
-		}
-	case strings.Contains(work, "getelementptr"):
-		if gi := tryParseGEP(work); gi != nil {
-			inst.Kind = InstGEP
-			inst.GEP = gi
-			return inst
-		}
-	case strings.Contains(work, "alloca "):
-		if ai := tryParseAlloca(work); ai != nil {
-			inst.Kind = InstAlloca
-			inst.Alloca = ai
-			return inst
-		}
+	var end int
+	inst.Metadata, end = parseAttachments(rhs)
+	body := strings.TrimRight(rhs[:end], ", ")
+	inst.Op, inst.Operands = opcode(body)
+	switch inst.Op {
+	case "call":
+		inst.Call = tryParseCall(body)
+	case "getelementptr":
+		inst.GEP = tryParseGEP(inst.Operands)
+	case "alloca":
+		inst.Alloca = parseAlloca(inst.Operands)
 	}
-
-	inst.Kind = InstOther
 	return inst
+}
+
+// opcode splits body, an instruction after its result's name and without its metadata attachments, into its opcode
+// and operands, such as "load" and "i32, ptr %p, align 4". A call's marker, such as tail in "tail call void @f()",
+// comes before its opcode.
+func opcode(body string) (string, string) {
+	op, rest, _ := strings.Cut(body, " ")
+	switch op {
+	case "tail", "musttail", "notail":
+		op, rest, _ = strings.Cut(strings.TrimSpace(rest), " ")
+	}
+	return op, strings.TrimSpace(rest)
 }
 
 // extractSSAAssign splits "%name = rest" into the SSA name and the right-hand side.
@@ -73,16 +68,13 @@ func isValidSSAName(name string) bool {
 	return true
 }
 
-// tryParseCall parses work, an instruction after its result's name, as a call, as LLVM's grammar has one:
+// tryParseCall parses body, a call after its result's name, as LLVM's grammar has one:
 // [tail | musttail | notail] call [flags] [cconv] [return attributes] <type> <callee>(<args>) [function attributes],
 // in which the callee is a function, such as @main.f, or a value, such as %fp or inttoptr (i64 35 to ptr). It returns
-// nil if work is not such a call.
-func tryParseCall(work string) *CallInst {
-	tail, afterCall, ok := strings.Cut(work, "call ")
-	if !ok || tail != "" && tail != "tail " && tail != "musttail " && tail != "notail " {
-		return nil
-	}
-	ci := &CallInst{Tail: strings.TrimSpace(tail)}
+// nil if body has no callee or argument list.
+func tryParseCall(body string) *CallInst {
+	marker, afterCall, _ := strings.Cut(body, "call ")
+	ci := &CallInst{Tail: strings.TrimSpace(marker)}
 	calleeStart, argsStart := callOperands(afterCall)
 	if argsStart < 0 {
 		return nil
@@ -152,15 +144,10 @@ func nameBefore(s string, end int) int {
 	return -1
 }
 
-// tryParseGEP attempts to parse a getelementptr instruction, returning nil on failure.
-func tryParseGEP(work string) *GEPInst {
-	gepIdx := strings.Index(work, "getelementptr")
-	if gepIdx < 0 {
-		return nil
-	}
-
+// tryParseGEP parses operands, a getelementptr's, returning nil if they are not a getelementptr's.
+func tryParseGEP(operands string) *GEPInst {
 	gi := &GEPInst{}
-	after := strings.TrimSpace(work[gepIdx+len("getelementptr"):])
+	after := operands
 
 	if strings.HasPrefix(after, "inbounds") {
 		gi.Inbounds = true
@@ -191,31 +178,15 @@ func tryParseGEP(work string) *GEPInst {
 		gi.Base = ptrParts[0]
 	}
 
-	for _, idx := range parts[2:] {
-		idx = strings.TrimSpace(idx)
-		if strings.HasPrefix(idx, "!") {
-			break // trailing metadata attachments (", !dbg !N") end the index list
-		}
-		if metaIdx := strings.Index(idx, "!"); metaIdx > 0 {
-			idx = strings.TrimSpace(idx[:metaIdx])
-		}
-		if idx != "" {
-			gi.Indices = append(gi.Indices, idx)
-		}
-	}
+	gi.Indices = parts[2:]
 
 	return gi
 }
 
-// tryParseAlloca attempts to parse an alloca instruction, returning nil on failure.
-func tryParseAlloca(work string) *AllocaInst {
-	_, after, ok := strings.Cut(work, "alloca ")
-	if !ok {
-		return nil
-	}
-	after = strings.TrimSpace(after)
-	end := typeEnd(after)
-	return &AllocaInst{Type: after[:end], Align: parseAlignFromRest(after[end:])}
+// parseAlloca parses operands, an alloca's.
+func parseAlloca(operands string) *AllocaInst {
+	end := typeEnd(operands)
+	return &AllocaInst{Type: operands[:end], Align: parseAlignFromRest(operands[end:])}
 }
 
 // parseAlignFromRest extracts an alignment value from a trailing "align N" clause.

@@ -62,18 +62,16 @@ const nilPanicCallee = "runtime.nilPanic"
 // isRuntimePanicCall reports whether insts[i] is a runtime call followed by `unreachable` (a panic path).
 func isRuntimePanicCall(insts []*ir.Instruction, i int) bool {
 	inst := insts[i]
-	if inst.Kind != ir.InstCall || inst.Call == nil {
+	if inst.Call == nil {
 		return false
 	}
 	if !strings.HasPrefix(inst.CalleeName(), "runtime.") {
 		return false
 	}
 	for _, next := range insts[i+1:] {
-		s := strings.TrimSpace(next.Raw)
-		if strings.HasPrefix(s, "#dbg_") || s == "" {
-			continue
+		if next.Op != "" {
+			return next.Op == "unreachable"
 		}
-		return isUnreachable(next)
 	}
 	return false
 }

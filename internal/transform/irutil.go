@@ -215,12 +215,6 @@ func buildModuleIdentRefs(m *ir.Module) map[string][]int {
 	return refs
 }
 
-// isUnreachable reports whether inst is an unreachable terminator.
-func isUnreachable(inst *ir.Instruction) bool {
-	s := strings.TrimSpace(inst.Raw)
-	return s == "unreachable" || strings.HasPrefix(s, "unreachable ") || strings.HasPrefix(s, "unreachable,")
-}
-
 // zeroInitializers are the initializers of a zero value of a scalar type, or of any type.
 var zeroInitializers = map[string]bool{
 	"zeroinitializer": true, "0": true, "null": true, "false": true, "undef": true, "poison": true,
@@ -238,4 +232,24 @@ func identReferencedElsewhere(refs map[string][]int, name string, defIdx int) bo
 		}
 	}
 	return false
+}
+
+// phiIncoming returns the type of a phi whose operands are operands, such as "i64 [ %a, %entry ], [ 0, %loop ]", and
+// the values it chooses between, and reports whether operands are a phi's.
+func phiIncoming(operands string) (string, []string, bool) {
+	typ, pairs := ir.SplitTypedValue(operands)
+	var values []string
+	for _, pair := range ir.SplitOperands(pairs) {
+		inner, open := strings.CutPrefix(pair, "[")
+		inner, closed := strings.CutSuffix(inner, "]")
+		ops := ir.SplitOperands(inner)
+		if !open || !closed || len(ops) != 2 {
+			return "", nil, false
+		}
+		values = append(values, ops[0])
+	}
+	if len(values) == 0 {
+		return "", nil, false
+	}
+	return typ, values, true
 }

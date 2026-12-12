@@ -124,3 +124,42 @@ func splitDIKeyValues(body string) (fields map[string]string, order []string, qu
 	}
 	return fields, order, quoted
 }
+
+// parseAttachments returns the metadata attachments of s, a global, function, or instruction line, such as !dbg !5 in
+// "store i32 0, ptr %p, !dbg !5", and where the first starts in s, or len(s) if s has none. An attachment is a
+// metadata kind and a node, outside brackets and quoted text.
+func parseAttachments(s string) (Attachments, int) {
+	var as Attachments
+	first := len(s)
+	prev, prevStart := "", 0
+	for i := 0; i < len(s); {
+		if c := s[i]; c == ' ' || c == '\t' || c == ',' {
+			i++
+			continue
+		}
+		start := i
+		i += wordEnd(s[i:])
+		tok := strings.TrimSuffix(s[start:i], ",")
+		if id, rest := metadataID(tok); id >= 0 && rest == "" && isMetadataKind(prev) {
+			as = append(as, MetaAttach{Key: prev[1:], Value: tok})
+			first = min(first, prevStart)
+			tok = ""
+		}
+		prev, prevStart = tok, start
+	}
+	return as, first
+}
+
+// isMetadataKind reports whether s is a metadata kind as an attachment names it, such as !dbg or
+// !llvm.preserve.access.index.
+func isMetadataKind(s string) bool {
+	if len(s) < 2 || s[0] != '!' || s[1] >= '0' && s[1] <= '9' {
+		return false
+	}
+	for i := 1; i < len(s); i++ {
+		if !IsIdentChar(s[i]) {
+			return false
+		}
+	}
+	return true
+}

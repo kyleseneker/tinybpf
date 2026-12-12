@@ -1,6 +1,7 @@
 package ir
 
 import (
+	"slices"
 	"testing"
 )
 
@@ -449,5 +450,59 @@ func TestSplitDIKeyValues(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestParseAttachments(t *testing.T) {
+	tests := []struct {
+		name       string
+		line       string
+		want       Attachments
+		wantBefore string
+	}{
+		{"one", "  call void @foo(), !dbg !42", Attachments{{"dbg", "!42"}}, "  call void @foo(), "},
+		{"none", "  call void @foo()", nil, "  call void @foo()"},
+		{"two", "store i32 0, ptr %p, align 4, !dbg !10, !tbaa !11", Attachments{{"dbg", "!10"}, {"tbaa", "!11"}},
+			"store i32 0, ptr %p, align 4, "},
+		{"a dotted kind", "%1 = getelementptr %T, ptr %0, i32 0, i32 1, !llvm.preserve.access.index !3",
+			Attachments{{"llvm.preserve.access.index", "!3"}}, "%1 = getelementptr %T, ptr %0, i32 0, i32 1, "},
+		{"a define line", "define void @f() #0 !dbg !5 {", Attachments{{"dbg", "!5"}}, "define void @f() #0 "},
+		{"in a quoted string", `@x = global i32 0, section "a !dbg !5", !dbg !6`, Attachments{{"dbg", "!6"}},
+			`@x = global i32 0, section "a !dbg !5", `},
+		{"in an argument list", "call void @f(metadata !5, metadata !DIExpression())", nil,
+			"call void @f(metadata !5, metadata !DIExpression())"},
+		{"a node definition", "!0 = distinct !DICompileUnit()", nil, "!0 = distinct !DICompileUnit()"},
+		{"a kind without a node", "something !dbg", nil, "something !dbg"},
+		{"a kind with no node after it", "something !dbg distinct", nil, "something !dbg distinct"},
+		{"empty", "", nil, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, start := parseAttachments(tt.line)
+			if !slices.Equal(got, tt.want) || tt.line[:start] != tt.wantBefore {
+				t.Errorf("parseAttachments(%q) = %v, %q before, want %v, %q", tt.line, got, tt.line[:start], tt.want,
+					tt.wantBefore)
+			}
+		})
+	}
+}
+
+func TestIsMetadataKind(t *testing.T) {
+	tests := []struct {
+		s    string
+		want bool
+	}{
+		{"!dbg", true},
+		{"!llvm.preserve.access.index", true},
+		{"!5", false},
+		{"!", false},
+		{"!{", false},
+		{"!DIExpression()", false},
+		{"dbg", false},
+	}
+	for _, tt := range tests {
+		if got := isMetadataKind(tt.s); got != tt.want {
+			t.Errorf("isMetadataKind(%q) = %v, want %v", tt.s, got, tt.want)
+		}
 	}
 }

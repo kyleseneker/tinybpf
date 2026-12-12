@@ -1,8 +1,6 @@
 package transform
 
 import (
-	"strings"
-
 	"github.com/kyleseneker/tinybpf/internal/ir"
 )
 
@@ -22,14 +20,10 @@ func relaxUnusedAtomicAdds(fn *ir.Function) {
 	var adds []*ir.Instruction
 	for _, block := range fn.Blocks {
 		for _, inst := range block.Instructions {
-			rhs := inst.Raw
-			if inst.SSAName != "" {
-				_, rhs, _ = strings.Cut(inst.Raw, " = ")
-				if reSeqCstAtomicAdd.MatchString(inst.Raw) {
-					adds = append(adds, inst)
-				}
+			if inst.Op == "atomicrmw" && reSeqCstAtomicAdd.MatchString(inst.Raw) {
+				adds = append(adds, inst)
 			}
-			for _, ref := range reSSARef.FindAllString(rhs, -1) {
+			for _, ref := range reSSARef.FindAllString(inst.Operands, -1) {
 				used[ref] = true
 			}
 		}

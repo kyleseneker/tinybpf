@@ -200,10 +200,8 @@ func isRuntimeSymbol(name string) bool {
 // rather than a defer's own line.
 func unsupportedUse(insts []*ir.Instruction, i int, defined map[string]bool) (c goConstruct, frame, ok bool) {
 	inst := insts[i]
-	text := strings.TrimSpace(inst.Raw)
 	switch {
-	case text == "" || strings.HasPrefix(text, ";") || strings.HasPrefix(text, "#dbg_") ||
-		inst.CalleeName() == "abort" || isRuntimePanicCall(insts, i):
+	case inst.Op == "" || inst.CalleeName() == "abort" || isRuntimePanicCall(insts, i):
 		return goConstruct{}, false, false
 	case strings.HasPrefix(inst.SSAName, "%defer.next"):
 		return deferConstruct, false, true
@@ -213,7 +211,7 @@ func unsupportedUse(insts []*ir.Instruction, i int, defined map[string]bool) (c 
 		}
 		return runtimeSizedAlloc, false, true
 	}
-	for _, sym := range ir.GlobalRefs(text) {
+	for _, sym := range ir.GlobalRefs(inst.Raw) {
 		if strings.HasPrefix(sym, "reflect/types.") || !defined[sym] && !strings.HasPrefix(sym, "llvm.") {
 			c := constructOf(sym)
 			return c, c == deferConstruct, true
