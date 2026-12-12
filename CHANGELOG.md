@@ -25,6 +25,7 @@ All notable changes to tinybpf are documented in this file. Format follows [Keep
 - A function that is no program fails the build when `//go:section` gives it a section of its own
 - An unexpected transform error is reported as a tinybpf bug, not as wrong TinyGo flags
 - Map errors hint at how to declare a map, not at missing debug information
+- Errors no longer quote LLVM IR
 
 ## [0.11.0] - 2026-12-07
 

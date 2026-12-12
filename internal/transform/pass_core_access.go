@@ -237,7 +237,8 @@ func coreAccessMeta(inst *ir.Instruction, accesses map[string]*ir.MetadataNode, 
 	ctx *coreAccessContext) (*ir.MetadataNode, bool, error) {
 	if !isFieldGEP(inst) {
 		if ctx.coreTypes[inst.Type] {
-			return nil, true, fmt.Errorf("getelementptr on bpfCore type is not a single field access: %s", inst)
+			return nil, true, fmt.Errorf("an access to a bpfCore struct is not to one field%s",
+				goLine(sourceLoc(ctx.m, inst)))
 		}
 		return nil, false, nil
 	}
@@ -254,8 +255,8 @@ func coreAccessMeta(inst *ir.Instruction, accesses map[string]*ir.MetadataNode, 
 	}
 	comp := resolveTypedefs(ctx.m, pointee)
 	if comp == nil || comp.Kind != "DICompositeType" || !sameCoreLayout(ctx.m, ctx.layout, fields, comp) {
-		return nil, true, fmt.Errorf("access to a field of a struct nested in a kernel struct has no debug type of "+
-			"the same layout, so it cannot be relocated: %s", inst)
+		return nil, true, fmt.Errorf("an access to a field of a struct nested in a kernel struct has no debug type of "+
+			"the same layout, so it cannot be relocated%s", goLine(sourceLoc(ctx.m, inst)))
 	}
 	return comp, true, nil
 }

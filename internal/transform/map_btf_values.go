@@ -215,7 +215,7 @@ func sliceRefs(g *ir.Global, i int, globals map[string]*ir.Global) ([]string, *i
 		return nil, nil, err
 	}
 	if len(words) < n {
-		return nil, nil, fmt.Errorf("%s holds %d pointers, not %d", backing.Name, len(words), n)
+		return nil, nil, fmt.Errorf("its elements hold %d pointers, not %d", len(words), n)
 	}
 	return words[:n], backing, nil
 }
@@ -291,7 +291,7 @@ func innerDefinition(vm valuesMap, defs map[string]mapDefinition) (mapDefinition
 		}
 		def, ok := defs[ir.RefName(r)]
 		if !ok {
-			return mapDefinition{}, fmt.Errorf("its Values[%d], %s, is not a map", i, r)
+			return mapDefinition{}, fmt.Errorf("its Values[%d], %s, is not a map", i, ir.RefName(r))
 		}
 		if inner == nil {
 			inner = &def

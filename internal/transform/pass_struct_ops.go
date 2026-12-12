@@ -1,6 +1,7 @@
 package transform
 
 import (
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -97,7 +98,7 @@ func lowerStructOpsFuncs(m *ir.Module, g *ir.Global, programs programSet) ([]sym
 	}
 	init := strings.TrimSpace(g.Initializer)
 	if !strings.HasPrefix(init, "{") || !strings.HasSuffix(init, "}") {
-		return nil, fmt.Errorf("its initializer %q is not a struct", init)
+		return nil, errors.New("its initializer is not a struct constant")
 	}
 	elems := ir.SplitOperands(init[1 : len(init)-1])
 	if len(elems) != len(members) {
@@ -151,7 +152,7 @@ func lowerFuncMember(m *ir.Module, member *ir.MetadataNode, val string, funcs ma
 		fn := funcs[old]
 		if fn == nil {
 			return "", nil, fmt.Errorf("member %s: %s is not a function defined in the program", member.Fields["name"],
-				ir.Ref(old))
+				old)
 		}
 		name, err := programs.add(fn)
 		if err != nil {
@@ -164,7 +165,7 @@ func lowerFuncMember(m *ir.Module, member *ir.MetadataNode, val string, funcs ma
 			subroutine = sp.Fields["type"]
 		}
 	} else if val != "zeroinitializer" {
-		return "", nil, fmt.Errorf("member %s: %q is not a package-level function", member.Fields["name"], val)
+		return "", nil, fmt.Errorf("member %s does not hold a package-level function", member.Fields["name"])
 	}
 	if subroutine == "" {
 		subroutine = m.AddMetadata("!DISubroutineType(types: !{null})")

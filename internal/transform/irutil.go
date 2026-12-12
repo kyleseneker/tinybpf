@@ -1,6 +1,7 @@
 package transform
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"strconv"
@@ -65,7 +66,7 @@ func sliceBacking(g *ir.Global, i int, globals map[string]*ir.Global) (*ir.Globa
 		return nil, 0, nil
 	}
 	if !strings.HasPrefix(init, "{") || !strings.HasSuffix(init, "}") {
-		return nil, 0, fmt.Errorf("its initializer %q is not a struct", init)
+		return nil, 0, errors.New("its initializer is not a struct constant")
 	}
 	fields := ir.SplitOperands(init[1 : len(init)-1])
 	if i >= len(fields) {
@@ -77,19 +78,19 @@ func sliceBacking(g *ir.Global, i int, globals map[string]*ir.Global) (*ir.Globa
 	}
 	parts := ir.SplitOperands(strings.TrimSuffix(strings.TrimPrefix(val, "{"), "}"))
 	if len(parts) != 3 {
-		return nil, 0, fmt.Errorf("field %d, %q, is not a slice", i, val)
+		return nil, 0, fmt.Errorf("field %d is not a slice constant", i)
 	}
 	ref := strings.TrimSpace(strings.TrimPrefix(parts[0], "ptr"))
 	n, err := strconv.Atoi(strings.TrimSpace(strings.TrimPrefix(parts[1], "i64")))
 	if err != nil {
-		return nil, 0, fmt.Errorf("field %d, %q, has no constant length", i, val)
+		return nil, 0, fmt.Errorf("field %d has no constant length", i)
 	}
 	if n == 0 {
 		return nil, 0, nil
 	}
 	backing := globals[ir.RefName(ref)]
 	if backing == nil {
-		return nil, 0, fmt.Errorf("field %d's elements, %s, are not a global", i, ref)
+		return nil, 0, fmt.Errorf("field %d's elements are not a global", i)
 	}
 	return backing, n, nil
 }
@@ -108,7 +109,7 @@ func pointerWords(typ, val string) ([]string, error) {
 	case t.Kind == ir.PointerType && strings.HasPrefix(val, "@"):
 		return []string{val}, nil
 	case t.Kind == ir.PointerType:
-		return nil, fmt.Errorf("%q is not a pointer to a symbol", val)
+		return nil, errors.New("an element is not a pointer to a symbol")
 	case t.Kind == ir.ArrayType:
 		return aggregatePointerWords(val, "[", "]")
 	case t.Kind == ir.StructType && t.Packed:
@@ -148,7 +149,7 @@ func zeroPointerWords(t *ir.Type) ([]string, error) {
 // elements are typed values.
 func aggregatePointerWords(val, open, closing string) ([]string, error) {
 	if !strings.HasPrefix(val, open) || !strings.HasSuffix(val, closing) {
-		return nil, fmt.Errorf("%q is not an aggregate constant", val)
+		return nil, errors.New("an element is not a constant")
 	}
 	var words []string
 	for _, elem := range ir.SplitOperands(val[len(open) : len(val)-len(closing)]) {

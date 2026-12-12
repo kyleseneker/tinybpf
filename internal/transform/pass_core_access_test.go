@@ -290,7 +290,7 @@ entry:
 			name: "pointer arithmetic on a bpfCore struct",
 			src: strings.NewReplacer("INNER", "%main.bpfCoreSockCommon", "MEMBER", "!28",
 				"%main.bpfCoreSock, ptr %1, i32 0, i32 0", "%main.bpfCoreSock, ptr %1, i64 1").Replace(nestedCoreIR),
-			wantErr: "is not a single field access",
+			wantErr: "an access to a bpfCore struct is not to one field",
 		},
 		{
 			name: "nested struct whose debug type has another layout",

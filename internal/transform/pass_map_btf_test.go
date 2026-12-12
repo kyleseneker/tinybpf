@@ -580,7 +580,7 @@ func TestRewriteMapForBTFModule(t *testing.T) {
 		{
 			name:    "map of maps holding a value that is not a map",
 			src:     strings.Replace(valuesMapsIR, `[ptr null, ptr @in1]`, `[ptr null, ptr @parse]`, 1),
-			wantErr: `map "outer": its Values[1], @parse, is not a map`,
+			wantErr: `map "outer": its Values[1], parse, is not a map`,
 		},
 	}
 	for _, tt := range tests {

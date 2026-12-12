@@ -73,7 +73,7 @@ func TestProgArraysModule(t *testing.T) {
 		{
 			name:    "function that is not in the program",
 			src:     progArraySrc(`{ ptr @"main$alloc.1", i64 2, i64 2 }`, "@main.missing", "ptr %context"),
-			wantErr: "bpf.ProgArray main.progs: its Programs[1], @main.missing, is not a function defined in the program",
+			wantErr: "bpf.ProgArray main.progs: its Programs[1], main.missing, is not a function defined in the program",
 		},
 		{
 			name:    "function with more than its context",
@@ -154,7 +154,7 @@ func TestLowerProgArray(t *testing.T) {
 			programs: `{ ptr @"main$alloc.9", i64 2, i64 2 }`,
 			fn:       "@main.parse",
 			params:   "ptr %context",
-			wantErr:  `field 2's elements, @"main$alloc.9", are not a global`,
+			wantErr:  `field 2's elements are not a global`,
 		},
 		{
 			name:     "Programs longer than their array",
@@ -168,7 +168,7 @@ func TestLowerProgArray(t *testing.T) {
 			programs: `{ ptr @"main$alloc.1", i64 2, i64 2 }`,
 			fn:       "@main.missing",
 			params:   "ptr %context",
-			wantErr:  "Programs[1], @main.missing, is not a function defined in the program",
+			wantErr:  "Programs[1], main.missing, is not a function defined in the program",
 		},
 		{
 			name:     "function with more than its context",

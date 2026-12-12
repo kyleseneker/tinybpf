@@ -66,7 +66,7 @@ func lowerProgArray(g *ir.Global, globals map[string]*ir.Global, funcs map[strin
 		old := ir.RefName(ref)
 		fn := funcs[old]
 		if fn == nil {
-			return nil, fmt.Errorf("its Programs[%d], %s, is not a function defined in the program", i, ref)
+			return nil, fmt.Errorf("its Programs[%d], %s, is not a function defined in the program", i, old)
 		}
 		name, err := programs.add(fn)
 		if err != nil {

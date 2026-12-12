@@ -180,7 +180,7 @@ func TestReadProgArray(t *testing.T) {
 		{
 			name:    "Programs whose elements are not a global",
 			init:    `{ i32 4, i32 0, { ptr, i64, i64 } { ptr @"main$alloc.9", i64 1, i64 1 } }`,
-			wantErr: `its Programs: field 2's elements, @"main$alloc.9", are not a global`,
+			wantErr: `its Programs: field 2's elements are not a global`,
 		},
 	}
 	for _, tt := range tests {
@@ -309,7 +309,7 @@ func TestReadMapOfMaps(t *testing.T) {
 			name:    "Values whose elements are not a global",
 			global:  "outer",
 			init:    mapOfMapsInit(mapOfMapsMapType+" zeroinitializer", `{ ptr, i64, i64 } { ptr @"main$alloc.9", i64 2, i64 2 }`),
-			wantErr: `its Values: field 5's elements, @"main$alloc.9", are not a global`,
+			wantErr: `its Values: field 5's elements are not a global`,
 		},
 	}
 	for _, tt := range tests {
@@ -455,7 +455,7 @@ func TestSliceRefs(t *testing.T) {
 		{
 			name:    "slice longer than its array",
 			values:  `{ ptr, i64, i64 } { ptr @"main$alloc", i64 3, i64 3 }`,
-			wantErr: "main$alloc holds 2 pointers, not 3",
+			wantErr: "its elements hold 2 pointers, not 3",
 		},
 		{
 			name:    "slice of integers",
@@ -465,7 +465,7 @@ func TestSliceRefs(t *testing.T) {
 		{
 			name:    "slice whose elements are not a global",
 			values:  `{ ptr, i64, i64 } { ptr @"main$alloc.9", i64 2, i64 2 }`,
-			wantErr: `field 5's elements, @"main$alloc.9", are not a global`,
+			wantErr: `field 5's elements are not a global`,
 		},
 	}
 	for _, tt := range tests {
@@ -609,7 +609,7 @@ func TestEmitValuesMap(t *testing.T) {
 		{
 			name:    "maps one of which is not a map",
 			mapName: "outer",
-			wantErr: "Values[1], @in1, is not a map",
+			wantErr: "Values[1], in1, is not a map",
 		},
 	}
 	for _, tt := range tests {
@@ -679,7 +679,7 @@ func TestInnerDefinition(t *testing.T) {
 			name:    "value that is not a map",
 			vm:      valuesMap{inner: &mapDef, refs: []string{"null", "@parse"}},
 			defs:    map[string]mapDefinition{"in1": in1Def},
-			wantErr: "Values[1], @parse, is not a map",
+			wantErr: "Values[1], parse, is not a map",
 		},
 		{
 			name:    "neither Inner nor maps",
