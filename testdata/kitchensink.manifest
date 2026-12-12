@@ -13,6 +13,8 @@ program handle_exec
 	core CORERelocation(byte_off, Struct:"task_struct"[0:1])
 	core CORERelocation(byte_off, Struct:"task_struct"[0:2])
 	core CORERelocation(byte_sz, Struct:"task_struct"[0:1])
+	core CORERelocation(enumval_exists, Enum:"cgroup_subsys_id"[0])
+	core CORERelocation(enumval_value, Enum:"cgroup_subsys_id"[0])
 	core CORERelocation(field_exists, Struct:"task_struct"[0:1])
 	core CORERelocation(type_exists, Struct:"task_struct"[0])
 	core CORERelocation(type_size, Struct:"task_struct"[0])

@@ -32,3 +32,24 @@ const coreTypedefIR = `%main.bpfCoreTaskStruct = type { i32, i32, ptr }
 !8 = !{}
 !9 = !DIBasicType(name: "int32", size: 32, encoding: DW_ATE_signed)
 `
+
+func TestCoreTypeArg(t *testing.T) {
+	tests := []struct {
+		fn                string
+		wantType, wantArg string
+		wantOK            bool
+	}{
+		{"github.com/kyleseneker/tinybpf/bpf.CoreTypeExists[named:main.bpfCoreTaskStruct]", "main.bpfCoreTaskStruct",
+			"named:main.bpfCoreTaskStruct", true},
+		{"github.com/kyleseneker/tinybpf/bpf.CoreTypeExists[named:main.event]", "main.event", "named:main.event", false},
+		{"github.com/kyleseneker/tinybpf/bpf.CoreEnumValue[basic:int32]", "basic:int32", "basic:int32", false},
+		{"github.com/kyleseneker/tinybpf/bpf.CoreTypeExists", "", "", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.fn, func(t *testing.T) {
+			if typeName, arg, ok := coreTypeArg(tt.fn); typeName != tt.wantType || arg != tt.wantArg || ok != tt.wantOK {
+				t.Errorf("coreTypeArg = %q, %q, %v, want %q, %q, %v", typeName, arg, ok, tt.wantType, tt.wantArg, tt.wantOK)
+			}
+		})
+	}
+}

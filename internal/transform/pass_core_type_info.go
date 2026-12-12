@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
-	"strings"
 
 	"github.com/kyleseneker/tinybpf/diag"
 	"github.com/kyleseneker/tinybpf/internal/fail"
@@ -73,13 +72,11 @@ func rewriteTypeInfoCall(inst *ir.Instruction, comp *ir.MetadataNode, seq int) e
 // function such as CoreTypeExists[named:main.bpfCoreTaskStruct], was instantiated with, which must be a bpfCore
 // struct. The type comes from fn's name: TinyGo describes the type parameter in debug information as an interface.
 func coreTypeInfoTarget(fn *ir.Function, typeMeta map[string]*ir.MetadataNode) (*ir.MetadataNode, error) {
-	open := strings.Index(fn.Name, "[")
-	if open < 0 || !strings.HasSuffix(fn.Name, "]") {
+	typeName, arg, ok := coreTypeArg(fn.Name)
+	switch {
+	case arg == "":
 		return nil, fmt.Errorf("%s calls bpf.coreTypeInfo but is not an instance of a generic function", fn.Name)
-	}
-	arg := fn.Name[open+1 : len(fn.Name)-1]
-	typeName, named := strings.CutPrefix(arg, "named:")
-	if !named || !isCoreTypeName(typeName) {
+	case !ok:
 		return nil, fmt.Errorf("%s: %s is not a bpfCore struct", fn.Name, arg)
 	}
 	comp := typeMeta["%"+typeName]

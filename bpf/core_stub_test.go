@@ -17,6 +17,8 @@ func TestCoreStub(t *testing.T) {
 		{"CoreFieldOffset", func() { CoreFieldOffset(nil) }},
 		{"CoreTypeExists", func() { CoreTypeExists[struct{ Pid int32 }]() }},
 		{"CoreTypeSize", func() { CoreTypeSize[struct{ Pid int32 }]() }},
+		{"CoreEnumValue", func() { CoreEnumValue[int32]("a") }},
+		{"CoreEnumValueExists", func() { CoreEnumValueExists[int32]("a") }},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

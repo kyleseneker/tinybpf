@@ -23,6 +23,7 @@ A BPF program in Go is a `main` package that `tinybpf build` compiles to a BPF o
 | `vmlinux.h` and `BPF_CORE_READ(task, real_parent, tgid)` | A `bpfCoreTaskStruct` with the fields you read, and `bpf.ProbeReadKernel` | [CO-RE](#co-re) |
 | `bpf_core_field_exists(t->f)`, `bpf_core_field_size`, `bpf_core_field_offset` | `bpf.CoreFieldExists(unsafe.Pointer(&t.F))`, `bpf.CoreFieldSize`, `bpf.CoreFieldOffset` | [Kernel checks](#kernel-checks) |
 | `bpf_core_type_exists(T)`, `bpf_core_type_size(T)` | `bpf.CoreTypeExists[T]()`, `bpf.CoreTypeSize[T]()` | [Kernel checks](#kernel-checks) |
+| `bpf_core_enum_value(enum cgroup_subsys_id, memory_cgrp_id)`, `bpf_core_enum_value_exists` | `bpf.CoreEnumValue[bpfCoreCgroupSubsysID]("memory_cgrp_id")`, `bpf.CoreEnumValueExists` | [Kernel checks](#kernel-checks) |
 | `struct task_struct___old` | `bpfCoreTaskStruct___old` | [Flavors](#fields-that-differ-between-kernels) |
 | `SEC(".struct_ops.link") struct sched_ext_ops ops` | `bpf.StructOps(unsafe.Pointer(&ops))` in `main` | [struct_ops](#struct_ops) |
 | `extern struct task_struct *bpf_task_from_pid(s32) __ksym;` | `func bpfKfuncBpfTaskFromPid(pid int32) unsafe.Pointer` | [kfuncs](#kfuncs) |
@@ -455,8 +456,10 @@ The `bpf` package asks about the kernel's types as libbpf's `bpf_core_*` macros 
 | `bpf.CoreFieldExists(field)` | 1 if the kernel's struct has the field, or 0 |
 | `bpf.CoreFieldSize(field)` | the size in bytes of the kernel's field |
 | `bpf.CoreFieldOffset(field)` | the offset in bytes of the field in the kernel's struct |
+| `bpf.CoreEnumValue[E](name)` | the kernel's value of the enumerator `name` of E's enum |
+| `bpf.CoreEnumValueExists[E](name)` | 1 if E's enum in the kernel has the enumerator `name`, or 0 |
 
-T is a `bpfCore` struct the program also uses, such as through a typed pointer, since TinyGo describes only the types a program uses. A field is the address of a `bpfCore` struct's field, as `bpf_core_field_exists` takes the field:
+T is a `bpfCore` struct the program also uses, such as through a typed pointer, since TinyGo describes only the types a program uses. A field is the address of a `bpfCore` struct's field, as `bpf_core_field_exists` takes the field. E is a `bpfCore` integer type named for the kernel's enum, as `bpfCoreCgroupSubsysID` is for `enum cgroup_subsys_id`, and `name` a constant string:
 
 ```go
 if bpf.CoreTypeExists[bpfCoreSchedExtEntity]() != 0 {
@@ -465,6 +468,10 @@ if bpf.CoreTypeExists[bpfCoreSchedExtEntity]() != 0 {
 if bpf.CoreFieldExists(unsafe.Pointer(&task.Tgid)) != 0 {
     bpf.ProbeReadKernel(unsafe.Pointer(&ev.Tgid), 4, unsafe.Pointer(&task.Tgid))
 }
+
+type bpfCoreCgroupSubsysID int32
+
+memory := bpf.CoreEnumValue[bpfCoreCgroupSubsysID]("memory_cgrp_id") // an index into css_set's subsys
 ```
 
 ### Fields that differ between kernels
@@ -536,6 +543,5 @@ Build on Linux: `tinybpf` copies each kfunc's prototype from `/sys/kernel/btf/vm
 - Iterator programs (`iter/`, `iter.s/`): an iterator section fails the build.
 - Sleepable struct_ops programs (`struct_ops.s/`).
 - Extern variables (`//go:extern`), such as `__kconfig` and `__ksym` variables.
-- `bpf_core_enum_value` and the other enum relocations.
 
 Loading needs Linux; macOS builds objects only. See the [Support matrix](support-matrix.md) for toolchain versions.

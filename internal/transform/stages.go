@@ -21,6 +21,7 @@ func preOptStages(opts Options) []moduleStage {
 		{"struct-ops", func(m *ir.Module) error { return structOpsModule(m, programs) }},
 		{"prog-arrays", func(m *ir.Module) error { return progArraysModule(m, programs) }},
 		{"initializers", initializersModule},
+		{"core-enum-value", rewriteCoreEnumValueModule},
 		{"extract-programs", func(m *ir.Module) error {
 			return extractProgramsModule(m, opts, programs)
 		}},

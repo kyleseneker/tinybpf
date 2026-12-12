@@ -24,6 +24,9 @@ type bpfCoreTaskStruct struct {
 	RealParent *bpfCoreTaskStruct
 }
 
+// bpfCoreCgroupSubsysID is enum cgroup_subsys_id, whose values the kernel's configuration sets.
+type bpfCoreCgroupSubsysID int32
+
 // bpfCoreSchedExtOps is struct sched_ext_ops, with the members the scheduler sets.
 type bpfCoreSchedExtOps struct {
 	Running func(ctx unsafe.Pointer) int32
@@ -120,6 +123,9 @@ func handle_exec(ctx unsafe.Pointer) int32 {
 		}
 		e.Layout = bpf.CoreTypeSize[bpfCoreTaskStruct]() + bpf.CoreFieldOffset(unsafe.Pointer(&task.Tgid)) +
 			bpf.CoreFieldSize(unsafe.Pointer(&task.Tgid))
+		if bpf.CoreEnumValueExists[bpfCoreCgroupSubsysID]("memory_cgrp_id") != 0 {
+			e.Layout += uint32(bpf.CoreEnumValue[bpfCoreCgroupSubsysID]("memory_cgrp_id"))
+		}
 		bpf.RingbufSubmit(unsafe.Pointer(e), 0)
 	}
 	shared.TaskRelease(unsafe.Pointer(task))

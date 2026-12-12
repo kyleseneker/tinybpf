@@ -18,3 +18,9 @@ func CoreTypeExists[T any]() int32 { panic(errNotBPF) }
 
 // CoreTypeSize panics outside a BPF program; see core.go.
 func CoreTypeSize[T any]() uint32 { panic(errNotBPF) }
+
+// CoreEnumValue panics outside a BPF program; see core.go.
+func CoreEnumValue[T any](string) int64 { panic(errNotBPF) }
+
+// CoreEnumValueExists panics outside a BPF program; see core.go.
+func CoreEnumValueExists[T any](string) int64 { panic(errNotBPF) }

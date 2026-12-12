@@ -6,6 +6,7 @@ All notable changes to tinybpf are documented in this file. Format follows [Keep
 
 ### Added
 - `bpf.CoreFieldSize`, `bpf.CoreFieldOffset`, and `bpf.CoreTypeSize`
+- `bpf.CoreEnumValue` and `bpf.CoreEnumValueExists`, libbpf's `bpf_core_enum_value` checks
 - `build.program_type`, `build.pass_pipeline`, `--custom-pass`, and `--llvm-dir`
 - `generate -o`, as `build` and `link` take it
 

@@ -1,6 +1,8 @@
 package transform
 
 import (
+	"strings"
+
 	"github.com/kyleseneker/tinybpf/internal/ir"
 )
 
@@ -18,6 +20,19 @@ func preserveAccessIndexArgs(elementType, base, gepIndex, diIndex string) []ir.O
 		{Type: "i32", Value: gepIndex},
 		{Type: "i32", Value: diIndex},
 	}
+}
+
+// coreTypeArg returns the type argument that fn, an instance of a generic bpf package function such as
+// CoreTypeExists[named:main.bpfCoreTaskStruct], was instantiated with, as TinyGo names it, or "" if fn is no instance,
+// and, if it is a bpfCore type, its name, such as main.bpfCoreTaskStruct; ok reports whether it is.
+func coreTypeArg(fn string) (typeName, arg string, ok bool) {
+	open := strings.Index(fn, "[")
+	if open < 0 || !strings.HasSuffix(fn, "]") {
+		return "", "", false
+	}
+	arg = fn[open+1 : len(fn)-1]
+	typeName, named := strings.CutPrefix(arg, "named:")
+	return typeName, arg, named && isCoreTypeName(typeName)
 }
 
 // coreTypeMeta maps bpfCore type names ("%main.bpfCoreX") to their struct DI nodes, naming anonymous
