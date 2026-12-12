@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -22,17 +21,10 @@ func TestRunDoctor(t *testing.T) {
 			setup: func(t *testing.T) []string {
 				t.Helper()
 				dir := t.TempDir()
-				fakeTool := func(name string) string {
-					p := filepath.Join(dir, name)
-					os.WriteFile(p, []byte("#!/bin/sh\necho ok\n"), 0o755)
-					return p
+				for _, name := range []string{"llvm-link", "opt", "llc"} {
+					testutil.MakeFakeTool(t, dir, name, "echo ok")
 				}
-				return []string{
-					"doctor",
-					"--llvm-link", fakeTool("llvm-link"),
-					"--opt", fakeTool("opt"),
-					"--llc", fakeTool("llc"),
-				}
+				return append([]string{"doctor"}, testutil.FakeLLVMArgs(dir)...)
 			},
 			wantCode: 0,
 		},
@@ -42,10 +34,9 @@ func TestRunDoctor(t *testing.T) {
 				t.Helper()
 				dir := t.TempDir()
 				for _, name := range []string{"llvm-link", "opt", "llc"} {
-					os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\necho project-llvm 22\n"), 0o755)
+					testutil.MakeFakeTool(t, dir, name, "echo project-llvm 22")
 				}
-				cfgPath := filepath.Join(dir, "tinybpf.json")
-				os.WriteFile(cfgPath, []byte(`{"toolchain": {"llvm_dir": ".", "llc": "./missing-llc"}}`), 0o600)
+				cfgPath := testutil.WriteFile(t, dir, "tinybpf.json", `{"toolchain": {"llvm_dir": ".", "llc": "./missing-llc"}}`)
 				return []string{"doctor", "--config", cfgPath, "--llc", filepath.Join(dir, "llc")}
 			},
 			wantCode: 0,
@@ -55,8 +46,7 @@ func TestRunDoctor(t *testing.T) {
 			name: "the project config's missing tool",
 			setup: func(t *testing.T) []string {
 				t.Helper()
-				cfgPath := filepath.Join(t.TempDir(), "tinybpf.json")
-				os.WriteFile(cfgPath, []byte(`{"toolchain": {"llvm_dir": "llvm"}}`), 0o600)
+				cfgPath := testutil.WriteFile(t, t.TempDir(), "tinybpf.json", `{"toolchain": {"llvm_dir": "llvm"}}`)
 				return []string{"doctor", "--config", cfgPath}
 			},
 			wantCode: 1,

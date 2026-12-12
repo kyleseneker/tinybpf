@@ -17,17 +17,10 @@ import (
 func fakeToolOverrides(t *testing.T, script string) llvm.ToolOverrides {
 	t.Helper()
 	dir := t.TempDir()
-	makeTool := func(name string) string {
-		p := filepath.Join(dir, name)
-		if err := os.WriteFile(p, []byte("#!/bin/sh\n"+script+"\n"), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		return p
-	}
 	return llvm.ToolOverrides{
-		LLVMLink: makeTool("llvm-link"),
-		Opt:      makeTool("opt"),
-		LLC:      makeTool("llc"),
+		LLVMLink: testutil.MakeFakeTool(t, dir, "llvm-link", script),
+		Opt:      testutil.MakeFakeTool(t, dir, "opt", script),
+		LLC:      testutil.MakeFakeTool(t, dir, "llc", script),
 	}
 }
 
@@ -36,11 +29,9 @@ func addFakeToolsToPath(t *testing.T, tools map[string]string) {
 	t.Helper()
 	dir := t.TempDir()
 	for name, script := range tools {
-		p := filepath.Join(dir, name)
-		os.WriteFile(p, []byte("#!/bin/sh\n"+script+"\n"), 0o755)
+		testutil.MakeFakeTool(t, dir, name, script)
 	}
-	old := os.Getenv("PATH")
-	t.Setenv("PATH", dir+string(os.PathListSeparator)+old)
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 }
 
 func TestNormalizeConfig(t *testing.T) {
@@ -227,9 +218,7 @@ esac`})
 			tools: func(t *testing.T) llvm.ToolOverrides {
 				t.Helper()
 				tools := fakeToolOverrides(t, "echo fake-tool 1.0.0")
-				dir := filepath.Dir(tools.LLVMLink)
-				os.WriteFile(filepath.Join(dir, "llvm-ar"), []byte("#!/bin/sh\necho fake-tool 1.0.0\n"), 0o755)
-				tools.LLVMAr = filepath.Join(dir, "llvm-ar")
+				tools.LLVMAr = testutil.MakeFakeTool(t, filepath.Dir(tools.LLVMLink), "llvm-ar", "echo fake-tool 1.0.0")
 				return tools
 			},
 			wantStdout: []string{"llvm-ar:"},
@@ -309,9 +298,7 @@ esac`})
 			},
 			tinygo: func(t *testing.T) string {
 				t.Helper()
-				p := filepath.Join(t.TempDir(), "tinygo")
-				os.WriteFile(p, []byte("#!/bin/sh\necho 'tinygo version 0.45.1'\n"), 0o755)
-				return p
+				return testutil.MakeFakeTool(t, t.TempDir(), "tinygo", "echo 'tinygo version 0.45.1'")
 			},
 			setupPath: func(t *testing.T) {
 				t.Helper()

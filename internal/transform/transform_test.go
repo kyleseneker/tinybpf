@@ -39,8 +39,7 @@ func TestRun(t *testing.T) {
 			setup: func(t *testing.T) (context.Context, string, string, Options) {
 				t.Helper()
 				tmp := t.TempDir()
-				input := filepath.Join(tmp, "in.ll")
-				os.WriteFile(input, []byte("define i32 @my_func(ptr %ctx) {\nentry:\n  ret i32 0\n}\n"), 0o600)
+				input := testutil.WriteFile(t, tmp, "in.ll", "define i32 @my_func(ptr %ctx) {\nentry:\n  ret i32 0\n}\n")
 				return context.Background(), input, filepath.Join(input, "out.ll"), Options{Programs: myFuncSections}
 			},
 			wantErr: "write",
@@ -50,8 +49,7 @@ func TestRun(t *testing.T) {
 			setup: func(t *testing.T) (context.Context, string, string, Options) {
 				t.Helper()
 				tmp := t.TempDir()
-				input := filepath.Join(tmp, "in.ll")
-				os.WriteFile(input, []byte("target triple = \"x86_64\"\ndefine i32 @f(ptr %ctx) {\nentry:\n  ret i32 0\n}\n"), 0o600)
+				input := testutil.WriteFile(t, tmp, "in.ll", "target triple = \"x86_64\"\ndefine i32 @f(ptr %ctx) {\nentry:\n  ret i32 0\n}\n")
 				ctx, cancel := context.WithCancel(context.Background())
 				cancel()
 				return ctx, input, filepath.Join(tmp, "out.ll"), Options{}
@@ -63,8 +61,7 @@ func TestRun(t *testing.T) {
 			setup: func(t *testing.T) (context.Context, string, string, Options) {
 				t.Helper()
 				tmp := t.TempDir()
-				input := filepath.Join(tmp, "in.ll")
-				os.WriteFile(input, []byte("define i32 @f(\n"), 0o600)
+				input := testutil.WriteFile(t, tmp, "in.ll", "define i32 @f(\n")
 				return context.Background(), input, filepath.Join(tmp, "out.ll"), Options{}
 			},
 			wantErr: "hint: check that the input IR was produced by TinyGo",
@@ -74,8 +71,7 @@ func TestRun(t *testing.T) {
 			setup: func(t *testing.T) (context.Context, string, string, Options) {
 				t.Helper()
 				tmp := t.TempDir()
-				input := filepath.Join(tmp, "in.ll")
-				os.WriteFile(input, []byte("define i32 @my_func(ptr %ctx) {\nentry:\n  ret i32 0\n}\n"), 0o600)
+				input := testutil.WriteFile(t, tmp, "in.ll", "define i32 @my_func(ptr %ctx) {\nentry:\n  ret i32 0\n}\n")
 				opt := func(string, ...string) (string, error) { return "", errors.New("opt crashed") }
 				return context.Background(), input, filepath.Join(tmp, "out.ll"), Options{Programs: myFuncSections, Opt: opt}
 			},
@@ -710,10 +706,7 @@ func TestRunPostOpt(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			dir := t.TempDir()
-			path := filepath.Join(dir, "optimized.ll")
-			if err := os.WriteFile(path, []byte(tt.ir), 0o600); err != nil {
-				t.Fatal(err)
-			}
+			path := testutil.WriteFile(t, dir, "optimized.ll", tt.ir)
 			var opts Options
 			if tt.dump {
 				opts.DumpDir = filepath.Join(dir, "dump-ir")

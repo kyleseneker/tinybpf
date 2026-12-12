@@ -4,11 +4,13 @@ import (
 	"bytes"
 	"debug/elf"
 	"encoding/binary"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 	"syscall"
 	"testing"
 
@@ -44,6 +46,27 @@ func TestMakeFakeTool(t *testing.T) {
 	}
 }
 
+func TestWriteFile(t *testing.T) {
+	tests := []struct {
+		name string
+		file string
+		data string
+	}{
+		{"a file", "f.ll", "ir"},
+		{"a file in a new directory", "a/b/tinybpf.json", "{}"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			path := WriteFile(t, dir, tt.file, tt.data)
+			if got, err := os.ReadFile(filepath.Join(dir, tt.file)); err != nil || string(got) != tt.data ||
+				path != filepath.Join(dir, tt.file) {
+				t.Errorf("WriteFile = %s, holding %q, %v; want %s holding %q", path, got, err, tt.file, tt.data)
+			}
+		})
+	}
+}
+
 func TestFakeToolDir(t *testing.T) {
 	tests := []struct {
 		name      string
@@ -70,8 +93,8 @@ func TestFakeToolDir(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if !bytes.Equal(got, MinimalBPFELF()) {
-				t.Errorf("llc wrote %d bytes, want MinimalBPFELF's %d", len(got), len(MinimalBPFELF()))
+			if !bytes.Equal(got, ELF{}.Bytes()) {
+				t.Errorf("llc wrote %d bytes, want ELF{}'s %d", len(got), len(ELF{}.Bytes()))
 			}
 		})
 	}
@@ -318,25 +341,75 @@ func TestOctalEscapes(t *testing.T) {
 	}
 }
 
-func TestMinimalBPFELF(t *testing.T) {
-	spec, err := ebpf.LoadCollectionSpecFromReader(bytes.NewReader(MinimalBPFELF()))
-	if err != nil {
-		t.Fatal(err)
-	}
+func TestELFBytes(t *testing.T) {
 	tests := []struct {
-		program string
-		want    ebpf.ProgramType
+		name string
+		elf  ELF
+		want string // the header, sections, and symbols, and the program cilium/ebpf reads
 	}{
-		{"test_sym", ebpf.XDP},
+		{
+			name: "a minimal BPF object",
+			want: "ELFCLASS64 EM_BPF ET_REL | xdp, .strtab, .symtab, .shstrtab | " +
+				"test_sym STT_FUNC STB_GLOBAL in 1, 8 bytes | XDP test_sym",
+		},
+		{
+			name: "x86",
+			elf:  ELF{Machine: elf.EM_X86_64},
+			want: "ELFCLASS64 EM_X86_64 ET_REL | xdp, .strtab, .symtab, .shstrtab | " +
+				"test_sym STT_FUNC STB_GLOBAL in 1, 8 bytes | no program",
+		},
+		{
+			name: "no program",
+			elf:  ELF{NoProgram: true},
+			want: "ELFCLASS64 EM_BPF ET_REL | .strtab, .symtab, .shstrtab | " +
+				"test_sym STT_FUNC STB_GLOBAL in 0, 0 bytes | no program",
+		},
+		{
+			name: "only the null symbol",
+			elf:  ELF{Symbols: NullSym},
+			want: "ELFCLASS64 EM_BPF ET_REL | xdp, .strtab, .symtab, .shstrtab | no symbols | no program",
+		},
+		{
+			name: "no symbol table",
+			elf:  ELF{Symbols: NoSymtab},
+			want: "ELFCLASS64 EM_BPF ET_REL | xdp, .shstrtab | no symbols | no program",
+		},
+		{
+			name: "BTF",
+			elf:  ELF{BTF: BTF(t, &btf.Int{Name: "int", Size: 4, Encoding: btf.Signed})},
+			want: "ELFCLASS64 EM_BPF ET_REL | xdp, .BTF, .strtab, .symtab, .shstrtab | " +
+				"test_sym STT_FUNC STB_GLOBAL in 1, 8 bytes | XDP test_sym",
+		},
 	}
 	for _, tt := range tests {
-		t.Run(tt.program, func(t *testing.T) {
-			p := spec.Programs[tt.program]
-			if p == nil {
-				t.Fatalf("no program %s in %v", tt.program, spec.Programs)
+		t.Run(tt.name, func(t *testing.T) {
+			data := tt.elf.Bytes()
+			f, err := elf.NewFile(bytes.NewReader(data))
+			if err != nil {
+				t.Fatal(err)
 			}
-			if p.Type != tt.want {
-				t.Errorf("program %s has type %v, want %v", tt.program, p.Type, tt.want)
+			var sections, symbols []string
+			for _, s := range f.Sections[1:] {
+				sections = append(sections, s.Name)
+			}
+			syms, _ := f.Symbols()
+			for _, s := range syms {
+				symbols = append(symbols, fmt.Sprintf("%s %v %v in %d, %d bytes", s.Name, elf.ST_TYPE(s.Info),
+					elf.ST_BIND(s.Info), s.Section, s.Size))
+			}
+			if len(symbols) == 0 {
+				symbols = []string{"no symbols"}
+			}
+			program := "no program"
+			if spec, err := ebpf.LoadCollectionSpecFromReader(bytes.NewReader(data)); err == nil {
+				for name, p := range spec.Programs {
+					program = fmt.Sprintf("%v %s", p.Type, name)
+				}
+			}
+			got := fmt.Sprintf("%v %v %v | %s | %s | %s", f.Class, f.Machine, f.Type, strings.Join(sections, ", "),
+				strings.Join(symbols, ", "), program)
+			if got != tt.want {
+				t.Errorf("ELF%+v.Bytes() =\n%s\nwant\n%s", tt.elf, got, tt.want)
 			}
 		})
 	}

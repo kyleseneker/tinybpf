@@ -6,7 +6,6 @@ import (
 	"encoding/binary"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -23,9 +22,7 @@ func debugObject(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
 	source := "func main_prog(ctx unsafe.Pointer) int32 {\n\tbpf.TaskRelease(nil)\n\treturn 2\n}\n"
-	if err := os.WriteFile(filepath.Join(dir, "prog.go"), []byte(source), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	testutil.WriteFile(t, dir, "prog.go", source)
 	return llvmtest.Object(t, testutil.KfuncIR(dir))
 }
 

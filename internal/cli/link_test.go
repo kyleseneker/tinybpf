@@ -62,8 +62,7 @@ func TestRunLink(t *testing.T) {
 			setup: func(t *testing.T) []string {
 				t.Helper()
 				tmp := t.TempDir()
-				cfgPath := filepath.Join(tmp, "tinybpf.json")
-				os.WriteFile(cfgPath, []byte(`{"build":{"custom_passes": ["-inline;rm"]}}`), 0o600)
+				cfgPath := testutil.WriteFile(t, tmp, "tinybpf.json", `{"build":{"custom_passes": ["-inline;rm"]}}`)
 				return []string{
 					"link", "--input", "/dev/null",
 					"--output", filepath.Join(tmp, "out.o"),
@@ -78,8 +77,7 @@ func TestRunLink(t *testing.T) {
 			setup: func(t *testing.T) []string {
 				t.Helper()
 				tmp := t.TempDir()
-				cfgPath := filepath.Join(tmp, "tinybpf.json")
-				os.WriteFile(cfgPath, []byte(`{"build":{"custom_passes": ["inline", "dse"]}}`), 0o600)
+				cfgPath := testutil.WriteFile(t, tmp, "tinybpf.json", `{"build":{"custom_passes": ["inline", "dse"]}}`)
 				return []string{
 					"link", "--input", "/dev/null",
 					"--output", filepath.Join(tmp, "out.o"),
@@ -95,8 +93,7 @@ func TestRunLink(t *testing.T) {
 				t.Helper()
 				tmp := t.TempDir()
 				toolDir := testutil.FakeToolDir(t)
-				input := filepath.Join(tmp, "input.ll")
-				os.WriteFile(input, []byte(testutil.SampleIR("handle_connect")), 0o600)
+				input := testutil.WriteFile(t, tmp, "input.ll", testutil.SampleIR("handle_connect"))
 				return append([]string{
 					"link", "--input", input,
 					"--output", filepath.Join(tmp, "out.o"),
@@ -224,7 +221,9 @@ func TestStartProfiling(t *testing.T) {
 			preCleanup: func(t *testing.T, basePath string) {
 				t.Helper()
 				dir := filepath.Dir(basePath)
-				os.Chmod(dir, 0o500)
+				if err := os.Chmod(dir, 0o500); err != nil {
+					t.Fatal(err)
+				}
 				t.Cleanup(func() { os.Chmod(dir, 0o700) })
 			},
 			wantOutput: "warning: memory profile:",

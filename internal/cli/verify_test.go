@@ -1,22 +1,11 @@
 package cli
 
 import (
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/kyleseneker/tinybpf/internal/testutil"
 )
-
-func writeTestELF(t *testing.T, data []byte) string {
-	t.Helper()
-	p := filepath.Join(t.TempDir(), "test.o")
-	if err := os.WriteFile(p, data, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	return p
-}
 
 func TestRunVerify(t *testing.T) {
 	tests := []struct {
@@ -42,7 +31,7 @@ func TestRunVerify(t *testing.T) {
 			name: "valid BPF ELF",
 			setup: func(t *testing.T) []string {
 				t.Helper()
-				p := writeTestELF(t, testutil.MinimalBPFELF())
+				p := testutil.WriteFile(t, t.TempDir(), "test.o", testutil.ELF{}.Bytes())
 				return []string{"verify", p}
 			},
 			wantCode: 0,
@@ -52,8 +41,7 @@ func TestRunVerify(t *testing.T) {
 			name: "non-ELF file",
 			setup: func(t *testing.T) []string {
 				t.Helper()
-				p := filepath.Join(t.TempDir(), "bad.o")
-				os.WriteFile(p, []byte("not an elf"), 0o600)
+				p := testutil.WriteFile(t, t.TempDir(), "bad.o", "not an elf")
 				return []string{"verify", p}
 			},
 			wantCode: 1,

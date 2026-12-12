@@ -19,6 +19,7 @@ import (
 
 	"github.com/kyleseneker/tinybpf/internal/object"
 	"github.com/kyleseneker/tinybpf/internal/pipeline/pipelinetest"
+	"github.com/kyleseneker/tinybpf/internal/testutil"
 )
 
 func TestExportedName(t *testing.T) {
@@ -528,9 +529,7 @@ func runLoaderTest(t *testing.T, loaders map[string][]byte, test, object string)
 	}
 	maps.Copy(files, loaders)
 	for name, data := range files {
-		if err := os.WriteFile(filepath.Join(dir, name), data, 0o600); err != nil {
-			t.Fatal(err)
-		}
+		testutil.WriteFile(t, dir, name, data)
 	}
 	cmd := exec.Command(gobin, "test", "-count=1", ".")
 	cmd.Dir = dir

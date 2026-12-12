@@ -14,18 +14,9 @@ import (
 	"github.com/kyleseneker/tinybpf/internal/testutil"
 )
 
-func makeTool(t *testing.T, dir, name string) string {
-	t.Helper()
-	p := filepath.Join(dir, name)
-	if err := os.WriteFile(p, []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	return p
-}
-
 func makeRequiredTools(t *testing.T, dir string) (link, opt, llc string) {
 	t.Helper()
-	return makeTool(t, dir, "llvm-link"), makeTool(t, dir, "opt"), makeTool(t, dir, "llc")
+	return testutil.MakeFakeTool(t, dir, "llvm-link", "exit 0"), testutil.MakeFakeTool(t, dir, "opt", "exit 0"), testutil.MakeFakeTool(t, dir, "llc", "exit 0")
 }
 
 func TestValidateBinary(t *testing.T) {
@@ -136,7 +127,7 @@ func makeLLVMInstall(t *testing.T, root, rel string, tools ...string) string {
 		t.Fatal(err)
 	}
 	for _, name := range tools {
-		makeTool(t, dir, name)
+		testutil.MakeFakeTool(t, dir, name, "exit 0")
 	}
 	return dir
 }
@@ -285,7 +276,7 @@ func TestDiscoverTools(t *testing.T) {
 				t.Helper()
 				dir := t.TempDir()
 				link, opt, llc := makeRequiredTools(t, dir)
-				ar := makeTool(t, dir, "llvm-ar")
+				ar := testutil.MakeFakeTool(t, dir, "llvm-ar", "exit 0")
 				return ToolOverrides{LLVMLink: link, Opt: opt, LLC: llc, LLVMAr: ar}
 			},
 			check: func(t *testing.T, tools Tools) {
@@ -300,9 +291,9 @@ func TestDiscoverTools(t *testing.T) {
 			overrides: func(t *testing.T) ToolOverrides {
 				t.Helper()
 				dir := t.TempDir()
-				link := makeTool(t, dir, "llvm-link-18")
-				opt := makeTool(t, dir, "opt-18")
-				llc := makeTool(t, dir, "llc-18")
+				link := testutil.MakeFakeTool(t, dir, "llvm-link-18", "exit 0")
+				opt := testutil.MakeFakeTool(t, dir, "opt-18", "exit 0")
+				llc := testutil.MakeFakeTool(t, dir, "llc-18", "exit 0")
 				return ToolOverrides{LLVMLink: link, Opt: opt, LLC: llc}
 			},
 		},
@@ -310,7 +301,7 @@ func TestDiscoverTools(t *testing.T) {
 			name: "rejects disallowed binary",
 			overrides: func(t *testing.T) ToolOverrides {
 				t.Helper()
-				bad := makeTool(t, t.TempDir(), "not-allowed")
+				bad := testutil.MakeFakeTool(t, t.TempDir(), "not-allowed", "exit 0")
 				return ToolOverrides{LLVMLink: bad}
 			},
 			wantErr:   true,
@@ -329,7 +320,7 @@ func TestDiscoverTools(t *testing.T) {
 			overrides: func(t *testing.T) ToolOverrides {
 				t.Helper()
 				dir := t.TempDir()
-				link := makeTool(t, dir, "llvm-link")
+				link := testutil.MakeFakeTool(t, dir, "llvm-link", "exit 0")
 				return ToolOverrides{LLVMLink: link, Opt: testutil.BadPath("opt")}
 			},
 			wantErr: true,
@@ -339,8 +330,8 @@ func TestDiscoverTools(t *testing.T) {
 			overrides: func(t *testing.T) ToolOverrides {
 				t.Helper()
 				dir := t.TempDir()
-				link := makeTool(t, dir, "llvm-link")
-				opt := makeTool(t, dir, "opt")
+				link := testutil.MakeFakeTool(t, dir, "llvm-link", "exit 0")
+				opt := testutil.MakeFakeTool(t, dir, "opt", "exit 0")
 				return ToolOverrides{LLVMLink: link, Opt: opt, LLC: testutil.BadPath("llc")}
 			},
 			wantErr: true,
@@ -388,7 +379,7 @@ func TestToolsVersionHash(t *testing.T) {
 		if version == "" {
 			script = "exit 1"
 		}
-		return Tools{LLVMLink: makeTool(t, dir, "llvm-link"), Opt: makeTool(t, dir, "opt"),
+		return Tools{LLVMLink: testutil.MakeFakeTool(t, dir, "llvm-link", "exit 0"), Opt: testutil.MakeFakeTool(t, dir, "opt", "exit 0"),
 			LLC: testutil.MakeFakeTool(t, dir, "llc", script)}
 	}
 	ctx := context.Background()
@@ -685,10 +676,7 @@ func TestToolSpecFind(t *testing.T) {
 				makeLLVMInstall(t, root, filepath.Dir(rel), filepath.Base(rel))
 			}
 			for _, rel := range tt.files {
-				p := filepath.Join(makeLLVMInstall(t, root, filepath.Dir(rel)), filepath.Base(rel))
-				if err := os.WriteFile(p, []byte("data"), 0o600); err != nil {
-					t.Fatal(err)
-				}
+				testutil.WriteFile(t, makeLLVMInstall(t, root, filepath.Dir(rel)), filepath.Base(rel), "data")
 			}
 			t.Setenv("PATH", filepath.Join(root, "path"))
 			setInstallGlobs(t, root, "usr/lib/llvm-*/bin")
@@ -843,7 +831,7 @@ func TestLookPath(t *testing.T) {
 			root := t.TempDir()
 			pathDir := makeLLVMInstall(t, root, "path")
 			if tt.onPath {
-				makeTool(t, pathDir, "llc")
+				testutil.MakeFakeTool(t, pathDir, "llc", "exit 0")
 			}
 			t.Setenv("PATH", pathDir)
 			for _, d := range tt.installs {

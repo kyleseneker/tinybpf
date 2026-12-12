@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/kyleseneker/tinybpf/internal/pipeline/pipelinetest"
+	"github.com/kyleseneker/tinybpf/internal/testutil"
 )
 
 func TestRunGenerate(t *testing.T) {
@@ -51,8 +52,7 @@ func TestRunGenerate(t *testing.T) {
 			name: "not an ELF",
 			setup: func(t *testing.T) []string {
 				t.Helper()
-				p := filepath.Join(t.TempDir(), "bad.o")
-				os.WriteFile(p, []byte("not elf"), 0o600)
+				p := testutil.WriteFile(t, t.TempDir(), "bad.o", "not elf")
 				return []string{"generate", p}
 			},
 			wantCode: 1,
@@ -185,21 +185,13 @@ func TestRunGenerateOutputContent(t *testing.T) {
 				}
 			}
 
-			// The loader is a source file of the user's, readable by everyone as 0644 is after the umask.
-			ref := filepath.Join(outDir, "ref")
-			if err := os.WriteFile(ref, nil, 0o644); err != nil {
-				t.Fatal(err)
-			}
+			// The loader is a source file of the user's, with the mode os.Create gives one.
 			got, err := os.Stat(outPath)
 			if err != nil {
 				t.Fatal(err)
 			}
-			want, err := os.Stat(ref)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if got.Mode().Perm() != want.Mode().Perm() {
-				t.Errorf("generated file mode = %o, want %o", got.Mode().Perm(), want.Mode().Perm())
+			if want := testutil.CreateMode(t); got.Mode().Perm() != want {
+				t.Errorf("generated file mode = %o, want %o", got.Mode().Perm(), want)
 			}
 		})
 	}

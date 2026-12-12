@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/kyleseneker/tinybpf/internal/testutil"
 )
 
 func TestLoadConfig(t *testing.T) {
@@ -40,9 +42,7 @@ func TestLoadConfig(t *testing.T) {
 			dir := t.TempDir()
 			path := filepath.Join(dir, ConfigFile)
 			if tt.json != "" {
-				if err := os.WriteFile(path, []byte(tt.json), 0o600); err != nil {
-					t.Fatal(err)
-				}
+				testutil.WriteFile(t, dir, ConfigFile, tt.json)
 			}
 			got, err := LoadConfig(path)
 			if tt.wantErr != "" {
@@ -112,13 +112,9 @@ func TestFindConfig(t *testing.T) {
 				t.Fatal(err)
 			}
 			if tt.config != "" {
-				if err := os.WriteFile(filepath.Join(root, tt.config, ConfigFile), []byte("{}"), 0o600); err != nil {
-					t.Fatal(err)
-				}
+				testutil.WriteFile(t, filepath.Join(root, tt.config), ConfigFile, "{}")
 				if tt.config != "." { // a tinybpf.json above the nearest is not found
-					if err := os.WriteFile(filepath.Join(root, ConfigFile), []byte("{}"), 0o600); err != nil {
-						t.Fatal(err)
-					}
+					testutil.WriteFile(t, root, ConfigFile, "{}")
 				}
 			}
 			want := ""

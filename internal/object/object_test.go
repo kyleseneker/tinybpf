@@ -5,8 +5,6 @@ import (
 	"debug/elf"
 	"encoding/binary"
 	"os"
-	"os/exec"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -14,16 +12,6 @@ import (
 	"github.com/kyleseneker/tinybpf/internal/llvm/llvmtest"
 	"github.com/kyleseneker/tinybpf/internal/testutil"
 )
-
-// writeObject writes data to a file in a new directory and returns its path.
-func writeObject(t *testing.T, data []byte) string {
-	t.Helper()
-	path := filepath.Join(t.TempDir(), "prog.o")
-	if err := os.WriteFile(path, data, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	return path
-}
 
 func TestRead(t *testing.T) {
 	tests := []struct {
@@ -33,11 +21,17 @@ func TestRead(t *testing.T) {
 	}{
 		{
 			name: "BPF object",
-			path: func(t *testing.T) string { t.Helper(); return writeObject(t, testutil.MinimalBPFELF()) },
+			path: func(t *testing.T) string {
+				t.Helper()
+				return testutil.WriteFile(t, t.TempDir(), "prog.o", testutil.ELF{}.Bytes())
+			},
 		},
 		{
-			name:    "no ELF object",
-			path:    func(t *testing.T) string { t.Helper(); return writeObject(t, []byte("not an ELF object")) },
+			name: "no ELF object",
+			path: func(t *testing.T) string {
+				t.Helper()
+				return testutil.WriteFile(t, t.TempDir(), "prog.o", []byte("not an ELF object"))
+			},
 			wantErr: "prog.o as an ELF object: bad magic number",
 		},
 		{
@@ -55,7 +49,7 @@ func TestRead(t *testing.T) {
 				}
 				return
 			}
-			if err != nil || !bytes.Equal(f.Bytes(), testutil.MinimalBPFELF()) {
+			if err != nil || !bytes.Equal(f.Bytes(), testutil.ELF{}.Bytes()) {
 				t.Fatalf("Read = %v; want the object's bytes", err)
 			}
 		})
@@ -75,7 +69,7 @@ func TestFileHasBTF(t *testing.T) {
 		},
 		{
 			name:   "no .BTF section",
-			object: func(*testing.T) []byte { return testutil.MinimalBPFELF() },
+			object: func(*testing.T) []byte { return testutil.ELF{}.Bytes() },
 		},
 		{
 			name: "a .BTF section cilium/ebpf cannot read",
@@ -141,7 +135,7 @@ func TestFileBitcode(t *testing.T) {
 		},
 		{
 			name:    "no .llvmbc",
-			object:  func(*testing.T) []byte { return testutil.MinimalBPFELF() },
+			object:  func(*testing.T) []byte { return testutil.ELF{}.Bytes() },
 			wantErr: "it has no LLVM bitcode in a .llvmbc section",
 		},
 	}
@@ -178,20 +172,7 @@ func TestFileKfuncs(t *testing.T) {
 		},
 		{
 			name:   "testutil's object",
-			object: func(*testing.T) []byte { return testutil.MinimalBPFELF() },
-		},
-		{
-			name: "the fake llc's object",
-			object: func(t *testing.T) []byte {
-				t.Helper()
-				dir := t.TempDir()
-				llc := testutil.MakeFakeTool(t, dir, "llc", testutil.LLCELFScript)
-				obj := filepath.Join(dir, "prog.o")
-				if out, err := exec.Command(llc, "-o", obj).CombinedOutput(); err != nil {
-					t.Fatalf("fake llc: %v\n%s", err, out)
-				}
-				return readFile(t, obj)
-			},
+			object: func(*testing.T) []byte { return testutil.ELF{}.Bytes() },
 		},
 	}
 	for _, tt := range tests {

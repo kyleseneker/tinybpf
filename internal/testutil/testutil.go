@@ -3,6 +3,7 @@ package testutil
 
 import (
 	"bytes"
+	"debug/elf"
 	"encoding/binary"
 	"fmt"
 	"os"
@@ -19,11 +20,11 @@ out=""; in=""
 for arg in "$@"; do case "$arg" in -o) n=1;; -passes=*|-S|-march=*|-mcpu=*|-filetype=*) ;; *) if [ "${n:-}" = 1 ]; then out="$arg"; n=0; else in="$arg"; fi;; esac; done
 [ -n "$in" ] && [ -n "$out" ] && cp "$in" "$out"; exit 0`
 
-// LLCELFScript is a shell script that writes MinimalBPFELF's object to its -o path.
+// LLCELFScript is a shell script that writes ELF{}'s object to its -o path.
 var LLCELFScript = `
 out=""
 for arg in "$@"; do case "$arg" in -o) n=1;; *) [ "${n:-}" = 1 ] && { out="$arg"; n=0; };; esac; done
-printf '` + octalEscapes(MinimalBPFELF()) + `' > "$out"
+printf '` + octalEscapes(ELF{}.Bytes()) + `' > "$out"
 exit 0`
 
 // octalEscapes returns data as printf's octal escapes, one per byte.
@@ -41,6 +42,19 @@ func MakeFakeTool(t *testing.T, dir, name, script string) string {
 	path := filepath.Join(dir, name)
 	if err := os.WriteFile(path, []byte("#!/bin/sh\n"+script), 0o755); err != nil { //nolint:gosec // test executables need 0755
 		t.Fatal(err)
+	}
+	return path
+}
+
+// WriteFile writes data to the file name in dir, making the directories name needs, and returns its path.
+func WriteFile[D string | []byte](tb testing.TB, dir, name string, data D) string {
+	tb.Helper()
+	path := filepath.Join(dir, name)
+	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
+		tb.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
+		tb.Fatal(err)
 	}
 	return path
 }
@@ -206,81 +220,116 @@ func BadPath(segments ...string) string {
 	return filepath.Join(parts...)
 }
 
-// MinimalBPFELF returns the bytes of a minimal well-formed BPF ELF object suitable for tests.
-func MinimalBPFELF() []byte {
-	hdr := make([]byte, 64)
-	copy(hdr[0:4], []byte{0x7f, 'E', 'L', 'F'})
-	hdr[4] = 2                                      // ELFCLASS64
-	hdr[5] = 1                                      // ELFDATA2LSB
-	hdr[6] = 1                                      // EV_CURRENT
-	binary.LittleEndian.PutUint16(hdr[16:18], 1)    // ET_REL
-	binary.LittleEndian.PutUint16(hdr[18:20], 0xF7) // EM_BPF
-	binary.LittleEndian.PutUint32(hdr[20:24], 1)    // EV_CURRENT
-	binary.LittleEndian.PutUint16(hdr[52:54], 64)   // e_ehsize
-	binary.LittleEndian.PutUint16(hdr[58:60], 64)   // e_shentsize
+// ELF describes a little-endian relocatable ELF object, which Bytes writes. Its zero value is a minimal BPF object: a
+// program of one exit instruction in section xdp, which the global function test_sym is.
+type ELF struct {
+	Class     elf.Class   // ELFCLASS64 when zero; another only marks the header, whose layout stays ELF64's
+	Machine   elf.Machine // EM_BPF when zero
+	NoProgram bool        // leaves out the program and its section, which leaves test_sym undefined
+	Symbols   Symbols     // what .symtab holds
+	BTF       []byte      // a .BTF section's contents; none when nil
+}
 
-	// The program's section, xdp, is padded to the length of .text, keeping the other names' offsets.
-	strtab := []byte("\x00xdp\x00\x00\x00.symtab\x00.strtab\x00.shstrtab\x00")
-	for len(strtab)%8 != 0 {
-		strtab = append(strtab, 0)
+// Symbols is what an ELF's .symtab holds.
+type Symbols int
+
+const (
+	TestSym  Symbols = iota // test_sym, after the null symbol
+	NullSym                 // only the null symbol
+	NoSymtab                // no .symtab, and no .strtab
+)
+
+// elfSection is a section ELF.Bytes writes.
+type elfSection struct {
+	name    string
+	typ     elf.SectionType
+	flags   elf.SectionFlag
+	data    []byte
+	link    uint32
+	info    uint32
+	entsize uint64
+}
+
+// Bytes returns the object e describes.
+func (e ELF) Bytes() []byte {
+	sections, last := []elfSection{{}}, uint16(0)
+	add := func(s elfSection) uint16 {
+		sections, last = append(sections, s), last+1
+		return last
 	}
-
-	code := []byte{0x95, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00} // BPF exit
-
-	symStrtab := []byte("\x00test_sym\x00")
-	for len(symStrtab)%8 != 0 {
-		symStrtab = append(symStrtab, 0)
+	exit := []byte{0x95, 0, 0, 0, 0, 0, 0, 0}
+	var prog uint16
+	if !e.NoProgram {
+		prog = add(elfSection{name: "xdp", typ: elf.SHT_PROGBITS, flags: elf.SHF_ALLOC | elf.SHF_EXECINSTR, data: exit})
 	}
-	nullSym := make([]byte, 24)
-	realSym := make([]byte, 24)
-	binary.LittleEndian.PutUint32(realSym[0:4], 1)
-	realSym[4] = 0x12                                                // STT_FUNC | STB_GLOBAL
-	binary.LittleEndian.PutUint16(realSym[6:8], 1)                   // st_shndx = xdp (defined, not an extern)
-	binary.LittleEndian.PutUint64(realSym[16:24], uint64(len(code))) // st_size
+	if e.BTF != nil {
+		add(elfSection{name: ".BTF", typ: elf.SHT_PROGBITS, data: e.BTF})
+	}
+	if e.Symbols != NoSymtab {
+		names, syms := []byte{0}, make([]byte, elf.Sym64Size)
+		if e.Symbols == TestSym {
+			sym := make([]byte, elf.Sym64Size)
+			binary.LittleEndian.PutUint32(sym[0:4], 1) // test_sym, after .strtab's leading NUL
+			sym[4] = elf.ST_INFO(elf.STB_GLOBAL, elf.STT_FUNC)
+			binary.LittleEndian.PutUint16(sym[6:8], prog)
+			if prog != 0 {
+				binary.LittleEndian.PutUint64(sym[16:24], uint64(len(exit)))
+			}
+			names, syms = append(names, "test_sym\x00"...), append(syms, sym...)
+		}
+		strtab := add(elfSection{name: ".strtab", typ: elf.SHT_STRTAB, data: names})
+		add(elfSection{name: ".symtab", typ: elf.SHT_SYMTAB, data: syms, link: uint32(strtab), info: 1,
+			entsize: elf.Sym64Size})
+	}
+	shstrndx := add(elfSection{name: ".shstrtab", typ: elf.SHT_STRTAB})
+	shstrtab, nameOffs := []byte{0}, make([]uint32, len(sections))
+	for i := 1; i < len(sections); i++ {
+		nameOffs[i] = uint32(len(shstrtab)) //nolint:gosec // a test object's section names are short
+		shstrtab = append(append(shstrtab, sections[i].name...), 0)
+	}
+	sections[shstrndx].data = shstrtab
 
-	off := uint64(64)
-	codeOff := off
-	off += uint64(len(code))
-	symStrtabOff := off
-	off += uint64(len(symStrtab))
-	symtabOff := off
-	off += uint64(len(nullSym) + len(realSym))
-	shstrtabOff := off
-	off += uint64(len(strtab))
-	shOff := off
-
-	makeSH := func(nameOff uint32, shType uint32, flags uint64, shOffset, size uint64, link, info uint32, entsize uint64) []byte {
+	class, machine := e.Class, e.Machine
+	if class == 0 {
+		class = elf.ELFCLASS64
+	}
+	if machine == 0 {
+		machine = elf.EM_BPF
+	}
+	out := make([]byte, 64)
+	copy(out, elf.ELFMAG)
+	out[elf.EI_CLASS], out[elf.EI_DATA], out[elf.EI_VERSION] = byte(class), byte(elf.ELFDATA2LSB), byte(elf.EV_CURRENT)
+	binary.LittleEndian.PutUint16(out[16:18], uint16(elf.ET_REL))
+	binary.LittleEndian.PutUint16(out[18:20], uint16(machine))
+	binary.LittleEndian.PutUint32(out[20:24], uint32(elf.EV_CURRENT))
+	binary.LittleEndian.PutUint16(out[52:54], 64)       // e_ehsize
+	binary.LittleEndian.PutUint16(out[58:60], 64)       // e_shentsize
+	binary.LittleEndian.PutUint16(out[60:62], last+1)   // e_shnum
+	binary.LittleEndian.PutUint16(out[62:64], shstrndx) // e_shstrndx
+	offs := make([]uint64, len(sections))
+	for i, s := range sections[1:] {
+		for len(out)%8 != 0 {
+			out = append(out, 0)
+		}
+		offs[i+1] = uint64(len(out))
+		out = append(out, s.data...)
+	}
+	for len(out)%8 != 0 {
+		out = append(out, 0)
+	}
+	binary.LittleEndian.PutUint64(out[40:48], uint64(len(out))) // e_shoff
+	for i, s := range sections {
 		sh := make([]byte, 64)
-		binary.LittleEndian.PutUint32(sh[0:4], nameOff)
-		binary.LittleEndian.PutUint32(sh[4:8], shType)
-		binary.LittleEndian.PutUint64(sh[8:16], flags)
-		binary.LittleEndian.PutUint64(sh[24:32], shOffset)
-		binary.LittleEndian.PutUint64(sh[32:40], size)
-		binary.LittleEndian.PutUint32(sh[40:44], link)
-		binary.LittleEndian.PutUint32(sh[44:48], info)
-		binary.LittleEndian.PutUint64(sh[48:56], 8)
-		binary.LittleEndian.PutUint64(sh[56:64], entsize)
-		return sh
+		binary.LittleEndian.PutUint32(sh[0:4], nameOffs[i])
+		binary.LittleEndian.PutUint32(sh[4:8], uint32(s.typ))
+		binary.LittleEndian.PutUint64(sh[8:16], uint64(s.flags))
+		binary.LittleEndian.PutUint64(sh[24:32], offs[i])
+		binary.LittleEndian.PutUint64(sh[32:40], uint64(len(s.data)))
+		binary.LittleEndian.PutUint32(sh[40:44], s.link)
+		binary.LittleEndian.PutUint32(sh[44:48], s.info)
+		binary.LittleEndian.PutUint64(sh[48:56], 8) // sh_addralign
+		binary.LittleEndian.PutUint64(sh[56:64], s.entsize)
+		out = append(out, sh...)
 	}
-
-	var sections []byte
-	sections = append(sections, makeSH(0, 0, 0, 0, 0, 0, 0, 0)...)                                           // null
-	sections = append(sections, makeSH(1, 1, 6, codeOff, uint64(len(code)), 0, 0, 0)...)                     // xdp
-	sections = append(sections, makeSH(7, 3, 0, symStrtabOff, uint64(len(symStrtab)), 0, 0, 0)...)           // .strtab
-	sections = append(sections, makeSH(15, 2, 0, symtabOff, uint64(len(nullSym)+len(realSym)), 2, 1, 24)...) // .symtab
-	sections = append(sections, makeSH(23, 3, 0, shstrtabOff, uint64(len(strtab)), 0, 0, 0)...)              // .shstrtab
-
-	binary.LittleEndian.PutUint64(hdr[40:48], shOff)
-	binary.LittleEndian.PutUint16(hdr[60:62], 5) // e_shnum
-	binary.LittleEndian.PutUint16(hdr[62:64], 4) // e_shstrndx
-
-	var out []byte
-	out = append(out, hdr...)
-	out = append(out, code...)
-	out = append(out, symStrtab...)
-	out = append(out, nullSym...)
-	out = append(out, realSym...)
-	out = append(out, strtab...)
-	out = append(out, sections...)
 	return out
 }

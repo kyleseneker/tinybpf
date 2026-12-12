@@ -95,8 +95,7 @@ func TestRun(t *testing.T) {
 			},
 			setup: func(t *testing.T, dir string) {
 				t.Helper()
-				os.MkdirAll(filepath.Join(dir, "bpf"), 0o755)
-				os.WriteFile(filepath.Join(dir, "bpf", "xdp_filter.go"), []byte("existing"), 0o600)
+				testutil.WriteFile(t, dir, "bpf/xdp_filter.go", "existing")
 			},
 			wantErr: "already exists",
 		},
@@ -107,8 +106,7 @@ func TestRun(t *testing.T) {
 			},
 			setup: func(t *testing.T, dir string) {
 				t.Helper()
-				os.MkdirAll(filepath.Join(dir, "bpf"), 0o755)
-				os.WriteFile(filepath.Join(dir, "Makefile"), []byte("existing"), 0o600)
+				testutil.WriteFile(t, dir, "Makefile", "existing")
 			},
 			wantErr: "already exists",
 		},
@@ -130,8 +128,12 @@ func TestRun(t *testing.T) {
 			setup: func(t *testing.T, dir string) {
 				t.Helper()
 				bpf := filepath.Join(dir, "bpf")
-				os.MkdirAll(bpf, 0o755)
-				os.Chmod(bpf, 0o555)
+				if err := os.MkdirAll(bpf, 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Chmod(bpf, 0o555); err != nil {
+					t.Fatal(err)
+				}
 				t.Cleanup(func() { os.Chmod(bpf, 0o755) })
 			},
 			wantErr: "writing",
@@ -229,8 +231,7 @@ func TestBuildPlan(t *testing.T) {
 
 func TestCheckCollisions(t *testing.T) {
 	dir := t.TempDir()
-	existing := filepath.Join(dir, "exists.go")
-	os.WriteFile(existing, []byte("x"), 0o600)
+	existing := testutil.WriteFile(t, dir, "exists.go", "x")
 
 	tests := []struct {
 		name    string
@@ -325,22 +326,15 @@ func TestValidateProgramName(t *testing.T) {
 
 func assertFilesExist(t *testing.T, dir string, paths []string) {
 	t.Helper()
-	// The scaffold writes files readable by everyone, as 0644 is after the umask.
-	ref := filepath.Join(t.TempDir(), "ref")
-	if err := os.WriteFile(ref, nil, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	refInfo, err := os.Stat(ref)
-	if err != nil {
-		t.Fatal(err)
-	}
+	// The scaffold writes files with the mode os.Create gives them.
+	want := testutil.CreateMode(t)
 	for _, f := range paths {
 		info, err := os.Stat(filepath.Join(dir, f))
 		if err != nil {
 			t.Errorf("expected file %s to exist", f)
 			continue
 		}
-		if got, want := info.Mode().Perm(), refInfo.Mode().Perm(); got != want {
+		if got := info.Mode().Perm(); got != want {
 			t.Errorf("%s has mode %o, want %o", f, got, want)
 		}
 	}

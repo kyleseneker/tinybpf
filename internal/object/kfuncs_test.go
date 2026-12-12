@@ -27,7 +27,7 @@ func TestFileKfuncBTF(t *testing.T) {
 		},
 		{
 			name:    "no BTF",
-			object:  func(*testing.T) []byte { return testutil.MinimalBPFELF() },
+			object:  func(*testing.T) []byte { return testutil.ELF{}.Bytes() },
 			wantErr: "object calls kfuncs [bpf_task_release] but has no .BTF section",
 		},
 	}

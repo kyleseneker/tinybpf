@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/kyleseneker/tinybpf"
+	"github.com/kyleseneker/tinybpf/internal/testutil"
 )
 
 func TestMultiStringFlagBasic(t *testing.T) {
@@ -174,9 +175,7 @@ func TestResolveConfigPath(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			if err := os.WriteFile(filepath.Join(root, tt.config, tinybpf.ConfigFile), []byte("{}"), 0o600); err != nil {
-				t.Fatal(err)
-			}
+			testutil.WriteFile(t, filepath.Join(root, tt.config), tinybpf.ConfigFile, "{}")
 			t.Chdir(filepath.Join(root, tt.wd))
 			got, err := resolveConfigPath(tt.explicit)
 			if err != nil || got != tt.want {
@@ -207,13 +206,7 @@ func TestLoadProjectConfig(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			root := t.TempDir()
 			for name, data := range tt.files {
-				path := filepath.Join(root, name)
-				if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
-					t.Fatal(err)
-				}
+				testutil.WriteFile(t, root, name, data)
 			}
 			t.Chdir(root)
 			got, err := loadProjectConfig(tt.explicit)

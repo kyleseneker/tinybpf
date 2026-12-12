@@ -22,17 +22,6 @@ import (
 	"github.com/kyleseneker/tinybpf/internal/testutil"
 )
 
-func makeFakeTool(t *testing.T, dir, name, script string) string {
-	t.Helper()
-	return testutil.MakeFakeTool(t, dir, name, script)
-}
-
-var (
-	copyToolScript = testutil.CopyToolScript
-	llcElfScript   = testutil.LLCELFScript
-	testIR         = testutil.SampleIR("handle_connect")
-)
-
 type pipelineEnv struct {
 	Dir     string
 	ToolDir string
@@ -43,21 +32,11 @@ type pipelineEnv struct {
 
 func newPipelineEnv(t *testing.T) *pipelineEnv {
 	t.Helper()
-	tmp := t.TempDir()
-	toolDir := filepath.Join(tmp, "tools")
-	os.MkdirAll(toolDir, 0o755)
-
-	input := filepath.Join(tmp, "input.ll")
-	os.WriteFile(input, []byte(testIR), 0o600)
-
-	makeFakeTool(t, toolDir, "llvm-link", copyToolScript)
-	makeFakeTool(t, toolDir, "opt", copyToolScript)
-	makeFakeTool(t, toolDir, "llc", llcElfScript)
-
+	tmp, toolDir := t.TempDir(), testutil.FakeToolDir(t)
 	return &pipelineEnv{
 		Dir:     tmp,
 		ToolDir: toolDir,
-		Input:   input,
+		Input:   testutil.WriteFile(t, tmp, "input.ll", testutil.SampleIR("handle_connect")),
 		Output:  filepath.Join(tmp, "output.o"),
 		Tools: llvm.Tools{
 			LLVMLink: filepath.Join(toolDir, "llvm-link"),
@@ -93,13 +72,13 @@ func TestRunStageFailures(t *testing.T) {
 	}{
 		{"link", "llvm-link", fail, diag.StageLink},
 		{"opt in the transform", "opt", fail, diag.StageTransform},
-		{"opt", "opt", `case "$*" in *transform-opt-in.ll*) ` + copyToolScript + ";; esac\n" + fail, diag.StageOpt},
+		{"opt", "opt", `case "$*" in *transform-opt-in.ll*) ` + testutil.CopyToolScript + ";; esac\n" + fail, diag.StageOpt},
 		{"codegen", "llc", fail, diag.StageCodegen},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			env := newPipelineEnv(t)
-			makeFakeTool(t, env.ToolDir, tt.failTool, tt.script)
+			testutil.MakeFakeTool(t, env.ToolDir, tt.failTool, tt.script)
 
 			_, err := Run(context.Background(), env.cfg())
 			if err == nil {
@@ -122,7 +101,9 @@ func TestRunErrors(t *testing.T) {
 			name: "transform error",
 			setup: func(t *testing.T, env *pipelineEnv, cfg *Config) {
 				t.Helper()
-				os.WriteFile(env.Input, []byte("@x = global i32 0\n"), 0o600)
+				if err := os.WriteFile(env.Input, []byte("@x = global i32 0\n"), 0o600); err != nil {
+					t.Fatal(err)
+				}
 			},
 			wantStage: diag.StageTransform,
 		},
@@ -130,7 +111,7 @@ func TestRunErrors(t *testing.T) {
 			name: "codegen object that is no ELF object",
 			setup: func(t *testing.T, env *pipelineEnv, cfg *Config) {
 				t.Helper()
-				makeFakeTool(t, env.ToolDir, "llc", `
+				testutil.MakeFakeTool(t, env.ToolDir, "llc", `
 out=""
 for arg in "$@"; do case "$arg" in -o) n=1;; *) [ "${n:-}" = 1 ] && { out="$arg"; n=0; };; esac; done
 echo "not-an-elf" > "$out"; exit 0`)
@@ -148,8 +129,7 @@ echo "not-an-elf" > "$out"; exit 0`)
 			name: "normalize error",
 			setup: func(t *testing.T, env *pipelineEnv, cfg *Config) {
 				t.Helper()
-				objInput := filepath.Join(env.Dir, "input.o")
-				os.WriteFile(objInput, []byte("obj-data"), 0o600)
+				objInput := testutil.WriteFile(t, env.Dir, "input.o", "obj-data")
 				cfg.Inputs = []string{objInput}
 			},
 		},
@@ -165,8 +145,7 @@ echo "not-an-elf" > "$out"; exit 0`)
 			name: "input of no kind it reads",
 			setup: func(t *testing.T, env *pipelineEnv, cfg *Config) {
 				t.Helper()
-				p := filepath.Join(env.Dir, "foo.txt")
-				os.WriteFile(p, []byte("nope"), 0o600)
+				p := testutil.WriteFile(t, env.Dir, "foo.txt", "nope")
 				cfg.Inputs = []string{p}
 			},
 			wantStage: diag.StageInput,
@@ -221,7 +200,7 @@ func TestRunSuccess(t *testing.T) {
 			name: "a package TinyGo compiles for Linux in the work dir, which the build keeps",
 			setup: func(t *testing.T, env *pipelineEnv, cfg *Config) {
 				t.Helper()
-				cfg.Tools.TinyGo = makeFakeTool(t, env.ToolDir, "tinygo",
+				cfg.Tools.TinyGo = testutil.MakeFakeTool(t, env.ToolDir, "tinygo",
 					fmt.Sprintf(`for a in "$@"; do [ "$p" = -o ] && out="$a"; p="$a"; done; cat %q > "$out"`, env.Input))
 				cfg.Package, cfg.Arch, cfg.Inputs = "./bpf", "arm64", nil
 				cfg.TempDir, cfg.Verbose = filepath.Join(env.Dir, "work"), true
@@ -243,8 +222,8 @@ func TestRunSuccess(t *testing.T) {
 			name: "no tool's version read without the cache",
 			setup: func(t *testing.T, env *pipelineEnv, cfg *Config) {
 				t.Helper()
-				cfg.Tools.LLC = makeFakeTool(t, env.ToolDir, "llc",
-					fmt.Sprintf(`[ "$1" = --version ] && touch %q`, filepath.Join(env.Dir, "versioned"))+"\n"+llcElfScript)
+				cfg.Tools.LLC = testutil.MakeFakeTool(t, env.ToolDir, "llc",
+					fmt.Sprintf(`[ "$1" = --version ] && touch %q`, filepath.Join(env.Dir, "versioned"))+"\n"+testutil.LLCELFScript)
 			},
 			check: func(t *testing.T, env *pipelineEnv, _ *Artifacts, _ string) {
 				t.Helper()
@@ -480,7 +459,7 @@ func TestRunTool(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			bin := makeFakeTool(t, t.TempDir(), "test-tool", tt.script)
+			bin := testutil.MakeFakeTool(t, t.TempDir(), "test-tool", tt.script)
 			var stdout, stderr bytes.Buffer
 			rc := &runContext{ctx: context.Background(),
 				cfg: Config{Timeout: 5 * time.Second, Verbose: tt.verbose, Stdout: &stdout, Stderr: &stderr}}
@@ -613,8 +592,7 @@ func TestMakeWorkDir(t *testing.T) {
 			setup: func(t *testing.T) (string, bool) {
 				t.Helper()
 				tmp := t.TempDir()
-				file := filepath.Join(tmp, "not-a-dir")
-				os.WriteFile(file, []byte("x"), 0o600)
+				file := testutil.WriteFile(t, tmp, "not-a-dir", "x")
 				return filepath.Join(file, "sub"), false
 			},
 			wantErr: true,
@@ -696,7 +674,7 @@ func TestCodegen(t *testing.T) {
 		t.Run(tt.cpu, func(t *testing.T) {
 			dir := t.TempDir()
 			argsFile := filepath.Join(dir, "args")
-			llc := makeFakeTool(t, dir, "llc", fmt.Sprintf(`printf '%%s\n' "$@" > %q`, argsFile))
+			llc := testutil.MakeFakeTool(t, dir, "llc", fmt.Sprintf(`printf '%%s\n' "$@" > %q`, argsFile))
 			in, out := filepath.Join(dir, "03-optimized.ll"), filepath.Join(dir, "04-codegen.o")
 			rc := &runContext{ctx: context.Background(), cfg: Config{CPU: tt.cpu, Timeout: 5 * time.Second,
 				Tools: llvm.Tools{LLC: llc}}, artifacts: &Artifacts{OptimizedLL: in, CodegenObj: out}}
@@ -720,7 +698,7 @@ func TestRunCache(t *testing.T) {
 	t.Setenv("XDG_CACHE_HOME", cacheHome)
 	env := newPipelineEnv(t)
 	// The post-opt passes give the unused atomic add monotonic ordering; the cache must hold opt's output from before.
-	atomicIR := strings.Replace(testIR, "  ret i32 0", "  %0 = atomicrmw add ptr %ctx, i32 1 seq_cst, align 4\n  ret i32 0", 1)
+	atomicIR := strings.Replace(testutil.SampleIR("handle_connect"), "  ret i32 0", "  %0 = atomicrmw add ptr %ctx, i32 1 seq_cst, align 4\n  ret i32 0", 1)
 	if err := os.WriteFile(env.Input, []byte(atomicIR), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -780,8 +758,7 @@ func TestRunCache(t *testing.T) {
 
 func TestStageKey(t *testing.T) {
 	root := t.TempDir()
-	input := filepath.Join(root, "in.ll")
-	os.WriteFile(input, []byte("ir"), 0o600)
+	input := testutil.WriteFile(t, root, "in.ll", "ir")
 	store, err := cache.NewStore(filepath.Join(root, "cache"))
 	if err != nil {
 		t.Fatal(err)
@@ -843,12 +820,11 @@ func TestToolKey(t *testing.T) {
 	// input is relative to root, and to work when it starts with "work:".
 	keyOf := func(work, input, content, bin string, flags ...string) string {
 		workDir := filepath.Join(root, work)
-		path := filepath.Join(root, input)
-		if rel, ok := strings.CutPrefix(input, "work:"); ok {
-			path = filepath.Join(workDir, rel)
+		dir, rel := root, input
+		if r, ok := strings.CutPrefix(input, "work:"); ok {
+			dir, rel = workDir, r
 		}
-		os.MkdirAll(filepath.Dir(path), 0o700)
-		os.WriteFile(path, []byte(content), 0o600)
+		path := testutil.WriteFile(t, dir, rel, content)
 		rc := &runContext{workDir: workDir, store: store, versions: "v"}
 		args := append(slices.Clone(flags), "-S", path, "-o", filepath.Join(workDir, "03-optimized.ll"))
 		return rc.toolKey(toolStage{stage: diag.StageOpt, bin: bin, args: args, inputs: []string{path}})
@@ -907,15 +883,14 @@ func TestCachedStage(t *testing.T) {
 				t.Fatal(err)
 			}
 			if tt.entry != "" {
-				src := filepath.Join(dir, "entry")
-				os.WriteFile(src, []byte(tt.entry), 0o600)
+				src := testutil.WriteFile(t, dir, "entry", tt.entry)
 				if err := store.Put(tt.key, src); err != nil {
 					t.Fatal(err)
 				}
 			}
 			path := filepath.Join(dir, "out")
 			if tt.leftover != "" {
-				os.WriteFile(path, []byte(tt.leftover), 0o600)
+				testutil.WriteFile(t, dir, "out", tt.leftover)
 			}
 			rc := &runContext{cfg: Config{Stdout: io.Discard}, store: store}
 			if tt.noStore {
@@ -929,7 +904,7 @@ func TestCachedStage(t *testing.T) {
 					t.Error("produce found the output path already there")
 				}
 				if tt.produce != "" {
-					os.WriteFile(path, []byte(tt.produce), 0o600)
+					testutil.WriteFile(t, dir, "out", tt.produce)
 				}
 				if tt.fail {
 					return errors.New("stage failed")
@@ -968,9 +943,9 @@ func TestFinalize(t *testing.T) {
 		wantOut  []byte
 		wantMode fs.FileMode // 0 for os.Create's
 	}{
-		{name: "installed, with os.Create's mode", codegen: testutil.MinimalBPFELF(), output: "prog.o", wantOut: testutil.MinimalBPFELF()},
-		{name: "replaces the old output, keeping its mode", codegen: testutil.MinimalBPFELF(), old: []byte("old"), output: "prog.o", wantOut: testutil.MinimalBPFELF(), wantMode: 0o600},
-		{name: "into a new directory", codegen: testutil.MinimalBPFELF(), output: "build/bpf/prog.o", wantOut: testutil.MinimalBPFELF()},
+		{name: "installed, with os.Create's mode", codegen: testutil.ELF{}.Bytes(), output: "prog.o", wantOut: testutil.ELF{}.Bytes()},
+		{name: "replaces the old output, keeping its mode", codegen: testutil.ELF{}.Bytes(), old: []byte("old"), output: "prog.o", wantOut: testutil.ELF{}.Bytes(), wantMode: 0o600},
+		{name: "into a new directory", codegen: testutil.ELF{}.Bytes(), output: "build/bpf/prog.o", wantOut: testutil.ELF{}.Bytes()},
 		{name: "invalid object leaves the old output", codegen: []byte("not an ELF object"), old: []byte("old"), output: "prog.o", wantErr: "bad magic number", wantOut: []byte("old"), wantMode: 0o600},
 		{name: "invalid object writes no output", codegen: []byte("not an ELF object"), output: "prog.o", wantErr: "bad magic number"},
 		{name: "invalid object names its variable's Go line from the DWARF it then drops", ir: testutil.AddressVariableIR(5), output: "prog.o", wantErr: "which loaders do not relocate (prog.go:12)"},
@@ -979,18 +954,9 @@ func TestFinalize(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			dir := t.TempDir()
 			work := filepath.Join(dir, "work")
-			os.MkdirAll(work, 0o700)
 			output := filepath.Join(dir, tt.output)
 			if tt.old != nil {
-				os.WriteFile(output, tt.old, 0o600)
-			}
-			rc := &runContext{
-				ctx: context.Background(),
-				cfg: Config{Output: output, Timeout: 10 * time.Second, Stdout: io.Discard, Stderr: io.Discard},
-				artifacts: &Artifacts{
-					CodegenObj: filepath.Join(work, "04-codegen.o"),
-					FinalObj:   filepath.Join(work, "05-final.o"),
-				},
+				testutil.WriteFile(t, dir, tt.output, tt.old)
 			}
 			codegen := tt.codegen
 			if tt.ir != "" {
@@ -1000,7 +966,14 @@ func TestFinalize(t *testing.T) {
 				}
 				codegen = obj
 			}
-			os.WriteFile(rc.artifacts.CodegenObj, codegen, 0o600)
+			rc := &runContext{
+				ctx: context.Background(),
+				cfg: Config{Output: output, Timeout: 10 * time.Second, Stdout: io.Discard, Stderr: io.Discard},
+				artifacts: &Artifacts{
+					CodegenObj: testutil.WriteFile(t, work, "04-codegen.o", codegen),
+					FinalObj:   filepath.Join(work, "05-final.o"),
+				},
+			}
 
 			err := rc.finalize()
 			if tt.wantErr == "" && err != nil || tt.wantErr != "" && (err == nil || !strings.Contains(err.Error(), tt.wantErr)) {

@@ -6,10 +6,11 @@ import (
 	"flag"
 	"io"
 	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/kyleseneker/tinybpf/internal/testutil"
 )
 
 func runCLI(t *testing.T, args ...string) (stdout, stderr string, code int) {
@@ -101,13 +102,7 @@ func TestCommandRun(t *testing.T) {
 	// clean-cache --help prints its help and cleans nothing.
 	cacheHome := t.TempDir()
 	t.Setenv("XDG_CACHE_HOME", cacheHome)
-	entry := filepath.Join(cacheHome, "tinybpf", "v1", "entry")
-	if err := os.MkdirAll(filepath.Dir(entry), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(entry, nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	entry := testutil.WriteFile(t, cacheHome, "tinybpf/v1/entry", "")
 	if stdout, _, code := runCLI(t, "clean-cache", "--help"); code != 0 || !strings.Contains(stdout, "Usage: tinybpf clean-cache\n") {
 		t.Fatalf("clean-cache --help = %d, %q; want its help", code, stdout)
 	}

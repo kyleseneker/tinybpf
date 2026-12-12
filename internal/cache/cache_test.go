@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/kyleseneker/tinybpf/internal/testutil"
 )
 
 func TestDefaultDir(t *testing.T) {
@@ -108,8 +110,7 @@ func TestLookup(t *testing.T) {
 			key:  "cd" + strings.Repeat("1", 62),
 			setup: func(t *testing.T) {
 				t.Helper()
-				src := filepath.Join(t.TempDir(), "src")
-				os.WriteFile(src, []byte("data"), 0o600)
+				src := testutil.WriteFile(t, t.TempDir(), "src", "data")
 				if err := s.Put("cd"+strings.Repeat("1", 62), src); err != nil {
 					t.Fatal(err)
 				}
@@ -121,8 +122,7 @@ func TestLookup(t *testing.T) {
 			key:  "ef" + strings.Repeat("2", 62),
 			setup: func(t *testing.T) {
 				t.Helper()
-				src := filepath.Join(t.TempDir(), "src")
-				os.WriteFile(src, []byte("data"), 0o600)
+				src := testutil.WriteFile(t, t.TempDir(), "src", "data")
 				key := "ef" + strings.Repeat("2", 62)
 				if err := s.Put(key, src); err != nil {
 					t.Fatal(err)
@@ -160,15 +160,6 @@ func TestLookup(t *testing.T) {
 	}
 }
 
-func writeTempFile(t *testing.T, content string) string {
-	t.Helper()
-	f := filepath.Join(t.TempDir(), "artifact")
-	if err := os.WriteFile(f, []byte(content), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	return f
-}
-
 func TestPut(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -180,7 +171,7 @@ func TestPut(t *testing.T) {
 			name: "stores and retrieves artifact",
 			setup: func(t *testing.T, _ *Store, _ string) string {
 				t.Helper()
-				return writeTempFile(t, "hello cache")
+				return testutil.WriteFile(t, t.TempDir(), "artifact", "hello cache")
 			},
 			check: func(t *testing.T, s *Store, key string) {
 				t.Helper()
@@ -205,11 +196,11 @@ func TestPut(t *testing.T) {
 			name: "overwrite replaces content",
 			setup: func(t *testing.T, s *Store, key string) string {
 				t.Helper()
-				src := writeTempFile(t, "version1")
+				src := testutil.WriteFile(t, t.TempDir(), "artifact", "version1")
 				if err := s.Put(key, src); err != nil {
 					t.Fatal(err)
 				}
-				return writeTempFile(t, "version2")
+				return testutil.WriteFile(t, t.TempDir(), "artifact", "version2")
 			},
 			check: func(t *testing.T, s *Store, key string) {
 				t.Helper()
@@ -306,8 +297,7 @@ func TestHashFile(t *testing.T) {
 			name: "produces 64-char hex digest",
 			setup: func(t *testing.T) string {
 				t.Helper()
-				f := filepath.Join(t.TempDir(), "test")
-				os.WriteFile(f, []byte("content"), 0o600)
+				f := testutil.WriteFile(t, t.TempDir(), "test", "content")
 				return f
 			},
 			check: func(t *testing.T, hash, _ string) {
@@ -321,8 +311,7 @@ func TestHashFile(t *testing.T) {
 			name: "deterministic across calls",
 			setup: func(t *testing.T) string {
 				t.Helper()
-				f := filepath.Join(t.TempDir(), "test")
-				os.WriteFile(f, []byte("content"), 0o600)
+				f := testutil.WriteFile(t, t.TempDir(), "test", "content")
 				return f
 			},
 			check: func(t *testing.T, hash, path string) {
@@ -377,10 +366,8 @@ func TestHashFiles(t *testing.T) {
 			setup: func(t *testing.T) []string {
 				t.Helper()
 				dir := t.TempDir()
-				f1 := filepath.Join(dir, "a")
-				f2 := filepath.Join(dir, "b")
-				os.WriteFile(f1, []byte("aaa"), 0o600)
-				os.WriteFile(f2, []byte("bbb"), 0o600)
+				f1 := testutil.WriteFile(t, dir, "a", "aaa")
+				f2 := testutil.WriteFile(t, dir, "b", "bbb")
 				return []string{f1, f2}
 			},
 			check: func(t *testing.T, hash string, _ []string) {
@@ -395,10 +382,8 @@ func TestHashFiles(t *testing.T) {
 			setup: func(t *testing.T) []string {
 				t.Helper()
 				dir := t.TempDir()
-				f1 := filepath.Join(dir, "a")
-				f2 := filepath.Join(dir, "b")
-				os.WriteFile(f1, []byte("aaa"), 0o600)
-				os.WriteFile(f2, []byte("bbb"), 0o600)
+				f1 := testutil.WriteFile(t, dir, "a", "aaa")
+				f2 := testutil.WriteFile(t, dir, "b", "bbb")
 				return []string{f1, f2}
 			},
 			check: func(t *testing.T, hash string, paths []string) {
@@ -417,19 +402,15 @@ func TestHashFiles(t *testing.T) {
 			setup: func(t *testing.T) []string {
 				t.Helper()
 				dir := t.TempDir()
-				f1 := filepath.Join(dir, "a")
-				f2 := filepath.Join(dir, "b")
-				os.WriteFile(f1, []byte("aa"), 0o600)
-				os.WriteFile(f2, []byte("abbb"), 0o600)
+				f1 := testutil.WriteFile(t, dir, "a", "aa")
+				f2 := testutil.WriteFile(t, dir, "b", "abbb")
 				return []string{f1, f2}
 			},
 			check: func(t *testing.T, hash string, _ []string) {
 				t.Helper()
 				dir := t.TempDir()
-				f1 := filepath.Join(dir, "a")
-				f2 := filepath.Join(dir, "b")
-				os.WriteFile(f1, []byte("aaa"), 0o600)
-				os.WriteFile(f2, []byte("bbb"), 0o600)
+				f1 := testutil.WriteFile(t, dir, "a", "aaa")
+				f2 := testutil.WriteFile(t, dir, "b", "bbb")
 				other, err := HashFiles([]string{f1, f2})
 				if err != nil {
 					t.Fatal(err)
@@ -478,8 +459,7 @@ func TestClean(t *testing.T) {
 			name: "removes cached entries",
 			setup: func(t *testing.T, s *Store) {
 				t.Helper()
-				src := filepath.Join(t.TempDir(), "f")
-				os.WriteFile(src, []byte("data"), 0o600)
+				src := testutil.WriteFile(t, t.TempDir(), "f", "data")
 				if err := s.Put("ab"+strings.Repeat("5", 62), src); err != nil {
 					t.Fatal(err)
 				}
@@ -525,8 +505,7 @@ func TestEvict(t *testing.T) {
 			maxAge: time.Millisecond,
 			setup: func(t *testing.T, s *Store) {
 				t.Helper()
-				src := filepath.Join(t.TempDir(), "f")
-				os.WriteFile(src, []byte("data"), 0o600)
+				src := testutil.WriteFile(t, t.TempDir(), "f", "data")
 				key := "ab" + strings.Repeat("0", 62)
 				if err := s.Put(key, src); err != nil {
 					t.Fatal(err)
@@ -543,8 +522,7 @@ func TestEvict(t *testing.T) {
 			maxAge: time.Hour,
 			setup: func(t *testing.T, s *Store) {
 				t.Helper()
-				src := filepath.Join(t.TempDir(), "f")
-				os.WriteFile(src, []byte("data"), 0o600)
+				src := testutil.WriteFile(t, t.TempDir(), "f", "data")
 				if err := s.Put("cd"+strings.Repeat("1", 62), src); err != nil {
 					t.Fatal(err)
 				}

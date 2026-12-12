@@ -21,16 +21,6 @@ import (
 // embeddedBitcode is what the objects these tests extract bitcode from embed.
 var embeddedBitcode = []byte("BC\xc0\xde\x35")
 
-// writeInput writes data to name in dir and returns its path.
-func writeInput(t *testing.T, dir, name string, data []byte) string {
-	t.Helper()
-	path := filepath.Join(dir, name)
-	if err := os.WriteFile(path, data, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	return path
-}
-
 // bitcodeObject returns the bytes of an object that embeds embeddedBitcode.
 func bitcodeObject(t *testing.T) []byte {
 	t.Helper()
@@ -50,7 +40,7 @@ func fakeAr(t *testing.T, dir string, members map[string][]byte) string {
 		t.Fatal(err)
 	}
 	for name, data := range members {
-		writeInput(t, store, name, data)
+		testutil.WriteFile(t, store, name, data)
 	}
 	return testutil.MakeFakeTool(t, dir, "llvm-ar",
 		fmt.Sprintf(`case "$1" in t) cat "$2";; p) cat %q/"$3";; esac`, store))
@@ -119,7 +109,7 @@ func TestNormalizeInputs(t *testing.T) {
 				t.Helper()
 				var inputs []string
 				for i := range 10 {
-					inputs = append(inputs, writeInput(t, dir, fmt.Sprintf("%02d.bc", i), []byte("BC")))
+					inputs = append(inputs, testutil.WriteFile(t, dir, fmt.Sprintf("%02d.bc", i), []byte("BC")))
 				}
 				return inputs, inputs, llvm.Tools{}
 			},
@@ -131,9 +121,9 @@ func TestNormalizeInputs(t *testing.T) {
 				t.Helper()
 				ar := fakeAr(t, dir, map[string][]byte{"x.bc": []byte("BC"), "y.o": bitcodeObject(t)})
 				inputs := []string{
-					writeInput(t, dir, "a.ll", []byte("target triple = \"bpf\"\n")),
-					writeInput(t, dir, "prog.o", bitcodeObject(t)),
-					writeInput(t, dir, "lib.a", archive("x.bc", "y.o")),
+					testutil.WriteFile(t, dir, "a.ll", []byte("target triple = \"bpf\"\n")),
+					testutil.WriteFile(t, dir, "prog.o", bitcodeObject(t)),
+					testutil.WriteFile(t, dir, "lib.a", archive("x.bc", "y.o")),
 				}
 				want := []string{inputs[0], filepath.Join(work, "1_prog.o.bc"), filepath.Join(work, "2_lib.a_0_x.bc"),
 					filepath.Join(work, "2_lib.a_1_y.o.bc")}
@@ -151,7 +141,7 @@ func TestNormalizeInputs(t *testing.T) {
 					if err := os.Mkdir(filepath.Join(dir, sub), 0o750); err != nil {
 						t.Fatal(err)
 					}
-					inputs = append(inputs, writeInput(t, filepath.Join(dir, sub), "lib.a", archive("x.bc")))
+					inputs = append(inputs, testutil.WriteFile(t, filepath.Join(dir, sub), "lib.a", archive("x.bc")))
 				}
 				return inputs, []string{filepath.Join(work, "0_lib.a_0_x.bc"), filepath.Join(work, "1_lib.a_0_x.bc")},
 					llvm.Tools{LLVMAr: ar}
@@ -163,9 +153,9 @@ func TestNormalizeInputs(t *testing.T) {
 			inputs: func(t *testing.T, dir, _ string) ([]string, []string, llvm.Tools) {
 				t.Helper()
 				return []string{
-					writeInput(t, dir, "bad.o", []byte("no object")),
-					writeInput(t, dir, "good.ll", []byte("target triple = \"bpf\"\n")),
-					writeInput(t, dir, "lib.a", archive("x.bc")),
+					testutil.WriteFile(t, dir, "bad.o", []byte("no object")),
+					testutil.WriteFile(t, dir, "good.ll", []byte("target triple = \"bpf\"\n")),
+					testutil.WriteFile(t, dir, "lib.a", archive("x.bc")),
 				}, nil, llvm.Tools{}
 			},
 			wantErr: []string{"bad.o as an ELF object", `lib.a" requires llvm-ar`},
@@ -280,7 +270,7 @@ func TestExpandArchive(t *testing.T) {
 			if tt.badWork {
 				work = testutil.BadPath("work")
 			}
-			in := input{path: writeInput(t, dir, "lib.a", tt.archive), name: "lib.a", work: "0_lib.a"}
+			in := input{path: testutil.WriteFile(t, dir, "lib.a", tt.archive), name: "lib.a", work: "0_lib.a"}
 			rc := &runContext{ctx: context.Background(), cfg: Config{Timeout: 5 * time.Second, Tools: tools}, workDir: work}
 			got, err := rc.expandArchive(in)
 			if tt.wantErr != "" {
@@ -320,7 +310,7 @@ func TestExtractBitcode(t *testing.T) {
 		},
 		{
 			name:     "an object without .llvmbc",
-			data:     func(*testing.T) []byte { return testutil.MinimalBPFELF() },
+			data:     func(*testing.T) []byte { return testutil.ELF{}.Bytes() },
 			wantErr:  "reading lib.a(prog.o): it has no LLVM bitcode in a .llvmbc section",
 			wantHint: bitcodeHint,
 		},
@@ -338,7 +328,7 @@ func TestExtractBitcode(t *testing.T) {
 			dir, work := t.TempDir(), t.TempDir()
 			in := input{path: filepath.Join(dir, "prog.o"), name: "lib.a(prog.o)", work: "0_lib.a_1_prog.o"}
 			if tt.data != nil {
-				writeInput(t, dir, "prog.o", tt.data(t))
+				testutil.WriteFile(t, dir, "prog.o", tt.data(t))
 			}
 			if tt.badWork {
 				work = testutil.BadPath("work")

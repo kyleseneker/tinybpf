@@ -7,15 +7,6 @@ import (
 	"testing"
 )
 
-func initWorkDir(t *testing.T) string {
-	t.Helper()
-	dir := t.TempDir()
-	orig, _ := os.Getwd()
-	t.Cleanup(func() { os.Chdir(orig) })
-	os.Chdir(dir)
-	return dir
-}
-
 func TestRunInit(t *testing.T) {
 	tests := []struct {
 		name      string
@@ -29,7 +20,7 @@ func TestRunInit(t *testing.T) {
 			name: "success",
 			setup: func(t *testing.T) []string {
 				t.Helper()
-				initWorkDir(t)
+				t.Chdir(t.TempDir())
 				return []string{"init", "xdp_filter"}
 			},
 			wantCode:  0,
@@ -40,7 +31,7 @@ func TestRunInit(t *testing.T) {
 			name: "missing name",
 			setup: func(t *testing.T) []string {
 				t.Helper()
-				initWorkDir(t)
+				t.Chdir(t.TempDir())
 				return []string{"init"}
 			},
 			wantCode: 2,
@@ -50,7 +41,7 @@ func TestRunInit(t *testing.T) {
 			name: "too many args",
 			setup: func(t *testing.T) []string {
 				t.Helper()
-				initWorkDir(t)
+				t.Chdir(t.TempDir())
 				return []string{"init", "a", "b"}
 			},
 			wantCode: 2,
@@ -60,7 +51,7 @@ func TestRunInit(t *testing.T) {
 			name: "--help",
 			setup: func(t *testing.T) []string {
 				t.Helper()
-				initWorkDir(t)
+				t.Chdir(t.TempDir())
 				return []string{"init", "--help"}
 			},
 			wantCode: 0,
@@ -69,8 +60,11 @@ func TestRunInit(t *testing.T) {
 			name: "scaffold error (read-only dir)",
 			setup: func(t *testing.T) []string {
 				t.Helper()
-				dir := initWorkDir(t)
-				os.Chmod(dir, 0o500)
+				dir := t.TempDir()
+				t.Chdir(dir)
+				if err := os.Chmod(dir, 0o500); err != nil {
+					t.Fatal(err)
+				}
 				t.Cleanup(func() { os.Chmod(dir, 0o700) })
 				return []string{"init", "myproject"}
 			},

@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -52,10 +51,7 @@ func TestRunBuild(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			args := tt.args
 			if tt.config != "" {
-				path := filepath.Join(t.TempDir(), "tinybpf.json")
-				if err := os.WriteFile(path, []byte(tt.config), 0o600); err != nil {
-					t.Fatal(err)
-				}
+				path := testutil.WriteFile(t, t.TempDir(), "tinybpf.json", tt.config)
 				args = append([]string{args[0], "--config", path}, args[1:]...)
 			}
 			_, stderr, code := runCLI(t, args...)
@@ -87,10 +83,7 @@ func TestRunBuildHappyPath(t *testing.T) {
 			dir := t.TempDir()
 			toolDir := testutil.FakeToolDir(t)
 
-			irFile := filepath.Join(dir, "program.ll")
-			if err := os.WriteFile(irFile, []byte(ir), 0o600); err != nil {
-				t.Fatal(err)
-			}
+			irFile := testutil.WriteFile(t, dir, "program.ll", ir)
 
 			args := append([]string{
 				"link", "--input", irFile, "--output", filepath.Join(dir, "out.o"), "--verbose",

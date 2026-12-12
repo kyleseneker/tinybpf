@@ -2,13 +2,13 @@ package transform
 
 import (
 	"fmt"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/kyleseneker/tinybpf/internal/ir"
+	"github.com/kyleseneker/tinybpf/internal/testutil"
 )
 
 // progSource is the source of the program file in sourceTree.
@@ -30,13 +30,7 @@ func sourceTree(t *testing.T) string {
 		"elsewhere/x.go":                               "package x\n",
 	}
 	for name, data := range files {
-		p := filepath.Join(root, name)
-		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(p, []byte(data), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		testutil.WriteFile(t, root, name, data)
 	}
 	return root
 }
@@ -268,11 +262,10 @@ func TestGoModPath(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			file := filepath.Join(t.TempDir(), "go.mod")
+			dir := t.TempDir()
+			file := filepath.Join(dir, "go.mod")
 			if tt.gomod != "" {
-				if err := os.WriteFile(file, []byte(tt.gomod), 0o600); err != nil {
-					t.Fatal(err)
-				}
+				testutil.WriteFile(t, dir, "go.mod", tt.gomod)
 			}
 			if got := goModPath(file); got != tt.want {
 				t.Errorf("goModPath = %q, want %q", got, tt.want)
