@@ -68,9 +68,6 @@ func structOpsModule(m *ir.Module) error {
 // reFuncValue matches TinyGo's value of a function field, its closure context and its function, capturing the function.
 var reFuncValue = regexp.MustCompile(`^\{\s*ptr \S+,\s*ptr (@\S+?)\s*\}$`)
 
-// reContextRef matches a reference to TinyGo's closure context parameter.
-var reContextRef = regexp.MustCompile(`%context\b`)
-
 // lowerStructOpsFuncs gives each function member of struct_ops variable g one pointer, to the function, as a C
 // struct_ops variable has, in place of TinyGo's closure context and function, and makes each function a struct_ops
 // program. It returns the renames of the functions' symbols, which drop the main. prefix.
@@ -211,9 +208,7 @@ func makeProgram(fn *ir.Function) (string, error) {
 		fn.Params = kept
 		for _, block := range fn.Blocks {
 			for _, inst := range block.Instructions {
-				if text := inst.String(); reContextRef.MatchString(text) {
-					inst.SetText(reContextRef.ReplaceAllString(text, "undef"))
-				}
+				inst.ReplaceValue("%context", "undef")
 			}
 		}
 	}
@@ -226,8 +221,8 @@ func makeProgram(fn *ir.Function) (string, error) {
 // isContextParam reports whether param is TinyGo's closure context parameter, a ptr named %context, with any
 // attributes, such as the readnone captures(none) TinyGo 0.45 adds.
 func isContextParam(param string) bool {
-	fields := strings.Fields(param)
-	return len(fields) >= 2 && fields[0] == "ptr" && fields[len(fields)-1] == "%context"
+	op := ir.ParseOperand(param)
+	return op.Type == "ptr" && op.Value == "%context"
 }
 
 // reIdentifier matches a Go identifier that is also a valid BPF program and BTF name.

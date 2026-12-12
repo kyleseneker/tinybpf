@@ -97,10 +97,10 @@ func storedGlobal(fn *ir.Function, inst *ir.Instruction) string {
 			return ""
 		case ir.IsLocal(ptr):
 			def := findSSADef(fn.Blocks, ptr)
-			if def == nil || def.GEP == nil {
+			if def == nil || def.Op != "getelementptr" {
 				return ""
 			}
-			ptr = def.GEP.Base
+			ptr = def.Operands[0].Value
 		default:
 			return ""
 		}
@@ -110,19 +110,10 @@ func storedGlobal(fn *ir.Function, inst *ir.Instruction) string {
 
 // storePointer returns the pointer operand of inst, such as "@main.x" or "%3", or "" if inst is not a store.
 func storePointer(inst *ir.Instruction) string {
-	if inst.Op != "store" {
+	if inst.Op != "store" || inst.Operands[1].Type != "ptr" {
 		return ""
 	}
-	body := strings.TrimPrefix(inst.Operands, "atomic ")
-	body = strings.TrimPrefix(body, "volatile ")
-	ops := ir.SplitOperands(body)
-	if len(ops) < 2 {
-		return ""
-	}
-	if ptr := ir.ParseOperand(ops[1]); ptr.Type == "ptr" {
-		return ptr.Value
-	}
-	return ""
+	return inst.Operands[1].Value
 }
 
 // goVarName returns the Go name of the package variable whose symbol is sym: "count" for main.count, and "pkg.count"

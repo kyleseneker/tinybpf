@@ -2,7 +2,6 @@ package transform
 
 import (
 	"fmt"
-	"regexp"
 	"strconv"
 	"strings"
 
@@ -17,10 +16,6 @@ type coreAccessContext struct {
 	layout    irLayout                    // lays out IR types, named ones included
 	typeMeta  map[string]*ir.MetadataNode // bpfCore type name -> struct DI node
 }
-
-// reDbgValuePtr matches the arguments of a #dbg_value record describing a pointer SSA value, with its variable and
-// location: ptr %x, !N, !DIExpression(), !L.
-var reDbgValuePtr = regexp.MustCompile(`^ptr (%[^,\s]+), (!\d+), .*, (!\d+)$`)
 
 // rewriteCoreAccessModule converts GEPs that access a field of a bpfCore struct, or of a struct nested in one, to
 // llvm.preserve.struct.access.index calls, which llc chains into one CO-RE relocation per access.
@@ -128,56 +123,54 @@ func newCorePointers(fn *ir.Function, ctx *coreAccessContext) *corePointers {
 // type the variable points to, and the record's location, or a nil type if inst is not a record of a typed pointer
 // variable.
 func pointerRecord(m *ir.Module, inst *ir.Instruction) (string, string, *ir.MetadataNode, *ir.MetadataNode) {
-	mat := reDbgValuePtr.FindStringSubmatch(inst.Operands)
-	if inst.Op != "#dbg_value" || mat == nil {
+	if inst.Op != "#dbg_value" || len(inst.Operands) != 4 {
 		return "", "", nil, nil
 	}
-	v := m.Meta(mat[2])
-	if v == nil || v.Kind != "DILocalVariable" {
+	ptr, v := inst.Operands[0], m.Meta(inst.Operands[1].Value)
+	if ptr.Type != "ptr" || !ir.IsLocal(ptr.Value) || v == nil || v.Kind != "DILocalVariable" {
 		return "", "", nil, nil
 	}
-	return mat[1], v.Fields["name"], pointerBase(m, m.Meta(v.Fields["type"])), m.Meta(mat[3])
+	return ptr.Value, v.Fields["name"], pointerBase(m, m.Meta(v.Fields["type"])), m.Meta(inst.Operands[3].Value)
 }
 
 // derive returns the SSA pointer inst defines and the debug type it points to, if inst is the address of a field or
 // array element whose struct or array type is known, or a load of a pointer from such an address, and is not yet
 // typed.
 func (p *corePointers) derive(inst *ir.Instruction, ctx *coreAccessContext) (string, *ir.MetadataNode) {
-	if inst.GEP != nil {
+	if inst.Op == "getelementptr" {
 		if inst.SSAName == "" || p.derived[inst.SSAName] != nil {
 			return "", nil
 		}
 		base := p.baseOf(ctx.m, inst)
-		if t := gepElementType(ctx.m, inst.GEP, base); t != nil {
+		if t := gepElementType(ctx.m, inst, base); t != nil {
 			return inst.SSAName, t
 		}
-		return inst.SSAName, gepFieldType(inst.GEP, base, ctx)
+		return inst.SSAName, gepFieldType(inst, base, ctx)
 	}
 	if inst.Op != "load" || inst.SSAName == "" || p.derived[inst.SSAName] != nil {
 		return "", nil
 	}
-	ops := ir.SplitOperands(inst.Operands)
-	if len(ops) < 2 || ops[0] != "ptr" || !strings.HasPrefix(ops[1], "ptr %") {
-		return "", nil
+	if ptr := inst.Operands[0]; inst.Type == "ptr" && ir.IsLocal(ptr.Value) {
+		return inst.SSAName, pointerBase(ctx.m, p.derived[ptr.Value])
 	}
-	return inst.SSAName, pointerBase(ctx.m, p.derived[strings.TrimPrefix(ops[1], "ptr ")])
+	return "", nil
 }
 
 // baseOf returns the debug type in m that the base of inst, a GEP, points to as the source reads it, or nil if the
 // source reads it through neither a variable nor a typed field or element.
 func (p *corePointers) baseOf(m *ir.Module, inst *ir.Instruction) *ir.MetadataNode {
 	if line, col := lineColumn(location(m, inst)); col > 0 {
-		if t, ok := p.selected[selectorUse{inst.GEP.Base, line, col}]; ok {
+		if t, ok := p.selected[selectorUse{inst.Operands[0].Value, line, col}]; ok {
 			return t
 		}
 	}
-	return p.derived[inst.GEP.Base]
+	return p.derived[inst.Operands[0].Value]
 }
 
 // gepElementType returns the debug type of the array element a GEP addresses, when base, the debug type in m that the
 // GEP's base points to, is an array type.
-func gepElementType(m *ir.Module, gep *ir.GEPInst, base *ir.MetadataNode) *ir.MetadataNode {
-	if len(gep.Indices) != 2 || !strings.HasPrefix(gep.BaseType, "[") || !strings.HasSuffix(gep.Indices[0], " 0") {
+func gepElementType(m *ir.Module, gep *ir.Instruction, base *ir.MetadataNode) *ir.MetadataNode {
+	if len(gep.Operands) != 3 || !strings.HasPrefix(gep.Type, "[") || gep.Operands[1].Value != "0" {
 		return nil
 	}
 	arr := resolveTypedefs(m, base)
@@ -216,7 +209,7 @@ func coreAccesses(fn *ir.Function, ptrs *corePointers, ctx *coreAccessContext) (
 		grew = false
 		for _, block := range fn.Blocks {
 			for _, inst := range block.Instructions {
-				if inst.GEP == nil || inst.SSAName == "" {
+				if inst.Op != "getelementptr" || inst.SSAName == "" {
 					continue
 				}
 				if _, done := accesses[inst.SSAName]; done {
@@ -241,15 +234,13 @@ func coreAccesses(fn *ir.Function, ptrs *corePointers, ctx *coreAccessContext) (
 // all, or nil and an error if it must be relocated but cannot be.
 func coreAccessMeta(inst *ir.Instruction, accesses map[string]*ir.MetadataNode, ptrs *corePointers,
 	ctx *coreAccessContext) (*ir.MetadataNode, bool, error) {
-	gep := inst.GEP
-	raw := inst.String()
-	if !isFieldGEP(gep) {
-		if ctx.coreTypes[gep.BaseType] {
-			return nil, true, fmt.Errorf("getelementptr on bpfCore type is not a single field access: %s", raw)
+	if !isFieldGEP(inst) {
+		if ctx.coreTypes[inst.Type] {
+			return nil, true, fmt.Errorf("getelementptr on bpfCore type is not a single field access: %s", inst)
 		}
 		return nil, false, nil
 	}
-	fields, isStruct := ctx.layout.structFields(gep.BaseType)
+	fields, isStruct := ctx.layout.structFields(inst.Type)
 	if !isStruct {
 		return nil, false, nil
 	}
@@ -257,13 +248,13 @@ func coreAccessMeta(inst *ir.Instruction, accesses map[string]*ir.MetadataNode, 
 	if comp, ok, err := coreStructAccess(inst, fields, pointee, ptrs, ctx); ok {
 		return comp, true, err
 	}
-	if base := accesses[gep.Base]; base == nil {
+	if base := accesses[inst.Operands[0].Value]; base == nil {
 		return nil, false, nil
 	}
 	comp := resolveTypedefs(ctx.m, pointee)
 	if comp == nil || comp.Kind != "DICompositeType" || !sameCoreLayout(ctx.m, ctx.layout, fields, comp) {
 		return nil, true, fmt.Errorf("access to a field of a struct nested in a kernel struct has no debug type of "+
-			"the same layout, so it cannot be relocated: %s", raw)
+			"the same layout, so it cannot be relocated: %s", inst)
 	}
 	return comp, true, nil
 }
@@ -275,14 +266,14 @@ func coreAccessMeta(inst *ir.Instruction, accesses map[string]*ir.MetadataNode, 
 // and a struct the program holds in no variable has no debug type to compare against.
 func coreStructAccess(inst *ir.Instruction, fields []*ir.Type, pointee *ir.MetadataNode, ptrs *corePointers,
 	ctx *coreAccessContext) (*ir.MetadataNode, bool, error) {
-	irType := inst.GEP.BaseType
+	irType := inst.Type
 	comp := resolveTypedefs(ctx.m, pointee)
 	if comp != nil && comp.Kind == "DICompositeType" {
 		if (ctx.coreTypes[irType] && ctx.typeMeta[irType] == comp) || sameCoreLayout(ctx.m, ctx.layout, fields, comp) {
 			return comp, strings.Contains(comp.Fields["name"], "bpfCore"), nil
 		}
 	}
-	if !ctx.coreTypes[irType] && (!ptrs.core[inst.GEP.Base] || !hasCoreLayout(fields, ctx)) {
+	if !ctx.coreTypes[irType] && (!ptrs.core[inst.Operands[0].Value] || !hasCoreLayout(fields, ctx)) {
 		return nil, false, nil
 	}
 	example := "bpfCoreTaskStruct"
@@ -314,23 +305,24 @@ func goTypeName(irType string) string {
 	return irType[strings.LastIndex(irType, ".")+1:]
 }
 
-// isFieldGEP reports whether gep addresses one field of the struct its base points to.
-func isFieldGEP(gep *ir.GEPInst) bool {
-	return len(gep.Indices) == 2 && gep.Indices[0] == "i32 0" && strings.HasPrefix(gep.Indices[1], "i32 ")
+// isFieldGEP reports whether gep, a getelementptr, addresses one field of the struct its base points to.
+func isFieldGEP(gep *ir.Instruction) bool {
+	ops := gep.Operands
+	return len(ops) == 3 && ops[1] == ir.Operand{Type: "i32", Value: "0"} && ops[2].Type == "i32"
 }
 
 // gepFieldType returns the debug type of the struct field a GEP addresses, when base, the debug type the GEP's base
 // points to, is known and has the GEP's IR layout.
-func gepFieldType(gep *ir.GEPInst, base *ir.MetadataNode, ctx *coreAccessContext) *ir.MetadataNode {
+func gepFieldType(gep *ir.Instruction, base *ir.MetadataNode, ctx *coreAccessContext) *ir.MetadataNode {
 	if !isFieldGEP(gep) {
 		return nil
 	}
-	fields, _ := ctx.layout.structFields(gep.BaseType)
+	fields, _ := ctx.layout.structFields(gep.Type)
 	comp := resolveTypedefs(ctx.m, base)
 	if comp == nil || comp.Kind != "DICompositeType" || !sameCoreLayout(ctx.m, ctx.layout, fields, comp) {
 		return nil
 	}
-	idx, err := strconv.Atoi(strings.TrimPrefix(gep.Indices[1], "i32 "))
+	idx, err := strconv.Atoi(gep.Operands[2].Value)
 	members := elements(ctx.m, comp)
 	if err != nil || idx < 0 || idx >= len(members) {
 		return nil
@@ -356,25 +348,20 @@ func sameCoreLayout(m *ir.Module, layout irLayout, fields []*ir.Type, comp *ir.M
 // rewriteCoreGEPInst rewrites a GEP that coreAccesses found to be a CO-RE field access to a
 // preserve_struct_access_index call against the struct's debug type.
 func rewriteCoreGEPInst(inst *ir.Instruction, fn *ir.Function, accesses map[string]*ir.MetadataNode) (bool, error) {
-	if inst.GEP == nil {
-		return false, nil
-	}
 	comp := accesses[inst.SSAName]
-	if comp == nil {
+	if inst.Op != "getelementptr" || comp == nil {
 		return false, nil
 	}
-	idxParts := strings.Fields(inst.GEP.Indices[1])
-	gepIndex := idxParts[len(idxParts)-1]
-	elementType, base := inst.GEP.BaseType, inst.GEP.Base
-
-	inst.Op, inst.GEP = "call", nil
-	inst.Call = &ir.CallInst{
-		RetType: "ptr",
-		Callee:  coreIntrinsicName,
-		Args:    preserveAccessIndexArgs(elementType, base, gepIndex, gepIndex),
+	index := inst.Operands[2].Value
+	*inst = ir.Instruction{
+		SSAName: inst.SSAName,
+		Op:      "call",
+		Call: &ir.CallInst{
+			RetType: "ptr",
+			Callee:  coreIntrinsicName,
+			Args:    preserveAccessIndexArgs(inst.Type, inst.Operands[0].Value, index, index),
+		},
+		Metadata: append(inst.Metadata, ir.MetaAttach{Key: "llvm.preserve.access.index", Value: comp.Ref()}),
 	}
-	inst.Metadata = append(inst.Metadata, ir.MetaAttach{
-		Key: "llvm.preserve.access.index", Value: comp.Ref(),
-	})
 	return true, nil
 }

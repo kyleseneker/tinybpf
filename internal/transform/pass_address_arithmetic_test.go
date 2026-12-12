@@ -200,12 +200,6 @@ func TestParseAddrInst(t *testing.T) {
 			addrInst{name: "%p", op: "phi", incoming: []string{"%data", "0"}}, true,
 		},
 		{"  %c = icmp eq i64 %a, %b", addrInst{}, false},
-		{"  %c = icmp slt i64 %a, %b", addrInst{}, false},
-		{"  %s = add i32 %a, %b", addrInst{}, false},
-		{"  %s = add i64 ptrtoint (ptr @g to i64), 8", addrInst{}, false},
-		{"  %p = inttoptr i64 4096 to ptr", addrInst{}, false},
-		{"  %p = inttoptr i32 %a to ptr", addrInst{}, false},
-		{"  %q = phi ptr [ %a, %entry ]", addrInst{}, false},
 		{"  %r = call i64 @f(i64 %a)", addrInst{}, false},
 		{"  store i64 %a, ptr %p, align 8", addrInst{}, false},
 	}
@@ -223,48 +217,39 @@ func TestParseAddrInst(t *testing.T) {
 	}
 }
 
-func TestTwoOperands(t *testing.T) {
+func TestIsAddrInst(t *testing.T) {
 	tests := []struct {
-		s, wantX, wantY string
-		wantOK          bool
+		line string
+		want bool
 	}{
-		{"i64 %a, %b", "%a", "%b", true},
-		{"i64 %a, 8", "%a", "8", true},
-		{"i32 %a, %b", "", "", false},
-		{"i64 %a", "", "", false},
-		{"i64 %a, %b, %c", "", "", false},
-		{"i64 %a, ptrtoint (ptr @g to i64)", "", "", false},
+		{"  %0 = add i64 %data, %i", true},
+		{"  %a = sub i64 %data, 8", true},
+		{"  %c = icmp ugt i64 %1, %end", true},
+		{"  %c = icmp samesign ult i64 %a, 0", true},
+		{"  %p = inttoptr i64 %3 to ptr", true},
+		{"  %b = ptrtoint ptr %s to i64", true},
+		{"  %g = ptrtoint ptr @events to i64", true},
+		{"  %p = phi i64 [ %data, %entry ], [ 0, %loop ]", true},
+		{"  %c = icmp eq i64 %a, %b", false},
+		{"  %c = icmp slt i64 %a, %b", false},
+		{"  %s = add i32 %a, %b", false},
+		{"  %s = add i64 ptrtoint (ptr @g to i64), 8", false},
+		{"  %s = sub i64 8, undef", false},
+		{"  %p = inttoptr i64 4096 to ptr", false},
+		{"  %p = inttoptr i32 %a to ptr", false},
+		{"  %b = ptrtoint ptr null to i64", false},
+		{"  %b = ptrtoint ptr %s to i32", false},
+		{"  %q = phi ptr [ %a, %entry ]", false},
+		{"  %m = mul i64 %a, 8", false},
 	}
 	for _, tt := range tests {
-		t.Run(tt.s, func(t *testing.T) {
-			x, y, ok := twoOperands(tt.s, "i64 ")
-			if x != tt.wantX || y != tt.wantY || ok != tt.wantOK {
-				t.Errorf("twoOperands(%q) = %q, %q, %v, want %q, %q, %v", tt.s, x, y, ok, tt.wantX, tt.wantY, tt.wantOK)
+		t.Run(tt.line, func(t *testing.T) {
+			if got := isAddrInst(ir.ParseInstruction(tt.line)); got != tt.want {
+				t.Errorf("isAddrInst(%q) = %v, want %v", tt.line, got, tt.want)
 			}
 		})
 	}
 }
-
-func TestCastOperand(t *testing.T) {
-	tests := []struct {
-		s, typ, suffix, want string
-		wantOK               bool
-	}{
-		{"i64 %a to ptr", "i64 ", " to ptr", "%a", true},
-		{"ptr @g to i64", "ptr ", " to i64", "@g", true},
-		{"i32 %a to ptr", "i64 ", " to ptr", "", false},
-		{"i64 %a to ptr addrspace(1)", "i64 ", " to ptr", "", false},
-	}
-	for _, tt := range tests {
-		t.Run(tt.s, func(t *testing.T) {
-			got, ok := castOperand(tt.s, tt.typ, tt.suffix)
-			if ok != tt.wantOK || ok && got != tt.want {
-				t.Errorf("castOperand(%q) = %q, %v, want %q, %v", tt.s, got, ok, tt.want, tt.wantOK)
-			}
-		})
-	}
-}
-
 func TestIsOperand(t *testing.T) {
 	tests := []struct {
 		s    string

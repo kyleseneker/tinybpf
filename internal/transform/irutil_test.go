@@ -407,29 +407,3 @@ func TestIdentReferencedElsewhere(t *testing.T) {
 		})
 	}
 }
-
-func TestPhiIncoming(t *testing.T) {
-	tests := []struct {
-		operands string
-		wantType string
-		want     []string
-		wantOK   bool
-	}{
-		{"i64 [ %a, %entry ], [ 0, %loop ]", "i64", []string{"%a", "0"}, true},
-		{"i64 [ %a, %entry ]", "i64", []string{"%a"}, true},
-		{"ptr [ @counts, %entry ], [ %m, %loop ]", "ptr", []string{"@counts", "%m"}, true},
-		{"i64 [ add (i64 ptrtoint (ptr @x to i64), i64 4), %entry ]", "i64",
-			[]string{"add (i64 ptrtoint (ptr @x to i64), i64 4)"}, true},
-		{"i64 %a, %entry", "", nil, false},
-		{"i64 ", "", nil, false},
-	}
-	for _, tt := range tests {
-		t.Run(tt.operands, func(t *testing.T) {
-			typ, got, ok := phiIncoming(tt.operands)
-			if typ != tt.wantType || !slices.Equal(got, tt.want) || ok != tt.wantOK {
-				t.Errorf("phiIncoming(%q) = %q, %q, %v, want %q, %q, %v", tt.operands, typ, got, ok, tt.wantType, tt.want,
-					tt.wantOK)
-			}
-		})
-	}
-}

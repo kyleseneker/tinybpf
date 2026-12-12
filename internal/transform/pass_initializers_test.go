@@ -262,9 +262,8 @@ func TestStorePointer(t *testing.T) {
 		{"store [4 x i32] [i32 0, i32 1, i32 4, i32 9], ptr @main.t, align 4", "@main.t"},
 		{"store { ptr, i64 } { ptr @s, i64 3 }, ptr %0, align 8", "%0"},
 		{"store volatile i32 1, ptr %p, align 4", "%p"},
-		{"store atomic i32 1, ptr @main.x seq_cst, align 4", "@main.x seq_cst"},
+		{"store atomic i32 1, ptr @main.x seq_cst, align 4", "@main.x"},
 		{"%0 = load i32, ptr @main.x, align 4", ""},
-		{"store i32 1", ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.raw, func(t *testing.T) {

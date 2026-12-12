@@ -44,58 +44,39 @@ var unsignedPredicates = map[string]bool{"ult": true, "ule": true, "ugt": true, 
 // parseAddrInst parses inst into an addrInst, and reports whether it is of a form addrInst holds with operands that
 // are values or integers.
 func parseAddrInst(inst *ir.Instruction) (addrInst, bool) {
-	if inst.SSAName == "" {
+	if inst.SSAName == "" || inst.Call != nil || len(inst.Operands) == 0 || !isAddrInst(inst) {
 		return addrInst{}, false
 	}
-	var ok bool
-	rest := inst.Operands
-	d := addrInst{name: inst.SSAName, op: inst.Op}
+	ops := inst.Operands
+	d := addrInst{name: inst.SSAName, op: inst.Op, pred: inst.Pred, x: ops[0].Value}
 	switch inst.Op {
-	case "add", "sub":
-		d.x, d.y, ok = twoOperands(strings.TrimPrefix(strings.TrimPrefix(rest, "nuw "), "nsw "), "i64 ")
-	case "icmp":
-		d.pred, rest, _ = strings.Cut(rest, " ")
-		d.x, d.y, ok = twoOperands(rest, "i64 ")
-		ok = ok && unsignedPredicates[d.pred]
-	case "inttoptr":
-		d.x, ok = castOperand(rest, "i64 ", " to ptr")
-		ok = ok && ir.IsLocal(d.x)
-	case "ptrtoint":
-		d.x, ok = castOperand(rest, "ptr ", " to i64")
-		ok = ok && (ir.IsLocal(d.x) || strings.HasPrefix(d.x, "@"))
+	case "add", "sub", "icmp":
+		d.y = ops[1].Value
 	case "phi":
-		var typ string
-		typ, d.incoming, ok = phiIncoming(rest)
-		ok = ok && typ == "i64"
-	default:
-		ok = false
-	}
-	if !ok {
-		return addrInst{}, false
+		d.x = ""
+		for _, op := range ops {
+			d.incoming = append(d.incoming, op.Value)
+		}
 	}
 	return d, true
 }
 
-// twoOperands returns the two operands of s, which is typ and then two values or integers, such as "i64 %a, 8".
-func twoOperands(s, typ string) (string, string, bool) {
-	s, ok := strings.CutPrefix(s, typ)
-	if !ok {
-		return "", "", false
+// isAddrInst reports whether inst, an instruction with operands, is of a form addrInst holds with operands that are
+// values or integers.
+func isAddrInst(inst *ir.Instruction) bool {
+	x := inst.Operands[0]
+	switch inst.Op {
+	case "add", "sub", "icmp":
+		return x.Type == "i64" && isOperand(x.Value) && isOperand(inst.Operands[1].Value) &&
+			(inst.Op != "icmp" || unsignedPredicates[inst.Pred])
+	case "inttoptr":
+		return x.Type == "i64" && inst.Type == "ptr" && ir.IsLocal(x.Value)
+	case "ptrtoint":
+		return x.Type == "ptr" && inst.Type == "i64" && (ir.IsLocal(x.Value) || strings.HasPrefix(x.Value, "@"))
+	case "phi":
+		return x.Type == "i64"
 	}
-	ops := ir.SplitOperands(s)
-	if len(ops) != 2 || !isOperand(ops[0]) || !isOperand(ops[1]) {
-		return "", "", false
-	}
-	return ops[0], ops[1], true
-}
-
-// castOperand returns the operand of a cast, s being typ, the operand, and suffix, such as "i64 %a to ptr".
-func castOperand(s, typ, suffix string) (string, bool) {
-	s, ok := strings.CutPrefix(s, typ)
-	if !ok {
-		return "", false
-	}
-	return strings.CutSuffix(s, suffix)
+	return false
 }
 
 // isOperand reports whether s is a local value or an integer.

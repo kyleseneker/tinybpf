@@ -3,6 +3,7 @@ package ir
 import (
 	"fmt"
 	"sort"
+	"strconv"
 	"strings"
 )
 
@@ -35,9 +36,7 @@ func estimateSize(m *Module) int {
 		if e.Function != nil {
 			for _, block := range e.Function.Blocks {
 				n += len(block.Label) + len(block.Comment) + 2
-				for _, inst := range block.Instructions {
-					n += len(inst.Operands) + 64
-				}
+				n += 64 * len(block.Instructions)
 			}
 		}
 	}
@@ -158,36 +157,123 @@ func serializeFunction(b *strings.Builder, fn *Function) {
 	b.WriteString("\n}")
 }
 
-// writeInstruction writes inst without its indentation: a call, getelementptr, or alloca from its parts, and any other
-// instruction from its opcode and operands.
+// writeInstruction writes inst without its indentation: a call from Call, a debug record from its kind and
+// arguments, and any other instruction by the grammar of its opcode.
 func writeInstruction(b *strings.Builder, inst *Instruction) {
-	switch {
-	case inst.Call != nil:
-		serializeCallInst(b, inst)
-	case inst.GEP != nil:
-		serializeGEPInst(b, inst)
-	case inst.Alloca != nil:
-		serializeAllocaInst(b, inst)
-	case inst.DebugRecord():
-		fmt.Fprintf(b, "%s(%s)", inst.Op, inst.Operands)
-	default:
-		if inst.SSAName != "" {
-			fmt.Fprintf(b, "%s = ", inst.SSAName)
-		}
-		b.WriteString(inst.Op)
-		if inst.Operands != "" {
-			b.WriteString(" " + inst.Operands)
-		}
-		serializeMetaAttachments(b, inst.Metadata)
+	if inst.DebugRecord() {
+		fmt.Fprintf(b, "%s(%s)", inst.Op, joinOperands(inst.Operands))
+		return
 	}
+	if inst.SSAName != "" {
+		b.WriteString(inst.SSAName + " = ")
+	}
+	if inst.Call != nil {
+		serializeCallInst(b, inst.Call)
+	} else {
+		b.WriteString(inst.Op)
+		for _, flag := range inst.Flags {
+			b.WriteString(" " + flag)
+		}
+		if text := forms[inst.Op].text(inst); text != "" {
+			b.WriteString(" " + text)
+		}
+	}
+	serializeMetaAttachments(b, inst.Metadata)
 }
 
-// serializeCallInst writes a call instruction from its parts.
-func serializeCallInst(b *strings.Builder, inst *Instruction) {
-	ci := inst.Call
-	if inst.SSAName != "" {
-		fmt.Fprintf(b, "%s = ", inst.SSAName)
+// text returns the operands of inst, an instruction of form f, as LLVM writes them after its opcode and flags.
+func (f form) text(inst *Instruction) string {
+	ops := inst.Operands
+	switch f {
+	case formLoad, formStore, formAtomicRMW, formCmpXchg, formFence:
+		return memoryText(f, inst)
+	case formPhi, formBr, formSwitch:
+		return branchText(f, inst)
+	case formBinary:
+		return ops[0].String() + ", " + ops[1].Value
+	case formCompare:
+		return inst.Pred + " " + ops[0].String() + ", " + ops[1].Value
+	case formCast:
+		return ops[0].String() + " to " + inst.Type
+	case formGEP:
+		return inst.Type + ", " + joinOperands(ops)
+	case formAlloca:
+		return strings.Join(append([]string{inst.Type}, operandTexts(ops)...), ", ") + alignClause(inst)
+	case formRet:
+		if len(ops) == 0 {
+			return "void"
+		}
+	case formExtractValue, formInsertValue:
+		return strings.Join(append(operandTexts(ops), inst.Indices...), ", ")
 	}
+	return joinOperands(ops)
+}
+
+// memoryText returns the operands of inst, a load, store, atomicrmw, cmpxchg, or fence, as LLVM writes them.
+func memoryText(f form, inst *Instruction) string {
+	tail := atomicTail(inst) + alignClause(inst)
+	switch f {
+	case formLoad:
+		return inst.Type + ", " + joinOperands(inst.Operands) + tail
+	case formAtomicRMW:
+		return inst.Pred + " " + joinOperands(inst.Operands) + tail
+	case formFence:
+		return strings.TrimPrefix(tail, " ")
+	}
+	return joinOperands(inst.Operands) + tail
+}
+
+// branchText returns the operands of inst, a phi, br, or switch, which name blocks, as LLVM writes them: a switch's
+// cases one to a line.
+func branchText(f form, inst *Instruction) string {
+	ops := inst.Operands
+	switch f {
+	case formPhi:
+		pairs := make([]string, len(ops))
+		for i, op := range ops {
+			pairs[i] = "[ " + op.Value + ", " + inst.Blocks[i] + " ]"
+		}
+		return ops[0].Type + " " + strings.Join(pairs, ", ")
+	case formSwitch:
+		var b strings.Builder
+		fmt.Fprintf(&b, "%s, label %s [\n", ops[0], inst.Blocks[0])
+		for i, c := range ops[1:] {
+			fmt.Fprintf(&b, "    %s, label %s\n", c, inst.Blocks[i+1])
+		}
+		b.WriteString("  ]")
+		return b.String()
+	}
+	parts := operandTexts(ops)
+	for _, block := range inst.Blocks {
+		parts = append(parts, "label "+block)
+	}
+	return strings.Join(parts, ", ")
+}
+
+// atomicTail returns the sync scope and ordering of inst, an atomic instruction, as LLVM writes them after its last
+// operand, such as ` syncscope("singlethread") seq_cst`, or "" if it is not atomic.
+func atomicTail(inst *Instruction) string {
+	var s string
+	if inst.SyncScope != "" {
+		s = ` syncscope("` + inst.SyncScope + `")`
+	}
+	if inst.Ordering != "" {
+		s += " " + inst.Ordering
+	}
+	return s
+}
+
+// alignClause returns inst's alignment as LLVM writes it after its operands, such as ", align 4", or "" if it names
+// none.
+func alignClause(inst *Instruction) string {
+	if inst.Align == 0 {
+		return ""
+	}
+	return ", align " + strconv.Itoa(inst.Align)
+}
+
+// serializeCallInst writes ci, a call after its result's name and before its metadata attachments.
+func serializeCallInst(b *strings.Builder, ci *CallInst) {
 	if ci.Tail != "" {
 		b.WriteString(ci.Tail)
 		b.WriteByte(' ')
@@ -205,49 +291,6 @@ func serializeCallInst(b *strings.Builder, inst *Instruction) {
 	if ci.Attrs != "" {
 		b.WriteString(" " + ci.Attrs)
 	}
-	serializeMetaAttachments(b, inst.Metadata)
-}
-
-// serializeGEPInst writes a getelementptr instruction from its parts.
-func serializeGEPInst(b *strings.Builder, inst *Instruction) {
-	gi := inst.GEP
-	if inst.SSAName != "" {
-		fmt.Fprintf(b, "%s = ", inst.SSAName)
-	}
-	b.WriteString("getelementptr")
-	if gi.Inbounds {
-		b.WriteString(" inbounds")
-	}
-	if gi.Flags != "" {
-		b.WriteByte(' ')
-		b.WriteString(gi.Flags)
-	}
-	b.WriteByte(' ')
-	b.WriteString(gi.BaseType)
-	b.WriteString(", ")
-	if gi.PtrType != "" {
-		b.WriteString(gi.PtrType)
-		b.WriteByte(' ')
-	}
-	b.WriteString(gi.Base)
-	for _, idx := range gi.Indices {
-		b.WriteString(", ")
-		b.WriteString(idx)
-	}
-	serializeMetaAttachments(b, inst.Metadata)
-}
-
-// serializeAllocaInst writes an alloca instruction from its parts.
-func serializeAllocaInst(b *strings.Builder, inst *Instruction) {
-	ai := inst.Alloca
-	if inst.SSAName != "" {
-		fmt.Fprintf(b, "%s = ", inst.SSAName)
-	}
-	fmt.Fprintf(b, "alloca %s", ai.Type)
-	if ai.Align > 0 {
-		fmt.Fprintf(b, ", align %d", ai.Align)
-	}
-	serializeMetaAttachments(b, inst.Metadata)
 }
 
 // serializeAttrGroup writes an attribute group definition.

@@ -452,8 +452,8 @@ func (p *parser) parseFunctionBody(fn *Function) error {
 		for opensBracket(bline) && !p.atEnd() { // a switch's cases, one to a line
 			bline += "\n" + p.advance()
 		}
-		inst := ParseInstruction(bline)
-		if err := inst.check(bline); err != nil {
+		inst, err := parseInstruction(bline)
+		if err != nil {
 			return fmt.Errorf("line %d: %w", at, err)
 		}
 		if curBlock == nil {

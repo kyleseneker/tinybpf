@@ -1,206 +1,403 @@
 package ir
 
 import (
-	"fmt"
 	"reflect"
-	"strings"
+	"slices"
 	"testing"
 )
 
 func TestParseInstruction(t *testing.T) {
+	i64 := func(v string) Operand { return Operand{Type: "i64", Value: v} }
+	ptr := func(v string) Operand { return Operand{Type: "ptr", Value: v} }
 	tests := []struct {
-		name         string
-		line         string
-		wantOp       string
-		wantOperands string
-		wantSSA      string
-		wantCall     bool
-		wantGEP      bool
-		wantAlc      bool
+		name    string
+		line    string
+		want    Instruction
+		wantErr bool
 	}{
-		{
-			name:         "call with SSA assignment",
-			line:         "  %0 = call i64 @main.bpfGetCurrentPidTgid(ptr undef)",
-			wantOp:       "call",
-			wantOperands: "",
-			wantSSA:      "%0",
-			wantCall:     true,
-		},
-		{
-			name:         "call without SSA assignment",
-			line:         "  call void @llvm.memset.p0.i64(ptr null, i8 0, i64 16, i1 false)",
-			wantOp:       "call",
-			wantOperands: "",
-			wantSSA:      "",
-			wantCall:     true,
-		},
-		{
-			name:         "getelementptr with SSA",
-			line:         "  %1 = getelementptr inbounds i8, ptr %core, i64 4",
-			wantOp:       "getelementptr",
-			wantOperands: "",
-			wantSSA:      "%1",
-			wantGEP:      true,
-		},
-		{
-			name:         "alloca with SSA",
-			line:         "  %core = alloca %main.bpfCoreTaskStruct, align 4",
-			wantOp:       "alloca",
-			wantOperands: "",
-			wantSSA:      "%core",
-			wantAlc:      true,
-		},
-		{
-			name:         "ret",
-			line:         "  ret i32 0",
-			wantOp:       "ret",
-			wantOperands: "i32 0",
-			wantSSA:      "",
-		},
-		{
-			name:         "store",
-			line:         "  store i32 42, ptr %x",
-			wantOp:       "store",
-			wantOperands: "i32 42, ptr %x",
-			wantSSA:      "",
-		},
-		{
-			name:         "load with SSA",
-			line:         "  %val = load i32, ptr %pid_ptr",
-			wantOp:       "load",
-			wantOperands: "i32, ptr %pid_ptr",
-			wantSSA:      "%val",
-		},
-		{
-			name:         "debug record",
-			line:         "    #dbg_value(ptr %x, !12, !DIExpression(), !15)",
-			wantOp:       "#dbg_value",
-			wantOperands: "ptr %x, !12, !DIExpression(), !15",
-		},
-		{
-			name:         "empty",
-			line:         "",
-			wantOp:       "",
-			wantOperands: "",
-			wantSSA:      "",
-		},
-		{
-			name:         "call via inttoptr",
-			line:         "  %task = call ptr inttoptr (i64 35 to ptr)()",
-			wantOp:       "call",
-			wantOperands: "",
-			wantSSA:      "%task",
-			wantCall:     true,
-		},
-		{
-			name:         "getelementptr without SSA",
-			line:         "  getelementptr inbounds i8, ptr %p, i64 0",
-			wantOp:       "getelementptr",
-			wantOperands: "",
-			wantGEP:      true,
-		},
-		{
-			name:         "alloca without SSA",
-			line:         "  alloca i32, align 4",
-			wantOp:       "alloca",
-			wantOperands: "",
-			wantAlc:      true,
-		},
-		{
-			name:         "tail call with attachments",
-			line:         "  %r = tail call i64 @f(i64 1) #3, !dbg !7",
-			wantOp:       "call",
-			wantOperands: "",
-			wantSSA:      "%r",
-			wantCall:     true,
-		},
-		{
-			name:         "store to a constant getelementptr",
-			line:         "  store i32 0, ptr getelementptr (i8, ptr @g, i64 4), align 4, !dbg !5",
-			wantOp:       "store",
-			wantOperands: "i32 0, ptr getelementptr (i8, ptr @g, i64 4), align 4",
-		},
-		{
-			name:         "load with a call in a quoted name",
-			line:         `  %v = load i32, ptr @"call x", align 4`,
-			wantOp:       "load",
-			wantOperands: `i32, ptr @"call x", align 4`,
-			wantSSA:      "%v",
-		},
+		{"a call", "  %0 = call i64 @main.bpfGetCurrentPidTgid(ptr undef)", Instruction{SSAName: "%0", Op: "call",
+			Call: &CallInst{RetType: "i64", Callee: "main.bpfGetCurrentPidTgid", Args: []Operand{ptr("undef")}}}, false},
+		{"a tail call with attachments", "  %r = tail call i64 @f(i64 1) #3, !dbg !7", Instruction{SSAName: "%r",
+			Op: "call", Call: &CallInst{Tail: "tail", RetType: "i64", Callee: "f", Args: []Operand{i64("1")}, Attrs: "#3"},
+			Metadata: Attachments{{Key: "dbg", Value: "!7"}}}, false},
+		{"a call through inttoptr", "  %task = call ptr inttoptr (i64 35 to ptr)()", Instruction{SSAName: "%task",
+			Op: "call", Call: &CallInst{RetType: "ptr", Callee: "inttoptr (i64 35 to ptr)", Indirect: true}}, false},
+		{"arithmetic with flags", "  %s = add nuw nsw i64 %a, 8",
+			Instruction{SSAName: "%s", Op: "add", Flags: []string{"nuw", "nsw"}, Operands: []Operand{i64("%a"), i64("8")}},
+			false},
+		{"a comparison with a flag", "  %c = icmp samesign ult i64 %a, 0", Instruction{SSAName: "%c", Op: "icmp",
+			Flags: []string{"samesign"}, Pred: "ult", Operands: []Operand{i64("%a"), i64("0")}}, false},
+		{"an atomic load", `  %v = load atomic volatile i32, ptr %p syncscope("singlethread") seq_cst, align 4`,
+			Instruction{SSAName: "%v", Op: "load", Flags: []string{"atomic", "volatile"}, Type: "i32",
+				Operands: []Operand{ptr("%p")}, SyncScope: "singlethread", Ordering: "seq_cst", Align: 4}, false},
+		{"a store with an attachment", "  store i32 0, ptr getelementptr (i8, ptr @g, i64 4), align 4, !dbg !5",
+			Instruction{Op: "store", Operands: []Operand{{Type: "i32", Value: "0"}, ptr("getelementptr (i8, ptr @g, i64 4)")},
+				Align: 4, Metadata: Attachments{{Key: "dbg", Value: "!5"}}}, false},
+		{"a switch, its cases a line each", "  switch i32 %v, label %default [\n    i32 1, label %one\n  ]",
+			Instruction{Op: "switch", Operands: []Operand{{Type: "i32", Value: "%v"}, {Type: "i32", Value: "1"}},
+				Blocks: []string{"%default", "%one"}}, false},
+		{"a debug record", "    #dbg_value(ptr %x, !12, !DIExpression(), !15)", Instruction{Op: "#dbg_value",
+			Operands: []Operand{ptr("%x"), {Value: "!12"}, {Value: "!DIExpression()"}, {Value: "!15"}}}, false},
+		{"a load of a quoted name that says call", `  %v = load i32, ptr @"call x", align 4`,
+			Instruction{SSAName: "%v", Op: "load", Type: "i32", Operands: []Operand{ptr(`@"call x"`)}, Align: 4}, false},
+		{"an unknown opcode", "  frobnicate i32 %x", Instruction{}, true},
+		{"an opcode tinybpf does not read", "  %v = va_arg ptr %ap, i32", Instruction{}, true},
+		{"a debug record it does not read", "    #dbg_value", Instruction{}, true},
+		{"a call it does not read", "  call void", Instruction{}, true},
+		{"operands it does not read", "  %s = add i64 %a", Instruction{}, true},
+		{"a clause it does not read", "  %a = alloca i32, addrspace(1)", Instruction{}, true},
+		{"spacing LLVM does not write", "  %v = load i32,ptr %p", Instruction{}, true},
+		{"empty", "", Instruction{}, true},
 	}
-
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			inst := ParseInstruction(tt.line)
-			if inst.Op != tt.wantOp || inst.Operands != tt.wantOperands {
-				t.Errorf("Op, Operands = %q, %q, want %q, %q", inst.Op, inst.Operands, tt.wantOp, tt.wantOperands)
+			got, err := parseInstruction(tt.line)
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("parseInstruction(%q) error = %v, want error %v", tt.line, err, tt.wantErr)
 			}
-			if inst.SSAName != tt.wantSSA {
-				t.Errorf("SSAName = %q, want %q", inst.SSAName, tt.wantSSA)
-			}
-			if (inst.Call != nil) != tt.wantCall {
-				t.Errorf("Call non-nil = %v, want %v", inst.Call != nil, tt.wantCall)
-			}
-			if (inst.GEP != nil) != tt.wantGEP {
-				t.Errorf("GEP non-nil = %v, want %v", inst.GEP != nil, tt.wantGEP)
-			}
-			if (inst.Alloca != nil) != tt.wantAlc {
-				t.Errorf("Alloca non-nil = %v, want %v", inst.Alloca != nil, tt.wantAlc)
-			}
-			if got := inst.String(); got != strings.TrimSpace(tt.line) {
-				t.Errorf("String() = %q, want %q", got, strings.TrimSpace(tt.line))
+			defer func() {
+				if r := recover(); (r != nil) != tt.wantErr {
+					t.Errorf("ParseInstruction(%q) panicked with %v, want a panic %v", tt.line, r, tt.wantErr)
+				}
+			}()
+			if inst := ParseInstruction(tt.line); !reflect.DeepEqual(*got, tt.want) || !reflect.DeepEqual(inst, got) {
+				t.Errorf("ParseInstruction(%q) = %+v, want %+v", tt.line, *got, tt.want)
 			}
 		})
 	}
 }
-
 func TestParseDebugRecord(t *testing.T) {
 	tests := []struct {
 		name    string
 		trimmed string
 		want    Instruction
+		wantOK  bool
 	}{
-		{"a value", "#dbg_value(ptr %x, !12, !DIExpression(), !15)",
-			Instruction{Op: "#dbg_value", Operands: "ptr %x, !12, !DIExpression(), !15"}},
+		{"a value", "#dbg_value(ptr %x, !12, !DIExpression(), !15)", Instruction{Op: "#dbg_value",
+			Operands: []Operand{{Type: "ptr", Value: "%x"}, {Value: "!12"}, {Value: "!DIExpression()"}, {Value: "!15"}}}, true},
 		{"a fragment", "#dbg_value(i64 %b.len, !6713, !DIExpression(DW_OP_LLVM_fragment, 64, 64), !6714)",
-			Instruction{Op: "#dbg_value", Operands: "i64 %b.len, !6713, !DIExpression(DW_OP_LLVM_fragment, 64, 64), !6714"}},
-		{"a declaration", "#dbg_declare(ptr %p, !3, !DIExpression(), !4)",
-			Instruction{Op: "#dbg_declare", Operands: "ptr %p, !3, !DIExpression(), !4"}},
-		{"no arguments", "#dbg_value", Instruction{Operands: "#dbg_value"}},
-		{"text after the arguments", "#dbg_value(ptr %x, !1, !DIExpression(), !2) x",
-			Instruction{Operands: "#dbg_value(ptr %x, !1, !DIExpression(), !2) x"}},
+			Instruction{Op: "#dbg_value", Operands: []Operand{{Type: "i64", Value: "%b.len"}, {Value: "!6713"},
+				{Value: "!DIExpression(DW_OP_LLVM_fragment, 64, 64)"}, {Value: "!6714"}}}, true},
+		{"a declaration", "#dbg_declare(ptr %p, !3, !DIExpression(), !4)", Instruction{Op: "#dbg_declare",
+			Operands: []Operand{{Type: "ptr", Value: "%p"}, {Value: "!3"}, {Value: "!DIExpression()"}, {Value: "!4"}}}, true},
+		{"no arguments", "#dbg_value", Instruction{}, false},
+		{"text after the arguments", "#dbg_value(ptr %x, !1, !DIExpression(), !2) x", Instruction{}, false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := parseDebugRecord(tt.trimmed); !reflect.DeepEqual(*got, tt.want) {
-				t.Errorf("parseDebugRecord(%q) = %+v, want %+v", tt.trimmed, *got, tt.want)
+			got := &Instruction{}
+			if ok := parseDebugRecord(got, tt.trimmed); ok != tt.wantOK || ok && !reflect.DeepEqual(*got, tt.want) {
+				t.Errorf("parseDebugRecord(%q) = %+v, %v, want %+v, %v", tt.trimmed, *got, ok, tt.want, tt.wantOK)
 			}
 		})
 	}
 }
 
-func TestInstructionCheck(t *testing.T) {
+func TestCutFlags(t *testing.T) {
 	tests := []struct {
-		name    string
-		line    string
-		wantErr string // "" for none
+		rest      string
+		wantFlags []string
+		wantRest  string
 	}{
-		{"an instruction", "  ret void", ""},
-		{"a debug record", "    #dbg_value(ptr %x, !1, !DIExpression(), !2)", ""},
-		{"an unknown opcode", "  frobnicate i32 %x", "tinybpf does not read this line: frobnicate i32 %x"},
-		{"a debug record it does not read", "    #dbg_value", "tinybpf does not read this line: #dbg_value"},
-		{"a call it does not read", "  call void", "tinybpf does not read this call: call void"},
+		{"nuw nsw i64 %a, 8", []string{"nuw", "nsw"}, "i64 %a, 8"},
+		{"atomic volatile i32, ptr %p seq_cst, align 4", []string{"atomic", "volatile"}, "i32, ptr %p seq_cst, align 4"},
+		{"ult i64 %a, %b", nil, "ult i64 %a, %b"},
+		{"", nil, ""},
 	}
 	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			err := ParseInstruction(tt.line).check(tt.line)
-			if got := fmt.Sprint(err); tt.wantErr == "" && err != nil || tt.wantErr != "" && got != tt.wantErr {
-				t.Errorf("check() = %v, want %q", err, tt.wantErr)
+		t.Run(tt.rest, func(t *testing.T) {
+			if flags, rest := cutFlags(tt.rest); !slices.Equal(flags, tt.wantFlags) || rest != tt.wantRest {
+				t.Errorf("cutFlags(%q) = %q, %q, want %q, %q", tt.rest, flags, rest, tt.wantFlags, tt.wantRest)
 			}
 		})
 	}
 }
 
+func TestCutAtomicTail(t *testing.T) {
+	tests := []struct {
+		s         string
+		want      string
+		wantScope string
+		wantOrder string
+	}{
+		{"ptr %p", "ptr %p", "", ""},
+		{"ptr %p seq_cst", "ptr %p", "", "seq_cst"},
+		{`i32 1 syncscope("singlethread") monotonic`, "i32 1", "singlethread", "monotonic"},
+		{"i32 %new acq_rel monotonic", "i32 %new", "", "acq_rel monotonic"},
+		{`syncscope("singlethread") seq_cst`, "", "singlethread", "seq_cst"},
+		{"seq_cst", "", "", "seq_cst"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.s, func(t *testing.T) {
+			inst := &Instruction{}
+			if got := cutAtomicTail(inst, tt.s); got != tt.want || inst.SyncScope != tt.wantScope ||
+				inst.Ordering != tt.wantOrder {
+				t.Errorf("cutAtomicTail(%q) = %q, scope %q, ordering %q, want %q, %q, %q", tt.s, got, inst.SyncScope,
+					inst.Ordering, tt.want, tt.wantScope, tt.wantOrder)
+			}
+		})
+	}
+}
+
+func TestTypedValue(t *testing.T) {
+	tests := []struct {
+		s      string
+		want   Operand
+		wantOK bool
+	}{
+		{"i64 %x", Operand{Type: "i64", Value: "%x"}, true},
+		{"{ ptr, i64 } undef", Operand{Type: "{ ptr, i64 }", Value: "undef"}, true},
+		{"ptr", Operand{Type: "ptr"}, false},
+		{"ptr noundef %x", Operand{Type: "ptr", Attrs: "noundef", Value: "%x"}, false},
+		{"", Operand{}, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.s, func(t *testing.T) {
+			if got, ok := typedValue(tt.s); got != tt.want || ok != tt.wantOK {
+				t.Errorf("typedValue(%q) = %+v, %v, want %+v, %v", tt.s, got, ok, tt.want, tt.wantOK)
+			}
+		})
+	}
+}
+
+func TestFormParse(t *testing.T) {
+	i32 := func(v string) Operand { return Operand{Type: "i32", Value: v} }
+	i64 := func(v string) Operand { return Operand{Type: "i64", Value: v} }
+	ptr := func(v string) Operand { return Operand{Type: "ptr", Value: v} }
+	tests := []struct {
+		name   string
+		f      form
+		rest   string
+		want   Instruction
+		wantOK bool
+	}{
+		{"arithmetic", formBinary, "i64 %a, 8", Instruction{Operands: []Operand{i64("%a"), i64("8")}}, true},
+		{"arithmetic with one operand", formBinary, "i64 %a", Instruction{}, false},
+		{"arithmetic on an untyped value", formBinary, "%a, 8", Instruction{Operands: []Operand{{Type: "%a"},
+			{Type: "%a", Value: "8"}}}, false},
+		{"a comparison", formCompare, "ult i64 %a, %b",
+			Instruction{Pred: "ult", Operands: []Operand{i64("%a"), i64("%b")}}, true},
+		{"a negation", formUnary, "double %x", Instruction{Operands: []Operand{{Type: "double", Value: "%x"}}}, true},
+		{"a cast", formCast, "i32 %a to i64", Instruction{Type: "i64", Operands: []Operand{i32("%a")}}, true},
+		{"a select", formList, "i1 %c, ptr @a, ptr null",
+			Instruction{Operands: []Operand{{Type: "i1", Value: "%c"}, ptr("@a"), ptr("null")}}, true},
+		{"a load", formLoad, "i32, ptr %p, align 4", Instruction{Type: "i32", Operands: []Operand{ptr("%p")}, Align: 4},
+			true},
+		{"a store", formStore, "i32 0, ptr %p, align 4", Instruction{Operands: []Operand{i32("0"), ptr("%p")}, Align: 4},
+			true},
+		{"a store of three", formStore, "i32 0, ptr %p, ptr %q",
+			Instruction{Operands: []Operand{i32("0"), ptr("%p"), ptr("%q")}}, false},
+		{"an atomicrmw", formAtomicRMW, "add ptr %p, i32 1 seq_cst, align 4",
+			Instruction{Pred: "add", Operands: []Operand{ptr("%p"), i32("1")}, Ordering: "seq_cst", Align: 4}, true},
+		{"a cmpxchg", formCmpXchg, "ptr %p, i32 0, i32 1 acq_rel monotonic, align 4",
+			Instruction{Operands: []Operand{ptr("%p"), i32("0"), i32("1")}, Ordering: "acq_rel monotonic", Align: 4}, true},
+		{"a fence", formFence, `syncscope("singlethread") seq_cst`,
+			Instruction{SyncScope: "singlethread", Ordering: "seq_cst"}, true},
+		{"a fence without an ordering", formFence, "x", Instruction{}, false},
+		{"a getelementptr", formGEP, "i8, ptr %p, i64 4", Instruction{Type: "i8", Operands: []Operand{ptr("%p"),
+			i64("4")}}, true},
+		{"an alloca", formAlloca, "%main.T, align 4", Instruction{Type: "%main.T", Align: 4}, true},
+		{"an alloca of several", formAlloca, "i8, i64 %n, align 1",
+			Instruction{Type: "i8", Operands: []Operand{i64("%n")}, Align: 1}, true},
+		{"a phi", formPhi, "i64 [ %a, %entry ], [ 0, %loop ]",
+			Instruction{Operands: []Operand{i64("%a"), i64("0")}, Blocks: []string{"%entry", "%loop"}}, true},
+		{"a branch", formBr, "label %next", Instruction{Blocks: []string{"%next"}}, true},
+		{"a switch", formSwitch, "i32 %v, label %d [\n  ]",
+			Instruction{Operands: []Operand{i32("%v")}, Blocks: []string{"%d"}}, true},
+		{"a return", formRet, "i32 0", Instruction{Operands: []Operand{i32("0")}}, true},
+		{"a return of void", formRet, "void", Instruction{}, true},
+		{"unreachable", formUnreachable, "", Instruction{}, true},
+		{"unreachable with an operand", formUnreachable, "i32 0", Instruction{}, false},
+		{"an extractvalue", formExtractValue, "{ ptr, i64 } %s, 1",
+			Instruction{Operands: []Operand{{Type: "{ ptr, i64 }", Value: "%s"}}, Indices: []string{"1"}}, true},
+		{"an insertvalue", formInsertValue, "{ ptr, i64 } undef, ptr %p, 0", Instruction{Operands: []Operand{
+			{Type: "{ ptr, i64 }", Value: "undef"}, ptr("%p")}, Indices: []string{"0"}}, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			inst := &Instruction{}
+			if ok := tt.f.parse(inst, tt.rest); ok != tt.wantOK || (ok && !reflect.DeepEqual(*inst, tt.want)) {
+				t.Errorf("parse(%q) = %+v, %v, want %+v, %v", tt.rest, *inst, ok, tt.want, tt.wantOK)
+			}
+		})
+	}
+}
+
+func TestFormCutHead(t *testing.T) {
+	tests := []struct {
+		name     string
+		f        form
+		rest     string
+		want     []string
+		wantPred string
+		wantType string
+		wantOK   bool
+	}{
+		{"a comparison", formCompare, "ult i64 %a, %b", []string{"i64 %a", "%b"}, "ult", "", true},
+		{"an atomicrmw", formAtomicRMW, "add ptr %p, i32 1 seq_cst", []string{"ptr %p", "i32 1 seq_cst"}, "add", "", true},
+		{"a cast of a cast", formCast, "i64 ptrtoint (ptr @g to i64) to ptr", []string{"i64 ptrtoint (ptr @g to i64)"},
+			"", "ptr", true},
+		{"a cast without a type", formCast, "i32 %a", nil, "", "", false},
+		{"a load", formLoad, "i32, ptr %p", []string{"ptr %p"}, "", "i32", true},
+		{"a getelementptr of a struct", formGEP, "{ i32, i64 }, ptr %p, i32 1", []string{"ptr %p", "i32 1"}, "",
+			"{ i32, i64 }", true},
+		{"an alloca of nothing", formAlloca, "", nil, "", "", false},
+		{"a load of a typed value", formLoad, "i32 %x, ptr %p", nil, "", "", false},
+		{"a select", formList, "i1 %c, i64 %a", []string{"i1 %c", "i64 %a"}, "", "", true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			inst := &Instruction{}
+			got, ok := tt.f.cutHead(inst, tt.rest)
+			if !slices.Equal(got, tt.want) || inst.Pred != tt.wantPred || inst.Type != tt.wantType || ok != tt.wantOK {
+				t.Errorf("cutHead(%q) = %q, pred %q, type %q, %v, want %q, %q, %q, %v", tt.rest, got, inst.Pred,
+					inst.Type, ok, tt.want, tt.wantPred, tt.wantType, tt.wantOK)
+			}
+		})
+	}
+}
+
+func TestFormOperandCountOK(t *testing.T) {
+	tests := []struct {
+		name string
+		f    form
+		n    int
+		want bool
+	}{
+		{"a cast of one", formCast, 1, true},
+		{"a cast of two", formCast, 2, false},
+		{"a store of two", formStore, 2, true},
+		{"a cmpxchg of three", formCmpXchg, 3, true},
+		{"an alloca of none", formAlloca, 0, true},
+		{"an alloca of two", formAlloca, 2, false},
+		{"a select of none", formList, 0, false},
+		{"a getelementptr of one", formGEP, 1, true},
+		{"a phi, which parse counts itself", formPhi, 1, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := tt.f.operandCountOK(tt.n); got != tt.want {
+				t.Errorf("operandCountOK(%d) = %v, want %v", tt.n, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestCutTail(t *testing.T) {
+	tests := []struct {
+		name  string
+		f     form
+		parts []string
+		want  []string
+		inst  Instruction
+	}{
+		{"an extractvalue", formExtractValue, []string{"{ ptr, i64 } %s", "1"}, []string{"{ ptr, i64 } %s"},
+			Instruction{Indices: []string{"1"}}},
+		{"an insertvalue of a nested field", formInsertValue, []string{"%T undef", "ptr %p", "0", "1"},
+			[]string{"%T undef", "ptr %p"}, Instruction{Indices: []string{"0", "1"}}},
+		{"an extractvalue without an index", formExtractValue, []string{"%T %s"}, []string{"%T %s", ""}, Instruction{}},
+		{"an index that is no number", formExtractValue, []string{"%T %s", "%i"}, []string{"%T %s", "%i", ""},
+			Instruction{}},
+		{"a load", formLoad, []string{"ptr %p", "align 4"}, []string{"ptr %p"}, Instruction{Align: 4}},
+		{"an atomic load", formLoad, []string{"ptr %p seq_cst", "align 4"}, []string{"ptr %p"},
+			Instruction{Ordering: "seq_cst", Align: 4}},
+		{"an alignment of 0", formStore, []string{"i32 0", "ptr %p", "align 0"}, []string{"i32 0", "ptr %p", "align 0", ""},
+			Instruction{}},
+		{"an alloca", formAlloca, []string{"align 8"}, []string{}, Instruction{Align: 8}},
+		{"an alloca, which has no ordering", formAlloca, []string{"i64 seq_cst"}, []string{"i64 seq_cst"}, Instruction{}},
+		{"a select, which has no tail", formList, []string{"i1 %c"}, []string{"i1 %c"}, Instruction{}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			inst := &Instruction{}
+			if got := cutTail(inst, tt.f, tt.parts); !slices.Equal(got, tt.want) || !reflect.DeepEqual(*inst, tt.inst) {
+				t.Errorf("cutTail(%q) = %q, %+v, want %q, %+v", tt.parts, got, *inst, tt.want, tt.inst)
+			}
+		})
+	}
+}
+
+func TestParseIncoming(t *testing.T) {
+	tests := []struct {
+		name   string
+		typ    string
+		pairs  []string
+		want   Instruction
+		wantOK bool
+	}{
+		{"two", "i64", []string{"[ %a, %entry ]", "[ 0, %loop ]"}, Instruction{
+			Operands: []Operand{{Type: "i64", Value: "%a"}, {Type: "i64", Value: "0"}}, Blocks: []string{"%entry", "%loop"}},
+			true},
+		{"none", "i64", nil, Instruction{}, false},
+		{"no type", "", []string{"[ %a, %entry ]"}, Instruction{}, false},
+		{"a global for a block", "i64", []string{"[ %a, @g ]"}, Instruction{}, false},
+		{"no brackets", "i64", []string{"%a, %entry"}, Instruction{}, false},
+		{"no block", "i64", []string{"[ %a ]"}, Instruction{}, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			inst := &Instruction{}
+			if ok := parseIncoming(inst, tt.typ, tt.pairs); ok != tt.wantOK || (ok && !reflect.DeepEqual(*inst, tt.want)) {
+				t.Errorf("parseIncoming(%q, %q) = %+v, %v, want %+v, %v", tt.typ, tt.pairs, *inst, ok, tt.want, tt.wantOK)
+			}
+		})
+	}
+}
+
+func TestParseBr(t *testing.T) {
+	tests := []struct {
+		name   string
+		parts  []string
+		want   Instruction
+		wantOK bool
+	}{
+		{"a block", []string{"label %next"}, Instruction{Blocks: []string{"%next"}}, true},
+		{"a condition and two blocks", []string{"i1 %c", "label %then", "label %else"},
+			Instruction{Operands: []Operand{{Type: "i1", Value: "%c"}}, Blocks: []string{"%then", "%else"}}, true},
+		{"two blocks", []string{"label %a", "label %b"}, Instruction{}, false},
+		{"nothing", nil, Instruction{}, false},
+		{"values for blocks", []string{"i1 %c", "%a", "%b"}, Instruction{}, false},
+		{"a global for a block", []string{"label @g"}, Instruction{}, false},
+		{"an untyped condition", []string{"%c", "label %a", "label %b"}, Instruction{}, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			inst := &Instruction{}
+			if ok := parseBr(inst, tt.parts); ok != tt.wantOK || (ok && !reflect.DeepEqual(*inst, tt.want)) {
+				t.Errorf("parseBr(%q) = %+v, %v, want %+v, %v", tt.parts, *inst, ok, tt.want, tt.wantOK)
+			}
+		})
+	}
+}
+
+func TestParseSwitch(t *testing.T) {
+	i32 := func(v string) Operand { return Operand{Type: "i32", Value: v} }
+	tests := []struct {
+		name   string
+		parts  []string
+		want   Instruction
+		wantOK bool
+	}{
+		{"two cases", []string{"i32 %v", "label %d [\n    i32 1, label %one\n    i32 2, label %two\n  ]"},
+			Instruction{Operands: []Operand{i32("%v"), i32("1"), i32("2")}, Blocks: []string{"%d", "%one", "%two"}}, true},
+		{"no cases", []string{"i32 %v", "label %d [\n  ]"},
+			Instruction{Operands: []Operand{i32("%v")}, Blocks: []string{"%d"}}, true},
+		{"no default", []string{"i32 %v"}, Instruction{}, false},
+		{"a default that is no label", []string{"i32 %v", "%d [\n  ]"}, Instruction{}, false},
+		{"no cases list", []string{"i32 %v", "label %d"}, Instruction{}, false},
+		{"an unclosed cases list", []string{"i32 %v", "label %d [\n    i32 1, label %one"}, Instruction{}, false},
+		{"a case without a block", []string{"i32 %v", "label %d [\n    i32 1\n  ]"}, Instruction{}, false},
+		{"a case to a value", []string{"i32 %v", "label %d [\n    i32 1, %one\n  ]"}, Instruction{}, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			inst := &Instruction{}
+			if ok := parseSwitch(inst, tt.parts); ok != tt.wantOK || (ok && !reflect.DeepEqual(*inst, tt.want)) {
+				t.Errorf("parseSwitch(%q) = %+v, %v, want %+v, %v", tt.parts, *inst, ok, tt.want, tt.wantOK)
+			}
+		})
+	}
+}
 func TestOpcode(t *testing.T) {
 	tests := []struct {
 		body, wantOp, wantOperands string
@@ -592,196 +789,9 @@ func TestParseArgs(t *testing.T) {
 	}
 }
 
-func TestTryParseGEP(t *testing.T) {
-	tests := []struct {
-		name         string
-		operands     string
-		wantNil      bool
-		wantInbounds bool
-		wantFlags    string
-		wantBaseType string
-		wantPtrType  string
-		wantBase     string
-		wantIndices  []string
-	}{
-		{
-			name:         "inbounds with two indices",
-			operands:     "inbounds %main.bpfCoreTaskStruct, ptr %task, i32 0, i32 0",
-			wantInbounds: true,
-			wantBaseType: "%main.bpfCoreTaskStruct",
-			wantPtrType:  "ptr",
-			wantBase:     "%task",
-			wantIndices:  []string{"i32 0", "i32 0"},
-		},
-		{
-			name:         "inbounds single index",
-			operands:     "inbounds i8, ptr %core, i64 4",
-			wantInbounds: true,
-			wantBaseType: "i8",
-			wantPtrType:  "ptr",
-			wantBase:     "%core",
-			wantIndices:  []string{"i64 4"},
-		},
-		{
-			name:         "nuw flag",
-			operands:     "inbounds nuw i8, ptr %p, i64 8",
-			wantInbounds: true,
-			wantFlags:    "nuw",
-			wantBaseType: "i8",
-			wantPtrType:  "ptr",
-			wantBase:     "%p",
-			wantIndices:  []string{"i64 8"},
-		},
-		{
-			name:         "nuw nsw flags",
-			operands:     "nuw nsw i8, ptr %p, i64 8",
-			wantInbounds: false,
-			wantFlags:    "nuw nsw",
-			wantBaseType: "i8",
-			wantPtrType:  "ptr",
-			wantBase:     "%p",
-			wantIndices:  []string{"i64 8"},
-		},
-		{
-			name:     "too few parts returns nil",
-			operands: "i8, ptr %p",
-			wantNil:  true,
-		},
-		{
-			name:         "no inbounds, no flags",
-			operands:     "i8, ptr %p, i64 0",
-			wantInbounds: false,
-			wantBaseType: "i8",
-			wantPtrType:  "ptr",
-			wantBase:     "%p",
-			wantIndices:  []string{"i64 0"},
-		},
-		{
-			name:         "three indices",
-			operands:     "inbounds %struct.T, ptr %s, i32 0, i32 1, i32 2",
-			wantInbounds: true,
-			wantBaseType: "%struct.T",
-			wantPtrType:  "ptr",
-			wantBase:     "%s",
-			wantIndices:  []string{"i32 0", "i32 1", "i32 2"},
-		},
-		{
-			name:     "an untyped pointer",
-			operands: "i8, %p, i64 0",
-			wantNil:  true,
-		},
-		{
-			name:     "a pointer it does not read",
-			operands: "0, ( 0 ), 0",
-			wantNil:  true,
-		},
-		{
-			name:     "an untyped index",
-			operands: "i8, ptr %p, 0",
-			wantNil:  true,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			gi := tryParseGEP(tt.operands)
-			if tt.wantNil {
-				if gi != nil {
-					t.Fatalf("expected nil, got %+v", gi)
-				}
-				return
-			}
-			if gi == nil {
-				t.Fatal("unexpected nil result")
-			}
-			if gi.Inbounds != tt.wantInbounds {
-				t.Errorf("Inbounds = %v, want %v", gi.Inbounds, tt.wantInbounds)
-			}
-			if gi.Flags != tt.wantFlags {
-				t.Errorf("Flags = %q, want %q", gi.Flags, tt.wantFlags)
-			}
-			if gi.BaseType != tt.wantBaseType {
-				t.Errorf("BaseType = %q, want %q", gi.BaseType, tt.wantBaseType)
-			}
-			if gi.PtrType != tt.wantPtrType {
-				t.Errorf("PtrType = %q, want %q", gi.PtrType, tt.wantPtrType)
-			}
-			if gi.Base != tt.wantBase {
-				t.Errorf("Base = %q, want %q", gi.Base, tt.wantBase)
-			}
-			if len(gi.Indices) != len(tt.wantIndices) {
-				t.Fatalf("Indices len = %d, want %d: %v", len(gi.Indices), len(tt.wantIndices), gi.Indices)
-			}
-			for i := range tt.wantIndices {
-				if gi.Indices[i] != tt.wantIndices[i] {
-					t.Errorf("Indices[%d] = %q, want %q", i, gi.Indices[i], tt.wantIndices[i])
-				}
-			}
-		})
-	}
-}
-
 // ---------------------------------------------------------------------------
 // tryParseAlloca
 // ---------------------------------------------------------------------------
-
-func TestParseAlloca(t *testing.T) {
-	tests := []struct {
-		name      string
-		operands  string
-		wantType  string
-		wantAlign int
-	}{
-		{
-			name:      "struct type with align",
-			operands:  "%main.bpfCoreTaskStruct, align 4",
-			wantType:  "%main.bpfCoreTaskStruct",
-			wantAlign: 4,
-		},
-		{
-			name:      "simple type without align",
-			operands:  "i32",
-			wantType:  "i32",
-			wantAlign: 0,
-		},
-		{
-			name:      "array type",
-			operands:  "[16 x i8], align 1",
-			wantType:  "[16 x i8]",
-			wantAlign: 1,
-		},
-		{
-			name:      "align 8",
-			operands:  "i8, align 8",
-			wantType:  "i8",
-			wantAlign: 8,
-		},
-		{
-			name:      "array type with nested bracket",
-			operands:  "[4 x [2 x i32]], align 4",
-			wantType:  "[4 x [2 x i32]]",
-			wantAlign: 4,
-		},
-		{
-			name:      "comma but no align",
-			operands:  "i32, addrspace(5)",
-			wantType:  "i32",
-			wantAlign: 0,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			ai := parseAlloca(tt.operands)
-			if ai.Type != tt.wantType {
-				t.Errorf("Type = %q, want %q", ai.Type, tt.wantType)
-			}
-			if ai.Align != tt.wantAlign {
-				t.Errorf("Align = %d, want %d", ai.Align, tt.wantAlign)
-			}
-		})
-	}
-}
 
 // ---------------------------------------------------------------------------
 // parseAlignFromRest

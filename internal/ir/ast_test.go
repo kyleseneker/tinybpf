@@ -173,6 +173,24 @@ func TestJoinOperands(t *testing.T) {
 	}
 }
 
+func TestOperandTexts(t *testing.T) {
+	tests := []struct {
+		name string
+		ops  []Operand
+		want []string
+	}{
+		{"none", nil, []string{}},
+		{"two", []Operand{{Type: "ptr", Attrs: "noundef", Value: "%ctx"}, {Value: "!12"}},
+			[]string{"ptr noundef %ctx", "!12"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := operandTexts(tt.ops); !slices.Equal(got, tt.want) {
+				t.Errorf("operandTexts() = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
 func TestCalleeName(t *testing.T) {
 	tests := []struct {
 		name string
@@ -193,6 +211,54 @@ func TestCalleeName(t *testing.T) {
 			}
 			if got := m.Functions[0].Blocks[0].Instructions[0].CalleeName(); got != tt.want {
 				t.Errorf("CalleeName() = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestInstructionValues(t *testing.T) {
+	tests := []struct {
+		name string
+		line string
+		want []string
+	}{
+		{"operands", "  %s = add i64 %a, 8", []string{"%a", "8"}},
+		{"a phi's values, not its blocks", "  %v = phi i64 [ %a, %entry ], [ 0, %loop ]", []string{"%a", "0"}},
+		{"a call's arguments", "  %r = call i64 @f(ptr %ctx, i64 1)", []string{"%ctx", "1"}},
+		{"an indirect call's callee", "  %r = call i64 %fp(i64 1)", []string{"%fp", "1"}},
+		{"a debug record's arguments", "    #dbg_value(ptr %x, !12, !DIExpression(), !15)",
+			[]string{"%x", "!12", "!DIExpression()", "!15"}},
+		{"none", "  ret void", nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := ParseInstruction(tt.line).Values(); !slices.Equal(got, tt.want) {
+				t.Errorf("Values() = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestInstructionReplaceValue(t *testing.T) {
+	tests := []struct {
+		name string
+		line string
+		want string
+	}{
+		{"an operand", "  store ptr %context, ptr %p, align 8", "store ptr undef, ptr %p, align 8"},
+		{"a call's argument", "  call void @f(ptr %context, ptr %context)", "call void @f(ptr undef, ptr undef)"},
+		{"an indirect call's callee", "  call void %context()", "call void undef()"},
+		{"a debug record's argument", "    #dbg_value(ptr %context, !1, !DIExpression(), !2)",
+			"#dbg_value(ptr undef, !1, !DIExpression(), !2)"},
+		{"a value whose name starts with old's", "  store ptr %context.1, ptr %p, align 8",
+			"store ptr %context.1, ptr %p, align 8"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			inst := ParseInstruction(tt.line)
+			inst.ReplaceValue("%context", "undef")
+			if got := inst.String(); got != tt.want {
+				t.Errorf("ReplaceValue() gives %q, want %q", got, tt.want)
 			}
 		})
 	}

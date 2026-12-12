@@ -1,17 +1,13 @@
 package transform
 
 import (
-	"regexp"
-	"strings"
+	"slices"
 
 	"github.com/kyleseneker/tinybpf/internal/ir"
 )
 
-// reSeqCstAtomicAdd matches a seq_cst atomicrmw add, capturing the text before and after the ordering.
-var reSeqCstAtomicAdd = regexp.MustCompile(`^(.*= atomicrmw (?:volatile )?add .*) seq_cst(,.*)?$`)
-
 // singleThreadScope is the sync scope TinyGo gives atomics when built with -scheduler=none.
-const singleThreadScope = ` syncscope("singlethread")`
+const singleThreadScope = "singlethread"
 
 // atomicsModule makes the module's atomic instructions ones the BPF backend emits: in the system scope, and with
 // loads and stores lowered to plain ones.
@@ -27,19 +23,13 @@ func systemScopeAtomicsModule(m *ir.Module) {
 	for _, fn := range m.Functions {
 		for _, block := range fn.Blocks {
 			for _, inst := range block.Instructions {
-				if text := inst.String(); strings.Contains(text, singleThreadScope) {
-					inst.SetText(strings.ReplaceAll(text, singleThreadScope, ""))
+				if inst.SyncScope == singleThreadScope {
+					inst.SyncScope = ""
 				}
 			}
 		}
 	}
 }
-
-// reAtomicLoadStore matches an atomic load or store, capturing the instruction up to "atomic", its operands, and
-// its alignment and metadata, around its sync scope and ordering.
-var reAtomicLoadStore = regexp.MustCompile(
-	`^(\s*(?:%\S+ = )?(?:load|store) )atomic (?:volatile )?(.*?)(?: syncscope\("[^"]*"\))? ` +
-		`(?:unordered|monotonic|acquire|release|acq_rel|seq_cst)(, align .*)$`)
 
 // lowerAtomicLoadsStoresModule turns each atomic load and store, such as sync/atomic.LoadUint32's and StoreUint32's,
 // into a volatile one, as C BPF programs read and write shared values with READ_ONCE and WRITE_ONCE. llc emits
@@ -50,14 +40,10 @@ func lowerAtomicLoadsStoresModule(m *ir.Module) {
 	for _, fn := range m.Functions {
 		for _, block := range fn.Blocks {
 			for _, inst := range block.Instructions {
-				text := inst.String()
-				if lowered := reAtomicLoadStore.ReplaceAllString(text, "${1}volatile ${2}${3}"); lowered != text {
-					inst.SetText(lowered)
+				if (inst.Op == "load" || inst.Op == "store") && slices.Contains(inst.Flags, "atomic") {
+					inst.Flags, inst.SyncScope, inst.Ordering = []string{"volatile"}, "", ""
 				}
 			}
 		}
 	}
 }
-
-// reSSARef matches a reference to a local value or label.
-var reSSARef = regexp.MustCompile(`%[-A-Za-z0-9$._]+`)

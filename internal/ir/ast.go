@@ -282,15 +282,21 @@ type BasicBlock struct {
 }
 
 // Instruction represents a single IR instruction, or debug record, within a basic block. It is written from its
-// fields: a call, getelementptr, or alloca from Call, GEP, or Alloca, and any other from Op and Operands.
+// fields, by the grammar of its opcode: a call from Call, and any other from the fields its opcode has.
 type Instruction struct {
-	SSAName  string      // "%4" if this is an SSA assignment (empty otherwise)
-	Op       string      // the opcode, such as "load" or "call", or a debug record's kind, such as "#dbg_value"
-	Operands string      // what follows the opcode, without metadata attachments, such as "i32, ptr %p, align 4", or a debug record's arguments; "" if Call, GEP, or Alloca holds them
-	Call     *CallInst   // the call's fields, if Op is call
-	GEP      *GEPInst    // the getelementptr's fields, if Op is getelementptr
-	Alloca   *AllocaInst // the alloca's fields, if Op is alloca
-	Metadata Attachments // trailing !dbg !N, !llvm.preserve.access.index !N
+	SSAName   string      // the local value it defines, such as %4, or "" if it defines none
+	Op        string      // the opcode, such as load or call, or a debug record's kind, such as #dbg_value
+	Flags     []string    // the words between the opcode and its operands, such as nuw nsw, inbounds, or atomic volatile
+	Pred      string      // a comparison's predicate, such as ult, or an atomicrmw's operation, such as add
+	Type      string      // a load's, getelementptr's, or alloca's element type, or a cast's result type
+	Operands  []Operand   // its operands, or a debug record's arguments; a call's are its Call's
+	Blocks    []string    // the blocks a br, switch, or phi names, such as %entry: a phi's are its Operands' blocks
+	Indices   []string    // an extractvalue's or insertvalue's indices, such as 0
+	SyncScope string      // an atomic instruction's sync scope, such as singlethread, or "" for the system's
+	Ordering  string      // an atomic instruction's ordering, such as seq_cst, or a cmpxchg's two, such as seq_cst monotonic
+	Align     int         // a memory instruction's alignment, or 0 if it names none
+	Call      *CallInst   // the call's fields, if Op is call
+	Metadata  Attachments // trailing !dbg !N, !llvm.preserve.access.index !N
 }
 
 // CallInst holds parsed fields for a call instruction.
@@ -319,24 +325,29 @@ type Operand struct {
 	Value string // such as %0, @main.x, 42, null, or a constant expression
 }
 
-// String returns o as LLVM writes it, such as ptr nonnull @counts.
+// String returns o as LLVM writes it, such as ptr nonnull @counts, or !12 for a debug record's metadata.
 func (o Operand) String() string {
-	s := o.Type
-	for _, part := range []string{o.Attrs, o.Value} {
+	var parts []string
+	for _, part := range []string{o.Type, o.Attrs, o.Value} {
 		if part != "" {
-			s += " " + part
+			parts = append(parts, part)
 		}
 	}
-	return s
+	return strings.Join(parts, " ")
 }
 
 // joinOperands returns ops as LLVM writes a list of them, such as ptr %ctx, i64 8.
 func joinOperands(ops []Operand) string {
+	return strings.Join(operandTexts(ops), ", ")
+}
+
+// operandTexts returns each of ops as LLVM writes it.
+func operandTexts(ops []Operand) []string {
 	text := make([]string, len(ops))
 	for i, op := range ops {
 		text[i] = op.String()
 	}
-	return strings.Join(text, ", ")
+	return text
 }
 
 // SetText makes inst the instruction line is, parsed.
@@ -366,20 +377,37 @@ func (inst *Instruction) CalleeName() string {
 	return inst.Call.Callee
 }
 
-// GEPInst holds parsed fields for a getelementptr instruction.
-type GEPInst struct {
-	Inbounds bool
-	Flags    string   // extra flags like "nuw" after inbounds
-	BaseType string   // element type, e.g. "%main.bpfCoreTaskStruct", "i8"
-	PtrType  string   // pointer operand type, e.g. "ptr"
-	Base     string   // pointer operand, e.g. "%task", "@main.events"
-	Indices  []string // index operands as raw strings: ["i32 0", "i32 1"]
+// Values returns the values inst uses: its operands', a call's arguments' and the value it calls, if it calls one
+// indirectly, such as %0, @main.x, or 42.
+func (inst *Instruction) Values() []string {
+	var values []string
+	ops := inst.Operands
+	if inst.Call != nil {
+		ops = inst.Call.Args
+		if inst.Call.Indirect {
+			values = append(values, inst.Call.Callee)
+		}
+	}
+	for _, op := range ops {
+		values = append(values, op.Value)
+	}
+	return values
 }
 
-// AllocaInst holds parsed fields for an alloca instruction.
-type AllocaInst struct {
-	Type  string // allocated type, e.g. "[16 x i8]", "%main.bpfCoreTaskStruct"
-	Align int    // 0 if unspecified
+// ReplaceValue replaces each use of old, a value such as %context, by inst with new, such as undef.
+func (inst *Instruction) ReplaceValue(old, new string) {
+	ops := inst.Operands
+	if inst.Call != nil {
+		ops = inst.Call.Args
+		if inst.Call.Indirect && inst.Call.Callee == old {
+			inst.Call.Callee = new
+		}
+	}
+	for i := range ops {
+		if ops[i].Value == old {
+			ops[i].Value = new
+		}
+	}
 }
 
 // Attachments are the metadata attached to a global, function, or instruction, such as !dbg !42.

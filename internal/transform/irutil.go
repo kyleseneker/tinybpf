@@ -226,24 +226,3 @@ func identReferencedElsewhere(refs map[string][]int, name string, defIdx int) bo
 	}
 	return false
 }
-
-// phiIncoming returns the type of a phi whose operands are operands, such as "i64 [ %a, %entry ], [ 0, %loop ]", and
-// the values it chooses between, and reports whether operands are a phi's.
-func phiIncoming(operands string) (string, []string, bool) {
-	op := ir.ParseOperand(operands)
-	typ, pairs := op.Type, op.Value
-	var values []string
-	for _, pair := range ir.SplitOperands(pairs) {
-		inner, open := strings.CutPrefix(pair, "[")
-		inner, closed := strings.CutSuffix(inner, "]")
-		ops := ir.SplitOperands(inner)
-		if !open || !closed || len(ops) != 2 {
-			return "", nil, false
-		}
-		values = append(values, ops[0])
-	}
-	if len(values) == 0 {
-		return "", nil, false
-	}
-	return typ, values, true
-}

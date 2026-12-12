@@ -126,12 +126,12 @@ func TestEstimateSize(t *testing.T) {
 					{
 						Kind: TopFunction,
 						Function: &Function{
-							Blocks: []*BasicBlock{{Label: "entry", Instructions: []*Instruction{{Op: "ret", Operands: "void"}}}},
+							Blocks: []*BasicBlock{{Label: "entry", Instructions: []*Instruction{{Op: "ret"}}}},
 						},
 					},
 				},
 			},
-			want: 155,
+			want: 151,
 		},
 	}
 	for _, tt := range tests {
@@ -396,7 +396,7 @@ func TestSerializeFunction(t *testing.T) {
 				Blocks: []*BasicBlock{{
 					Label: "entry",
 					Instructions: []*Instruction{
-						{Op: "ret", Operands: "void"},
+						{Op: "ret"},
 					},
 				}},
 			},
@@ -409,7 +409,7 @@ func TestSerializeFunction(t *testing.T) {
 				Blocks: []*BasicBlock{{
 					Label: "",
 					Instructions: []*Instruction{
-						{Op: "ret", Operands: "void"},
+						{Op: "ret"},
 					},
 				}},
 			},
@@ -423,19 +423,19 @@ func TestSerializeFunction(t *testing.T) {
 					{
 						Label: "entry",
 						Instructions: []*Instruction{
-							{Op: "br", Operands: "i1 %cond, label %then, label %else"},
+							{Op: "br", Operands: []Operand{{Type: "i1", Value: "%cond"}}, Blocks: []string{"%then", "%else"}},
 						},
 					},
 					{
 						Label: "then",
 						Instructions: []*Instruction{
-							{Op: "ret", Operands: "i32 1"},
+							{Op: "ret", Operands: []Operand{{Type: "i32", Value: "1"}}},
 						},
 					},
 					{
 						Label: "else",
 						Instructions: []*Instruction{
-							{Op: "ret", Operands: "i32 0"},
+							{Op: "ret", Operands: []Operand{{Type: "i32", Value: "0"}}},
 						},
 					},
 				},
@@ -455,7 +455,7 @@ func TestSerializeFunction(t *testing.T) {
 						{
 							Call: &CallInst{RetType: "void", Callee: "foo"},
 						},
-						{Op: "ret", Operands: "void"},
+						{Op: "ret"},
 					},
 				}},
 			},
@@ -501,8 +501,9 @@ func TestWriteInstruction(t *testing.T) {
 		wantLine string
 	}{
 		{
-			name:     "an opcode and operands",
-			inst:     &Instruction{SSAName: "%v", Op: "load", Operands: "i32, ptr %p, align 4", Metadata: Attachments{{Key: "dbg", Value: "!5"}}},
+			name: "an opcode and operands",
+			inst: &Instruction{SSAName: "%v", Op: "load", Type: "i32", Operands: []Operand{{Type: "ptr", Value: "%p"}},
+				Align: 4, Metadata: Attachments{{Key: "dbg", Value: "!5"}}},
 			wantLine: "  %v = load i32, ptr %p, align 4, !dbg !5",
 		},
 		{
@@ -511,36 +512,21 @@ func TestWriteInstruction(t *testing.T) {
 			wantLine: "  unreachable",
 		},
 		{
-			name:     "a debug record, indented as LLVM indents it",
-			inst:     &Instruction{Op: "#dbg_value", Operands: "ptr %x, !12, !DIExpression(), !15"},
+			name: "a debug record, indented as LLVM indents it",
+			inst: &Instruction{Op: "#dbg_value", Operands: []Operand{{Type: "ptr", Value: "%x"}, {Value: "!12"},
+				{Value: "!DIExpression()"}, {Value: "!15"}}},
 			wantLine: "    #dbg_value(ptr %x, !12, !DIExpression(), !15)",
 		},
 		{
-			name: "a call dispatches",
-			inst: &Instruction{
-				Call: &CallInst{RetType: "void", Callee: "nop"},
-			},
-			wantLine: "  call void @nop()",
+			name:     "a call",
+			inst:     &Instruction{SSAName: "%r", Call: &CallInst{RetType: "i64", Callee: "f"}},
+			wantLine: "  %r = call i64 @f()",
 		},
 		{
-			name: "a getelementptr dispatches",
-			inst: &Instruction{
-				SSAName: "%p",
-				GEP: &GEPInst{
-					BaseType: "i8",
-					PtrType:  "ptr",
-					Base:     "%x",
-				},
-			},
-			wantLine: "  %p = getelementptr i8, ptr %x",
-		},
-		{
-			name: "an alloca dispatches",
-			inst: &Instruction{
-				SSAName: "%a",
-				Alloca:  &AllocaInst{Type: "i32"},
-			},
-			wantLine: "  %a = alloca i32",
+			name: "flags",
+			inst: &Instruction{SSAName: "%p", Op: "getelementptr", Flags: []string{"inbounds"}, Type: "i8",
+				Operands: []Operand{{Type: "ptr", Value: "%x"}, {Type: "i64", Value: "8"}}},
+			wantLine: "  %p = getelementptr inbounds i8, ptr %x, i64 8",
 		},
 	}
 	for _, tt := range tests {
@@ -549,6 +535,139 @@ func TestWriteInstruction(t *testing.T) {
 			want := wantInstFunc(tt.wantLine)
 			if got != want {
 				t.Errorf("got:\n%s\nwant:\n%s", got, want)
+			}
+		})
+	}
+}
+
+func TestFormText(t *testing.T) {
+	i32 := func(v string) Operand { return Operand{Type: "i32", Value: v} }
+	i64 := func(v string) Operand { return Operand{Type: "i64", Value: v} }
+	ptr := func(v string) Operand { return Operand{Type: "ptr", Value: v} }
+	tests := []struct {
+		name string
+		f    form
+		inst Instruction
+		want string
+	}{
+		{"arithmetic", formBinary, Instruction{Operands: []Operand{i64("%a"), i64("8")}}, "i64 %a, 8"},
+		{"a comparison", formCompare, Instruction{Pred: "ult", Operands: []Operand{i64("%a"), i64("%b")}},
+			"ult i64 %a, %b"},
+		{"a negation", formUnary, Instruction{Operands: []Operand{{Type: "double", Value: "%x"}}}, "double %x"},
+		{"a cast", formCast, Instruction{Type: "i64", Operands: []Operand{i32("%a")}}, "i32 %a to i64"},
+		{"a select", formList, Instruction{Operands: []Operand{{Type: "i1", Value: "%c"}, ptr("@a"), ptr("null")}},
+			"i1 %c, ptr @a, ptr null"},
+		{"a load", formLoad, Instruction{Type: "i32", Operands: []Operand{ptr("%p")}, Align: 4}, "i32, ptr %p, align 4"},
+		{"a phi", formPhi, Instruction{Operands: []Operand{i64("%a")}, Blocks: []string{"%entry"}}, "i64 [ %a, %entry ]"},
+		{"a getelementptr", formGEP, Instruction{Type: "i8", Operands: []Operand{ptr("%p"), i64("4")}},
+			"i8, ptr %p, i64 4"},
+		{"an alloca", formAlloca, Instruction{Type: "i32"}, "i32"},
+		{"an alloca of several", formAlloca, Instruction{Type: "i8", Operands: []Operand{i64("%n")}, Align: 1},
+			"i8, i64 %n, align 1"},
+		{"a return", formRet, Instruction{Operands: []Operand{i32("0")}}, "i32 0"},
+		{"a return of void", formRet, Instruction{}, "void"},
+		{"unreachable", formUnreachable, Instruction{}, ""},
+		{"an extractvalue", formExtractValue, Instruction{Operands: []Operand{{Type: "{ ptr, i64 }", Value: "%s"}},
+			Indices: []string{"1"}}, "{ ptr, i64 } %s, 1"},
+		{"an insertvalue", formInsertValue, Instruction{Operands: []Operand{{Type: "%T", Value: "undef"}, ptr("%p")},
+			Indices: []string{"0", "1"}}, "%T undef, ptr %p, 0, 1"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := tt.f.text(&tt.inst); got != tt.want {
+				t.Errorf("text() = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestMemoryText(t *testing.T) {
+	ptr := Operand{Type: "ptr", Value: "%p"}
+	tests := []struct {
+		name string
+		f    form
+		inst Instruction
+		want string
+	}{
+		{"a load", formLoad, Instruction{Type: "i32", Operands: []Operand{ptr}, Align: 4}, "i32, ptr %p, align 4"},
+		{"an atomic load", formLoad, Instruction{Type: "i32", Operands: []Operand{ptr}, SyncScope: "singlethread",
+			Ordering: "seq_cst", Align: 4}, `i32, ptr %p syncscope("singlethread") seq_cst, align 4`},
+		{"a store", formStore, Instruction{Operands: []Operand{{Type: "i32", Value: "0"}, ptr}, Align: 4},
+			"i32 0, ptr %p, align 4"},
+		{"an atomicrmw", formAtomicRMW, Instruction{Pred: "add", Operands: []Operand{ptr, {Type: "i32", Value: "1"}},
+			Ordering: "seq_cst", Align: 4}, "add ptr %p, i32 1 seq_cst, align 4"},
+		{"a cmpxchg", formCmpXchg, Instruction{Operands: []Operand{ptr, {Type: "i32", Value: "0"}, {Type: "i32",
+			Value: "1"}}, Ordering: "acq_rel monotonic"}, "ptr %p, i32 0, i32 1 acq_rel monotonic"},
+		{"a fence", formFence, Instruction{SyncScope: "singlethread", Ordering: "seq_cst"},
+			`syncscope("singlethread") seq_cst`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := memoryText(tt.f, &tt.inst); got != tt.want {
+				t.Errorf("memoryText() = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestBranchText(t *testing.T) {
+	i32 := func(v string) Operand { return Operand{Type: "i32", Value: v} }
+	tests := []struct {
+		name string
+		f    form
+		inst Instruction
+		want string
+	}{
+		{"a phi", formPhi, Instruction{Operands: []Operand{{Type: "i64", Value: "%a"}, {Type: "i64", Value: "0"}},
+			Blocks: []string{"%entry", "%loop"}}, "i64 [ %a, %entry ], [ 0, %loop ]"},
+		{"a branch", formBr, Instruction{Blocks: []string{"%next"}}, "label %next"},
+		{"a conditional branch", formBr, Instruction{Operands: []Operand{{Type: "i1", Value: "%c"}},
+			Blocks: []string{"%then", "%else"}}, "i1 %c, label %then, label %else"},
+		{"a switch, its cases a line each", formSwitch, Instruction{Operands: []Operand{i32("%v"), i32("1"), i32("2")},
+			Blocks: []string{"%d", "%one", "%two"}}, "i32 %v, label %d [\n    i32 1, label %one\n    i32 2, label %two\n  ]"},
+		{"a switch without cases", formSwitch, Instruction{Operands: []Operand{i32("%v")}, Blocks: []string{"%d"}},
+			"i32 %v, label %d [\n  ]"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := branchText(tt.f, &tt.inst); got != tt.want {
+				t.Errorf("branchText() = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+func TestAtomicTail(t *testing.T) {
+	tests := []struct {
+		name string
+		inst *Instruction
+		want string
+	}{
+		{"not atomic", &Instruction{}, ""},
+		{"an ordering", &Instruction{Ordering: "seq_cst"}, " seq_cst"},
+		{"a sync scope and orderings", &Instruction{SyncScope: "singlethread", Ordering: "acq_rel monotonic"},
+			` syncscope("singlethread") acq_rel monotonic`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := atomicTail(tt.inst); got != tt.want {
+				t.Errorf("atomicTail() = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestAlignClause(t *testing.T) {
+	tests := []struct {
+		align int
+		want  string
+	}{
+		{0, ""},
+		{8, ", align 8"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.want, func(t *testing.T) {
+			if got := alignClause(&Instruction{Align: tt.align}); got != tt.want {
+				t.Errorf("alignClause() = %q, want %q", got, tt.want)
 			}
 		})
 	}
@@ -619,141 +738,6 @@ func TestSerializeCallInst(t *testing.T) {
 				Call: &CallInst{RetType: "i64", Callee: "inttoptr (i64 1 to ptr)", Indirect: true, Args: []Operand{{Type: "ptr", Value: "%p"}}},
 			},
 			wantLine: "  call i64 inttoptr (i64 1 to ptr)(ptr %p)",
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got := Serialize(makeInstModule(tt.inst))
-			want := wantInstFunc(tt.wantLine)
-			if got != want {
-				t.Errorf("got:\n%s\nwant:\n%s", got, want)
-			}
-		})
-	}
-}
-
-func TestSerializeGEPInst(t *testing.T) {
-	tests := []struct {
-		name     string
-		inst     *Instruction
-		wantLine string
-	}{
-		{
-			name: "minimal without inbounds or PtrType",
-			inst: &Instruction{
-				GEP: &GEPInst{
-					BaseType: "i8",
-					Base:     "%p",
-				},
-			},
-			wantLine: "  getelementptr i8, %p",
-		},
-		{
-			name: "with inbounds",
-			inst: &Instruction{
-				SSAName: "%gep",
-				GEP: &GEPInst{
-					Inbounds: true,
-					BaseType: "i8",
-					PtrType:  "ptr",
-					Base:     "%p",
-					Indices:  []string{"i64 4"},
-				},
-			},
-			wantLine: "  %gep = getelementptr inbounds i8, ptr %p, i64 4",
-		},
-		{
-			name: "with flags",
-			inst: &Instruction{
-				GEP: &GEPInst{
-					Inbounds: true,
-					Flags:    "nuw",
-					BaseType: "i8",
-					PtrType:  "ptr",
-					Base:     "%p",
-					Indices:  []string{"i64 4"},
-				},
-			},
-			wantLine: "  getelementptr inbounds nuw i8, ptr %p, i64 4",
-		},
-		{
-			name: "with PtrType and multiple indices",
-			inst: &Instruction{
-				SSAName: "%ptr",
-				GEP: &GEPInst{
-					Inbounds: true,
-					BaseType: "%main.Task",
-					PtrType:  "ptr",
-					Base:     "%task",
-					Indices:  []string{"i32 0", "i32 1"},
-				},
-			},
-			wantLine: "  %ptr = getelementptr inbounds %main.Task, ptr %task, i32 0, i32 1",
-		},
-		{
-			name: "with metadata",
-			inst: &Instruction{
-				SSAName: "%g",
-				GEP: &GEPInst{
-					Inbounds: true,
-					BaseType: "i8",
-					PtrType:  "ptr",
-					Base:     "%p",
-					Indices:  []string{"i64 0"},
-				},
-				Metadata: []MetaAttach{{Key: "llvm.preserve.access.index", Value: "!7"}},
-			},
-			wantLine: "  %g = getelementptr inbounds i8, ptr %p, i64 0, !llvm.preserve.access.index !7",
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got := Serialize(makeInstModule(tt.inst))
-			want := wantInstFunc(tt.wantLine)
-			if got != want {
-				t.Errorf("got:\n%s\nwant:\n%s", got, want)
-			}
-		})
-	}
-}
-
-func TestSerializeAllocaInst(t *testing.T) {
-	tests := []struct {
-		name     string
-		inst     *Instruction
-		wantLine string
-	}{
-		{
-			name: "without align",
-			inst: &Instruction{
-				SSAName: "%a",
-				Alloca:  &AllocaInst{Type: "i32"},
-			},
-			wantLine: "  %a = alloca i32",
-		},
-		{
-			name: "with align",
-			inst: &Instruction{
-				SSAName: "%buf",
-				Alloca:  &AllocaInst{Type: "[16 x i8]", Align: 4},
-			},
-			wantLine: "  %buf = alloca [16 x i8], align 4",
-		},
-		{
-			name: "no SSAName",
-			inst: &Instruction{
-				Alloca: &AllocaInst{Type: "i8"},
-			},
-			wantLine: "  alloca i8",
-		},
-		{
-			name: "with metadata",
-			inst: &Instruction{
-				SSAName:  "%s",
-				Alloca:   &AllocaInst{Type: "%myStruct", Align: 8},
-				Metadata: []MetaAttach{{Key: "dbg", Value: "!2"}},
-			},
-			wantLine: "  %s = alloca %myStruct, align 8, !dbg !2",
 		},
 	}
 	for _, tt := range tests {

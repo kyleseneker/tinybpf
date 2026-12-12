@@ -103,10 +103,10 @@ func notMap(v string, defs map[string]*ir.Instruction, globals map[string]*ir.Gl
 	switch {
 	case def == nil:
 		return ""
-	case def.Alloca != nil:
+	case def.Op == "alloca":
 		return "a local variable"
-	case def.GEP != nil:
-		return notMap(def.GEP.Base, defs, globals, seen)
+	case def.Op == "getelementptr":
+		return notMap(def.Operands[0].Value, defs, globals, seen)
 	}
 	for _, chosen := range chosenValues(def) {
 		if what := notMap(chosen, defs, globals, seen); what != "" {
@@ -118,17 +118,14 @@ func notMap(v string, defs map[string]*ir.Instruction, globals map[string]*ir.Gl
 
 // chosenValues returns the values inst, a phi or select, chooses between, or nil for another instruction.
 func chosenValues(inst *ir.Instruction) []string {
+	var values []string
 	switch inst.Op {
 	case "phi":
-		_, values, _ := phiIncoming(inst.Operands)
-		for i, v := range values {
-			values[i] = valueRef(v)
+		for _, op := range inst.Operands {
+			values = append(values, valueRef(op.Value))
 		}
-		return values
 	case "select":
-		if ops := ir.SplitOperands(inst.Operands); len(ops) == 3 {
-			return []string{valueRef(ir.ParseOperand(ops[1]).Value), valueRef(ir.ParseOperand(ops[2]).Value)}
-		}
+		values = []string{valueRef(inst.Operands[1].Value), valueRef(inst.Operands[2].Value)}
 	}
-	return nil
+	return values
 }
