@@ -34,13 +34,11 @@ LOG_DIR="${BUILD_DIR}/logs"
 PIN_PATH="/sys/fs/bpf/tinybpf_validate"
 PASSED=0
 FAILED=0
-SKIPPED=0
 
 mkdir -p "${BUILD_DIR}" "${LOG_DIR}"
 
 pass() { echo "  PASS: $1"; PASSED=$((PASSED + 1)); }
 fail() { echo "  FAIL: $1"; FAILED=$((FAILED + 1)); }
-skip() { echo "  SKIP: $1"; SKIPPED=$((SKIPPED + 1)); }
 
 cleanup() {
   rm -f "${PIN_PATH}" 2>/dev/null || true
@@ -149,7 +147,7 @@ echo ""
 echo "[5/6] Loading BPF program (verifier check)..."
 
 if ! command -v bpftool >/dev/null 2>&1; then
-  skip "bpftool not found"
+  fail "bpftool not found; scripts/setup.sh installs it"
 else
   # Capture verifier log regardless of success/failure.
   VERIFIER_LOG="${LOG_DIR}/verifier.log"
@@ -186,7 +184,7 @@ cleanup
 
 echo ""
 echo "============================================="
-echo " Results: ${PASSED} passed, ${FAILED} failed, ${SKIPPED} skipped"
+echo " Results: ${PASSED} passed, ${FAILED} failed"
 echo " Logs:    ${LOG_DIR}/"
 echo " Kernel:  $(uname -r)"
 echo "============================================="
