@@ -46,6 +46,50 @@ func TestMakeFakeTool(t *testing.T) {
 	}
 }
 
+func TestRoot(t *testing.T) {
+	gomod, err := os.ReadFile(filepath.Join(Root, "go.mod"))
+	if err != nil || !strings.Contains(string(gomod), "module github.com/kyleseneker/tinybpf\n") {
+		t.Errorf("Root = %q, whose go.mod is %v; want tinybpf's", Root, err)
+	}
+}
+
+func TestFindRoot(t *testing.T) {
+	tests := []struct {
+		name  string
+		gomod string // where the tree has a go.mod, or ""
+		wd    string // the working directory
+		want  string // the root found, or "" for none
+	}{
+		{name: "go.mod in the working directory", gomod: "m", wd: "m", want: "m"},
+		{name: "go.mod above it", gomod: "m", wd: "m/internal/pkg", want: "m"},
+		{name: "the nearest go.mod", gomod: "m/examples/e", wd: "m/examples/e/cmd", want: "m/examples/e"},
+		{name: "no go.mod", wd: "m/pkg"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Resolve the temporary directory's links, as Getwd does.
+			dir, err := filepath.EvalSymlinks(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tt.gomod != "" {
+				WriteFile(t, filepath.Join(dir, tt.gomod), "go.mod", "module m\n")
+			}
+			if err := os.MkdirAll(filepath.Join(dir, tt.wd), 0o750); err != nil {
+				t.Fatal(err)
+			}
+			t.Chdir(filepath.Join(dir, tt.wd))
+			want := ""
+			if tt.want != "" {
+				want = filepath.Join(dir, tt.want)
+			}
+			if got := findRoot(); got != want {
+				t.Errorf("findRoot() = %q, want %q", got, want)
+			}
+		})
+	}
+}
+
 func TestFixture(t *testing.T) {
 	tests := []struct {
 		name  string

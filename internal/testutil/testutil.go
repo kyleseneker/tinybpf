@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 
@@ -47,11 +46,32 @@ func MakeFakeTool(t *testing.T, dir, name, script string) string {
 	return path
 }
 
+// Root is the repository's root: the nearest directory with a go.mod at or above the one go test runs a package's
+// tests in. It is found as they start, before a test changes directory, and wherever the test binary was built.
+var Root = findRoot()
+
+// findRoot returns the nearest directory with a go.mod at or above the working directory, or "" if there is none.
+func findRoot() string {
+	dir, err := os.Getwd()
+	if err != nil {
+		return ""
+	}
+	for {
+		if _, err := os.Stat(filepath.Join(dir, "go.mod")); err == nil {
+			return dir
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			return ""
+		}
+		dir = parent
+	}
+}
+
 // Fixture returns the path of name in the repository's testdata directory, which holds the tests' fixtures: the IR
 // TinyGo makes of the Go there, which make fixtures rebuilds, and the manifests of the objects the tests build.
 func Fixture(name string) string {
-	_, file, _, _ := runtime.Caller(0)
-	return filepath.Join(filepath.Dir(file), "..", "..", "testdata", name)
+	return filepath.Join(Root, "testdata", name)
 }
 
 // ReadFixture returns what the fixture name in testdata holds.

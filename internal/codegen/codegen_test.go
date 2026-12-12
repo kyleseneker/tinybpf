@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 	"reflect"
 	"regexp"
-	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -506,13 +505,11 @@ var reModule = regexp.MustCompile(`(?m)^module .*$`)
 // cache.
 func runLoaderTest(t *testing.T, loaders map[string][]byte, test, object string) {
 	t.Helper()
-	_, file, _, _ := runtime.Caller(0)
-	root := filepath.Join(filepath.Dir(file), "..", "..")
-	gomod, err := os.ReadFile(filepath.Join(root, "go.mod"))
+	gomod, err := os.ReadFile(filepath.Join(testutil.Root, "go.mod"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	gosum, err := os.ReadFile(filepath.Join(root, "go.sum"))
+	gosum, err := os.ReadFile(filepath.Join(testutil.Root, "go.sum"))
 	if err != nil {
 		t.Fatal(err)
 	}
