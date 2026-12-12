@@ -137,6 +137,24 @@ func EmbeddedBitcodeIR(bc []byte) string {
 `, len(bc), hex.String())
 }
 
+// CreateMode returns the mode os.Create gives a new file, which is 0666 less the umask.
+func CreateMode(t *testing.T) os.FileMode {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "f")
+	f, err := os.Create(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return info.Mode().Perm()
+}
+
 // BadPath returns a path that is guaranteed not to exist on any platform.
 func BadPath(segments ...string) string {
 	parts := append([]string{os.DevNull, "impossible"}, segments...)

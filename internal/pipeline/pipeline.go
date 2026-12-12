@@ -19,6 +19,7 @@ import (
 	"github.com/kyleseneker/tinybpf/diag"
 	"github.com/kyleseneker/tinybpf/internal/cache"
 	"github.com/kyleseneker/tinybpf/internal/fail"
+	"github.com/kyleseneker/tinybpf/internal/files"
 	"github.com/kyleseneker/tinybpf/internal/llvm"
 	"github.com/kyleseneker/tinybpf/internal/object"
 	"github.com/kyleseneker/tinybpf/internal/transform"
@@ -204,7 +205,7 @@ func (rc *runContext) transform() error {
 // the text of the module it writes. An error is tinybpf's: those stages run fixed passes on the IR the transform made.
 func (rc *runContext) transformOpt(ir string, args ...string) (string, error) {
 	in, out := filepath.Join(rc.workDir, "transform-opt-in.ll"), filepath.Join(rc.workDir, "transform-opt-out.ll")
-	if err := os.WriteFile(in, []byte(ir), 0o600); err != nil {
+	if err := files.Write(in, []byte(ir)); err != nil {
 		return "", err
 	}
 	if _, err := rc.runTool(diag.StageTransform, nil, rc.tools.Opt, slices.Concat(args, []string{"-S", in, "-o", out}),
@@ -365,55 +366,18 @@ func (rc *runContext) finalize() error {
 		return fail.Wrap(diag.StageFinalize, fmt.Errorf("assembling the object: %w", err), "")
 	}
 	path := rc.artifacts.FinalObj
-	if err := os.WriteFile(path, final.Bytes(), 0o600); err != nil {
+	if err := files.Write(path, final.Bytes()); err != nil {
 		return fail.Wrap(diag.StageFinalize, fmt.Errorf("writing %s: %w", path, err), "")
 	}
 	contents, err := object.Validate(final, f)
 	if err != nil {
 		return err
 	}
-	if err := installOutput(path, rc.cfg.Output); err != nil {
+	if err := files.Write(rc.cfg.Output, final.Bytes()); err != nil {
 		return fail.Wrap(diag.StageFinalize, fmt.Errorf("writing %s: %w", rc.cfg.Output, err), "")
 	}
 	rc.artifacts.Contents = contents
 	return nil
-}
-
-// installOutput puts a copy of src at dst by renaming a file written beside dst over it, so dst is never partly
-// written, and gives the copy the mode of the file it replaces.
-func installOutput(src, dst string) (retErr error) {
-	dir := filepath.Dir(dst)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return err
-	}
-	tmp, err := os.CreateTemp(dir, "."+filepath.Base(dst)+".*")
-	if err != nil {
-		return err
-	}
-	defer func() {
-		if retErr != nil {
-			_ = os.Remove(tmp.Name())
-		}
-	}()
-	in, err := os.Open(src)
-	if err != nil {
-		_ = tmp.Close()
-		return err
-	}
-	defer func() { _ = in.Close() }()
-	if _, err := io.Copy(tmp, in); err != nil {
-		_ = tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	if info, err := os.Stat(dst); err == nil {
-		if err := os.Chmod(tmp.Name(), info.Mode().Perm()); err != nil {
-			return err
-		}
-	}
-	return os.Rename(tmp.Name(), dst)
 }
 
 // setupDumpIR creates the dump-ir directory when --dump-ir is enabled
@@ -552,7 +516,11 @@ func (rc *runContext) cachedStage(stage diag.Stage, key, path string, produce fu
 	if cached {
 		if entry, hit := rc.store.Lookup(key); hit {
 			rc.logCache(stage, key, true)
-			if err := copyFile(entry, path); err != nil {
+			data, err := os.ReadFile(entry)
+			if err == nil {
+				err = files.Write(path, data)
+			}
+			if err != nil {
 				return fail.Wrap(stage, fmt.Errorf("copying the cached %s output: %w", stage, err), "")
 			}
 			return nil
@@ -569,26 +537,4 @@ func (rc *runContext) cachedStage(stage diag.Stage, key, path string, produce fu
 		_ = rc.store.Put(key, path)
 	}
 	return nil
-}
-
-// copyFile streams src to dst, creating or overwriting dst.
-func copyFile(src, dst string) (retErr error) {
-	in, err := os.Open(src)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = in.Close() }()
-
-	out, err := os.OpenFile(dst, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
-	if err != nil {
-		return err
-	}
-	defer func() {
-		if cErr := out.Close(); retErr == nil {
-			retErr = cErr
-		}
-	}()
-
-	_, retErr = io.Copy(out, in)
-	return retErr
 }

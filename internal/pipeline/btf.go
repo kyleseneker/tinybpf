@@ -9,6 +9,7 @@ import (
 
 	"github.com/kyleseneker/tinybpf/diag"
 	"github.com/kyleseneker/tinybpf/internal/fail"
+	"github.com/kyleseneker/tinybpf/internal/files"
 	"github.com/kyleseneker/tinybpf/internal/object"
 )
 
@@ -24,7 +25,7 @@ func (rc *runContext) injectBTF(f *object.File) (*object.File, error) {
 			"install pahole or pass --pahole when using --btf")
 	}
 	obj := rc.artifacts.FinalObj
-	if err := copyFile(rc.artifacts.CodegenObj, obj); err != nil {
+	if err := files.Write(obj, f.Bytes()); err != nil {
 		return nil, fail.Wrap(diag.StageBTF, fmt.Errorf("writing %s: %w", obj, err), "")
 	}
 	if _, err := rc.runTool(diag.StageBTF, nil, rc.tools.Pahole, []string{"-J", obj}, nil); err != nil {

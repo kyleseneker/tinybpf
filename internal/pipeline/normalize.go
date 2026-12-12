@@ -13,6 +13,7 @@ import (
 
 	"github.com/kyleseneker/tinybpf/diag"
 	"github.com/kyleseneker/tinybpf/internal/fail"
+	"github.com/kyleseneker/tinybpf/internal/files"
 	"github.com/kyleseneker/tinybpf/internal/object"
 )
 
@@ -109,7 +110,7 @@ func (rc *runContext) expandArchive(in input) ([]string, error) {
 		}
 		work := in.work + "_" + strconv.Itoa(i) + "_" + sanitizeName(name)
 		member := input{path: filepath.Join(rc.workDir, work), name: in.name + "(" + name + ")", work: work}
-		if err := os.WriteFile(member.path, []byte(res.Stdout), 0o600); err != nil {
+		if err := files.Write(member.path, []byte(res.Stdout)); err != nil {
 			return nil, fail.Wrap(diag.StageInput, fmt.Errorf("writing %s: %w", member.name, err), "")
 		}
 		mods, err := rc.normalizeInput(member)
@@ -146,7 +147,7 @@ func extractBitcode(in input, workDir string) (string, error) {
 		return "", fail.Wrap(diag.StageInput, fmt.Errorf("reading %s: %w", in.name, err), bitcodeHint)
 	}
 	out := filepath.Join(workDir, in.work+".bc")
-	if err := os.WriteFile(out, bc, 0o600); err != nil { //nolint:gosec // G703 flags any write of an input's bytes
+	if err := files.Write(out, bc); err != nil {
 		return "", fail.Wrap(diag.StageInput, fmt.Errorf("writing the bitcode of %s: %w", in.name, err), "")
 	}
 	return out, nil

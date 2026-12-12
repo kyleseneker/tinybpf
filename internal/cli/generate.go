@@ -4,11 +4,11 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"os"
 	"path/filepath"
 	"strings"
 
 	"github.com/kyleseneker/tinybpf/internal/codegen"
+	"github.com/kyleseneker/tinybpf/internal/files"
 	"github.com/kyleseneker/tinybpf/internal/object"
 )
 
@@ -71,7 +71,7 @@ func runGenerate(_ context.Context, args []string, stdout, stderr io.Writer) int
 		return cliErrorf(stderr, "%v", err)
 	}
 
-	if err := os.WriteFile(output, src, 0o644); err != nil { //nolint:gosec // generated Go source is read by the user's tools
+	if err := files.Write(output, src); err != nil {
 		return cliErrorf(stderr, "write %s: %v", output, err)
 	}
 

@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strconv"
+	"syscall"
 	"testing"
 
 	"github.com/cilium/ebpf"
@@ -199,6 +200,26 @@ func TestEmbeddedBitcodeIR(t *testing.T) {
 			}
 			if got, err := s.Data(); err != nil || !bytes.Equal(got, tt.bc) {
 				t.Fatalf(".llvmbc = %q, %v; want %q", got, err, tt.bc)
+			}
+		})
+	}
+}
+
+func TestCreateMode(t *testing.T) {
+	tests := []struct {
+		name  string
+		umask int
+		want  os.FileMode
+	}{
+		{"umask 022", 0o022, 0o644},
+		{"umask 077", 0o077, 0o600},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			old := syscall.Umask(tt.umask)
+			defer syscall.Umask(old)
+			if got := CreateMode(t); got != tt.want {
+				t.Fatalf("CreateMode = %v, want %v", got, tt.want)
 			}
 		})
 	}

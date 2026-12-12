@@ -12,6 +12,7 @@ import (
 
 	"github.com/kyleseneker/tinybpf/diag"
 	"github.com/kyleseneker/tinybpf/internal/fail"
+	"github.com/kyleseneker/tinybpf/internal/files"
 	"github.com/kyleseneker/tinybpf/internal/ir"
 )
 
@@ -61,7 +62,7 @@ func runFile(ctx context.Context, inputLL, outputLL string, stages []moduleStage
 	if err := runStages(ctx, m, stages, dumped, opts, stage); err != nil {
 		return err
 	}
-	if err := os.WriteFile(filepath.Clean(outputLL), []byte(ir.Serialize(m)), 0o600); err != nil { //nolint:gosec // outputLL is a CLI-supplied build artifact path
+	if err := files.Write(outputLL, []byte(ir.Serialize(m))); err != nil {
 		return fail.Wrap(stage, err, "")
 	}
 	return nil
@@ -95,7 +96,7 @@ func runStages(ctx context.Context, m *ir.Module, stages []moduleStage, dumped i
 // dumpModule writes m to path, a --dump-ir snapshot, logging the write, or its failure, in verbose mode.
 func dumpModule(m *ir.Module, path string, opts Options) {
 	data := ir.Serialize(m)
-	if err := os.WriteFile(filepath.Clean(path), []byte(data), 0o600); err != nil { //nolint:gosec // path is under the configured dump-IR dir
+	if err := files.Write(path, []byte(data)); err != nil {
 		fmt.Fprintf(opts.log(), "[dump-ir] failed to write %s: %v\n", path, err)
 		return
 	}

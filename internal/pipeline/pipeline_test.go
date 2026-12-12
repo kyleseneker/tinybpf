@@ -900,70 +900,6 @@ func TestCodegen(t *testing.T) {
 	}
 }
 
-func TestCopyFile(t *testing.T) {
-	tests := []struct {
-		name    string
-		setup   func(t *testing.T) (src, dst string)
-		wantErr bool
-		check   func(t *testing.T, dst string)
-	}{
-		{
-			name: "success",
-			setup: func(t *testing.T) (string, string) {
-				t.Helper()
-				tmp := t.TempDir()
-				src := filepath.Join(tmp, "src")
-				os.WriteFile(src, []byte("hello"), 0o600)
-				return src, filepath.Join(tmp, "dst")
-			},
-			check: func(t *testing.T, dst string) {
-				t.Helper()
-				got, _ := os.ReadFile(dst)
-				if string(got) != "hello" {
-					t.Fatalf("content mismatch: %q", got)
-				}
-			},
-		},
-		{
-			name: "missing source",
-			setup: func(t *testing.T) (string, string) {
-				t.Helper()
-				return testutil.BadPath("src"), filepath.Join(t.TempDir(), "dst")
-			},
-			wantErr: true,
-		},
-		{
-			name: "destination write failure",
-			setup: func(t *testing.T) (string, string) {
-				t.Helper()
-				tmp := t.TempDir()
-				src := filepath.Join(tmp, "src")
-				os.WriteFile(src, []byte("data"), 0o600)
-				return src, filepath.Join(testutil.BadPath(), "dst")
-			},
-			wantErr: true,
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			src, dst := tt.setup(t)
-			err := copyFile(src, dst)
-			if tt.wantErr {
-				if err == nil {
-					t.Fatal("expected error")
-				}
-				return
-			}
-			if err != nil {
-				t.Fatal(err)
-			}
-			if tt.check != nil {
-				tt.check(t, dst)
-			}
-		})
-	}
-}
-
 func TestRunCache(t *testing.T) {
 	cacheHome := t.TempDir()
 	t.Setenv("XDG_CACHE_HOME", cacheHome)
@@ -1206,7 +1142,7 @@ func TestCachedStage(t *testing.T) {
 	}
 }
 
-func TestFinalizeOutput(t *testing.T) {
+func TestFinalize(t *testing.T) {
 	tests := []struct {
 		name     string
 		codegen  []byte
@@ -1215,12 +1151,12 @@ func TestFinalizeOutput(t *testing.T) {
 		output   string // the output path, relative to the test's directory
 		wantErr  string // a substring of the error; empty for none
 		wantOut  []byte
-		wantMode fs.FileMode
+		wantMode fs.FileMode // 0 for os.Create's
 	}{
-		{name: "installed", codegen: testutil.MinimalBPFELF(), output: "prog.o", wantOut: testutil.MinimalBPFELF(), wantMode: 0o600},
-		{name: "replaces the old output, keeping its mode", codegen: testutil.MinimalBPFELF(), old: []byte("old"), output: "prog.o", wantOut: testutil.MinimalBPFELF(), wantMode: 0o644},
-		{name: "into a new directory", codegen: testutil.MinimalBPFELF(), output: "build/bpf/prog.o", wantOut: testutil.MinimalBPFELF(), wantMode: 0o600},
-		{name: "invalid object leaves the old output", codegen: []byte("not an ELF object"), old: []byte("old"), output: "prog.o", wantErr: "bad magic number", wantOut: []byte("old"), wantMode: 0o644},
+		{name: "installed, with os.Create's mode", codegen: testutil.MinimalBPFELF(), output: "prog.o", wantOut: testutil.MinimalBPFELF()},
+		{name: "replaces the old output, keeping its mode", codegen: testutil.MinimalBPFELF(), old: []byte("old"), output: "prog.o", wantOut: testutil.MinimalBPFELF(), wantMode: 0o600},
+		{name: "into a new directory", codegen: testutil.MinimalBPFELF(), output: "build/bpf/prog.o", wantOut: testutil.MinimalBPFELF()},
+		{name: "invalid object leaves the old output", codegen: []byte("not an ELF object"), old: []byte("old"), output: "prog.o", wantErr: "bad magic number", wantOut: []byte("old"), wantMode: 0o600},
 		{name: "invalid object writes no output", codegen: []byte("not an ELF object"), output: "prog.o", wantErr: "bad magic number"},
 		{name: "invalid object names its variable's Go line from the DWARF it then drops", ir: testutil.AddressVariableIR(5), output: "prog.o", wantErr: "which loaders do not relocate (prog.go:12)"},
 	}
@@ -1231,7 +1167,7 @@ func TestFinalizeOutput(t *testing.T) {
 			os.MkdirAll(work, 0o700)
 			output := filepath.Join(dir, tt.output)
 			if tt.old != nil {
-				os.WriteFile(output, tt.old, 0o644)
+				os.WriteFile(output, tt.old, 0o600)
 			}
 			rc := &runContext{
 				ctx: context.Background(),
@@ -1265,56 +1201,9 @@ func TestFinalizeOutput(t *testing.T) {
 			if !bytes.Equal(got, tt.wantOut) {
 				t.Errorf("output = %q, want %q", got, tt.wantOut)
 			}
-			if info, err := os.Stat(output); err != nil || info.Mode().Perm() != tt.wantMode {
-				t.Errorf("output mode = %v (%v), want %v", info.Mode().Perm(), err, tt.wantMode)
-			}
-		})
-	}
-}
-
-func TestInstallOutput(t *testing.T) {
-	tests := []struct {
-		name     string
-		src      string // the source's contents; "" for no source
-		old      string // the destination's contents before; "" for none
-		oldMode  fs.FileMode
-		dst      string // the destination, relative to the test's directory
-		wantErr  bool
-		wantDst  string
-		wantMode fs.FileMode
-	}{
-		{name: "new file", src: "new", dst: "prog.o", wantDst: "new", wantMode: 0o600},
-		{name: "replaces, keeping the mode", src: "new", old: "old", oldMode: 0o644, dst: "prog.o", wantDst: "new", wantMode: 0o644},
-		{name: "into a new directory", src: "new", dst: "a/b/prog.o", wantDst: "new", wantMode: 0o600},
-		{name: "missing source leaves the destination", old: "old", oldMode: 0o644, dst: "prog.o", wantErr: true, wantDst: "old", wantMode: 0o644},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			dir := t.TempDir()
-			src := filepath.Join(dir, "src.o")
-			if tt.src != "" {
-				os.WriteFile(src, []byte(tt.src), 0o600)
-			}
-			dst := filepath.Join(dir, tt.dst)
-			if tt.old != "" {
-				os.WriteFile(dst, []byte(tt.old), tt.oldMode)
-			}
-
-			err := installOutput(src, dst)
-			if (err != nil) != tt.wantErr {
-				t.Fatalf("err = %v, want error %v", err, tt.wantErr)
-			}
-			if got, _ := os.ReadFile(dst); string(got) != tt.wantDst {
-				t.Errorf("destination = %q, want %q", got, tt.wantDst)
-			}
-			if info, err := os.Stat(dst); err != nil || info.Mode().Perm() != tt.wantMode {
-				t.Errorf("destination mode = %v (%v), want %v", info.Mode().Perm(), err, tt.wantMode)
-			}
-			entries, _ := os.ReadDir(filepath.Dir(dst))
-			for _, e := range entries {
-				if strings.HasPrefix(e.Name(), ".") {
-					t.Errorf("temporary file %s left beside the destination", e.Name())
-				}
+			wantMode := cmp.Or(tt.wantMode, testutil.CreateMode(t))
+			if info, err := os.Stat(output); err != nil || info.Mode().Perm() != wantMode {
+				t.Errorf("output mode = %v (%v), want %v", info.Mode().Perm(), err, wantMode)
 			}
 		})
 	}

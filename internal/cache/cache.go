@@ -13,6 +13,8 @@ import (
 	"runtime/debug"
 	"sync"
 	"time"
+
+	"github.com/kyleseneker/tinybpf/internal/files"
 )
 
 const (
@@ -69,43 +71,11 @@ func (s *Store) Lookup(key string) (string, bool) {
 
 // Put copies the file at srcPath into the cache under the given key.
 func (s *Store) Put(key, srcPath string) error {
-	dst := s.path(key)
-	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
-		return fmt.Errorf("cache: create shard dir: %w", err)
-	}
-	src, err := os.Open(srcPath)
+	data, err := os.ReadFile(srcPath)
 	if err != nil {
 		return fmt.Errorf("cache: read source: %w", err)
 	}
-	defer func() { _ = src.Close() }()
-	return atomicWrite(dst, src)
-}
-
-// atomicWrite streams r into dst via a temp file and atomic rename so that
-// readers never see a partially-written artifact.
-func atomicWrite(dst string, r io.Reader) (retErr error) {
-	tmp, err := os.CreateTemp(filepath.Dir(dst), ".tmp-*")
-	if err != nil {
-		return fmt.Errorf("cache: create temp: %w", err)
-	}
-	tmpPath := tmp.Name()
-	defer func() {
-		if retErr != nil {
-			cleanupTempFile(tmpPath)
-		}
-	}()
-	if _, err := io.Copy(tmp, r); err != nil {
-		return fmt.Errorf("cache: write: %w", err)
-	}
-	if err := tmp.Close(); err != nil {
-		return fmt.Errorf("cache: close: %w", err)
-	}
-	return os.Rename(tmpPath, dst)
-}
-
-// cleanupTempFile removes a temp file on a best-effort basis.
-func cleanupTempFile(path string) {
-	_ = os.Remove(path)
+	return files.Write(s.path(key), data)
 }
 
 // Key returns the cache key of what parts describe: the SHA-256 of their JSON encoding, which tells apart any two

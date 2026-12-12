@@ -17,6 +17,7 @@ All notable changes to tinybpf are documented in this file. Format follows [Keep
 - `--llvm-objcopy`, `toolchain.llvm_objcopy`, and `Toolchain.Objcopy`: tinybpf reads `.llvmbc` itself
 
 ### Fixed
+- A new object, like a new file of `tinybpf generate`, gets the mode `os.Create` gives, 0644 under the usual umask, not 0600
 - Cache entries in use are no longer evicted 30 days after they were stored
 - Programs or sections whose names hold `,` or `=` no longer share cached output with others
 - `--keep-temp` keeps TinyGo's IR with the other intermediates, and `Result.TempDir` is empty when they are not kept

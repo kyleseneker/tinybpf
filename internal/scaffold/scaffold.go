@@ -17,6 +17,7 @@ import (
 
 	"github.com/kyleseneker/tinybpf/config"
 	"github.com/kyleseneker/tinybpf/internal/codegen"
+	"github.com/kyleseneker/tinybpf/internal/files"
 	"github.com/kyleseneker/tinybpf/internal/object"
 )
 
@@ -46,12 +47,12 @@ func Run(cfg Config) error {
 		return fmt.Errorf("creating bpf directory: %w", err)
 	}
 
-	files := buildPlan(cfg.Dir, bpfDir, cfg.Program)
+	plan := buildPlan(cfg.Dir, bpfDir, cfg.Program)
 
-	if err := checkCollisions(files); err != nil {
+	if err := checkCollisions(plan); err != nil {
 		return err
 	}
-	return writePlannedFiles(cfg.Dir, cfg.Stdout, files)
+	return writePlannedFiles(cfg.Dir, cfg.Stdout, plan)
 }
 
 // buildPlan returns the list of files to create for a new project.
@@ -67,8 +68,8 @@ func buildPlan(dir, bpfDir, program string) []plannedFile {
 }
 
 // checkCollisions returns an error if any planned file already exists on disk.
-func checkCollisions(files []plannedFile) error {
-	for _, f := range files {
+func checkCollisions(plan []plannedFile) error {
+	for _, f := range plan {
 		if _, err := os.Stat(f.path); err == nil {
 			return fmt.Errorf("%s already exists; refusing to overwrite", f.path)
 		}
@@ -77,9 +78,9 @@ func checkCollisions(files []plannedFile) error {
 }
 
 // writePlannedFiles writes each planned file to disk and logs its relative path.
-func writePlannedFiles(baseDir string, out io.Writer, files []plannedFile) error {
-	for _, f := range files {
-		if err := os.WriteFile(f.path, []byte(f.content), 0o644); err != nil { //nolint:gosec // project sources are read by the user's tools
+func writePlannedFiles(baseDir string, out io.Writer, plan []plannedFile) error {
+	for _, f := range plan {
+		if err := files.Write(f.path, []byte(f.content)); err != nil {
 			return fmt.Errorf("writing %s: %w", f.path, err)
 		}
 		rel, _ := filepath.Rel(baseDir, f.path)
