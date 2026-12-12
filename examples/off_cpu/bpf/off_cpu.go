@@ -171,14 +171,11 @@ var (
 // offcpuThreshNs is the time off the CPU from which a wait is sent to userspace as a sample.
 var offcpuThreshNs uint64
 
-// bpfCoreFieldExists returns 1 if the running kernel has the field its argument addresses.
-func bpfCoreFieldExists(field unsafe.Pointer) int32
-
 // getTaskState reads task->__state, or task->state on kernels before it was renamed.
 func getTaskState(t *bpfCoreTaskStruct) int32 {
 	tNew := (*bpfCoreTaskStruct___new)(unsafe.Pointer(t))
 	var state int64
-	if bpfCoreFieldExists(unsafe.Pointer(&tNew.__state)) != 0 {
+	if bpf.CoreFieldExists(unsafe.Pointer(&tNew.__state)) != 0 {
 		bpf.ProbeReadKernel(unsafe.Pointer(&state), 8, unsafe.Pointer(&tNew.__state))
 		return int32(state)
 	}

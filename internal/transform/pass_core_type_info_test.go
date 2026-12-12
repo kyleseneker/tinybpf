@@ -48,6 +48,12 @@ func TestRewriteCoreTypeInfoModule(t *testing.T) {
 			},
 		},
 		{
+			name:    "type size",
+			typeArg: "named:main.bpfCoreTaskStruct",
+			arg:     "i64 1",
+			want:    []string{`%0 = call i32 @llvm.bpf.preserve.type.info(i32 0, i64 1), !dbg !15, !llvm.preserve.access.index !14`},
+		},
+		{
 			name:    "not a bpfCore struct",
 			typeArg: "named:main.event",
 			arg:     "i64 0",

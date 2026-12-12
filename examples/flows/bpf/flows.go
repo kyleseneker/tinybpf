@@ -169,9 +169,6 @@ type bpfCore__SkBuff struct { //nolint:revive // kernel type name
 	GsoSegs uint32
 }
 
-// bpfCoreFieldExists returns 1 if the running kernel has the field its argument addresses.
-func bpfCoreFieldExists(field unsafe.Pointer) int32
-
 // ethHdr is struct ethhdr.
 type ethHdr struct {
 	Dest, Source [6]byte
@@ -348,7 +345,7 @@ func fillEthHdr(eth, dataEnd uintptr, id *flowID, flags *uint16, segHdrLen *uint
 // gso_segs, the CO-RE check is false at load time, the read is never verified, and every skb counts as one packet.
 func skbWireSize(skb *bpfCore__SkBuff, segHdrLen uint32) (packets uint32, bytes uint64) {
 	segs := uint32(1)
-	if bpfCoreFieldExists(unsafe.Pointer(&skb.GsoSegs)) != 0 {
+	if bpf.CoreFieldExists(unsafe.Pointer(&skb.GsoSegs)) != 0 {
 		segs = skb.GsoSegs
 	}
 	packets, bytes = 1, uint64(skb.Len)

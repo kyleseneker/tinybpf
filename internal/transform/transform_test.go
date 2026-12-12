@@ -348,11 +348,11 @@ define i32 @my_func(ptr %ctx) !dbg !10 {
 entry:
     #dbg_value(ptr %ctx, !11, !DIExpression(), !14)
   %0 = getelementptr inbounds %main.bpfCoreTaskStruct, ptr %ctx, i32 0, i32 1, !dbg !15
-  %1 = call i32 @main.bpfCoreFieldExists(ptr %0, ptr undef)
+  %1 = call i32 @"github.com/kyleseneker/tinybpf/bpf.CoreFieldExists"(ptr %0, ptr undef)
   ret i32 %1
 }
 
-declare i32 @main.bpfCoreFieldExists(ptr, ptr)
+declare i32 @"github.com/kyleseneker/tinybpf/bpf.CoreFieldExists"(ptr, ptr)
 
 !0 = !DICompositeType(tag: DW_TAG_structure_type, size: 64, elements: !1)
 !1 = !{!2, !3}
@@ -371,7 +371,7 @@ declare i32 @main.bpfCoreFieldExists(ptr, ptr)
 				"call ptr @llvm.preserve.struct.access.index.p0.p0(ptr elementtype(%main.bpfCoreTaskStruct) %ctx, i32 1, i32 1)",
 				"call i32 @llvm.bpf.preserve.field.info.p0(ptr %0, i64 2)",
 			},
-			absent: []string{"@main.bpfCoreFieldExists"},
+			absent: []string{"bpf.CoreFieldExists"},
 		},
 		{
 			name: "core type exists rewrite",
@@ -430,13 +430,13 @@ entry:
 define i32 @my_func(ptr %ctx) {
 entry:
   %0 = getelementptr i8, ptr %ctx, i64 4
-  %1 = call i32 @main.bpfCoreFieldExists(ptr %0, ptr undef)
+  %1 = call i32 @"github.com/kyleseneker/tinybpf/bpf.CoreFieldExists"(ptr %0, ptr undef)
   ret i32 %1
 }
 
-declare i32 @main.bpfCoreFieldExists(ptr, ptr)`,
+declare i32 @"github.com/kyleseneker/tinybpf/bpf.CoreFieldExists"(ptr, ptr)`,
 			opts:    Options{Programs: myFuncSections},
-			wantErr: "bpfCoreFieldExists needs the address of a field of a bpfCore struct",
+			wantErr: "bpf.CoreFieldExists needs the address of a field of a bpfCore struct",
 		},
 		{
 			name: "core field exists on a pointer that is not a field's address",
@@ -444,13 +444,13 @@ declare i32 @main.bpfCoreFieldExists(ptr, ptr)`,
 
 define i32 @my_func(ptr %ctx) {
 entry:
-  %1 = call i32 @main.bpfCoreFieldExists(ptr %ctx, ptr undef)
+  %1 = call i32 @"github.com/kyleseneker/tinybpf/bpf.CoreFieldExists"(ptr %ctx, ptr undef)
   ret i32 %1
 }
 
-declare i32 @main.bpfCoreFieldExists(ptr, ptr)`,
+declare i32 @"github.com/kyleseneker/tinybpf/bpf.CoreFieldExists"(ptr, ptr)`,
 			opts:    Options{Programs: myFuncSections},
-			wantErr: "bpfCoreFieldExists needs the address of a field of a bpfCore struct",
+			wantErr: "bpf.CoreFieldExists needs the address of a field of a bpfCore struct",
 		},
 		{
 			name: "per-cpu hash map BTF rewrite",

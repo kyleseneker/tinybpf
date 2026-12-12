@@ -2,5 +2,19 @@
 
 package bpf
 
+import "unsafe"
+
+// CoreFieldExists panics outside a BPF program; see core.go.
+func CoreFieldExists(unsafe.Pointer) int32 { panic(errNotBPF) }
+
+// CoreFieldSize panics outside a BPF program; see core.go.
+func CoreFieldSize(unsafe.Pointer) uint32 { panic(errNotBPF) }
+
+// CoreFieldOffset panics outside a BPF program; see core.go.
+func CoreFieldOffset(unsafe.Pointer) uint32 { panic(errNotBPF) }
+
 // CoreTypeExists panics outside a BPF program; see core.go.
 func CoreTypeExists[T any]() int32 { panic(errNotBPF) }
+
+// CoreTypeSize panics outside a BPF program; see core.go.
+func CoreTypeSize[T any]() uint32 { panic(errNotBPF) }

@@ -102,7 +102,7 @@ Errors are **collect-all** where a stage checks each item of the module on its o
 | 11 | **replace-alloc** | Convert `@runtime.alloc` calls to entry-block `alloca` + `llvm.memset`, with the alignment of the allocation | Collect-all |
 | 12 | **rewrite-helpers** | Convert mangled `@main.bpfXxx(args, ptr undef)` calls to `inttoptr (i64 ID to ptr)(args)` | Collect-all |
 | 13 | **core-access** | Replace each getelementptr that accesses a field of a `bpfCore` struct, or of a struct nested in one, with preserve intrinsics. Only types prefixed `bpfCore` are affected | Collect-all |
-| 14 | **core-exists** | Convert `bpfCoreFieldExists` calls to CO-RE field-existence intrinsics | Collect-all |
+| 14 | **core-field-info** | Replace each call to a CO-RE field check, such as `bpf.CoreFieldExists`, with `llvm.bpf.preserve.field.info` on its argument, as clang does for `bpf_core_field_exists` | Collect-all |
 | 15 | **core-type-info** | Replace each call an instance of a generic bpf package function such as `CoreTypeExists[T]` makes with `llvm.bpf.preserve.type.info` for `T`'s debug type, as clang does for `bpf_core_type_exists(T)` | Collect-all |
 | 16 | **core-sanitize** | Rename `bpfCore` struct types and their members, and the members of the structs nested in them by value, to kernel-style snake_case | None |
 | 17 | **address-arithmetic** | Rewrite the `uintptr` arithmetic that computes an address, such as a packet's data plus an offset, into getelementptrs from a pointer, and comparisons of addresses into those of pointers, as clang compiles C's pointer arithmetic, so opt keeps each bounds check in the form the verifier learns a packet's size from | None |

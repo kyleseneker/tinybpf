@@ -88,8 +88,8 @@ func TestRewriteHelpersModule(t *testing.T) {
 		},
 		{
 			name:   "CO-RE intrinsic and kfunc are not helpers",
-			src:    "define i64 @prog() {\nentry:\n  %0 = call i32 @main.bpfCoreFieldExists(ptr null, ptr undef)\n  %1 = call ptr @main.bpfKfuncBpfTaskFromPid(i32 1, ptr undef)\n  ret i64 0\n}\n",
-			want:   []string{"@main.bpfCoreFieldExists(", "@main.bpfKfuncBpfTaskFromPid("},
+			src:    "define i64 @prog() {\nentry:\n  %0 = call i32 @\"github.com/kyleseneker/tinybpf/bpf.CoreFieldExists\"(ptr null, ptr undef)\n  %1 = call ptr @main.bpfKfuncBpfTaskFromPid(i32 1, ptr undef)\n  ret i64 0\n}\n",
+			want:   []string{"bpf.CoreFieldExists\"(", "@main.bpfKfuncBpfTaskFromPid("},
 			absent: []string{"inttoptr"},
 		},
 	}

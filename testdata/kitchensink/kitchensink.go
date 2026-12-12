@@ -53,6 +53,7 @@ type event struct {
 	Pid, ParentTgid uint32
 	Weight          uint32
 	HasTgid         int32
+	Layout          uint32
 }
 
 var stats = bpf.Map[uint32, stat]{Type: bpf.MapTypeHash, MaxEntries: 64}
@@ -78,8 +79,6 @@ var marker unsafe.Pointer
 
 // weights are what an event's weight is looked up in, by a bounds-checked index whose panic path the transform keeps.
 var weights = [5]uint32{1, 2, 3, 5, 8}
-
-func bpfCoreFieldExists(field unsafe.Pointer) int32
 
 func bpfGetCurrentPidTgid() uint64
 
@@ -115,10 +114,12 @@ func handle_exec(ctx unsafe.Pointer) int32 {
 	if e != nil {
 		e.Pid = uint32(task.Pid)
 		e.Weight = double(weights[pid%8])
-		if bpf.CoreTypeExists[bpfCoreTaskStruct]() != 0 && bpfCoreFieldExists(unsafe.Pointer(&task.Tgid)) != 0 {
+		if bpf.CoreTypeExists[bpfCoreTaskStruct]() != 0 && bpf.CoreFieldExists(unsafe.Pointer(&task.Tgid)) != 0 {
 			e.ParentTgid = uint32(task.RealParent.Tgid)
 			e.HasTgid = 1
 		}
+		e.Layout = bpf.CoreTypeSize[bpfCoreTaskStruct]() + bpf.CoreFieldOffset(unsafe.Pointer(&task.Tgid)) +
+			bpf.CoreFieldSize(unsafe.Pointer(&task.Tgid))
 		bpf.RingbufSubmit(unsafe.Pointer(e), 0)
 	}
 	shared.TaskRelease(unsafe.Pointer(task))

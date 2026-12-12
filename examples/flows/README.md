@@ -63,7 +63,7 @@ flow.Lock.Unlock()
 
 A flow not in the map is inserted with `NoExist`. When another CPU inserted it first, the packet is added to that CPU's entry and counted as a collision; when the map is full, the flow is sent through `directFlows`. TCP flags give a new flow's direction and initiator, which `flowDirections` and `connInitiators` remember until the connection's FIN or RST.
 
-`flows` reads the map with `BatchLookupAndDelete` and the `ebpf.LookupLock` flag, so the kernel copies each value under its lock, and merges in the flows from the ring buffer. On a GRO or TSO packet, which stands for several segments on the wire, `skbWireSize` reads `__sk_buff`'s `gso_segs` through a `bpfCore__SkBuff`, after checking with `bpfCoreFieldExists` that the kernel has it.
+`flows` reads the map with `BatchLookupAndDelete` and the `ebpf.LookupLock` flag, so the kernel copies each value under its lock, and merges in the flows from the ring buffer. On a GRO or TSO packet, which stands for several segments on the wire, `skbWireSize` reads `__sk_buff`'s `gso_segs` through a `bpfCore__SkBuff`, after checking with `bpf.CoreFieldExists` that the kernel has it.
 
 ## Differences from the C version
 

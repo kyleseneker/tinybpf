@@ -30,7 +30,7 @@ func preOptStages(opts Options) []moduleStage {
 		{"replace-alloc", replaceAllocModule},
 		{"rewrite-helpers", rewriteHelpersModule},
 		{"core-access", rewriteCoreAccessModule},
-		{"core-exists", rewriteCoreExistsModule},
+		{"core-field-info", rewriteCoreFieldInfoModule},
 		{"core-type-info", rewriteCoreTypeInfoModule},
 		{"core-sanitize", infallible(sanitizeCoreFieldNamesModule)},
 		{"address-arithmetic", addressArithmeticModule},

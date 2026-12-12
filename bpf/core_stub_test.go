@@ -12,7 +12,11 @@ func TestCoreStub(t *testing.T) {
 		name string
 		call func()
 	}{
+		{"CoreFieldExists", func() { CoreFieldExists(nil) }},
+		{"CoreFieldSize", func() { CoreFieldSize(nil) }},
+		{"CoreFieldOffset", func() { CoreFieldOffset(nil) }},
 		{"CoreTypeExists", func() { CoreTypeExists[struct{ Pid int32 }]() }},
+		{"CoreTypeSize", func() { CoreTypeSize[struct{ Pid int32 }]() }},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

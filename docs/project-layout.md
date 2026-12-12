@@ -30,7 +30,7 @@ bpf/                       For BPF programs: helpers, map definitions, register 
   syscall.go               PtRegs.SyscallParm1-5, a system call's arguments in a syscall kprobe (bpf_tracing.h's BPF_KSYSCALL)
   endian*.go               Htons, Ntohs, Htonl, and Ntohl (bpf_endian.h)
   structops.go             StructOps, which declares a struct_ops map (C's SEC(".struct_ops.link"))
-  core.go                  CoreTypeExists[T], bpf_core_type_exists
+  core.go                  CoreFieldExists, CoreTypeExists[T], ...: libbpf's bpf_core_* checks
   spinlock.go              BpfSpinLock, struct bpf_spin_lock, with Lock and Unlock
   *_stub.go                Panicking bodies for standard Go builds (vet, gopls, and tests)
 

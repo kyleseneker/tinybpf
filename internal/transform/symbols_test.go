@@ -275,6 +275,7 @@ func TestDeclOf(t *testing.T) {
 		{"example.com/lib.bpfMapLookupElem", helperDecl, "bpfMapLookupElem"},
 		{"github.com/kyleseneker/tinybpf/bpf.MapLookupElem", helperDecl, "bpfMapLookupElem"},
 		{"github.com/kyleseneker/tinybpf/bpf.coreTypeInfo", coreDecl, "coreTypeInfo"},
+		{"github.com/kyleseneker/tinybpf/bpf.CoreFieldExists", coreDecl, "CoreFieldExists"},
 		{"main.bpfKfuncBpfTaskFromPid", kfuncDecl, "bpfKfuncBpfTaskFromPid"},
 		{"example.com/kfuncs.bpfKfuncBpfTaskFromPid", kfuncDecl, "bpfKfuncBpfTaskFromPid"},
 		{"main.bpfCoreFieldExists", coreDecl, "bpfCoreFieldExists"},

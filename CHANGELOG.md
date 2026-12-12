@@ -5,10 +5,12 @@ All notable changes to tinybpf are documented in this file. Format follows [Keep
 ## [Unreleased]
 
 ### Added
+- `bpf.CoreFieldSize`, `bpf.CoreFieldOffset`, and `bpf.CoreTypeSize`
 - `build.program_type`, `build.pass_pipeline`, `--custom-pass`, and `--llvm-dir`
 - `generate -o`, as `build` and `link` take it
 
 ### Changed
+- `bpf.CoreFieldExists` replaces a program's own `bpfCoreFieldExists`
 - `Request` is `Config`, which `LoadConfig` reads from `tinybpf.json` and `Override` merges
 - `--program`, `--section`, and `build.programs` name the only programs, and the flags replace the file's
 - A build checks every setting before it runs a tool, and reports all that are wrong at once

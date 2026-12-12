@@ -21,7 +21,8 @@ A BPF program in Go is a `main` package that `tinybpf build` compiles to a BPF o
 | `BPF_KSYSCALL(prog, const char *pathname)` | `(*bpf.PtRegs)(ctx).SyscallParm1()` | [Kprobes](#kprobes-and-system-calls) |
 | `BPF_PROG(prog, int dfd, struct filename *name)` | A struct of the arguments, one 8-byte field each: `args := (*unlinkatArgs)(ctx)` | [fentry](#fentry-fexit-and-btf-tracepoints) |
 | `vmlinux.h` and `BPF_CORE_READ(task, real_parent, tgid)` | A `bpfCoreTaskStruct` with the fields you read, and `bpf.ProbeReadKernel` | [CO-RE](#co-re) |
-| `bpf_core_field_exists(t->f)`, `bpf_core_type_exists(T)` | `bpfCoreFieldExists(unsafe.Pointer(&t.F))`, `bpf.CoreTypeExists[T]()` | [Existence checks](#existence-checks) |
+| `bpf_core_field_exists(t->f)`, `bpf_core_field_size`, `bpf_core_field_offset` | `bpf.CoreFieldExists(unsafe.Pointer(&t.F))`, `bpf.CoreFieldSize`, `bpf.CoreFieldOffset` | [Kernel checks](#kernel-checks) |
+| `bpf_core_type_exists(T)`, `bpf_core_type_size(T)` | `bpf.CoreTypeExists[T]()`, `bpf.CoreTypeSize[T]()` | [Kernel checks](#kernel-checks) |
 | `struct task_struct___old` | `bpfCoreTaskStruct___old` | [Flavors](#fields-that-differ-between-kernels) |
 | `SEC(".struct_ops.link") struct sched_ext_ops ops` | `bpf.StructOps(unsafe.Pointer(&ops))` in `main` | [struct_ops](#struct_ops) |
 | `extern struct task_struct *bpf_task_from_pid(s32) __ksym;` | `func bpfKfuncBpfTaskFromPid(pid int32) unsafe.Pointer` | [kfuncs](#kfuncs) |
@@ -312,7 +313,7 @@ The `bpf` package declares every helper of kernel v6.18, 211 of them, as a Go fu
 
 Convert an address a helper returns as an integer, as C casts it: `(*bpfCoreTaskStruct)(unsafe.Pointer(uintptr(bpf.GetCurrentTask())))`. The package also has `bpf.Htons`, `bpf.Ntohs`, `bpf.Htonl`, and `bpf.Ntohl`, the flags helpers take (`bpf.Any`, `bpf.NoExist`, `bpf.FUserStack`, ...), and XDP and TC results (`bpf.XDPPass`, `bpf.TCActShot`, ...). Under the standard Go toolchain the helpers panic, so `go vet` and gopls can load the package.
 
-A function without a body named `bpf` plus a helper's name, such as `func bpfGetCurrentPidTgid() uint64`, also calls the helper. An unknown helper name fails the build with a suggestion. Any other function without a body, other than a [CO-RE check](#co-re) or a [kfunc](#kfuncs), fails the build at its call.
+A function without a body named `bpf` plus a helper's name, such as `func bpfGetCurrentPidTgid() uint64`, also calls the helper. An unknown helper name fails the build with a suggestion. Any other function without a body, other than a [kfunc](#kfuncs), fails the build at its call.
 
 ### Printing to the trace pipe
 
@@ -443,27 +444,28 @@ A struct the kernel embeds by value, such as `struct sock`'s `__sk_common`, is a
 
 Don't copy a whole struct with one read (`bpf.ProbeReadKernel(&local, size, task)`): the Go struct's layout isn't the kernel's. The build fails on a field read it has no type to relocate against.
 
-### Existence checks
+### Kernel checks
 
-`bpf.CoreTypeExists[T]()` returns 1 if the kernel has the type, as `bpf_core_type_exists` does. The type must also be used in the program, such as through a typed pointer, since TinyGo describes only the types a program uses:
+The `bpf` package asks about the kernel's types as libbpf's `bpf_core_*` macros do. The loader resolves each answer from the kernel's BTF, so the verifier sees a constant and skips the branch the kernel can't take.
+
+| Go | Returns |
+|----|---------|
+| `bpf.CoreTypeExists[T]()` | 1 if the kernel has T's type, or 0 |
+| `bpf.CoreTypeSize[T]()` | the size in bytes of the kernel's type |
+| `bpf.CoreFieldExists(field)` | 1 if the kernel's struct has the field, or 0 |
+| `bpf.CoreFieldSize(field)` | the size in bytes of the kernel's field |
+| `bpf.CoreFieldOffset(field)` | the offset in bytes of the field in the kernel's struct |
+
+T is a `bpfCore` struct the program also uses, such as through a typed pointer, since TinyGo describes only the types a program uses. A field is the address of a `bpfCore` struct's field, as `bpf_core_field_exists` takes the field:
 
 ```go
 if bpf.CoreTypeExists[bpfCoreSchedExtEntity]() != 0 {
     // read through a *bpfCoreSchedExtEntity
 }
-```
-
-For a field, declare `bpfCoreFieldExists` without a body and pass it the field's address, as `bpf_core_field_exists` takes the field:
-
-```go
-func bpfCoreFieldExists(field unsafe.Pointer) int32
-
-if bpfCoreFieldExists(unsafe.Pointer(&task.Tgid)) != 0 {
+if bpf.CoreFieldExists(unsafe.Pointer(&task.Tgid)) != 0 {
     bpf.ProbeReadKernel(unsafe.Pointer(&ev.Tgid), 4, unsafe.Pointer(&task.Tgid))
 }
 ```
-
-Both are resolved to 0 or 1 when the program loads, so the verifier skips the branch the kernel can't take.
 
 ### Fields that differ between kernels
 
@@ -479,7 +481,7 @@ type bpfCoreTaskStruct___old struct {
 }
 
 n := (*bpfCoreTaskStruct___new)(task)
-if bpfCoreFieldExists(unsafe.Pointer(&n.__state)) != 0 {
+if bpf.CoreFieldExists(unsafe.Pointer(&n.__state)) != 0 {
     bpf.ProbeReadKernel(unsafe.Pointer(&state32), 4, unsafe.Pointer(&n.__state))
 } else {
     o := (*bpfCoreTaskStruct___old)(task)
