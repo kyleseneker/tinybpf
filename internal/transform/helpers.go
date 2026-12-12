@@ -4,6 +4,8 @@ package transform
 
 import (
 	"strings"
+
+	"github.com/kyleseneker/tinybpf/internal/ir"
 )
 
 // helperIDs maps TinyGo-style BPF helper names (e.g. "main.bpfMapLookupElem") to kernel helper IDs.
@@ -48,13 +50,11 @@ func snakeToCamel(s string) string {
 	return b.String()
 }
 
-// stripTrailingUndef removes the TinyGo context pointer from a helper argument list.
+// stripTrailingUndef removes the TinyGo context pointer, a last argument ptr undef, from args, a call's arguments.
 func stripTrailingUndef(args string) string {
-	if args == "ptr undef" {
-		return ""
-	}
-	if idx := strings.LastIndex(args, ", ptr undef"); idx >= 0 {
-		return args[:idx]
+	ops := ir.SplitOperands(args)
+	if n := len(ops); n > 0 && ops[n-1] == "ptr undef" {
+		return strings.Join(ops[:n-1], ", ")
 	}
 	return args
 }

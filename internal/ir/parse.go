@@ -377,40 +377,15 @@ func extractAttrRef(attrs string) string {
 	return ""
 }
 
-// extractDefineRetType extracts the return type from a define line, skipping linkage keywords.
+// extractDefineRetType returns the return type of line, a define line, after the keywords and attributes before it.
 func extractDefineRetType(line string) string {
 	atIdx := strings.IndexByte(line, '@')
 	if atIdx < 0 {
 		return ""
 	}
-	rest := strings.TrimSpace(line[len("define "):atIdx])
-	for rest != "" {
-		tok := rest[:wordEnd(rest)]
-		name, _, _ := strings.Cut(tok, "(")
-		if !definePrefixes[name] {
-			break
-		}
-		rest = strings.TrimSpace(rest[len(tok):])
-		if name == "align" || name == "cc" {
-			_, rest, _ = strings.Cut(rest, " ")
-			rest = strings.TrimSpace(rest)
-		}
-	}
-	if rest == "" {
-		return ""
-	}
+	rest := line[len("define "):atIdx]
+	rest = rest[prefixEnd(rest):]
 	return rest[:typeEnd(rest)]
-}
-
-// definePrefixes are the keywords and return attributes that can come before a define's return type.
-var definePrefixes = map[string]bool{
-	"private": true, "internal": true, "available_externally": true, "linkonce": true, "weak": true, "common": true,
-	"appending": true, "extern_weak": true, "linkonce_odr": true, "weak_odr": true, "external": true,
-	"dso_local": true, "dso_preemptable": true, "default": true, "hidden": true, "protected": true,
-	"dllimport": true, "dllexport": true, "local_unnamed_addr": true,
-	"ccc": true, "fastcc": true, "coldcc": true, "cc": true,
-	"noundef": true, "zeroext": true, "signext": true, "inreg": true, "noalias": true, "nonnull": true,
-	"dereferenceable": true, "dereferenceable_or_null": true, "align": true, "range": true, "nofpclass": true,
 }
 
 // isLabel reports whether trimmed is a basic block label (e.g. "entry:").

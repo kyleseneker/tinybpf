@@ -276,7 +276,12 @@ func serializeCallInst(b *strings.Builder, inst *Instruction) {
 	if !ci.Indirect {
 		callee = Ref(callee)
 	}
-	fmt.Fprintf(b, "call %s %s(%s)", ci.RetType, callee, ci.Args)
+	b.WriteString("call ")
+	if ci.RetAttrs != "" {
+		b.WriteString(ci.RetAttrs)
+		b.WriteByte(' ')
+	}
+	fmt.Fprintf(b, "%s %s(%s)", ci.RetType, callee, ci.Args)
 	serializeMetaAttachments(b, inst.Metadata)
 }
 

@@ -42,6 +42,8 @@ func TestStripTrailingUndef(t *testing.T) {
 			"ptr nonnull @main.events, ptr nonnull %ev, i64 16, i64 0",
 		},
 		{"i32 42", "i32 42"},
+		{"ptr undef, i64 1", "ptr undef, i64 1"},
+		{"i64 1, ptr undef, i32 2", "i64 1, ptr undef, i32 2"},
 		{"", ""},
 	}
 	for _, tt := range tests {

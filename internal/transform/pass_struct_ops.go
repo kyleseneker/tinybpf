@@ -34,8 +34,8 @@ func structOpsModule(m *ir.Module) error {
 					continue
 				}
 				var g *ir.Global
-				if fields := strings.Fields(inst.Call.Arg(0)); len(fields) == 2 && fields[0] == "ptr" {
-					g = globals[ir.RefName(fields[1])]
+				if typ, v := ir.SplitTypedValue(inst.Call.Arg(0)); typ == "ptr" && strings.HasPrefix(v, "@") {
+					g = globals[ir.RefName(v)]
 				}
 				if g == nil {
 					errs = append(errs, fmt.Errorf("%s: bpf.StructOps takes the address of a package-level variable, got %q",

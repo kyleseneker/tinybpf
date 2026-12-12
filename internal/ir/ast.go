@@ -248,6 +248,7 @@ type Instruction struct {
 
 // CallInst holds parsed fields for a call instruction.
 type CallInst struct {
+	RetAttrs string // what comes before the return type: fast-math flags, calling convention, and attributes
 	RetType  string // return type, e.g. "i64", "ptr", "void"
 	Callee   string // the called function's name, e.g. "main.bpfGetCurrentPidTgid", or the called value if Indirect
 	Indirect bool   // the call is through a value, such as %fp or inttoptr (i64 35 to ptr), not to a function by name

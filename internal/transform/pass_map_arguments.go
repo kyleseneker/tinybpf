@@ -71,20 +71,21 @@ func mapArgument(inst *ir.Instruction) (int64, string, bool) {
 	return id, operandValue(arg), true
 }
 
-// operandValue returns the value of arg, a typed operand such as "ptr nonnull @counts": the last field, or the first
-// global a constant expression, such as getelementptr (i8, ptr @counts, i64 8), refers to.
+// operandValue returns the value of arg, a typed operand such as "ptr nonnull @counts", as valueRef reads it.
 func operandValue(arg string) string {
-	fields := strings.Fields(arg)
-	if len(fields) == 0 {
-		return ""
+	_, v := ir.SplitTypedValue(arg)
+	return valueRef(v)
+}
+
+// valueRef returns v, a value such as @counts or %3, or, if v is a constant expression such as
+// getelementptr (i8, ptr @counts, i64 8), the first global it refers to.
+func valueRef(v string) string {
+	if strings.HasSuffix(v, ")") {
+		if refs := ir.GlobalRefs(v); len(refs) > 0 {
+			return ir.Ref(refs[0])
+		}
 	}
-	if last := fields[len(fields)-1]; !strings.HasSuffix(last, ")") {
-		return last
-	}
-	if refs := ir.GlobalRefs(arg); len(refs) > 0 {
-		return ir.Ref(refs[0])
-	}
-	return fields[len(fields)-1]
+	return v
 }
 
 // notMap describes v, a value of the function whose instructions by SSA name are defs, if it is certainly not a map:
@@ -127,7 +128,7 @@ func chosenValues(inst *ir.Instruction) []string {
 	case "phi":
 		_, values, _ := phiIncoming(inst.Operands)
 		for i, v := range values {
-			values[i] = operandValue(v)
+			values[i] = valueRef(v)
 		}
 		return values
 	case "select":

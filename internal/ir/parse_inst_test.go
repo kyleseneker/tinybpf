@@ -303,6 +303,7 @@ func TestTryParseCall(t *testing.T) {
 		wantNil      bool
 		wantCallee   string
 		wantIndirect bool
+		wantRetAttrs string
 		wantRet      string
 		wantArgs     string
 		wantTail     string
@@ -337,18 +338,20 @@ func TestTryParseCall(t *testing.T) {
 			wantTail:   "tail",
 		},
 		{
-			name:       "musttail call with a calling convention",
-			work:       "musttail call fastcc void @f()",
-			wantCallee: "f",
-			wantRet:    "fastcc void",
-			wantTail:   "musttail",
+			name:         "musttail call with a calling convention",
+			work:         "musttail call fastcc void @f()",
+			wantCallee:   "f",
+			wantRetAttrs: "fastcc",
+			wantRet:      "void",
+			wantTail:     "musttail",
 		},
 		{
-			name:       "return attribute with parentheses",
-			work:       "call noundef dereferenceable(8) ptr @f(i64 1)",
-			wantCallee: "f",
-			wantRet:    "noundef dereferenceable(8) ptr",
-			wantArgs:   "i64 1",
+			name:         "return attribute with parentheses",
+			work:         "call noundef dereferenceable(8) ptr @f(i64 1)",
+			wantCallee:   "f",
+			wantRetAttrs: "noundef dereferenceable(8)",
+			wantRet:      "ptr",
+			wantArgs:     "i64 1",
 		},
 		{
 			name:       "function type",
@@ -454,8 +457,8 @@ func TestTryParseCall(t *testing.T) {
 			if ci.Callee != tt.wantCallee || ci.Indirect != tt.wantIndirect {
 				t.Errorf("Callee, Indirect = %q, %v, want %q, %v", ci.Callee, ci.Indirect, tt.wantCallee, tt.wantIndirect)
 			}
-			if ci.RetType != tt.wantRet {
-				t.Errorf("RetType = %q, want %q", ci.RetType, tt.wantRet)
+			if ci.RetAttrs != tt.wantRetAttrs || ci.RetType != tt.wantRet {
+				t.Errorf("RetAttrs, RetType = %q, %q, want %q, %q", ci.RetAttrs, ci.RetType, tt.wantRetAttrs, tt.wantRet)
 			}
 			if ci.Args != tt.wantArgs {
 				t.Errorf("Args = %q, want %q", ci.Args, tt.wantArgs)

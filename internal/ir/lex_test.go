@@ -74,7 +74,9 @@ func TestSplitTypedValue(t *testing.T) {
 	}{
 		{"i32 1", "i32", "1"},
 		{"i1 true", "i1", "true"},
-		{"  i64 noundef 5 ", "i64", "noundef 5"},
+		{"  i64 noundef 5 ", "i64", "5"},
+		{"ptr nonnull align 8 dereferenceable(16) @counts", "ptr", "@counts"},
+		{"ptr getelementptr inbounds (i8, ptr @m, i64 8)", "ptr", "getelementptr inbounds (i8, ptr @m, i64 8)"},
 		{"{ ptr, ptr } { ptr null, ptr @f }", "{ ptr, ptr }", "{ ptr null, ptr @f }"},
 		{`[2 x i8] c"ab"`, "[2 x i8]", `c"ab"`},
 		{"ptr", "ptr", ""},
@@ -230,6 +232,29 @@ func TestAlign(t *testing.T) {
 		t.Run(tt.s, func(t *testing.T) {
 			if got := Align(tt.s); got != tt.want {
 				t.Errorf("Align(%q) = %d, want %d", tt.s, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestPrefixEnd(t *testing.T) {
+	tests := []struct {
+		s    string
+		want int
+	}{
+		{"noalias align 8 ptr", 16},
+		{"internal fastcc i64", 16},
+		{"nnan fast float", 10},
+		{"dereferenceable(16) range(i32 0, 5) i32", 36},
+		{"cc 10 void", 6},
+		{"i64", 0},
+		{"@counts", 0},
+		{"", 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.s, func(t *testing.T) {
+			if got := prefixEnd(tt.s); got != tt.want {
+				t.Errorf("prefixEnd(%q) = %d, want %d", tt.s, got, tt.want)
 			}
 		})
 	}

@@ -77,16 +77,16 @@ func tryParseAllocSite(inst *ir.Instruction, bi, ii int) (*allocSite, error) {
 	if inst.CalleeName() != "runtime.alloc" {
 		return nil, nil
 	}
-	parts := strings.Fields(inst.Call.Arg(0))
+	typ, size := ir.SplitTypedValue(inst.Call.Arg(0))
 	// An alloca's size is a constant; the unsupported pass reports an allocation of a size known only at run time.
-	if len(parts) < 2 || parts[0] != "i64" || !isDecimal(parts[1]) || inst.SSAName == "" {
+	if typ != "i64" || !isDecimal(size) || inst.SSAName == "" {
 		return nil, allocErr()
 	}
-	align := ir.Align(inst.Call.RetType)
+	align := ir.Align(inst.Call.RetAttrs)
 	if align == 0 {
 		align = defaultAllocAlign
 	}
-	return &allocSite{blockIdx: bi, instIdx: ii, varName: inst.SSAName, size: parts[1], align: align}, nil
+	return &allocSite{blockIdx: bi, instIdx: ii, varName: inst.SSAName, size: size, align: align}, nil
 }
 
 // applyAllocReplacements replaces each alloc call with an alloca at the top of the entry block, with the alignment
@@ -110,12 +110,9 @@ func applyAllocReplacements(fn *ir.Function, sites []allocSite) {
 			}
 			a := sites[j]
 			def := ir.ParseInstruction(fmt.Sprintf("  %s = getelementptr inbounds i8, ptr %s, i64 0", a.varName, allocaName(j)))
-			inst.SSAName = ""
-			inst.Call.Callee = memsetIntrinsicName
-			inst.Call.RetType = "void"
-			inst.Call.Args = fmt.Sprintf("ptr align %d %s, i8 0, i64 %s, i1 false", a.align, allocaName(j), a.size)
-			inst.Modified = true
-			insts = append(insts, def, inst)
+			memset := ir.ParseInstruction(fmt.Sprintf("  call void %s(ptr align %d %s, i8 0, i64 %s, i1 false)%s",
+				ir.Ref(memsetIntrinsicName), a.align, allocaName(j), a.size, dbgAttachment(inst)))
+			insts = append(insts, def, memset)
 		}
 		block.Instructions = insts
 	}

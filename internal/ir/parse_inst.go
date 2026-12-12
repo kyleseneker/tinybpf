@@ -78,7 +78,9 @@ func tryParseCall(body string) *CallInst {
 	if argsStart < 0 {
 		return nil
 	}
-	ci.RetType = strings.TrimSpace(afterCall[:calleeStart])
+	ret := strings.TrimSpace(afterCall[:calleeStart])
+	p := prefixEnd(ret)
+	ci.RetAttrs, ci.RetType = strings.TrimSpace(ret[:p]), ret[p:]
 	callee := strings.TrimSpace(afterCall[calleeStart:argsStart])
 	if callee[0] == '@' {
 		ci.Callee = unquoteIdent(callee[1:])

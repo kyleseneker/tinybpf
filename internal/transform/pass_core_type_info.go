@@ -50,11 +50,14 @@ func rewriteCoreTypeInfoModule(m *ir.Module) error {
 // rewriteTypeInfoCall makes inst, a call to bpf.coreTypeInfo(flag), call typeInfoIntrinsic with flag against comp.
 // seq makes each call distinct, so that opt does not merge relocations, as clang numbers them.
 func rewriteTypeInfoCall(inst *ir.Instruction, comp *ir.MetadataNode, seq int) error {
-	arg := stripTrailingUndef(inst.Call.Args)
-	if !strings.HasPrefix(arg, "i64 ") || strings.Contains(arg, ",") {
+	var typ, arg string
+	if args := ir.SplitOperands(stripTrailingUndef(inst.Call.Args)); len(args) == 1 {
+		typ, arg = ir.SplitTypedValue(args[0])
+	}
+	if typ != "i64" {
 		return fmt.Errorf("call to bpf.coreTypeInfo does not match the expected pattern: %s", strings.TrimSpace(inst.Raw))
 	}
-	flag, err := strconv.ParseInt(strings.TrimPrefix(arg, "i64 "), 10, 64)
+	flag, err := strconv.ParseInt(arg, 10, 64)
 	if err != nil {
 		return fmt.Errorf("bpf.coreTypeInfo's flag is not a constant: %s", strings.TrimSpace(inst.Raw))
 	}

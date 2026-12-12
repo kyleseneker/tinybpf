@@ -65,12 +65,14 @@ func SplitOperands(s string) []string {
 	return ops
 }
 
-// SplitTypedValue splits a typed value, such as "i32 7", "{ ptr, ptr } { ptr null, ptr @f }", or
-// `%"bpf.Map[uint32, uint64]" zeroinitializer`, into its type and the rest.
+// SplitTypedValue splits a typed value, such as "i32 7", "ptr nonnull align 8 @counts",
+// "{ ptr, ptr } { ptr null, ptr @f }", or `%"bpf.Map[uint32, uint64]" zeroinitializer`, into its type and its value,
+// without the attributes between them.
 func SplitTypedValue(s string) (string, string) {
 	s = strings.TrimSpace(s)
 	end := typeEnd(s)
-	return strings.TrimSpace(s[:end]), strings.TrimSpace(s[end:])
+	rest := s[end:]
+	return s[:end], strings.TrimSpace(rest[prefixEnd(rest):])
 }
 
 // typeEnd returns where the type that s starts with ends: a named type such as %main.event or %"a b", a bracketed
@@ -150,4 +152,41 @@ func clause(s, key string) string {
 func Align(s string) int {
 	n, _ := strconv.Atoi(clause(s, "align"))
 	return n
+}
+
+// prefixEnd returns where the words that can come before a type in s end, such as after "noalias align 8 " in
+// "noalias align 8 ptr".
+func prefixEnd(s string) int {
+	i := 0
+	for {
+		start, end := nextWord(s, i)
+		name, _, _ := strings.Cut(s[start:end], "(")
+		if !typePrefixes[name] {
+			return start
+		}
+		if name == "align" || name == "cc" {
+			_, end = nextWord(s, end)
+		}
+		i = end
+	}
+}
+
+// typePrefixes are the words that can come before a type: in a define line, linkage, visibility, and calling
+// convention keywords; in a call, fast-math flags and a calling convention; and the return or parameter attributes
+// before a return type or an operand's value, such as noundef or align 8. An attribute with arguments, such as
+// dereferenceable(8), is named by its word before the parenthesis.
+var typePrefixes = map[string]bool{
+	"private": true, "internal": true, "available_externally": true, "linkonce": true, "weak": true, "common": true,
+	"appending": true, "extern_weak": true, "linkonce_odr": true, "weak_odr": true, "external": true,
+	"dso_local": true, "dso_preemptable": true, "default": true, "hidden": true, "protected": true,
+	"dllimport": true, "dllexport": true, "unnamed_addr": true, "local_unnamed_addr": true,
+	"ccc": true, "fastcc": true, "coldcc": true, "cc": true,
+	"nnan": true, "ninf": true, "nsz": true, "arcp": true, "contract": true, "afn": true, "reassoc": true, "fast": true,
+	"noundef": true, "zeroext": true, "signext": true, "noext": true, "inreg": true, "noalias": true, "nonnull": true,
+	"dereferenceable": true, "dereferenceable_or_null": true, "align": true, "alignstack": true, "range": true,
+	"nofpclass": true, "byval": true, "byref": true, "preallocated": true, "inalloca": true, "sret": true,
+	"elementtype": true, "captures": true, "nocapture": true, "nofree": true, "nest": true, "returned": true,
+	"swiftself": true, "swiftasync": true, "swifterror": true, "immarg": true, "allocalign": true, "allocptr": true,
+	"readnone": true, "readonly": true, "writeonly": true, "writable": true, "initializes": true,
+	"dead_on_unwind": true, "dead_on_return": true,
 }
