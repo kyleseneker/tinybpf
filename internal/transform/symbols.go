@@ -55,12 +55,17 @@ func isRuntimeFuncInModule(m *ir.Module, fn *ir.Function) bool {
 	return sp != nil && isRuntimeSymbol(sp.Fields["name"])
 }
 
-// isTinyGoData reports whether the global named name is data TinyGo generates, named pkg$kind, such as the bytes of a
-// string (main$string) or the elements of a slice (main$alloc), rather than a Go variable. llc places it as it does
-// C's literals, such as a string with a NUL in a mergeable .rodata.str1.1.
-func isTinyGoData(name string) bool {
-	_, data := symbolPackage(name)
-	return data
+// tinyGoDataKind returns the kind of the data TinyGo generates that the global named name is, named pkg$kind, such as
+// string for the bytes of a string (main$string, main$string.1) or alloc for the elements of a slice (main$alloc), or
+// "" if it is a Go variable. llc places such data as it does C's literals, such as a string with a NUL in a mergeable
+// .rodata.str1.1.
+func tinyGoDataKind(name string) string {
+	pkg, data := symbolPackage(name)
+	if !data {
+		return ""
+	}
+	kind, _, _ := strings.Cut(name[len(pkg)+1:], ".")
+	return kind
 }
 
 // isMainVariable reports whether the global named name is a variable of package main, which a loader can set.

@@ -116,28 +116,28 @@ define i32 @nodebug(ptr %ctx) {
 	}
 }
 
-func TestIsTinyGoData(t *testing.T) {
+func TestTinyGoDataKind(t *testing.T) {
 	tests := []struct {
 		name string
-		want bool
+		want string
 	}{
-		{"main$string", true},
-		{"main$string.3", true},
-		{"main$alloc.1", true},
-		{"runtime$pack.46", true},
-		{"main.count", false},
-		{"main.prog$1", false},
-		{"count", false},
+		{"main$string", "string"},
+		{"main$string.3", "string"},
+		{"main$alloc.1", "alloc"},
+		{"runtime$pack.46", "pack"},
+		{"main.$string", ""},
+		{"main.count", ""},
+		{"main.prog$1", ""},
+		{"count", ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := isTinyGoData(tt.name); got != tt.want {
-				t.Errorf("isTinyGoData(%q) = %v, want %v", tt.name, got, tt.want)
+			if got := tinyGoDataKind(tt.name); got != tt.want {
+				t.Errorf("tinyGoDataKind(%q) = %q, want %q", tt.name, got, tt.want)
 			}
 		})
 	}
 }
-
 func TestIsMainVariable(t *testing.T) {
 	tests := []struct {
 		name string
