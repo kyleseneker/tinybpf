@@ -9,10 +9,10 @@ import (
 	"fmt"
 	"io"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
+	"github.com/kyleseneker/tinybpf/diag"
 	"github.com/kyleseneker/tinybpf/internal/llvm"
 )
 
@@ -35,7 +35,7 @@ func Run(ctx context.Context, cfg Config) error {
 
 	fmt.Fprintln(cfg.Stdout, "tinybpf doctor")
 
-	found := llvm.FindTools(cfg.Tools)
+	tools, found := llvm.FindTools(cfg.Tools)
 	llvmMajor, tinygo, tinygoLine, errs := reportTools(ctx, cfg, found)
 
 	var warnings []string
@@ -52,7 +52,7 @@ func Run(ctx context.Context, cfg Config) error {
 		warnings = append(warnings, w)
 	}
 
-	if w := llvmVersionWarning(llvmMajor, tinygoLine); w != "" {
+	if w := llvmVersionWarning(ctx, cfg, tools, llvmMajor, tinygoLine); w != "" {
 		warnings = append(warnings, w)
 	}
 
@@ -96,7 +96,7 @@ func reportTools(ctx context.Context, cfg Config, found []llvm.FoundTool) (llvmM
 		}
 		line := getToolVersion(ctx, cfg, t.Path, t.Name, "--version")
 		fmt.Fprintf(cfg.Stdout, "  [OK]   %s: %s\n", t.Name, line)
-		if major, ok := parseLLVMMajor(line); ok && llvmMajor == 0 {
+		if major, ok := llvm.Major(line); ok && llvmMajor == 0 {
 			llvmMajor = major
 		}
 	}
@@ -174,48 +174,18 @@ func tinygoVersionWarning(line string) string {
 	return ""
 }
 
-// llvmVersionWarning returns a warning when system LLVM is older than TinyGo's bundled LLVM or minLLVMMajor.
-func llvmVersionWarning(llvmMajor int, tinygoVersionLine string) string {
-	if llvmMajor <= 0 {
+// llvmVersionWarning returns a warning when tools' LLVM is older than TinyGo's, whose version line is tinygoLine, as a
+// package build checks, or, TinyGo's unknown, when llvmMajor, the LLVM tools', is older than minLLVMMajor.
+func llvmVersionWarning(ctx context.Context, cfg Config, tools llvm.Tools, llvmMajor int, tinygoLine string) string {
+	var e *diag.Error
+	if errors.As(tools.CheckTinyGoLLVM(ctx, cfg.Timeout), &e) {
+		return fmt.Sprintf("%v; %s", e.Err, e.Hint)
+	}
+	if _, ok := llvm.Major(tinygoLine); ok || llvmMajor <= 0 || llvmMajor >= minLLVMMajor {
 		return ""
 	}
-	if tinygoMajor, ok := parseLLVMMajor(tinygoVersionLine); ok {
-		if llvmMajor < tinygoMajor {
-			return fmt.Sprintf("system LLVM %d is older than TinyGo's bundled LLVM %d (%s); "+
-				"llvm-link cannot read newer IR. Install LLVM %d+ from https://apt.llvm.org "+
-				"or name its directory with --llvm-dir or toolchain.llvm_dir in tinybpf.json.",
-				llvmMajor, tinygoMajor, strings.TrimSpace(tinygoVersionLine), tinygoMajor)
-		}
-		return ""
-	}
-	if llvmMajor < minLLVMMajor {
-		return fmt.Sprintf("LLVM %d detected; tinybpf requires LLVM %d+. "+
-			"Install from https://apt.llvm.org.", llvmMajor, minLLVMMajor)
-	}
-	return ""
-}
-
-// parseLLVMMajor extracts the LLVM major version from a version string
-// like "Ubuntu LLVM version 20.1.1" or "LLVM version 18.1.8".
-func parseLLVMMajor(s string) (int, bool) {
-	const prefix = "LLVM version "
-	idx := strings.Index(s, prefix)
-	if idx < 0 {
-		return 0, false
-	}
-	rest := s[idx+len(prefix):]
-	end := strings.IndexAny(rest, ". \t\n")
-	if end < 0 {
-		end = len(rest)
-	}
-	if end == 0 {
-		return 0, false
-	}
-	major, err := strconv.Atoi(rest[:end])
-	if err != nil {
-		return 0, false
-	}
-	return major, true
+	return fmt.Sprintf("LLVM %d detected; tinybpf requires LLVM %d+. Install from https://apt.llvm.org.", llvmMajor,
+		minLLVMMajor)
 }
 
 // firstNonEmptyLine returns the first non-empty line from a string.

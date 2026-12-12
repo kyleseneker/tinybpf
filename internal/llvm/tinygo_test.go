@@ -1,8 +1,14 @@
 package llvm
 
 import (
+	"context"
 	"slices"
+	"strings"
 	"testing"
+	"time"
+
+	"github.com/kyleseneker/tinybpf/diag"
+	"github.com/kyleseneker/tinybpf/internal/testutil"
 )
 
 func TestTinyGoEnv(t *testing.T) {
@@ -36,6 +42,62 @@ func TestTinyGoRefusesGo(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			if got := TinyGoRefusesGo(tt.stderr); got != tt.want {
 				t.Errorf("TinyGoRefusesGo(%q) = %v, want %v", tt.stderr, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestToolsCheckTinyGoLLVM(t *testing.T) {
+	const tinygo22 = "tinygo version 0.45.0 linux/amd64 (using go version go1.26.2 and LLVM version 22.1.4)"
+	tests := []struct {
+		name           string
+		tinygo         string // TinyGo's version line; "" for no TinyGo
+		link, opt, llc string // the LLVM version each tool prints
+		want           string // the tool the error names; "" for none
+	}{
+		{name: "TinyGo's LLVM", tinygo: tinygo22, link: "22.1.4", opt: "22.1.0", llc: "22.0.0"},
+		{name: "a newer LLVM", tinygo: tinygo22, link: "23.0.0", opt: "23.0.0", llc: "23.0.0"},
+		{name: "an older llvm-link", tinygo: tinygo22, link: "16.0.6", opt: "22.1.4", llc: "22.1.4", want: "llvm-link"},
+		{name: "an older llc", tinygo: tinygo22, link: "22.1.4", opt: "22.1.4", llc: "21.1.0", want: "llc"},
+		{name: "no TinyGo", link: "16.0.6", opt: "16.0.6", llc: "16.0.6"},
+		{name: "a TinyGo that names no LLVM", tinygo: "tinygo version 0.45.0", link: "16.0.6", opt: "16.0.6", llc: "16.0.6"},
+		{name: "a TinyGo that fails", tinygo: "fail", link: "16.0.6", opt: "16.0.6", llc: "16.0.6"},
+		{name: "a tool that fails", tinygo: tinygo22, link: "fail", opt: "22.1.4", llc: "22.1.4"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			// tool makes a tool that prints output, or fails for "fail".
+			tool := func(name, output string) string {
+				script := "echo '" + output + "'"
+				if output == "fail" {
+					script = "exit 1"
+				}
+				return testutil.MakeFakeTool(t, dir, name, script)
+			}
+			// llvm makes an LLVM tool of version, or one that fails.
+			llvm := func(name, version string) string {
+				if version != "fail" {
+					version = "LLVM version " + version
+				}
+				return tool(name, version)
+			}
+			tools := Tools{LLVMLink: llvm("llvm-link", tt.link), Opt: llvm("opt", tt.opt), LLC: llvm("llc", tt.llc)}
+			if tt.tinygo != "" {
+				tools.TinyGo = tool("tinygo", tt.tinygo)
+			}
+			err := tools.CheckTinyGoLLVM(context.Background(), 5*time.Second)
+			if tt.want == "" {
+				if err != nil {
+					t.Fatalf("CheckTinyGoLLVM = %v, want nil", err)
+				}
+				return
+			}
+			bin := map[string]string{"llvm-link": tools.LLVMLink, "llc": tools.LLC}[tt.want]
+			for _, want := range []string{bin + " is LLVM ", "older than TinyGo's LLVM 22", "install LLVM 22 or newer"} {
+				if err == nil || !diag.IsStage(err, diag.StageDiscover) || !strings.Contains(err.Error(), want) {
+					t.Fatalf("CheckTinyGoLLVM = %v, want a discover error with %q", err, want)
+				}
 			}
 		})
 	}

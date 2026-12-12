@@ -18,7 +18,7 @@ All notable changes to tinybpf are documented in this file. Format follows [Keep
 - `tinybpf generate` checks the object as `tinybpf verify` does
 - Every input that cannot be read is reported at once, with one job as with many
 - Every tool runs in tinybpf's environment with `LC_ALL=C`, as TinyGo did, and `-v` logs each one's command and stderr
-- A build without the cache runs no LLVM tool's `--version`
+- Without the cache, only a package build runs the LLVM tools' `--version`, to check them against TinyGo's
 - `tinybpf verify` takes the object as its argument, as `tinybpf generate` does, not by `--input`
 - `tinybpf generate` names the package `$GOPACKAGE` when `go generate` writes the loader into its package
 - Help goes to stdout, and every usage error prints the error, then the command's usage
@@ -32,6 +32,7 @@ All notable changes to tinybpf are documented in this file. Format follows [Keep
 - The `config` package: `tinybpf.LoadConfig` and `tinybpf.FindConfig` read `tinybpf.json`
 
 ### Fixed
+- A package build whose LLVM is older than TinyGo's says so, not that llvm-link can't parse the IR
 - `tinybpf clean-cache --help` no longer cleans the cache, and `clean-cache` and `version` reject flags and arguments
 - `make build` in a `tinybpf init` project rebuilds the object when any of its sources changes, not only `bpf/<name>.go`
 - `--tinygo` and `toolchain.tinygo` look a name without a slash up on `PATH`, as `tinybpf doctor` did

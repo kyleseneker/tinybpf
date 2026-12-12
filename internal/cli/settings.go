@@ -5,6 +5,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -205,6 +206,20 @@ func nameSettings(msg string, flags, file tinybpf.Config) string {
 		}
 		return s.flag + " or " + s.key
 	})
+}
+
+// settingsWriter writes each write to w with the settings it names named as nameSettings names them.
+type settingsWriter struct {
+	w           io.Writer
+	flags, file tinybpf.Config
+}
+
+// Write writes p, with the settings it names named as the CLI sets them, to w.
+func (s settingsWriter) Write(p []byte) (int, error) {
+	if _, err := io.WriteString(s.w, nameSettings(string(p), s.flags, s.file)); err != nil {
+		return 0, err
+	}
+	return len(p), nil
 }
 
 // isSet reports whether cfg sets the field the dotted path name names.

@@ -158,6 +158,18 @@ echo "not-an-elf" > "$out"; exit 0`)
 			},
 			wantStage: diag.StageCompile,
 		},
+		{
+			name: "a package build whose LLVM is older than TinyGo's",
+			setup: func(t *testing.T, env *pipelineEnv, cfg *Config) {
+				t.Helper()
+				cfg.Tools.TinyGo = testutil.MakeFakeTool(t, env.ToolDir, "tinygo",
+					`[ "$1" = version ] && echo "tinygo version 0.45.0 linux/amd64 (using go version go1.26.2 and LLVM version 22.1.4)"`)
+				cfg.Tools.LLVMLink = testutil.MakeFakeTool(t, env.ToolDir, "llvm-link",
+					`[ "$1" = --version ] && echo "LLVM version 16.0.6"`)
+				cfg.Package, cfg.Arch, cfg.Inputs = "./bpf", "amd64", nil
+			},
+			wantStage: diag.StageDiscover,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

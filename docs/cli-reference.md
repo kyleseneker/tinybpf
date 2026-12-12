@@ -169,7 +169,7 @@ tinybpf doctor [flags]
 
 Also accepts [tool path overrides](#tool-path-overrides).
 
-Warns if system LLVM major version is below the version bundled with TinyGo (currently 22; see [Support Matrix](support-matrix.md)), if TinyGo is a release other than the supported one (0.45), and if TinyGo can't build for Linux on the architecture a build would use (`build.arch`, `GOARCH`, or the host's), as when it refuses the Go on `PATH`.
+Warns if `llvm-link`, `opt`, or `llc` is of an LLVM older than TinyGo's, which a package build refuses, if TinyGo is a release other than the one tinybpf supports (see [Support Matrix](support-matrix.md)), and if TinyGo can't build for Linux on the architecture a build would use (`build.arch`, `GOARCH`, or the host's), as when it refuses the Go on `PATH`.
 
 ---
 

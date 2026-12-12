@@ -4,7 +4,7 @@
 
 ### LLVM version mismatch
 
-**Symptom:** `tinybpf` fails at the `llvm-link` or `opt` stage with parse errors, or `tinybpf doctor` warns about version.
+**Symptom:** a package build fails with `llvm-link is LLVM 18's, older than TinyGo's LLVM 22`, which `tinybpf doctor` warns of; a build of IR files fails at the `llvm-link` or `opt` stage with parse errors.
 
 **Cause:** LLVM must be no older than the LLVM TinyGo bundles, which `tinygo version` prints; the
 [Support Matrix](support-matrix.md) gives the versions.

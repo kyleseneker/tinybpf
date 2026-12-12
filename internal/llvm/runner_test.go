@@ -227,9 +227,13 @@ func TestFindTools(t *testing.T) {
 			root := t.TempDir()
 			t.Setenv("PATH", t.TempDir())
 			setInstallGlobs(t, root)
-			found := FindTools(tt.setup(t, root))
+			tools, found := FindTools(tt.setup(t, root))
 			got := make([]string, len(found))
+			paths := []string{tools.LLVMLink, tools.Opt, tools.LLC, tools.LLVMAr, tools.TinyGo}
 			for i, f := range found {
+				if paths[i] != f.Path {
+					t.Errorf("Tools' path of %s = %q, want %q", f.Name, paths[i], f.Path)
+				}
 				switch {
 				case f.Err != nil:
 					got[i] = "error"
@@ -398,6 +402,31 @@ func TestToolsVersionHash(t *testing.T) {
 			got, want := tt.tools.VersionHash(ctx, 5*time.Second), base.VersionHash(ctx, 5*time.Second)
 			if same := got == want; same != tt.wantSame {
 				t.Errorf("VersionHash = %s, base's %s; same %v, want %v", got, want, same, tt.wantSame)
+			}
+		})
+	}
+}
+
+func TestMajor(t *testing.T) {
+	tests := []struct {
+		name      string
+		version   string
+		wantMajor int
+		wantOK    bool
+	}{
+		{"llvm-link's", "LLVM (http://llvm.org/):\n  LLVM version 22.1.4\n  Optimized build.\n", 22, true},
+		{"Ubuntu's", "Ubuntu LLVM version 20.1.1", 20, true},
+		{"TinyGo's", "tinygo version 0.45.0 linux/amd64 (using go version go1.26.2 and LLVM version 22.1.4)", 22, true},
+		{"major only", "LLVM version 20", 20, true},
+		{"another tool's", "fake-tool 1.0.0", 0, false},
+		{"none", "", 0, false},
+		{"no digits", "LLVM version ", 0, false},
+		{"not a number", "LLVM version abc", 0, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if major, ok := Major(tt.version); major != tt.wantMajor || ok != tt.wantOK {
+				t.Errorf("Major(%q) = (%d, %v), want (%d, %v)", tt.version, major, ok, tt.wantMajor, tt.wantOK)
 			}
 		})
 	}

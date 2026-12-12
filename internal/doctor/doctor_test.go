@@ -3,6 +3,7 @@ package doctor
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -434,39 +435,38 @@ func TestPrintSummary(t *testing.T) {
 }
 
 func TestLLVMVersionWarning(t *testing.T) {
-	const tg40 = "tinygo version 0.40.1 linux/amd64 (using go version go1.25.9 and LLVM version 20.1.1)"
-	const tg44 = "tinygo version 0.44.0 darwin/arm64 (using go version go1.26.2 and LLVM version 22.1.4)"
+	const tinygo22 = "tinygo version 0.45.0 darwin/arm64 (using go version go1.26.2 and LLVM version 22.1.4)"
 	tests := []struct {
-		name      string
-		major     int
-		tinygo    string
-		wantEmpty bool
-		wantSub   string
+		name   string
+		major  int    // the LLVM tools' major version; 0 for none
+		tinygo string // TinyGo's version line; "" for no TinyGo
+		want   string // in the warning; "" for none
 	}{
-		{"zero is no warning", 0, tg44, true, ""},
-		{"no tinygo: floor met", 22, "", true, ""},
-		{"no tinygo: future version", 25, "", true, ""},
-		{"no tinygo: old version warns", 18, "", false, "LLVM 18"},
-		{"no tinygo: mentions minimum", 21, "", false, "LLVM 22+"},
-		{"matches tinygo 0.40", 20, tg40, true, ""},
-		{"newer than tinygo", 22, tg40, true, ""},
-		{"matches tinygo 0.44", 22, tg44, true, ""},
-		{"older than tinygo 0.44 warns", 20, tg44, false, "older than TinyGo's bundled LLVM 22"},
-		{"older than tinygo suggests version", 21, tg44, false, "Install LLVM 22+"},
-		{"unparseable tinygo falls back to floor", 22, "tinygo version weird", true, ""},
-		{"unparseable tinygo, below floor", 20, "tinygo version weird", false, "LLVM 22+"},
+		{name: "TinyGo's LLVM", major: 22, tinygo: tinygo22},
+		{name: "newer than TinyGo's", major: 23, tinygo: tinygo22},
+		{name: "older than TinyGo's", major: 20, tinygo: tinygo22,
+			want: "llvm-link is LLVM 20's, older than TinyGo's LLVM 22, whose IR it can't read; install LLVM 22 or newer"},
+		{name: "no TinyGo, at the floor", major: 22},
+		{name: "no TinyGo, newer", major: 25},
+		{name: "no TinyGo, below the floor", major: 18, want: "LLVM 18 detected; tinybpf requires LLVM 22+"},
+		{name: "a TinyGo that names no LLVM, below the floor", major: 20, tinygo: "tinygo version weird",
+			want: "LLVM 20 detected"},
+		{name: "no LLVM version", tinygo: tinygo22},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := llvmVersionWarning(tt.major, tt.tinygo)
-			if tt.wantEmpty && got != "" {
-				t.Fatalf("expected empty warning, got %q", got)
+			script := "echo fake-tool"
+			if tt.major > 0 {
+				script = fmt.Sprintf("echo 'LLVM version %d.1.0'", tt.major)
 			}
-			if !tt.wantEmpty && got == "" {
-				t.Fatal("expected non-empty warning")
+			o := fakeToolOverrides(t, script)
+			tools := llvm.Tools{LLVMLink: o.LLVMLink, Opt: o.Opt, LLC: o.LLC}
+			if tt.tinygo != "" {
+				tools.TinyGo = testutil.MakeFakeTool(t, t.TempDir(), "tinygo", "echo '"+tt.tinygo+"'")
 			}
-			if tt.wantSub != "" && !strings.Contains(got, tt.wantSub) {
-				t.Fatalf("warning missing %q, got %q", tt.wantSub, got)
+			got := llvmVersionWarning(context.Background(), Config{Timeout: 5 * time.Second}, tools, tt.major, tt.tinygo)
+			if (got == "") != (tt.want == "") || !strings.Contains(got, tt.want) {
+				t.Errorf("llvmVersionWarning = %q, want one with %q", got, tt.want)
 			}
 		})
 	}
@@ -500,33 +500,6 @@ func TestTinygoVersionWarning(t *testing.T) {
 			got := tinygoVersionWarning(tt.line)
 			if (got == "") != (tt.want == "") || !strings.Contains(got, tt.want) {
 				t.Errorf("tinygoVersionWarning(%q) = %q, want one with %q", tt.line, got, tt.want)
-			}
-		})
-	}
-}
-
-func TestParseLLVMMajor(t *testing.T) {
-	tests := []struct {
-		name      string
-		input     string
-		wantMajor int
-		wantOK    bool
-	}{
-		{"Ubuntu prefix", "Ubuntu LLVM version 22.1.4", 22, true},
-		{"plain version", "LLVM version 18.1.8", 18, true},
-		{"future version", "LLVM version 21.0.0", 21, true},
-		{"major only", "LLVM version 20", 20, true},
-		{"unrelated tool", "fake-tool 1.0.0", 0, false},
-		{"empty string", "", 0, false},
-		{"no digits after prefix", "LLVM version ", 0, false},
-		{"non-numeric version", "LLVM version abc", 0, false},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			major, ok := parseLLVMMajor(tt.input)
-			if major != tt.wantMajor || ok != tt.wantOK {
-				t.Fatalf("parseLLVMMajor(%q) = (%d, %v), want (%d, %v)",
-					tt.input, major, ok, tt.wantMajor, tt.wantOK)
 			}
 		})
 	}

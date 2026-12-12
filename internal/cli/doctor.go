@@ -31,7 +31,7 @@ func doctorCommand(fs *flag.FlagSet) action {
 		if err := doctor.Run(ctx, doctor.Config{
 			Tools:   llvm.ToolOverrides(cfg.Toolchain),
 			Arch:    cfg.Arch,
-			Stdout:  c.stdout,
+			Stdout:  settingsWriter{c.stdout, flags, file},
 			Stderr:  c.stderr,
 			Timeout: timeout,
 		}); err != nil {

@@ -53,6 +53,20 @@ func TestRunDoctor(t *testing.T) {
 			wantErr:  filepath.Join("llvm", "llvm-link"),
 		},
 		{
+			name: "a warning, with the settings it names named as the CLI sets them",
+			setup: func(t *testing.T) []string {
+				t.Helper()
+				dir := t.TempDir()
+				for _, name := range []string{"llvm-link", "opt", "llc"} {
+					testutil.MakeFakeTool(t, dir, name, "echo 'LLVM version 16.0.6'")
+				}
+				tinygo := testutil.MakeFakeTool(t, dir, "tinygo",
+					"echo 'tinygo version 0.45.0 linux/amd64 (using go version go1.26.2 and LLVM version 22.1.4)'")
+				return append([]string{"doctor", "--tinygo", tinygo}, testutil.FakeLLVMArgs(dir)...)
+			},
+			wantOut: "install LLVM 22 or newer, or name its directory with --llvm-dir or toolchain.llvm_dir",
+		},
+		{
 			name: "missing tool",
 			setup: func(t *testing.T) []string {
 				t.Helper()

@@ -136,15 +136,9 @@ func toolSpecs(o ToolOverrides) []toolSpec {
 	}
 }
 
-// FindTools finds each tool, as toolSpec.find does, in Tools' order, without stopping at one that can't be used.
-func FindTools(o ToolOverrides) []FoundTool {
-	_, found := findTools(o)
-	return found
-}
-
 // DiscoverTools returns the tools' paths, as FindTools finds them, or the error of the first that can't be used.
 func DiscoverTools(o ToolOverrides) (Tools, error) {
-	tools, found := findTools(o)
+	tools, found := FindTools(o)
 	for _, f := range found {
 		if f.Err != nil {
 			return Tools{}, f.Err
@@ -153,8 +147,9 @@ func DiscoverTools(o ToolOverrides) (Tools, error) {
 	return tools, nil
 }
 
-// findTools returns the tools' paths and what it found of each.
-func findTools(o ToolOverrides) (Tools, []FoundTool) {
+// FindTools finds each tool, as toolSpec.find does, without stopping at one that can't be used. It returns the tools'
+// paths and what it found of each, in Tools' order.
+func FindTools(o ToolOverrides) (Tools, []FoundTool) {
 	var tools Tools
 	var found []FoundTool
 	for _, s := range toolSpecs(o) {
@@ -297,6 +292,21 @@ func (t Tools) VersionHash(ctx context.Context, timeout time.Duration) string {
 		h.Write([]byte{0})
 	}
 	return hex.EncodeToString(h.Sum(nil))[:16]
+}
+
+// Major returns the LLVM major version a tool's version output names, as `llvm-link --version`'s "LLVM version 22.1.4",
+// Ubuntu's "Ubuntu LLVM version 20.1.1", and `tinygo version`'s "(using ... and LLVM version 22.1.4)" do.
+func Major(version string) (int, bool) {
+	const prefix = "LLVM version "
+	_, rest, ok := strings.Cut(version, prefix)
+	if !ok {
+		return 0, false
+	}
+	if end := strings.IndexAny(rest, ". \t\n"); end >= 0 {
+		rest = rest[:end]
+	}
+	major, err := strconv.Atoi(rest)
+	return major, err == nil
 }
 
 // Result captures the command string and stdout/stderr of an LLVM tool run.

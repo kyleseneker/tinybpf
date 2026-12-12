@@ -258,6 +258,28 @@ func TestNameSettings(t *testing.T) {
 	}
 }
 
+func TestSettingsWriterWrite(t *testing.T) {
+	tests := []struct {
+		name  string
+		write string
+		flags tinybpf.Config
+		want  string
+	}{
+		{name: "a setting the flags set", write: "name its directory with Config.Toolchain.LLVMDir\n",
+			flags: tinybpf.Config{Toolchain: tinybpf.Toolchain{LLVMDir: "/llvm"}}, want: "name its directory with --llvm-dir\n"},
+		{name: "no setting", write: "  [OK]   opt: LLVM version 22.1.4\n", want: "  [OK]   opt: LLVM version 22.1.4\n"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var b strings.Builder
+			n, err := settingsWriter{&b, tt.flags, tinybpf.Config{}}.Write([]byte(tt.write))
+			if err != nil || n != len(tt.write) || b.String() != tt.want {
+				t.Errorf("Write(%q) = (%d, %v), wrote %q; want (%d, nil), %q", tt.write, n, err, b.String(), len(tt.write), tt.want)
+			}
+		})
+	}
+}
+
 func TestIsSet(t *testing.T) {
 	tests := []struct {
 		name string
