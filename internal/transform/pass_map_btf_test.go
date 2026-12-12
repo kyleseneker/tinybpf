@@ -164,7 +164,7 @@ func TestCollectMapDefs(t *testing.T) {
 				`@map_b = global %"github.com/kyleseneker/tinybpf/bpf.MapDef" { i32 1, i32 ptrtoint (ptr @x to i32), i32 3, i32 4, i32 5, i32 6 }, section ".maps"` + "\n" +
 				`@x = global i32 0`,
 			wantErrs:  2,
-			wantError: `map "map_a": initializer has 2 fields, want 6`,
+			wantError: `map "map_a": its initializer has 2 fields, want 6`,
 		},
 		{
 			name: "MapDef of a bpf package with other fields",
@@ -220,7 +220,7 @@ func TestReadMapDef(t *testing.T) {
 		{name: "initializer of other fields", init: "{ i32 1, i32 2 }", n: 6, wantErr: "initializer has 2 fields, want 6"},
 		{name: "field that is not a constant", init: "{ i32 1, i32 ptrtoint (ptr @x to i32), i32 3, i32 4, i32 5, i32 6 }", n: 6,
 			wantErr: "give each field a constant value"},
-		{name: "initializer that is not a struct's", init: "undef", n: 6, wantErr: "give each field a constant value: undef"},
+		{name: "initializer that is not a struct's", init: "undef", n: 6, wantErr: "give each field a constant value"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

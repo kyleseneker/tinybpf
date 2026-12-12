@@ -69,7 +69,7 @@ func TestRewriteCoreTypeInfoModule(t *testing.T) {
 			name:    "flag that is not a constant",
 			typeArg: "named:main.bpfCoreTaskStruct",
 			arg:     "i64 %f",
-			wantErr: "flag is not a constant",
+			wantErr: "passes a flag that is not a constant",
 		},
 	}
 	for _, tt := range tests {

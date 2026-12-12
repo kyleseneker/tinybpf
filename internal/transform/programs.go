@@ -35,7 +35,7 @@ func (s programSet) add(fn *ir.Function) (string, error) {
 		}
 	}
 	if n := len(fn.ParamList()); n > 1 {
-		return "", fmt.Errorf("program %s takes %d arguments; a program takes only its context", name, n)
+		return "", fmt.Errorf("program %s takes %d arguments, not only its context", name, n)
 	}
 	fn.Linkage = ""
 	s[name] = true

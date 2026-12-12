@@ -73,7 +73,7 @@ func collectValuesMaps(m *ir.Module) ([]valuesMap, []error) {
 			continue
 		}
 		if err != nil {
-			errs = append(errs, fmt.Errorf("map %q: %w", e.Global.Name, err))
+			errs = append(errs, fmt.Errorf("map %q: %w%s", e.Global.Name, err, goLine(globalLoc(m, e.Global))))
 			continue
 		}
 		vm.g, vm.name = e.Global, e.Global.Name
@@ -111,11 +111,11 @@ func readMapOfMaps(m *ir.Module, g *ir.Global, globals map[string]*ir.Global) (v
 	}
 	fields := ir.SplitOperands(strings.TrimSuffix(strings.TrimPrefix(init, "{"), "}"))
 	if len(fields) != mapOfMapsFields {
-		return valuesMap{}, fmt.Errorf("its initializer has %d fields, want %d: %s", len(fields), mapOfMapsFields, init)
+		return valuesMap{}, fmt.Errorf("its initializer has %d fields, want %d", len(fields), mapOfMapsFields)
 	}
 	ints := i32Values(fields[:len(typedMapFields)])
 	if ints == nil {
-		return valuesMap{}, fmt.Errorf("give each field a constant value: %s", init)
+		return valuesMap{}, errors.New("give each field a constant value")
 	}
 	gv, err := globalVar(m, g)
 	if err != nil {
@@ -194,11 +194,11 @@ func leadingInts(init string, n int) ([]int, error) {
 	}
 	fields := ir.SplitOperands(strings.TrimSuffix(strings.TrimPrefix(init, "{"), "}"))
 	if len(fields) < n {
-		return nil, fmt.Errorf("its initializer has %d fields, want at least %d: %s", len(fields), n, init)
+		return nil, fmt.Errorf("its initializer has %d fields, want at least %d", len(fields), n)
 	}
 	ints := i32Values(fields[:n])
 	if ints == nil {
-		return nil, fmt.Errorf("give each field a constant value: %s", init)
+		return nil, errors.New("give each field a constant value")
 	}
 	return ints, nil
 }

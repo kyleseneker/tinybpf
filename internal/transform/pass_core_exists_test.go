@@ -106,7 +106,7 @@ func TestRewriteCoreExistsInFunc(t *testing.T) {
 			}
 			fn := m.Functions[0]
 			var errs []error
-			gotField := rewriteCoreExistsInFunc(fn, &errs)
+			gotField := rewriteCoreExistsInFunc(m, fn, &errs)
 			if tt.wantErr != "" {
 				if len(errs) != 1 || !strings.Contains(errs[0].Error(), tt.wantErr) {
 					t.Fatalf("errs = %v, want one containing %q", errs, tt.wantErr)

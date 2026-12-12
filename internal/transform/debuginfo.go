@@ -76,13 +76,13 @@ func locSubprogram(m *ir.Module, loc *ir.MetadataNode) *ir.MetadataNode {
 	return nil
 }
 
-// atSource returns " at <file>:<line>" for the debug location of inst, an instruction of m, or "" if it has none that
-// resolves to a file.
-func atSource(m *ir.Module, inst *ir.Instruction) string {
-	if loc := sourceLoc(m, inst); loc != "" {
-		return " at " + loc
+// goLine returns " (<loc>)", for an error to give the Go line loc, such as prog.go:12, after the problem it names
+// and before any advice, or "" if loc is "".
+func goLine(loc string) string {
+	if loc == "" {
+		return ""
 	}
-	return ""
+	return " (" + loc + ")"
 }
 
 // sourceLoc returns "<file>:<line>" for the debug location of inst, an instruction of m, or "" if it has none that
@@ -104,6 +104,16 @@ func sourceLoc(m *ir.Module, inst *ir.Instruction) string {
 		}
 	}
 	return ""
+}
+
+// funcLoc returns the file and line where fn, a function of m, is declared, such as "prog.go:12", from its debug
+// information, or "" without it.
+func funcLoc(m *ir.Module, fn *ir.Function) string {
+	sp := subprogram(m, fn)
+	if sp == nil || sp.Fields["line"] == "" {
+		return ""
+	}
+	return fileLine(fileOf(m, sp), sp.Fields["line"])
 }
 
 // globalLoc returns the file and line where g, a Go variable of m, is declared, such as "prog.go:12", from its debug

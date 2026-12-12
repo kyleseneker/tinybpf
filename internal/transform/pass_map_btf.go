@@ -93,7 +93,7 @@ func rewriteMapForBTFModule(m *ir.Module) error {
 	for _, md := range maps {
 		ref := emitMapDefStruct(m, intType, mapFields, md.values, nil, "")
 		if err := repointMapVarType(m, md.g, ref); err != nil {
-			errs = append(errs, fmt.Errorf("map %q: %w", md.name, err))
+			errs = append(errs, fmt.Errorf("map %q: %w%s", md.name, err, goLine(globalLoc(m, md.g))))
 		}
 		rewriteMapGlobal(md.g, len(mapFields), nil)
 		defs[md.name] = mapDefinition{fields: mapFields, values: md.values}
@@ -104,14 +104,14 @@ func rewriteMapForBTFModule(m *ir.Module) error {
 		}}
 		ref := emitMapDefStruct(m, intType, def.fields, def.values, def.types, "")
 		if err := repointMapVarType(m, tm.g, ref); err != nil {
-			errs = append(errs, fmt.Errorf("map %q: %w", tm.name, err))
+			errs = append(errs, fmt.Errorf("map %q: %w%s", tm.name, err, goLine(globalLoc(m, tm.g))))
 		}
 		rewriteMapGlobal(tm.g, len(typedMapFields)+2, nil)
 		defs[tm.name] = def
 	}
 	for _, vm := range valuesMaps {
 		if err := emitValuesMap(m, intType, vm, defs); err != nil {
-			errs = append(errs, fmt.Errorf("map %q: %w", vm.name, err))
+			errs = append(errs, fmt.Errorf("map %q: %w%s", vm.name, err, goLine(globalLoc(m, vm.g))))
 		}
 	}
 
@@ -153,12 +153,12 @@ func collectTypedMaps(m *ir.Module) ([]typedMap, []error) {
 		g := e.Global
 		fields, ok := initializerFields(g.Initializer)
 		if !ok {
-			errs = append(errs, fmt.Errorf("map %q: give each field a constant value: %s", g.Name, g.Initializer))
+			errs = append(errs, fmt.Errorf("map %q: give each field a constant value%s", g.Name, goLine(globalLoc(m, g))))
 			continue
 		}
 		tm, err := readTypedMap(m, g, fields)
 		if err != nil {
-			errs = append(errs, fmt.Errorf("map %q: %w", g.Name, err))
+			errs = append(errs, fmt.Errorf("map %q: %w%s", g.Name, err, goLine(globalLoc(m, g))))
 			continue
 		}
 		tm.g, tm.name = g, g.Name
@@ -190,12 +190,11 @@ func readTypedMap(m *ir.Module, g *ir.Global, fields []string) (typedMap, error)
 	tm.values = make([]int, len(typedMapFields))
 	if len(fields) > 0 {
 		if len(fields) != len(typedMapFields)+2 {
-			return tm, fmt.Errorf("initializer has %d fields, want %d: %s", len(fields), len(typedMapFields)+2,
-				g.Initializer)
+			return tm, fmt.Errorf("its initializer has %d fields, want %d", len(fields), len(typedMapFields)+2)
 		}
 		tm.values = i32Values(fields[:len(typedMapFields)])
 		if tm.values == nil {
-			return tm, fmt.Errorf("give each field a constant value: %s", g.Initializer)
+			return tm, errors.New("give each field a constant value")
 		}
 	}
 	gv, err := globalVar(m, g)
@@ -307,7 +306,7 @@ func collectMapDefs(m *ir.Module) ([]mapDef, error) {
 		}
 		md, err := readMapDef(e.Global, n)
 		if err != nil {
-			errs = append(errs, fmt.Errorf("map %q: %w", e.Global.Name, err))
+			errs = append(errs, fmt.Errorf("map %q: %w%s", e.Global.Name, err, goLine(globalLoc(m, e.Global))))
 			continue
 		}
 		maps = append(maps, md)
@@ -332,9 +331,9 @@ func readMapDef(g *ir.Global, n int) (mapDef, error) {
 	}
 	switch {
 	case !ok || values == nil:
-		return mapDef{}, fmt.Errorf("give each field a constant value: %s", g.Initializer)
+		return mapDef{}, errors.New("give each field a constant value")
 	case len(values) != n:
-		return mapDef{}, fmt.Errorf("initializer has %d fields, want %d: %s", len(values), n, g.Initializer)
+		return mapDef{}, fmt.Errorf("its initializer has %d fields, want %d", len(values), n)
 	}
 	return mapDef{g: g, name: g.Name, values: values}, nil
 }

@@ -32,7 +32,7 @@ func assignDataSectionsModule(m *ir.Module) error {
 				g.Section = section
 			}
 		default:
-			if err := checkVariableSection(g); err != nil {
+			if err := checkVariableSection(m, g); err != nil {
 				errs = append(errs, err)
 			}
 		}
@@ -48,16 +48,19 @@ func isDataSection(sec string) bool {
 		strings.HasPrefix(sec, ".data.") || strings.HasPrefix(sec, ".rodata.")
 }
 
-// checkVariableSection returns an error unless g is in a data section, the license section, or a section of maps.
-func checkVariableSection(g *ir.Global) error {
+// checkVariableSection returns an error unless g, a global of m, is in a data section, the license section, or a
+// section of maps.
+func checkVariableSection(m *ir.Module, g *ir.Global) error {
+	at := goLine(globalLoc(m, g))
 	switch {
 	case isDataSection(g.Section) || g.Section == "license" || g.Section == ".maps" || g.Section == structOpsSection:
 		return nil
 	case strings.HasPrefix(g.Section, ".bss."):
-		return fmt.Errorf("variable %s is in section %s; cilium/ebpf reads variables from .bss, but not from .bss.<name>",
-			g.Name, g.Section)
+		return fmt.Errorf("variable %s is in section %s%s; cilium/ebpf reads variables from .bss, but not from "+
+			".bss.<name>", g.Name, g.Section, at)
 	default:
-		return fmt.Errorf("variable %s is in section %s, which loaders do not read variables from", g.Name, g.Section)
+		return fmt.Errorf("variable %s is in section %s, which loaders do not read variables from%s", g.Name, g.Section,
+			at)
 	}
 }
 

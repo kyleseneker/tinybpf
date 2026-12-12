@@ -378,7 +378,7 @@ func TestAddPrograms(t *testing.T) {
 		{
 			name:    "exported function with more than its context",
 			funcs:   []*ir.Function{{Name: "prog", Params: "ptr %ctx, i64 %extra"}},
-			wantErr: "program prog takes 2 arguments; a program takes only its context",
+			wantErr: "program prog takes 2 arguments, not only its context",
 		},
 	}
 	for _, tt := range tests {

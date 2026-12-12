@@ -19,7 +19,7 @@ func rewriteHelpersModule(m *ir.Module) error {
 			for _, inst := range block.Instructions {
 				insts = append(insts, inst)
 				if inst.Call != nil {
-					helperID, err := rewriteHelperInst(inst, fn, defined)
+					helperID, err := rewriteHelperInst(m, inst, defined)
 					if err != nil {
 						errs = append(errs, err)
 					}
@@ -46,16 +46,16 @@ func helperName(name string, defined map[string]*ir.Function) (string, bool) {
 	return goName, kind == helperDecl
 }
 
-// rewriteHelperInst rewrites a call of a BPF helper declaration into an inttoptr-based kernel helper call, and returns
-// the helper's ID, or 0 when inst does not call a helper.
-func rewriteHelperInst(inst *ir.Instruction, fn *ir.Function, defined map[string]*ir.Function) (int64, error) {
+// rewriteHelperInst rewrites inst, a call of m, when it calls a BPF helper declaration, into an inttoptr-based kernel
+// helper call, and returns the helper's ID, or 0 when inst does not call a helper.
+func rewriteHelperInst(m *ir.Module, inst *ir.Instruction, defined map[string]*ir.Function) (int64, error) {
 	funcName, ok := helperName(inst.CalleeName(), defined)
 	if !ok {
 		return 0, nil
 	}
 	helperID, ok := helperIDs[helperKey(funcName)]
 	if !ok {
-		return 0, unknownHelperErr(funcName)
+		return 0, unknownHelperErr(funcName, sourceLoc(m, inst))
 	}
 	args := stripContextArg(inst.Call.Args)
 	inst.Call.Callee, inst.Call.Indirect = helperCallee(helperID), true
@@ -94,10 +94,11 @@ func signExtendResult(inst *ir.Instruction, helperID int64, n int) []*ir.Instruc
 	}
 }
 
-// unknownHelperErr returns an error for an unrecognized BPF helper, with a suggestion if possible.
-func unknownHelperErr(name string) error {
+// unknownHelperErr returns an error for name, an unknown BPF helper called at Go line loc, with a suggestion if
+// possible.
+func unknownHelperErr(name, loc string) error {
 	if suggestion := closestHelper(name); suggestion != "" {
-		return fmt.Errorf("unknown BPF helper %q (did you mean %q?)", name, suggestion)
+		return fmt.Errorf("unknown BPF helper %s%s; did you mean %s?", name, goLine(loc), suggestion)
 	}
-	return fmt.Errorf("unknown BPF helper %q", name)
+	return fmt.Errorf("unknown BPF helper %s%s", name, goLine(loc))
 }

@@ -100,13 +100,14 @@ func placeFunctions(m *ir.Module, programs programSet, sections map[string]strin
 		switch {
 		case programs[fn.Name]:
 			if err := assignProgramSection(fn, sections[fn.Name]); err != nil {
-				errs = append(errs, err)
+				errs = append(errs, fmt.Errorf("%w%s", err, goLine(funcLoc(m, fn))))
 			}
 		case fn.Section == "" || fn.Section == ".text":
 			fn.Section = ".text"
 			subprograms[fn.Name] = true
 		default:
-			errs = append(errs, fmt.Errorf("function %s is in section %s, but it is no program", fn.Name, fn.Section))
+			errs = append(errs, fmt.Errorf("function %s is in section %s, but it is no program%s", fn.Name, fn.Section,
+				goLine(funcLoc(m, fn))))
 		}
 	}
 	return subprograms, fail.WrapErrors(diag.StageTransform, errs,
@@ -149,7 +150,7 @@ func addPrograms(m *ir.Module, names []string, programs programSet) error {
 			continue
 		}
 		if _, err := programs.add(fn); err != nil {
-			errs = append(errs, err)
+			errs = append(errs, fmt.Errorf("%w%s", err, goLine(funcLoc(m, fn))))
 		}
 	}
 	return fail.WrapErrors(diag.StageTransform, errs, programHint)

@@ -27,7 +27,7 @@ func progArraysModule(m *ir.Module, programs programSet) error {
 		}
 		r, err := lowerProgArray(g, globals, funcs, programs)
 		if err != nil {
-			errs = append(errs, fmt.Errorf("bpf.ProgArray %s: %w", g.Name, err))
+			errs = append(errs, fmt.Errorf("bpf.ProgArray %s: %w%s", g.Name, err, goLine(globalLoc(m, g))))
 		}
 		renames = append(renames, r...)
 	}

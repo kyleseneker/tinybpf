@@ -39,13 +39,13 @@ func structOpsModule(m *ir.Module, programs programSet) error {
 					g = globals[ir.RefName(arg.Value)]
 				}
 				if g == nil {
-					errs = append(errs, fmt.Errorf("%s: bpf.StructOps takes the address of a package-level variable, got %q",
-						fn.Name, inst.Call.Arg(0)))
+					errs = append(errs, fmt.Errorf("bpf.StructOps takes the address of a package-level variable%s",
+						goLine(sourceLoc(m, inst))))
 					continue
 				}
 				g.Section = structOpsSection
 				if err := pointVarAtStruct(m, g); err != nil {
-					errs = append(errs, fmt.Errorf("struct_ops variable %s: %w", g.Name, err))
+					errs = append(errs, fmt.Errorf("struct_ops variable %s: %w%s", g.Name, err, goLine(globalLoc(m, g))))
 					continue
 				}
 				opsVars = append(opsVars, g)
@@ -57,7 +57,7 @@ func structOpsModule(m *ir.Module, programs programSet) error {
 	for _, g := range opsVars {
 		r, err := lowerStructOpsFuncs(m, g, programs)
 		if err != nil {
-			errs = append(errs, fmt.Errorf("struct_ops variable %s: %w", g.Name, err))
+			errs = append(errs, fmt.Errorf("struct_ops variable %s: %w%s", g.Name, err, goLine(globalLoc(m, g))))
 		}
 		renames = append(renames, r...)
 	}

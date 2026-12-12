@@ -74,7 +74,7 @@ func TestForceInlineModule(t *testing.T) {
 			define:  `define internal i32 @main.helper(i32 %i, ptr %context) #0 section ".text" {`,
 			body:    panics,
 			attrs:   "noinline nounwind",
-			wantErr: "function main.helper can panic at probe.go:14 and is marked noinline",
+			wantErr: "function main.helper can panic and is marked noinline (probe.go:14)",
 		},
 	}
 	for _, tt := range tests {

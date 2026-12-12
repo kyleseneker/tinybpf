@@ -20,12 +20,12 @@ func forceInlineModule(m *ir.Module) error {
 	noInline := noInlineAttrRefs(m)
 	var errs []error
 	for _, fn := range m.Functions {
-		reason := mustInline(m, fn)
+		reason, loc := mustInline(m, fn)
 		if reason == "" {
 			continue
 		}
 		if noInline[fn.AttrRef()] || hasAttr(fn.Attrs, "noinline") {
-			errs = append(errs, fmt.Errorf("function %s %s and is marked noinline", fn.Name, reason))
+			errs = append(errs, fmt.Errorf("function %s %s and is marked noinline%s", fn.Name, reason, goLine(loc)))
 			continue
 		}
 		if !hasAttr(fn.Attrs, "alwaysinline") {
@@ -38,22 +38,23 @@ func forceInlineModule(m *ir.Module) error {
 			"parameters, since a BPF call cannot, unless it takes and returns pointers instead")
 }
 
-// mustInline returns why fn, a function of m, must be inlined into its callers, or "" if it need not be.
-func mustInline(m *ir.Module, fn *ir.Function) string {
+// mustInline returns why fn, a function of m, must be inlined into its callers, or "" if it need not be, and the Go
+// line of the reason: fn's, or that of a panic in it.
+func mustInline(m *ir.Module, fn *ir.Function) (reason, loc string) {
 	if reason := bpfCallUnsupported(fn); reason != "" {
-		return reason + ", which a BPF call cannot do,"
+		return reason + ", which a BPF call cannot do,", funcLoc(m, fn)
 	}
 	if isProgram(fn) {
-		return "" // a panic returns from a program
+		return "", "" // a panic returns from a program
 	}
 	for _, block := range fn.Blocks {
 		for _, inst := range block.Instructions {
 			if inst.CalleeName() == panicCallee {
-				return "can panic" + atSource(m, inst)
+				return "can panic", sourceLoc(m, inst)
 			}
 		}
 	}
-	return ""
+	return "", ""
 }
 
 // bpfCallUnsupported returns why a BPF call cannot call fn, or "" if it can. A BPF function returns one register and

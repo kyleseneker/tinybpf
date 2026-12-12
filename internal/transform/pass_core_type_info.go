@@ -1,6 +1,7 @@
 package transform
 
 import (
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -56,11 +57,11 @@ func rewriteTypeInfoCall(inst *ir.Instruction, comp *ir.MetadataNode, seq int) e
 		typ, arg = args[0].Type, args[0].Value
 	}
 	if typ != "i64" {
-		return fmt.Errorf("call to bpf.coreTypeInfo does not match the expected pattern: %s", inst)
+		return errors.New("a call to bpf.coreTypeInfo does not pass one i64 flag")
 	}
 	flag, err := strconv.ParseInt(arg, 10, 64)
 	if err != nil {
-		return fmt.Errorf("bpf.coreTypeInfo's flag is not a constant: %s", inst)
+		return errors.New("a call to bpf.coreTypeInfo passes a flag that is not a constant")
 	}
 	inst.Call.Callee = typeInfoIntrinsic
 	inst.Call.Args = []ir.Operand{{Type: "i32", Value: strconv.Itoa(seq)}, {Type: "i64", Value: strconv.FormatInt(flag, 10)}}

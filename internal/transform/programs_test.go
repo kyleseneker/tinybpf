@@ -74,11 +74,11 @@ func TestProgramSetAdd(t *testing.T) {
 		{
 			name: "function with more than its context", fn: "@main.parse", linkage: "internal",
 			params: "ptr %ctx, i64 %x, ptr %context", dbg: "!dbg !20",
-			wantErr: "program parse takes 2 arguments; a program takes only its context",
+			wantErr: "program parse takes 2 arguments, not only its context",
 		},
 		{
 			name: "exported function with more than its context", fn: "@parse", params: "ptr %ctx, i64 %x",
-			wantErr: "program parse takes 2 arguments; a program takes only its context",
+			wantErr: "program parse takes 2 arguments, not only its context",
 		},
 		{
 			name: "closure", fn: `@"main.parse$1"`, linkage: "internal", params: "ptr %ctx, ptr %context",

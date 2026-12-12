@@ -23,10 +23,10 @@ func placeMapsModule(m *ir.Module) error {
 		switch {
 		case isMap && g.Section != "" && g.Section != ".maps":
 			errs = append(errs, fmt.Errorf("map %s is in section %s, but a map goes in .maps%s", g.Name, g.Section,
-				inParens(globalLoc(m, g))))
+				goLine(globalLoc(m, g))))
 		case !isMap && g.Section == ".maps":
 			errs = append(errs, fmt.Errorf("variable %s is in section .maps, but is not a map%s", g.Name,
-				inParens(globalLoc(m, g))))
+				goLine(globalLoc(m, g))))
 		case isMap:
 			g.Linkage = strings.Replace(g.Linkage, "internal ", "", 1)
 			g.Section = ".maps"

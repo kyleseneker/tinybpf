@@ -318,24 +318,6 @@ func mustParseType(t *testing.T, s string) *ir.Type {
 	return typ
 }
 
-func TestAtSource(t *testing.T) {
-	m := mustParse(t, strings.NewReplacer("PROG_PANIC", "  ret i32 0", "HELPER_PANIC", "  ret i32 0").Replace(panicsIR)+
-		inlinedMeta)
-	tests := []struct {
-		inst, want string
-	}{
-		{"  call void @f(), !dbg !11", " at probe.go:7"},
-		{"  call void @f()", ""},
-	}
-	for _, tt := range tests {
-		t.Run(tt.inst, func(t *testing.T) {
-			if got := atSource(m, ir.ParseInstruction(tt.inst)); got != tt.want {
-				t.Errorf("atSource(%q) = %q, want %q", tt.inst, got, tt.want)
-			}
-		})
-	}
-}
-
 func TestSourceLoc(t *testing.T) {
 	m, err := ir.Parse(strings.NewReplacer("PROG_PANIC", "  ret i32 0", "HELPER_PANIC", "  ret i32 0").Replace(panicsIR) + inlinedMeta)
 	if err != nil {
@@ -435,6 +417,46 @@ func TestGlobalLoc(t *testing.T) {
 			}
 			if got := globalLoc(m, m.Globals[0]); got != tt.want {
 				t.Errorf("globalLoc() = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestGoLine(t *testing.T) {
+	tests := []struct {
+		loc, want string
+	}{
+		{"probe.go:7", " (probe.go:7)"},
+		{"", ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.loc, func(t *testing.T) {
+			if got := goLine(tt.loc); got != tt.want {
+				t.Errorf("goLine(%q) = %q, want %q", tt.loc, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestFuncLoc(t *testing.T) {
+	m := mustParse(t, `define i32 @prog(ptr %ctx) !dbg !1 {
+  ret i32 0
+}
+define i32 @nodebug(ptr %ctx) {
+  ret i32 0
+}
+define i32 @noline(ptr %ctx) !dbg !3 {
+  ret i32 0
+}
+!1 = distinct !DISubprogram(name: "main.prog", file: !2, line: 12, spFlags: DISPFlagDefinition)
+!2 = !DIFile(filename: "prog.go", directory: "/src")
+!3 = distinct !DISubprogram(name: "main.noline", file: !2, spFlags: DISPFlagDefinition)
+`)
+	for i, want := range []string{"prog.go:12", "", ""} {
+		fn := m.Functions[i]
+		t.Run(fn.Name, func(t *testing.T) {
+			if got := funcLoc(m, fn); got != want {
+				t.Errorf("funcLoc(%s) = %q, want %q", fn.Name, got, want)
 			}
 		})
 	}

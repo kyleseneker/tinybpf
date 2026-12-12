@@ -225,7 +225,7 @@ func isDecimal(s string) bool {
 // reported at the call in the program's own code that leads to it.
 func describeUse(m *ir.Module, fn *ir.Function, loc string, c goConstruct, graph *callGraph) unsupportedReport {
 	if isUserFunc(fn.Name) {
-		return unsupportedReport{key: fn.Name + "\x00" + c.name, msg: c.sentence() + inParens(loc), loc: loc}
+		return unsupportedReport{key: fn.Name + "\x00" + c.name, msg: c.sentence() + goLine(loc), loc: loc}
 	}
 	boundary, call, ok := graph.userCall(fn.Name)
 	var callLoc string
@@ -236,7 +236,7 @@ func describeUse(m *ir.Module, fn *ir.Function, loc string, c goConstruct, graph
 	case isGeneratedFunc(boundary):
 		// TinyGo writes a function, such as an interface method's dispatcher, for the program's own code.
 		callLoc = sourceLoc(m, call.inst)
-		return unsupportedReport{key: call.caller.Name + "\x00" + c.name, msg: c.sentence() + inParens(callLoc),
+		return unsupportedReport{key: call.caller.Name + "\x00" + c.name, msg: c.sentence() + goLine(callLoc),
 			loc: callLoc}
 	default:
 		callLoc = sourceLoc(m, call.inst)
@@ -245,16 +245,8 @@ func describeUse(m *ir.Module, fn *ir.Function, loc string, c goConstruct, graph
 	if loc != "" {
 		msg += " at " + loc
 	}
-	return unsupportedReport{key: boundary + "\x00" + callLoc, msg: msg + inParens(callLoc), loc: callLoc,
+	return unsupportedReport{key: boundary + "\x00" + callLoc, msg: msg + goLine(callLoc), loc: callLoc,
 		library: true}
-}
-
-// inParens returns " (s)", or "" for an empty s.
-func inParens(s string) string {
-	if s == "" {
-		return ""
-	}
-	return " (" + s + ")"
 }
 
 // callGraph records, for each function, the instructions of other functions that refer to it.

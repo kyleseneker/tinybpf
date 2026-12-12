@@ -52,7 +52,7 @@ func unclaimedCalls(m *ir.Module) []error {
 				}
 				reported[name] = true
 				errs = append(errs, fmt.Errorf("%s has no body, and is not a BPF helper, a kfunc, or an LLVM "+
-					"intrinsic%s", strings.TrimPrefix(name, "main."), inParens(sourceLoc(m, inst))))
+					"intrinsic%s", strings.TrimPrefix(name, "main."), goLine(sourceLoc(m, inst))))
 			}
 		}
 	}
@@ -82,7 +82,7 @@ func mapHolders(m *ir.Module) []error {
 		g := e.Global
 		if t, err := ir.ParseType(g.Type); err == nil && g.Section != ".maps" && holdsMap(t, typeDefs, map[string]bool{}) {
 			errs = append(errs, fmt.Errorf("variable %s holds maps, but is not a map%s", g.Name,
-				inParens(globalLoc(m, g))))
+				goLine(globalLoc(m, g))))
 		}
 	}
 	return errs

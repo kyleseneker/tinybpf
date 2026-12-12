@@ -23,8 +23,8 @@ func rewriteUnreachableModule(m *ir.Module, w io.Writer) error {
 		total += n
 		panics += p
 		if p > 0 && !isProgram(fn) {
-			errs = append(errs, fmt.Errorf("function %s can panic%s, but it is not inlined into a program, so a "+
-				"panic could not end the program", fn.Name, atSource(m, first)))
+			errs = append(errs, fmt.Errorf("function %s can panic, but it is not inlined into a program, so a panic "+
+				"could not end the program%s", fn.Name, goLine(sourceLoc(m, first))))
 		}
 	}
 	if len(errs) > 0 {

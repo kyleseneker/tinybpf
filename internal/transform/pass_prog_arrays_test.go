@@ -175,7 +175,7 @@ func TestLowerProgArray(t *testing.T) {
 			programs: `{ ptr @"main$alloc.1", i64 2, i64 2 }`,
 			fn:       "@main.parse",
 			params:   "i64 %x, ptr %context",
-			wantErr:  "Programs[1]: program parse takes 2 arguments; a program takes only its context",
+			wantErr:  "Programs[1]: program parse takes 2 arguments, not only its context",
 		},
 	}
 	for _, tt := range tests {

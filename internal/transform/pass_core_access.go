@@ -281,14 +281,9 @@ func coreStructAccess(inst *ir.Instruction, fields []*ir.Type, pointee *ir.Metad
 	if ctx.coreTypes[irType] {
 		example = goName(ir.LocalName(irType))
 	}
-	where := atSource(ctx.m, inst)
-	err := fmt.Errorf("field access%s reads a kernel struct through neither a variable nor a struct field of its "+
-		"type, so its type is unknown; hold the pointer in a typed variable, as in t := (*%s)(ptr) then t.Field",
-		where, example)
-	if where == "" {
-		err = fmt.Errorf("%w: %s", err, inst)
-	}
-	return nil, true, err
+	return nil, true, fmt.Errorf("a field access reads a kernel struct through neither a variable nor a struct field "+
+		"of its type, so its type is unknown%s; hold the pointer in a typed variable, as in t := (*%s)(ptr) then "+
+		"t.Field", goLine(sourceLoc(ctx.m, inst)), example)
 }
 
 // hasCoreLayout reports whether some bpfCore struct's debug type has an IR struct's layout.

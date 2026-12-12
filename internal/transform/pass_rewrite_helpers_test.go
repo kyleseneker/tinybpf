@@ -188,15 +188,15 @@ func TestRewriteHelpersMultiError(t *testing.T) {
 	}
 }
 
-// callInst returns the first instruction of the function a module of src defines, and the function.
-func callInst(t *testing.T, src string) (*ir.Instruction, *ir.Function) {
+// callInst returns the first instruction of the last function a module of src defines, and the module.
+func callInst(t *testing.T, src string) (*ir.Instruction, *ir.Module) {
 	t.Helper()
 	m, err := ir.Parse(src)
 	if err != nil {
 		t.Fatal(err)
 	}
 	fn := m.Functions[len(m.Functions)-1]
-	return fn.Blocks[0].Instructions[0], fn
+	return fn.Blocks[0].Instructions[0], m
 }
 
 func TestRewriteHelperInst(t *testing.T) {
@@ -216,8 +216,8 @@ func TestRewriteHelperInst(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			inst, fn := callInst(t, "define i64 @prog() {\nentry:\n  "+tt.call+"\n  ret i64 0\n}\n")
-			id, err := rewriteHelperInst(inst, fn, tt.defined)
+			inst, m := callInst(t, "define i64 @prog() {\nentry:\n  "+tt.call+"\n  ret i64 0\n}\n")
+			id, err := rewriteHelperInst(m, inst, tt.defined)
 			if (err != nil) != (tt.wantErr != "") || (err != nil && !strings.Contains(err.Error(), tt.wantErr)) {
 				t.Fatalf("rewriteHelperInst() error = %v, want one containing %q", err, tt.wantErr)
 			}
@@ -312,6 +312,23 @@ func TestIntResultHelpers(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			if got := results[goName]; got != "int64" {
 				t.Errorf("bpf.%s returns %q, want int64", goName, got)
+			}
+		})
+	}
+}
+
+func TestUnknownHelperErr(t *testing.T) {
+	tests := []struct {
+		name, loc, want string
+	}{
+		{"bpfMapUpdateElm", "prog.go:12", "unknown BPF helper bpfMapUpdateElm (prog.go:12); did you mean bpfMapUpdateElem?"},
+		{"bpfMapUpdateElm", "", "unknown BPF helper bpfMapUpdateElm; did you mean bpfMapUpdateElem?"},
+		{"bpfNothingLikeAHelper", "prog.go:12", "unknown BPF helper bpfNothingLikeAHelper (prog.go:12)"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.want, func(t *testing.T) {
+			if got := unknownHelperErr(tt.name, tt.loc).Error(); got != tt.want {
+				t.Errorf("unknownHelperErr(%q, %q) = %q, want %q", tt.name, tt.loc, got, tt.want)
 			}
 		})
 	}
