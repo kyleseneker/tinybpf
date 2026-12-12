@@ -13,35 +13,12 @@ import (
 
 	"github.com/cilium/ebpf"
 	"github.com/cilium/ebpf/btf"
-
+	"github.com/kyleseneker/tinybpf/internal/llvm/llvmtest"
 	"github.com/kyleseneker/tinybpf/internal/testutil"
 )
 
-// lineInfoIR is a program with debug information whose source, SOURCE, llc puts in its line information, and which
-// calls a kfunc.
-const lineInfoIR = `declare void @bpf_task_release(ptr)
-
-define i32 @main_prog(ptr %ctx) section "xdp" !dbg !5 {
-  call void @bpf_task_release(ptr null), !dbg !9
-  ret i32 2, !dbg !10
-}
-
-!llvm.dbg.cu = !{!0}
-!llvm.module.flags = !{!3, !4}
-!0 = distinct !DICompileUnit(language: DW_LANG_C99, file: !1, producer: "test", isOptimized: false, runtimeVersion: 0, emissionKind: FullDebug)
-!1 = !DIFile(filename: "prog.go", directory: "SOURCE")
-!3 = !{i32 7, !"Dwarf Version", i32 5}
-!4 = !{i32 2, !"Debug Info Version", i32 3}
-!5 = distinct !DISubprogram(name: "main_prog", scope: !1, file: !1, line: 1, type: !6, spFlags: DISPFlagDefinition, unit: !0)
-!6 = !DISubroutineType(types: !7)
-!7 = !{!8, !11}
-!8 = !DIBasicType(name: "int", size: 32, encoding: DW_ATE_signed)
-!9 = !DILocation(line: 2, column: 1, scope: !5)
-!10 = !DILocation(line: 3, column: 1, scope: !5)
-!11 = !DIDerivedType(tag: DW_TAG_pointer_type, baseType: null, size: 64)
-`
-
-// debugObject builds lineInfoIR with llc into an object with DWARF, BTF, and line information, and returns its path.
+// debugObject builds testutil.KfuncIR, with its source, with llc into an object with DWARF, BTF, and line information,
+// and returns its path.
 func debugObject(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
@@ -49,7 +26,7 @@ func debugObject(t *testing.T) string {
 	if err := os.WriteFile(filepath.Join(dir, "prog.go"), []byte(source), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	return testutil.LLCObject(t, strings.ReplaceAll(lineInfoIR, "SOURCE", dir))
+	return llvmtest.Object(t, testutil.KfuncIR(dir))
 }
 
 // elfLayout returns the names of an object's sections and of its symbols, a section symbol by its section's name.
@@ -96,12 +73,8 @@ func sourceLines(t *testing.T, obj string) string {
 // objcopyLayout returns the names of the sections and symbols of the object llvm-objcopy makes of obj with args.
 func objcopyLayout(t *testing.T, obj string, args []string) (sections, symbols []string) {
 	t.Helper()
-	objcopy, err := exec.LookPath("llvm-objcopy")
-	if err != nil {
-		t.Skip("llvm-objcopy not on PATH")
-	}
 	ref := obj + ".objcopy"
-	if out, err := exec.Command(objcopy, append(slices.Clone(args), obj, ref)...).CombinedOutput(); err != nil {
+	if out, err := exec.Command(llvmtest.Tool(t, "llvm-objcopy"), append(slices.Clone(args), obj, ref)...).CombinedOutput(); err != nil {
 		t.Fatalf("llvm-objcopy: %v\n%s", err, out)
 	}
 	return elfLayout(t, ref)
@@ -167,7 +140,7 @@ func kfuncBTF(t *testing.T, obj string) map[string][]byte {
 	if err != nil {
 		t.Fatal(err)
 	}
-	newBTF, _, err := f.KfuncBTF(kfuncKernel(t), []string{"bpf_task_release"})
+	newBTF, _, err := f.KfuncBTF(testutil.KfuncKernel(t), []string{"bpf_task_release"})
 	if err != nil {
 		t.Fatal(err)
 	}

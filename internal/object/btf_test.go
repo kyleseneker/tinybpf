@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/cilium/ebpf/btf"
+	"github.com/kyleseneker/tinybpf/internal/testutil"
 )
 
 // sameID is the typeID of relocateBTFTypes that leaves each reference as it is.
@@ -44,7 +45,7 @@ func TestRelocateBTFTypes(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Splice the type's records after another BTF's, as appendKfuncBTF does, and read it back.
-			base, err := parseRawBTF(rawFrom(t, &btf.Typedef{Name: "base_a", Type: &btf.Int{Name: "base_int", Size: 2}}))
+			base, err := parseRawBTF(testutil.BTF(t, &btf.Typedef{Name: "base_a", Type: &btf.Int{Name: "base_int", Size: 2}}))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -53,7 +54,7 @@ func TestRelocateBTFTypes(t *testing.T) {
 				t.Fatal(err)
 			}
 			count := len(records)
-			add, err := parseRawBTF(rawFrom(t, tt.typ))
+			add, err := parseRawBTF(testutil.BTF(t, tt.typ))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -72,7 +73,7 @@ func TestRelocateBTFTypes(t *testing.T) {
 			if err != nil {
 				t.Fatalf("spliced BTF does not parse: %v", err)
 			}
-			want, err := btf.LoadSpecFromReader(bytes.NewReader(rawFrom(t, tt.typ)))
+			want, err := btf.LoadSpecFromReader(bytes.NewReader(testutil.BTF(t, tt.typ)))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -140,7 +141,7 @@ func TestBTFRecords(t *testing.T) {
 }
 
 func TestParseRawBTF(t *testing.T) {
-	good := rawFrom(t, &btf.Int{Name: "int", Size: 4, Encoding: btf.Signed})
+	good := testutil.BTF(t, &btf.Int{Name: "int", Size: 4, Encoding: btf.Signed})
 	bad := func(edit func([]byte)) []byte {
 		b := bytes.Clone(good)
 		edit(b)

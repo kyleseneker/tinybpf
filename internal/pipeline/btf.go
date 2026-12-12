@@ -37,10 +37,13 @@ func (rc *runContext) kfuncBTF(f *object.File) ([]byte, error) {
 	return newBTF, nil
 }
 
+// loadKernelSpec loads the kernel's BTF, as btf.LoadKernelSpec does; tests give it a kernel's of their own.
+var loadKernelSpec = btf.LoadKernelSpec
+
 // loadKernelBTFOrSkip returns the kernel BTF spec, or nil with a warning on w when the host cannot provide one, as on
 // macOS: the object's kfuncs then have no BTF, without which a loader cannot resolve them.
 func loadKernelBTFOrSkip(w io.Writer, kfuncs []string) *btf.Spec {
-	spec, err := btf.LoadKernelSpec()
+	spec, err := loadKernelSpec()
 	if err != nil {
 		if w != nil {
 			fmt.Fprintf(w, "warning: the object calls kfuncs (%s) but has no BTF for them, which loaders need: this "+

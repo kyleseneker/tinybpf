@@ -16,6 +16,7 @@ import (
 	"github.com/kyleseneker/tinybpf/internal/fail"
 	"github.com/kyleseneker/tinybpf/internal/ir"
 	"github.com/kyleseneker/tinybpf/internal/llvm"
+	"github.com/kyleseneker/tinybpf/internal/llvm/llvmtest"
 	"github.com/kyleseneker/tinybpf/internal/testutil"
 )
 
@@ -855,20 +856,17 @@ const debugUnit = `
 !102 = !DIFile(filename: "main.go", directory: "/src")
 `
 
-// testOpt returns an Options.Opt that runs the opt llvm.DiscoverTools finds, for the stages that run LLVM's passes.
+// testOpt returns an Options.Opt that runs the opt a build finds, for the stages that run LLVM's passes.
 func testOpt(tb testing.TB) func(string, ...string) (string, error) {
 	tb.Helper()
-	tools, err := llvm.DiscoverTools(llvm.ToolOverrides{})
-	if err != nil {
-		tb.Fatalf("extract-programs and cleanup run LLVM's opt: %v", err)
-	}
+	opt := llvmtest.Tools(tb).Opt
 	dir := tb.TempDir()
 	return func(text string, args ...string) (string, error) {
 		in, out := filepath.Join(dir, "in.ll"), filepath.Join(dir, "out.ll")
 		if err := os.WriteFile(in, []byte(text), 0o600); err != nil {
 			return "", err
 		}
-		res, err := llvm.Run(context.Background(), time.Minute, nil, tools.Opt, append(args, "-S", in, "-o", out)...)
+		res, err := llvm.Run(context.Background(), time.Minute, nil, opt, append(args, "-S", in, "-o", out)...)
 		if err != nil {
 			return "", fmt.Errorf("%w: %s", err, res.Stderr)
 		}

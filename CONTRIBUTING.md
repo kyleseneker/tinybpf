@@ -49,12 +49,13 @@ make bench          # transform benchmarks
 make fixtures       # regenerate the TinyGo IR fixtures in internal/ir/testdata, in a pinned TinyGo image (docker or podman); CI fails on a diff
 ```
 
-Tests that require LLVM tools skip when the tools are not on `PATH`. `make test-examples` needs TinyGo and LLVM.
-It builds each example for amd64 and arm64, twice each without the cache, and fails if two builds differ by a byte or
-an object differs from the example's manifest in `testdata/examples`: its programs with the helpers, kfuncs, and maps
-they use and their CO-RE relocations, its maps with their types, sizes, flags, pinning, inner maps, and contents, and
-its variables. When an object changes on purpose, `make test-examples UPDATE=1` rewrites the manifests; commit them
-with the change, whose effect their diff shows.
+The tests need LLVM, which `make setup` installs. They find it as a build does, on `PATH` or where a package manager
+puts it, and fail without it. `make test-examples` also needs TinyGo. It builds each example for amd64 and arm64,
+twice each without the cache, and fails if two builds differ by a byte or an object differs from the example's
+manifest in `testdata/examples`: its programs with the helpers, kfuncs, and maps they use and their CO-RE relocations,
+its maps with their types, sizes, flags, pinning, inner maps, and contents, and its variables. When an object changes
+on purpose, `make test-examples UPDATE=1` rewrites the manifests; commit them with the change, whose effect their diff
+shows.
 
 ## VM workflow
 

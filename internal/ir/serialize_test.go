@@ -2,10 +2,11 @@ package ir
 
 import (
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/kyleseneker/tinybpf/internal/llvm/llvmtest"
 )
 
 func makeInstModule(inst *Instruction) *Module {
@@ -1030,23 +1031,9 @@ func TestRoundTrip(t *testing.T) {
 			if !tt.opt {
 				return
 			}
-			opt, err := exec.Command(llvmTool(t, "opt"), "-S", "-O2", filepath.Join("testdata", tt.file), "-o", "-").Output()
-			if err != nil {
-				t.Fatalf("opt -O2: %v", err)
-			}
-			testRoundTrip(t, tt.name+" after opt -O2", string(opt))
+			testRoundTrip(t, tt.name+" after opt -O2", llvmtest.Opt(t, input, "-O2"))
 		})
 	}
-}
-
-// llvmTool returns the path of the LLVM tool name, or skips the test without it.
-func llvmTool(t *testing.T, name string) string {
-	t.Helper()
-	path, err := exec.LookPath(name)
-	if err != nil {
-		t.Skipf("%s not on PATH", name)
-	}
-	return path
 }
 
 func TestEntryText(t *testing.T) {

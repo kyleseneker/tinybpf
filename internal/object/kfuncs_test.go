@@ -2,7 +2,6 @@ package object
 
 import (
 	"bytes"
-	"encoding/binary"
 	"fmt"
 	"slices"
 	"strings"
@@ -12,50 +11,9 @@ import (
 	"github.com/kyleseneker/tinybpf/internal/testutil"
 )
 
-// rawFrom returns the BTF section that encodes types.
-func rawFrom(t *testing.T, types ...btf.Type) []byte {
-	t.Helper()
-	b, err := btf.NewBuilder(types, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	raw, err := b.Marshal(nil, &btf.MarshalOptions{Order: binary.LittleEndian})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return raw
-}
-
-// specFrom returns the spec of the BTF section that encodes types.
-func specFrom(t *testing.T, types ...btf.Type) *btf.Spec {
-	t.Helper()
-	spec, err := btf.LoadSpecFromReader(bytes.NewReader(rawFrom(t, types...)))
-	if err != nil {
-		t.Fatal(err)
-	}
-	return spec
-}
-
 // progFunc is a program's FUNC.
 var progFunc = &btf.Func{Name: "main_prog", Linkage: btf.GlobalFunc,
 	Type: &btf.FuncProto{Return: &btf.Int{Name: "int", Size: 4, Encoding: btf.Signed}}}
-
-// kfuncKernel is a kernel's BTF with two task kfuncs, whose task_struct refers to an mm_struct.
-func kfuncKernel(t *testing.T) *btf.Spec {
-	t.Helper()
-	i32 := &btf.Int{Name: "int", Size: 4, Encoding: btf.Signed}
-	mm := &btf.Struct{Name: "mm_struct", Size: 4, Members: []btf.Member{{Name: "users", Type: i32}}}
-	task := &btf.Struct{Name: "task_struct", Size: 16, Members: []btf.Member{
-		{Name: "pid", Type: i32}, {Name: "mm", Type: &btf.Pointer{Target: mm}, Offset: 64}}}
-	return specFrom(t,
-		&btf.Func{Name: "bpf_task_from_pid", Linkage: btf.GlobalFunc, Type: &btf.FuncProto{
-			Return: &btf.Pointer{Target: task}, Params: []btf.FuncParam{{Name: "pid", Type: i32}},
-		}},
-		&btf.Func{Name: "bpf_task_release", Linkage: btf.GlobalFunc, Type: &btf.FuncProto{
-			Return: &btf.Void{}, Params: []btf.FuncParam{{Name: "p", Type: &btf.Pointer{Target: task}}},
-		}},
-	)
-}
 
 func TestFileKfuncBTF(t *testing.T) {
 	tests := []struct {
@@ -79,7 +37,7 @@ func TestFileKfuncBTF(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			got, added, err := f.KfuncBTF(kfuncKernel(t), []string{"bpf_task_release"})
+			got, added, err := f.KfuncBTF(testutil.KfuncKernel(t), []string{"bpf_task_release"})
 			if tt.wantErr != "" {
 				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
 					t.Fatalf("KfuncBTF error = %v, want one containing %q", err, tt.wantErr)
@@ -116,7 +74,7 @@ func TestAppendKfuncBTF(t *testing.T) {
 	}{
 		{
 			name:           "adds an extern FUNC for each kfunc, with a memberless task_struct, and lists them in .ksyms",
-			prog:           rawFrom(t, progFunc),
+			prog:           testutil.BTF(t, progFunc),
 			kfuncs:         []string{"bpf_task_from_pid", "bpf_task_release"},
 			wantAdded:      2,
 			wantKsyms:      []string{"bpf_task_from_pid", "bpf_task_release"},
@@ -125,7 +83,7 @@ func TestAppendKfuncBTF(t *testing.T) {
 		},
 		{
 			name:           "a kfunc's task_struct is the program's own",
-			prog:           rawFrom(t, progFunc, progVar(progTask)),
+			prog:           testutil.BTF(t, progFunc, progVar(progTask)),
 			kfuncs:         []string{"bpf_task_from_pid", "bpf_task_release"},
 			wantAdded:      2,
 			wantKsyms:      []string{"bpf_task_from_pid", "bpf_task_release"},
@@ -134,7 +92,7 @@ func TestAppendKfuncBTF(t *testing.T) {
 		},
 		{
 			name:           "a kfunc's task_struct is not the program's union of that name",
-			prog:           rawFrom(t, progFunc, progVar(&btf.Union{Name: "task_struct", Size: 8, Members: []btf.Member{{Name: "Tgid", Type: u64}}})),
+			prog:           testutil.BTF(t, progFunc, progVar(&btf.Union{Name: "task_struct", Size: 8, Members: []btf.Member{{Name: "Tgid", Type: u64}}})),
 			kfuncs:         []string{"bpf_task_release"},
 			wantAdded:      1,
 			wantKsyms:      []string{"bpf_task_release"},
@@ -143,31 +101,31 @@ func TestAppendKfuncBTF(t *testing.T) {
 		},
 		{
 			name:      "lists a declared FUNC in .ksyms without adding another",
-			prog:      rawFrom(t, progFunc, release),
+			prog:      testutil.BTF(t, progFunc, release),
 			kfuncs:    []string{"bpf_task_release"},
 			wantKsyms: []string{"bpf_task_release"},
 		},
 		{
 			name:   "no change when .ksyms lists every kfunc",
-			prog:   rawFrom(t, release, &btf.Datasec{Name: ".ksyms", Vars: []btf.VarSecinfo{{Type: release}}}),
+			prog:   testutil.BTF(t, release, &btf.Datasec{Name: ".ksyms", Vars: []btf.VarSecinfo{{Type: release}}}),
 			kfuncs: []string{"bpf_task_release"},
 		},
 		{
 			name:    ".ksyms without a kfunc",
-			prog:    rawFrom(t, release, &btf.Datasec{Name: ".ksyms", Vars: []btf.VarSecinfo{{Type: release}}}),
+			prog:    testutil.BTF(t, release, &btf.Datasec{Name: ".ksyms", Vars: []btf.VarSecinfo{{Type: release}}}),
 			kfuncs:  []string{"bpf_task_release", "bpf_task_from_pid"},
 			wantErr: "has a .ksyms section that does not list all its kfuncs",
 		},
 		{
 			name:    "kfunc the kernel lacks",
-			prog:    rawFrom(t, progFunc),
+			prog:    testutil.BTF(t, progFunc),
 			kfuncs:  []string{"bpf_no_such_kfunc"},
 			wantErr: `kfunc "bpf_no_such_kfunc" not found in kernel BTF`,
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, added, err := appendKfuncBTF(tt.prog, kfuncKernel(t), tt.kfuncs)
+			got, added, err := appendKfuncBTF(tt.prog, testutil.KfuncKernel(t), tt.kfuncs)
 			if tt.wantErr != "" {
 				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
 					t.Fatalf("appendKfuncBTF error = %v, want one containing %q", err, tt.wantErr)
@@ -320,7 +278,7 @@ func TestShapeKfuncs(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, reused := shapeKfuncs([]*btf.Func{tt.fn}, specFrom(t, append([]btf.Type{progFunc}, tt.prog...)...))
+			got, reused := shapeKfuncs([]*btf.Func{tt.fn}, testutil.BTFSpec(t, append([]btf.Type{progFunc}, tt.prog...)...))
 			if len(got) != 1 || got[0].Name != tt.fn.Name || got[0].Linkage != tt.fn.Linkage || !slices.Equal(got[0].Tags, tt.fn.Tags) {
 				t.Fatalf("shapeKfuncs = %v, want a copy of %v", got, tt.fn)
 			}
@@ -343,7 +301,7 @@ func TestProgTypeID(t *testing.T) {
 	v := func(name string, typ btf.Type) *btf.Var {
 		return &btf.Var{Name: name, Type: typ, Linkage: btf.GlobalVar}
 	}
-	prog := specFrom(t,
+	prog := testutil.BTFSpec(t,
 		v("a", &btf.Struct{Name: "task_struct", Size: 8}),
 		v("b", &btf.Union{Name: "pair", Size: 8}),
 		v("c", &btf.Struct{Name: "twice", Size: 8}),

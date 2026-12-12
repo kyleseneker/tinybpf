@@ -18,6 +18,7 @@ import (
 	"github.com/kyleseneker/tinybpf/diag"
 	"github.com/kyleseneker/tinybpf/internal/cache"
 	"github.com/kyleseneker/tinybpf/internal/llvm"
+	"github.com/kyleseneker/tinybpf/internal/llvm/llvmtest"
 	"github.com/kyleseneker/tinybpf/internal/testutil"
 )
 
@@ -72,16 +73,6 @@ func (e *pipelineEnv) cfg() Config {
 	cfg.Tools = e.Tools
 	cfg.Stdout, cfg.Stderr = &bytes.Buffer{}, &bytes.Buffer{}
 	return cfg
-}
-
-// installedTools returns the installed LLVM tools, as a build finds them, and fails t if one is missing.
-func installedTools(t *testing.T) llvm.Tools {
-	t.Helper()
-	tools, err := llvm.DiscoverTools(llvm.ToolOverrides{})
-	if err != nil {
-		t.Fatalf("the test runs LLVM's tools: %v", err)
-	}
-	return tools
 }
 
 // testConfig returns the settings of a build of inputs to output, each with the default tinybpf.Build gives it.
@@ -422,7 +413,7 @@ func TestRunDumpIR(t *testing.T) {
 }
 
 func TestCheckPasses(t *testing.T) {
-	found := installedTools(t)
+	found := llvmtest.Tools(t)
 	tests := []struct {
 		name     string
 		opt      string
@@ -1003,7 +994,7 @@ func TestFinalize(t *testing.T) {
 			}
 			codegen := tt.codegen
 			if tt.ir != "" {
-				obj, err := os.ReadFile(testutil.LLCObject(t, tt.ir))
+				obj, err := os.ReadFile(llvmtest.Object(t, tt.ir))
 				if err != nil {
 					t.Fatal(err)
 				}

@@ -2,14 +2,15 @@
 package testutil
 
 import (
+	"bytes"
 	"encoding/binary"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
+
+	"github.com/cilium/ebpf/btf"
 )
 
 // CopyToolScript is a shell script that copies its input to its output, ignoring LLVM flags.
@@ -78,30 +79,6 @@ entry:
 `, funcName)
 }
 
-// LLCObject compiles ir to a BPF object with llc, or skips the test without llc, and returns the object's path. It
-// passes llc llcArgs, or -march=bpf -mcpu=v3 without them.
-func LLCObject(t *testing.T, ir string, llcArgs ...string) string {
-	t.Helper()
-	llc, err := exec.LookPath("llc")
-	if err != nil {
-		t.Skip("llc not on PATH")
-	}
-	dir := t.TempDir()
-	ll := filepath.Join(dir, "prog.ll")
-	if err := os.WriteFile(ll, []byte(ir), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	obj := filepath.Join(dir, "prog.o")
-	if len(llcArgs) == 0 {
-		llcArgs = []string{"-march=bpf", "-mcpu=v3"}
-	}
-	args := slices.Concat(llcArgs, []string{"-filetype=obj", "-o", obj, ll})
-	if out, err := exec.Command(llc, args...).CombinedOutput(); err != nil {
-		t.Fatalf("llc: %v\n%s", err, out)
-	}
-	return obj
-}
-
 // AddressVariableIR returns IR with a program in section xdp that reads target, a variable in .data that holds an
 // address, as a Go string does, declared at line 12 of prog.go in debug information of DWARF version dwarfVersion.
 func AddressVariableIR(dwarfVersion int) string {
@@ -124,6 +101,74 @@ define i32 @prog(ptr %%ctx) section "xdp" {
 !6 = distinct !DIGlobalVariable(name: "target", scope: !0, file: !1, line: 12, type: !7, isLocal: false, isDefinition: true)
 !7 = !DIBasicType(name: "uint64", size: 64, encoding: DW_ATE_unsigned)
 `, dwarfVersion)
+}
+
+// KfuncIR returns IR of a program, main_prog in section xdp, that calls the kfunc bpf_task_release, with debug
+// information that puts it at lines 1 to 3 of prog.go in the directory source.
+func KfuncIR(source string) string {
+	return `declare void @bpf_task_release(ptr)
+
+define i32 @main_prog(ptr %ctx) section "xdp" !dbg !5 {
+  call void @bpf_task_release(ptr null), !dbg !9
+  ret i32 2, !dbg !10
+}
+
+!llvm.dbg.cu = !{!0}
+!llvm.module.flags = !{!3, !4}
+!0 = distinct !DICompileUnit(language: DW_LANG_C99, file: !1, producer: "test", isOptimized: false, runtimeVersion: 0, emissionKind: FullDebug)
+!1 = !DIFile(filename: "prog.go", directory: "` + source + `")
+!3 = !{i32 7, !"Dwarf Version", i32 5}
+!4 = !{i32 2, !"Debug Info Version", i32 3}
+!5 = distinct !DISubprogram(name: "main_prog", scope: !1, file: !1, line: 1, type: !6, spFlags: DISPFlagDefinition, unit: !0)
+!6 = !DISubroutineType(types: !7)
+!7 = !{!8, !11}
+!8 = !DIBasicType(name: "int", size: 32, encoding: DW_ATE_signed)
+!9 = !DILocation(line: 2, column: 1, scope: !5)
+!10 = !DILocation(line: 3, column: 1, scope: !5)
+!11 = !DIDerivedType(tag: DW_TAG_pointer_type, baseType: null, size: 64)
+`
+}
+
+// KfuncKernel returns a kernel's BTF with two task kfuncs, bpf_task_from_pid and bpf_task_release, whose
+// task_struct refers to an mm_struct.
+func KfuncKernel(tb testing.TB) *btf.Spec {
+	tb.Helper()
+	i32 := &btf.Int{Name: "int", Size: 4, Encoding: btf.Signed}
+	mm := &btf.Struct{Name: "mm_struct", Size: 4, Members: []btf.Member{{Name: "users", Type: i32}}}
+	task := &btf.Struct{Name: "task_struct", Size: 16, Members: []btf.Member{
+		{Name: "pid", Type: i32}, {Name: "mm", Type: &btf.Pointer{Target: mm}, Offset: 64}}}
+	return BTFSpec(tb,
+		&btf.Func{Name: "bpf_task_from_pid", Linkage: btf.GlobalFunc, Type: &btf.FuncProto{
+			Return: &btf.Pointer{Target: task}, Params: []btf.FuncParam{{Name: "pid", Type: i32}},
+		}},
+		&btf.Func{Name: "bpf_task_release", Linkage: btf.GlobalFunc, Type: &btf.FuncProto{
+			Return: &btf.Void{}, Params: []btf.FuncParam{{Name: "p", Type: &btf.Pointer{Target: task}}},
+		}},
+	)
+}
+
+// BTF returns the little-endian .BTF section that encodes types.
+func BTF(tb testing.TB, types ...btf.Type) []byte {
+	tb.Helper()
+	b, err := btf.NewBuilder(types, nil)
+	if err != nil {
+		tb.Fatal(err)
+	}
+	raw, err := b.Marshal(nil, &btf.MarshalOptions{Order: binary.LittleEndian})
+	if err != nil {
+		tb.Fatal(err)
+	}
+	return raw
+}
+
+// BTFSpec returns the spec of the .BTF section that encodes types.
+func BTFSpec(tb testing.TB, types ...btf.Type) *btf.Spec {
+	tb.Helper()
+	spec, err := btf.LoadSpecFromReader(bytes.NewReader(BTF(tb, types...)))
+	if err != nil {
+		tb.Fatal(err)
+	}
+	return spec
 }
 
 // EmbeddedBitcodeIR returns IR that puts bc in a .llvmbc section, as clang -fembed-bitcode does.

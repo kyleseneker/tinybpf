@@ -2,15 +2,13 @@ package transform
 
 import (
 	"maps"
-	"os"
-	"os/exec"
-	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/kyleseneker/tinybpf/internal/ir"
+	"github.com/kyleseneker/tinybpf/internal/llvm/llvmtest"
 )
 
 // addressArithmeticMeta is the debug information of the function each TestAddressArithmeticModule case defines.
@@ -146,7 +144,6 @@ entry:
 			notWant: []string{"ptr."},
 		},
 	}
-	opt, optErr := exec.LookPath("opt")
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			m, err := ir.Parse(tt.fn + "\n" + addressArithmeticMeta)
@@ -167,16 +164,7 @@ entry:
 					t.Errorf("output contains %q:\n%s", w, out)
 				}
 			}
-			if optErr != nil {
-				return
-			}
-			ll := filepath.Join(t.TempDir(), "f.ll")
-			if err := os.WriteFile(ll, []byte(out), 0o600); err != nil {
-				t.Fatal(err)
-			}
-			if msg, err := exec.Command(opt, "-passes=verify", "-disable-output", ll).CombinedOutput(); err != nil {
-				t.Errorf("opt rejects the output: %v\n%s\n%s", err, msg, out)
-			}
+			llvmtest.Opt(t, out, "-passes=verify")
 		})
 	}
 }

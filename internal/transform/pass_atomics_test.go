@@ -1,13 +1,11 @@
 package transform
 
 import (
-	"os"
-	"os/exec"
-	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/kyleseneker/tinybpf/internal/ir"
+	"github.com/kyleseneker/tinybpf/internal/llvm/llvmtest"
 )
 
 func TestSystemScopeAtomicsModule(t *testing.T) {
@@ -115,10 +113,6 @@ func TestLowerAtomicLoadsStoresModule(t *testing.T) {
 // TestLowerAtomicLoadsStoresLLC checks that llc compiles TinyGo's sync/atomic loads and stores once lowered, at the
 // CPU version tinybpf uses by default; it crashes on them before.
 func TestLowerAtomicLoadsStoresLLC(t *testing.T) {
-	llcPath, err := exec.LookPath("llc")
-	if err != nil {
-		t.Skip("llc not found on PATH")
-	}
 	m, err := ir.Parse(`target triple = "bpf"
 
 define i64 @f(ptr %p, ptr %q) {
@@ -136,13 +130,5 @@ entry:
 		t.Fatal(err)
 	}
 	lowerAtomicLoadsStoresModule(m)
-	dir := t.TempDir()
-	ll := filepath.Join(dir, "atomics.ll")
-	if err := os.WriteFile(ll, []byte(ir.Serialize(m)), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	cmd := exec.Command(llcPath, "-march=bpf", "-mcpu=v3", "-filetype=obj", ll, "-o", filepath.Join(dir, "atomics.o"))
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("llc failed: %v\n%s", err, out)
-	}
+	llvmtest.Object(t, ir.Serialize(m))
 }

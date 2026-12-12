@@ -7,8 +7,7 @@ import (
 	"testing"
 
 	"github.com/cilium/ebpf"
-
-	"github.com/kyleseneker/tinybpf/internal/testutil"
+	"github.com/kyleseneker/tinybpf/internal/llvm/llvmtest"
 )
 
 // commentObject returns a BPF object that llc builds with comments, the strings of its .comment section, and without
@@ -23,7 +22,7 @@ func commentObject(t *testing.T, comments ...string) *File {
 		fmt.Fprintf(&ir, "module asm \".asciz \\22%s\\22\"\n", c)
 	}
 	ir.WriteString("define i32 @prog(ptr %ctx) section \"xdp\" {\n  ret i32 2\n}\n")
-	f, err := Read(testutil.LLCObject(t, ir.String()))
+	f, err := Read(llvmtest.Object(t, ir.String()))
 	if err != nil {
 		t.Fatal(err)
 	}

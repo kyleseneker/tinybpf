@@ -96,6 +96,7 @@ internal/
     runner.go              Tool resolution, binary validation, exec with timeout
     passes.go              Named optimization profiles and opt's pass arguments
     tinygo.go              How TinyGo builds for a target, which a build and doctor share
+    llvmtest/              LLVM's tools, found as a build finds them, run for the tests, which fail without them
 ```
 
 ### Other internal packages

@@ -14,6 +14,7 @@ import (
 
 	"github.com/kyleseneker/tinybpf/diag"
 	"github.com/kyleseneker/tinybpf/internal/llvm"
+	"github.com/kyleseneker/tinybpf/internal/llvm/llvmtest"
 	"github.com/kyleseneker/tinybpf/internal/testutil"
 )
 
@@ -33,7 +34,7 @@ func writeInput(t *testing.T, dir, name string, data []byte) string {
 // bitcodeObject returns the bytes of an object that embeds embeddedBitcode.
 func bitcodeObject(t *testing.T) []byte {
 	t.Helper()
-	data, err := os.ReadFile(testutil.LLCObject(t, testutil.EmbeddedBitcodeIR(embeddedBitcode)))
+	data, err := os.ReadFile(llvmtest.Object(t, testutil.EmbeddedBitcodeIR(embeddedBitcode)))
 	if err != nil {
 		t.Fatal(err)
 	}

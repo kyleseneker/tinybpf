@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/kyleseneker/tinybpf/internal/llvm/llvmtest"
 	"github.com/kyleseneker/tinybpf/internal/testutil"
 )
 
@@ -126,7 +127,7 @@ func TestFileBitcode(t *testing.T) {
 			name: "bitcode in .llvmbc",
 			object: func(t *testing.T) []byte {
 				t.Helper()
-				return readFile(t, testutil.LLCObject(t, testutil.EmbeddedBitcodeIR([]byte("BC\xc0\xde\x35"))))
+				return readFile(t, llvmtest.Object(t, testutil.EmbeddedBitcodeIR([]byte("BC\xc0\xde\x35"))))
 			},
 			want: []byte("BC\xc0\xde\x35"),
 		},
@@ -134,7 +135,7 @@ func TestFileBitcode(t *testing.T) {
 			name: "an empty .llvmbc",
 			object: func(t *testing.T) []byte {
 				t.Helper()
-				return readFile(t, testutil.LLCObject(t, testutil.EmbeddedBitcodeIR(nil)))
+				return readFile(t, llvmtest.Object(t, testutil.EmbeddedBitcodeIR(nil)))
 			},
 			wantErr: "it has no LLVM bitcode in a .llvmbc section",
 		},

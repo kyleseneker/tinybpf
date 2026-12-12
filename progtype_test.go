@@ -8,8 +8,7 @@ import (
 	"testing"
 
 	"github.com/cilium/ebpf"
-
-	"github.com/kyleseneker/tinybpf/internal/testutil"
+	"github.com/kyleseneker/tinybpf/internal/llvm/llvmtest"
 )
 
 // TestKnownProgramTypes checks each program type tinybpf accepts against cilium/ebpf, which generated loaders load
@@ -22,7 +21,7 @@ func TestKnownProgramTypes(t *testing.T) {
 		fmt.Fprintf(&ir, "define i32 @p%d(ptr %%ctx) section %q {\n  ret i32 0\n}\n", 2*i, name)
 		fmt.Fprintf(&ir, "define i32 @p%d(ptr %%ctx) section %q {\n  ret i32 0\n}\n", 2*i+1, name+"/x")
 	}
-	spec, err := ebpf.LoadCollectionSpec(testutil.LLCObject(t, ir.String()))
+	spec, err := ebpf.LoadCollectionSpec(llvmtest.Object(t, ir.String()))
 	if err != nil {
 		t.Fatal(err)
 	}

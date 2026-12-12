@@ -11,6 +11,7 @@ import (
 	"github.com/cilium/ebpf"
 
 	"github.com/kyleseneker/tinybpf/diag"
+	"github.com/kyleseneker/tinybpf/internal/llvm/llvmtest"
 	"github.com/kyleseneker/tinybpf/internal/testutil"
 )
 
@@ -210,7 +211,7 @@ func writeELF(t *testing.T, name string, data []byte) string {
 func llcObject(t *testing.T, ir string) string {
 	t.Helper()
 	prog := "define i32 @prog(ptr %ctx) section \"xdp\" {\n  %v = load i32, ptr @target, align 4\n  ret i32 %v\n}\n"
-	return testutil.LLCObject(t, ir+"\n"+prog)
+	return llvmtest.Object(t, ir+"\n"+prog)
 }
 
 func TestValidate(t *testing.T) {
@@ -287,7 +288,7 @@ func TestValidate(t *testing.T) {
 			name: "variable holding an address, with its line from DWARF 4",
 			path: func(t *testing.T) string {
 				t.Helper()
-				return testutil.LLCObject(t, testutil.AddressVariableIR(4))
+				return llvmtest.Object(t, testutil.AddressVariableIR(4))
 			},
 			wantErr: "which loaders do not relocate (prog.go:12)",
 		},
@@ -295,7 +296,7 @@ func TestValidate(t *testing.T) {
 			name: "variable holding an address, with its line from DWARF 5",
 			path: func(t *testing.T) string {
 				t.Helper()
-				return testutil.LLCObject(t, testutil.AddressVariableIR(5))
+				return llvmtest.Object(t, testutil.AddressVariableIR(5))
 			},
 			wantErr: "which loaders do not relocate (prog.go:12)",
 		},
@@ -303,7 +304,7 @@ func TestValidate(t *testing.T) {
 			name: "variable holding an address, with its line from the DWARF of the object it was rewritten from",
 			path: func(t *testing.T) string {
 				t.Helper()
-				return testutil.LLCObject(t, testutil.AddressVariableIR(5))
+				return llvmtest.Object(t, testutil.AddressVariableIR(5))
 			},
 			stripDWARF: true,
 			wantErr:    "which loaders do not relocate (prog.go:12)",
@@ -312,7 +313,7 @@ func TestValidate(t *testing.T) {
 			name: "variable and the compiler's data holding addresses: the variable the debug information declares alone",
 			path: func(t *testing.T) string {
 				t.Helper()
-				return testutil.LLCObject(t, testutil.AddressVariableIR(5)+
+				return llvmtest.Object(t, testutil.AddressVariableIR(5)+
 					"@\"main$alloc\" = internal global [1 x ptr] [ptr @s], section \".data\", align 8\n")
 			},
 			wantErr: "variable target holds an address",
@@ -337,7 +338,7 @@ func TestValidate(t *testing.T) {
 					"@before = global i64 1, section \".data\", align 8\n" +
 					"@target = global { ptr, i64 } { ptr @s, i64 4 }, section \".data\", align 8\n" +
 					"define i32 @prog(ptr %ctx) section \"xdp\" {\n  %v = load i32, ptr @target, align 4\n  ret i32 %v\n}\n"
-				return testutil.LLCObject(t, ir, "-march=bpfeb")
+				return llvmtest.Object(t, ir, "-march=bpfeb")
 			},
 			wantErr: "variable target holds an address",
 		},
@@ -364,7 +365,7 @@ func TestValidate(t *testing.T) {
 			name: "program in a section of no program type",
 			path: func(t *testing.T) string {
 				t.Helper()
-				return testutil.LLCObject(t, "define i32 @sleep(ptr %ctx) section \"tp.s/sched/sched_switch\" {\n  ret i32 0\n}\n")
+				return llvmtest.Object(t, "define i32 @sleep(ptr %ctx) section \"tp.s/sched/sched_switch\" {\n  ret i32 0\n}\n")
 			},
 			wantErr:  "program sleep is in section tp.s/sched/sched_switch, which names no program type that loaders know",
 			wantHint: "tracepoint/<category>/<event>",

@@ -7,11 +7,14 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"syscall"
 	"testing"
 
 	"github.com/cilium/ebpf"
+	"github.com/cilium/ebpf/btf"
+	"github.com/kyleseneker/tinybpf/internal/llvm/llvmtest"
 )
 
 func TestMakeFakeTool(t *testing.T) {
@@ -116,36 +119,6 @@ func TestSampleIR(t *testing.T) {
 	}
 }
 
-func TestLLCObject(t *testing.T) {
-	const prog = "define i32 @prog(ptr %ctx) section \"xdp\" {\n  ret i32 2\n}\n"
-	tests := []struct {
-		name      string
-		ir        string
-		llcArgs   []string
-		program   string
-		want      ebpf.ProgramType
-		wantOrder binary.ByteOrder
-	}{
-		{name: "a program", ir: prog, program: "prog", want: ebpf.XDP, wantOrder: binary.LittleEndian},
-		{name: "a big-endian program", ir: prog, llcArgs: []string{"-march=bpfeb"}, program: "prog", want: ebpf.XDP,
-			wantOrder: binary.BigEndian},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			spec, err := ebpf.LoadCollectionSpec(LLCObject(t, tt.ir, tt.llcArgs...))
-			if err != nil {
-				t.Fatal(err)
-			}
-			if p := spec.Programs[tt.program]; p == nil || p.Type != tt.want {
-				t.Fatalf("program %s = %+v, want type %v", tt.program, p, tt.want)
-			}
-			if spec.ByteOrder != tt.wantOrder {
-				t.Errorf("byte order = %v, want %v", spec.ByteOrder, tt.wantOrder)
-			}
-		})
-	}
-}
-
 func TestAddressVariableIR(t *testing.T) {
 	tests := []struct {
 		dwarfVersion int
@@ -155,7 +128,7 @@ func TestAddressVariableIR(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(strconv.Itoa(tt.dwarfVersion), func(t *testing.T) {
-			obj := LLCObject(t, AddressVariableIR(tt.dwarfVersion))
+			obj := llvmtest.Object(t, AddressVariableIR(tt.dwarfVersion))
 			spec, err := ebpf.LoadCollectionSpec(obj)
 			if err != nil {
 				t.Fatal(err)
@@ -179,6 +152,89 @@ func TestAddressVariableIR(t *testing.T) {
 	}
 }
 
+func TestKfuncIR(t *testing.T) {
+	tests := []struct {
+		source string
+	}{
+		{"/src/bpf"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.source, func(t *testing.T) {
+			spec, err := ebpf.LoadCollectionSpec(llvmtest.Object(t, KfuncIR(tt.source)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			p := spec.Programs["main_prog"]
+			if p == nil || p.Type != ebpf.XDP {
+				t.Fatalf("main_prog = %+v, want an XDP program", p)
+			}
+			var refs []string
+			for _, ins := range p.Instructions {
+				if ins.Reference() != "" {
+					refs = append(refs, ins.Reference())
+				}
+			}
+			if !slices.Equal(refs, []string{"bpf_task_release"}) {
+				t.Errorf("references = %v, want the kfunc bpf_task_release", refs)
+			}
+			if line, ok := p.Instructions[0].Source().(*btf.Line); !ok || line.FileName() != tt.source+"/prog.go" {
+				t.Errorf("line of the first instruction = %v, want one in %s/prog.go", p.Instructions[0].Source(), tt.source)
+			}
+		})
+	}
+}
+
+func TestKfuncKernel(t *testing.T) {
+	spec := KfuncKernel(t)
+	tests := []struct {
+		kfunc string
+	}{
+		{"bpf_task_from_pid"},
+		{"bpf_task_release"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.kfunc, func(t *testing.T) {
+			var fn *btf.Func
+			if err := spec.TypeByName(tt.kfunc, &fn); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
+func TestBTF(t *testing.T) {
+	tests := []struct {
+		name  string
+		types []btf.Type
+	}{
+		{"an int", []btf.Type{&btf.Int{Name: "int", Size: 4, Encoding: btf.Signed}}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			raw := BTF(t, tt.types...)
+			if binary.LittleEndian.Uint16(raw) != 0xeb9f {
+				t.Errorf("magic = %#x, want little-endian 0xeb9f", raw[:2])
+			}
+		})
+	}
+}
+
+func TestBTFSpec(t *testing.T) {
+	tests := []struct {
+		name  string
+		types []btf.Type
+	}{
+		{"int", []btf.Type{&btf.Int{Name: "int", Size: 4, Encoding: btf.Signed}}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if _, err := BTFSpec(t, tt.types...).AnyTypeByName(tt.name); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+}
+
 func TestEmbeddedBitcodeIR(t *testing.T) {
 	tests := []struct {
 		name string
@@ -189,7 +245,7 @@ func TestEmbeddedBitcodeIR(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			f, err := elf.Open(LLCObject(t, EmbeddedBitcodeIR(tt.bc)))
+			f, err := elf.Open(llvmtest.Object(t, EmbeddedBitcodeIR(tt.bc)))
 			if err != nil {
 				t.Fatal(err)
 			}

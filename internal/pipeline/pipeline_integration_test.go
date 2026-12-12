@@ -15,6 +15,7 @@ import (
 	"github.com/cilium/ebpf/btf"
 
 	"github.com/kyleseneker/tinybpf/diag"
+	"github.com/kyleseneker/tinybpf/internal/llvm/llvmtest"
 )
 
 func TestRunE2E(t *testing.T) {
@@ -74,7 +75,7 @@ func TestRunE2E(t *testing.T) {
 			}
 			output := filepath.Join(t.TempDir(), "prog.o")
 			cfg := testConfig(output, input)
-			cfg.Programs, cfg.Tools = tt.programs, installedTools(t)
+			cfg.Programs, cfg.Tools = tt.programs, llvmtest.Tools(t)
 			artifacts, err := Run(context.Background(), cfg)
 			if tt.wantErr {
 				if err == nil {
@@ -167,7 +168,7 @@ func TestRunCORERelocations(t *testing.T) {
 		"handle_exec": "tracepoint/sched/sched_process_exec",
 		"handle_exit": "tracepoint/sched/sched_process_exit",
 	}
-	cfg.Tools = installedTools(t)
+	cfg.Tools = llvmtest.Tools(t)
 	_, err := Run(context.Background(), cfg)
 	if err != nil {
 		t.Fatal(err)

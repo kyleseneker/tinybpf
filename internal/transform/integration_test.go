@@ -4,12 +4,12 @@ import (
 	"context"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/kyleseneker/tinybpf/internal/llvm"
+	"github.com/kyleseneker/tinybpf/internal/llvm/llvmtest"
 )
 
 func TestFullTransform(t *testing.T) {
@@ -108,20 +108,12 @@ func TestFullTransformLLC(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			llcPath, err := exec.LookPath("llc")
-			if err != nil {
-				t.Skip("llc not found on PATH")
-			}
-
 			fixture := filepath.Join("..", "ir", "testdata", "tinygo_probe.ll")
 			if _, err := os.Stat(fixture); err != nil {
 				t.Fatal(err)
 			}
 
-			tmpDir := t.TempDir()
-			outputLL := filepath.Join(tmpDir, "transformed.ll")
-			outputObj := filepath.Join(tmpDir, "output.o")
-
+			outputLL := filepath.Join(t.TempDir(), "transformed.ll")
 			opts := Options{
 				Programs: tt.programs,
 				Stdout:   io.Discard,
@@ -131,40 +123,24 @@ func TestFullTransformLLC(t *testing.T) {
 				t.Fatalf("transform failed: %v", err)
 			}
 
-			cmd := exec.Command(llcPath, "-march=bpf", "-mcpu=v3", "-filetype=obj", outputLL, "-o", outputObj)
-			if out, err := cmd.CombinedOutput(); err != nil {
-				irData, _ := os.ReadFile(outputLL)
-				t.Fatalf("llc failed: %v\nllc output:\n%s\ntransformed IR:\n%s", err, out, irData)
-			}
-
-			info, err := os.Stat(outputObj)
+			transformed, err := os.ReadFile(outputLL)
 			if err != nil {
-				t.Fatalf("output not created: %v", err)
+				t.Fatal(err)
 			}
-			if info.Size() == 0 {
-				t.Fatal("output is empty")
+			if info, err := os.Stat(llvmtest.Object(t, string(transformed))); err != nil || info.Size() == 0 {
+				t.Fatalf("llc wrote no object: %v", err)
 			}
 		})
 	}
 }
 
 func TestAllOptProfilesProduceValidBPF(t *testing.T) {
-	optPath, err := exec.LookPath("opt")
-	if err != nil {
-		t.Skip("opt not found on PATH")
-	}
-	llcPath, err := exec.LookPath("llc")
-	if err != nil {
-		t.Skip("llc not found on PATH")
-	}
-
 	fixture := filepath.Join("..", "ir", "testdata", "tinygo_probe.ll")
 	if _, err := os.Stat(fixture); err != nil {
 		t.Fatal(err)
 	}
 
-	tmpDir := t.TempDir()
-	transformedLL := filepath.Join(tmpDir, "transformed.ll")
+	transformedLL := filepath.Join(t.TempDir(), "transformed.ll")
 	if err := Run(context.Background(), fixture, transformedLL, Options{
 		Programs: map[string]string{"handle_connect": "kprobe/sys_connect"},
 		Stdout:   io.Discard,
@@ -173,28 +149,15 @@ func TestAllOptProfilesProduceValidBPF(t *testing.T) {
 		t.Fatalf("transform failed: %v", err)
 	}
 
+	transformed, err := os.ReadFile(transformedLL)
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, name := range llvm.Profiles() {
 		t.Run(name, func(t *testing.T) {
-			optimizedLL := filepath.Join(tmpDir, name+"-opt.ll")
-			outputObj := filepath.Join(tmpDir, name+".o")
-
-			args := append(llvm.OptArgs("", name, nil), "-S", transformedLL, "-o", optimizedLL)
-			cmd := exec.Command(optPath, args...)
-			if out, err := cmd.CombinedOutput(); err != nil {
-				t.Fatalf("opt failed: %v\n%s", err, out)
-			}
-
-			cmd = exec.Command(llcPath, "-march=bpf", "-mcpu=v3", "-filetype=obj", optimizedLL, "-o", outputObj)
-			if out, err := cmd.CombinedOutput(); err != nil {
-				t.Fatalf("llc failed: %v\n%s", err, out)
-			}
-
-			info, err := os.Stat(outputObj)
-			if err != nil {
-				t.Fatalf("output not created: %v", err)
-			}
-			if info.Size() == 0 {
-				t.Fatal("output is empty")
+			optimized := llvmtest.Opt(t, string(transformed), llvm.OptArgs("", name, nil)...)
+			if info, err := os.Stat(llvmtest.Object(t, optimized)); err != nil || info.Size() == 0 {
+				t.Fatalf("llc wrote no object: %v", err)
 			}
 		})
 	}
