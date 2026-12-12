@@ -52,29 +52,36 @@ func goName(sym string) string {
 // rename, for each that checkRenames rejects. kind names the renamed symbols in errors, such as "map".
 func applyRenames(m *ir.Module, renames []symbolRename, kind string) []error {
 	applied, errs := checkRenames(m, renames, kind)
+	if len(applied) == 0 {
+		return errs
+	}
+	names := make(map[string]string, len(applied)) // old name -> new
+	for _, r := range applied {
+		names[r.old] = r.new
+	}
 	for i := range m.Entries {
 		e := &m.Entries[i]
-		for _, r := range applied {
-			oldRef, newRef := ir.Ref(r.old), ir.Ref(r.new)
-			e.Raw = replaceSymbol(e.Raw, oldRef, newRef)
-			switch {
-			case e.Kind == ir.TopGlobal && e.Global != nil:
-				// A modified global is written from its fields, so its initializer's references are renamed too.
-				e.Global.Initializer = replaceSymbol(e.Global.Initializer, oldRef, newRef)
-				if e.Global.Name == r.old {
-					e.Global.Name = r.new
-				}
-			case e.Kind == ir.TopFunction && e.Function != nil && e.Function.Name == r.old:
-				e.Function.Name = r.new
-			case e.Kind == ir.TopDeclare && e.Declare != nil && e.Declare.Name == r.old:
-				e.Declare.Name = r.new
-			}
-		}
-		if e.Kind == ir.TopFunction && e.Function != nil {
-			applyRenamesToFunction(e.Function, applied)
+		e.Raw = ir.RenameRefs(e.Raw, names)
+		switch {
+		case e.Kind == ir.TopGlobal && e.Global != nil:
+			// A modified global is written from its fields, so its initializer's references are renamed too.
+			e.Global.Initializer = ir.RenameRefs(e.Global.Initializer, names)
+			renameSymbol(&e.Global.Name, names)
+		case e.Kind == ir.TopFunction && e.Function != nil:
+			renameSymbol(&e.Function.Name, names)
+			renameInFunction(e.Function, names)
+		case e.Kind == ir.TopDeclare && e.Declare != nil:
+			renameSymbol(&e.Declare.Name, names)
 		}
 	}
 	return errs
+}
+
+// renameSymbol sets *name to its new name, if names renames it.
+func renameSymbol(name *string, names map[string]string) {
+	if n, ok := names[*name]; ok {
+		*name = n
+	}
 }
 
 // checkRenames returns the renames that change a symbol's name, each once, and an error for each whose new name
@@ -97,68 +104,38 @@ func checkRenames(m *ir.Module, renames []symbolRename, kind string) ([]symbolRe
 	return checked, errs
 }
 
-// applyRenamesToFunction replaces old references with new ones in a function's instructions.
-func applyRenamesToFunction(fn *ir.Function, renames []symbolRename) {
-	for _, r := range renames {
-		renameInFunction(fn, r)
-	}
-}
-
-// renameInFunction applies r to a function's define line and all its instructions, handling both AST-modified and
-// raw instructions.
-func renameInFunction(fn *ir.Function, r symbolRename) {
-	fn.Raw = replaceSymbol(fn.Raw, ir.Ref(r.old), ir.Ref(r.new))
+// renameInFunction renames references in a function's define line and instructions, by names, which maps old names
+// to new ones.
+func renameInFunction(fn *ir.Function, names map[string]string) {
+	fn.Raw = ir.RenameRefs(fn.Raw, names)
 	for _, block := range fn.Blocks {
 		for _, inst := range block.Instructions {
-			renameInInstruction(inst, r)
+			renameInInstruction(inst, names)
 		}
 	}
 }
 
-// renameInInstruction applies r to an instruction: to its text, from which an unmodified instruction is parsed again,
-// and to a modified one's fields, from which it is written.
-func renameInInstruction(inst *ir.Instruction, r symbolRename) {
-	old, new := ir.Ref(r.old), ir.Ref(r.new)
+// renameInInstruction renames references in an instruction, by names, which maps old names to new ones: in its text,
+// from which an unmodified instruction is parsed again, and in a modified one's fields, from which it is written.
+func renameInInstruction(inst *ir.Instruction, names map[string]string) {
+	raw := ir.RenameRefs(inst.Raw, names)
 	if !inst.Modified {
-		if strings.Contains(inst.Raw, old) {
-			inst.SetText(replaceSymbol(inst.Raw, old, new))
+		if raw != inst.Raw {
+			inst.SetText(raw)
 		}
 		return
 	}
-	inst.Raw = replaceSymbol(inst.Raw, old, new)
+	inst.Raw = raw
 	switch {
 	case inst.Call != nil:
-		if inst.CalleeName() == r.old {
-			inst.Call.Callee = r.new
+		if !inst.Call.Indirect {
+			renameSymbol(&inst.Call.Callee, names)
 		}
-		inst.Call.Args = replaceSymbol(inst.Call.Args, old, new)
+		inst.Call.Args = ir.RenameRefs(inst.Call.Args, names)
 	case inst.GEP != nil:
-		inst.GEP.Base = replaceSymbol(inst.GEP.Base, old, new)
+		inst.GEP.Base = ir.RenameRefs(inst.GEP.Base, names)
 		for j, idx := range inst.GEP.Indices {
-			inst.GEP.Indices[j] = replaceSymbol(idx, old, new)
+			inst.GEP.Indices[j] = ir.RenameRefs(idx, names)
 		}
-	}
-}
-
-// replaceSymbol replaces each whole-symbol occurrence of old (e.g. "@main.x") in s, leaving longer symbols such as "@main.xy" alone.
-func replaceSymbol(s, old, new string) string {
-	var b strings.Builder
-	for {
-		i := strings.Index(s, old)
-		if i < 0 {
-			if b.Len() == 0 {
-				return s
-			}
-			b.WriteString(s)
-			return b.String()
-		}
-		end := i + len(old)
-		b.WriteString(s[:i])
-		if end < len(s) && ir.IsIdentChar(s[end]) {
-			b.WriteString(old)
-		} else {
-			b.WriteString(new)
-		}
-		s = s[end:]
 	}
 }

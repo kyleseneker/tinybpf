@@ -82,18 +82,65 @@ func LocalName(v string) string {
 	return unquoteIdent(v[1:])
 }
 
+// globalRef is a reference to a global or function in IR text: the text from start to end refers to name.
+type globalRef struct {
+	start, end int
+	name       string
+}
+
+// globalRefSpans returns the references to globals and functions in s, IR text, in order: each @ and the name after it,
+// outside quoted text, such as a string constant, a quoted local name, or an attribute's value, and comments.
+func globalRefSpans(s string) []globalRef {
+	var refs []globalRef
+	for i := 0; i < len(s); i++ {
+		switch s[i] {
+		case '"':
+			end := strings.IndexByte(s[i+1:], '"')
+			if end < 0 {
+				return refs
+			}
+			i += end + 1
+		case ';':
+			end := strings.IndexByte(s[i:], '\n')
+			if end < 0 {
+				return refs
+			}
+			i += end
+		case '@':
+			if end := identEnd(s, i+1); end > i+1 {
+				refs = append(refs, globalRef{start: i, end: end, name: unquoteIdent(s[i+1 : end])})
+				i = end - 1
+			}
+		}
+	}
+	return refs
+}
+
 // GlobalRefs returns the name of each global or function that s, IR text, refers to, in order, once for each time s
 // refers to it.
 func GlobalRefs(s string) []string {
 	var names []string
-	for i := 0; i < len(s); i++ {
-		if s[i] != '@' {
-			continue
-		}
-		if end := identEnd(s, i+1); end > i+1 {
-			names = append(names, unquoteIdent(s[i+1:end]))
-			i = end - 1
-		}
+	for _, r := range globalRefSpans(s) {
+		names = append(names, r.name)
 	}
 	return names
+}
+
+// RenameRefs returns s, IR text, with each reference to a global or function that renames maps from its old name to
+// a new one referring to it by its new name.
+func RenameRefs(s string, renames map[string]string) string {
+	var b strings.Builder
+	last := 0
+	for _, r := range globalRefSpans(s) {
+		if name, ok := renames[r.name]; ok {
+			b.WriteString(s[last:r.start])
+			b.WriteString(Ref(name))
+			last = r.end
+		}
+	}
+	if last == 0 {
+		return s
+	}
+	b.WriteString(s[last:])
+	return b.String()
 }

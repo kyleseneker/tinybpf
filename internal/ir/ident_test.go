@@ -143,6 +143,36 @@ func TestLocalName(t *testing.T) {
 	}
 }
 
+func TestGlobalRefSpans(t *testing.T) {
+	s := `  call void @main.f(ptr @"main$x")`
+	want := []globalRef{{start: 12, end: 19, name: "main.f"}, {start: 24, end: 33, name: "main$x"}}
+	if got := globalRefSpans(s); !slices.Equal(got, want) {
+		t.Errorf("globalRefSpans(%q) = %+v, want %+v", s, got, want)
+	}
+}
+
+func TestRenameRefs(t *testing.T) {
+	renames := map[string]string{"main.max": "max", "main.s": "s$1"}
+	tests := []struct{ in, want string }{
+		{"call void @main.max(ptr undef)", "call void @max(ptr undef)"},
+		{"call void @main.maxArgs(ptr undef)", "call void @main.maxArgs(ptr undef)"},
+		{"load i32, ptr @main.max, align 4", "load i32, ptr @max, align 4"},
+		{"@main.max = global i32 0", "@max = global i32 0"},
+		{"store i32 1, ptr @main.max.1", "store i32 1, ptr @main.max.1"},
+		{"ptr @main.max, ptr @main.max", "ptr @max, ptr @max"},
+		{`ptr @"main.max"`, "ptr @max"},
+		{"ptr @main.s", `ptr @"s$1"`},
+		{`@main.c = constant [10 x i8] c"@main.max\00"`, `@main.c = constant [10 x i8] c"@main.max\00"`},
+		{`load i32, ptr @"a@main.max"`, `load i32, ptr @"a@main.max"`},
+		{"no symbol here", "no symbol here"},
+	}
+	for _, tt := range tests {
+		if got := RenameRefs(tt.in, renames); got != tt.want {
+			t.Errorf("RenameRefs(%q) = %q, want %q", tt.in, got, tt.want)
+		}
+	}
+}
+
 func TestGlobalRefs(t *testing.T) {
 	tests := []struct {
 		name string
@@ -154,6 +184,11 @@ func TestGlobalRefs(t *testing.T) {
 		{"with - and $", "  call void @a-b$c()", []string{"a-b$c"}},
 		{"numbered", "  load i32, ptr @0", []string{"0"}},
 		{"none", "  ret i32 0", nil},
+		{"in a string constant", `@main.s = constant [9 x i8] c"@main.x\00"`, []string{"main.s"}},
+		{"in a quoted local name", `  store ptr @main.x, ptr %"a@main.y"`, []string{"main.x"}},
+		{"in a quoted global name", `  load i32, ptr @"a@main.y"`, []string{"a@main.y"}},
+		{"in a comment", "; uses @main.x\n  ret ptr @main.y", []string{"main.y"}},
+		{"in an attribute's value", `  call void @f() "x"="@main.x"`, []string{"f"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

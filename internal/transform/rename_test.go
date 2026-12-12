@@ -118,6 +118,16 @@ func TestApplyRenames(t *testing.T) {
 			wantAbsent:  "@main.events",
 		},
 		{
+			name:        "leaves a string constant that spells a reference",
+			global:      `@main.events = global [12 x i8] c"@main.events"`,
+			funcRaw:     "define i32 @f() {",
+			body:        "  ret i32 0",
+			renames:     []symbolRename{{old: "main.events", new: "events"}},
+			wantInEntry: `@events = global [12 x i8] c"@main.events"`,
+			wantInit:    `c"@main.events"`,
+			wantName:    "events",
+		},
+		{
 			name:        "renames refs in the initializer of a global written from its fields",
 			global:      `@"main$alloc" = internal global [2 x ptr] [ptr null, ptr @main.inner], section ".data"`,
 			modified:    true,
@@ -178,6 +188,16 @@ func TestApplyRenames(t *testing.T) {
 				t.Errorf("module still contains %q:\n%s", tt.wantAbsent, out)
 			}
 		})
+	}
+}
+
+func TestRenameSymbol(t *testing.T) {
+	names := map[string]string{"main.events": "events"}
+	for _, tt := range []struct{ name, want string }{{"main.events", "events"}, {"main.other", "main.other"}} {
+		name := tt.name
+		if renameSymbol(&name, names); name != tt.want {
+			t.Errorf("renameSymbol(%q) = %q, want %q", tt.name, name, tt.want)
+		}
 	}
 }
 
@@ -293,7 +313,7 @@ func TestRenameInFunction(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			renameInFunction(tt.fn, symbolRename{tt.old, tt.new})
+			renameInFunction(tt.fn, map[string]string{tt.old: tt.new})
 			if tt.fn.Raw != tt.wantRaw {
 				t.Errorf("fn.Raw = %q, want %q", tt.fn.Raw, tt.wantRaw)
 			}
@@ -406,7 +426,7 @@ func TestRenameInInstruction(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			renameInInstruction(tt.inst, symbolRename{tt.old, tt.new})
+			renameInInstruction(tt.inst, map[string]string{tt.old: tt.new})
 			if tt.inst.Raw != tt.wantRaw {
 				t.Errorf("inst.Raw = %q, want %q", tt.inst.Raw, tt.wantRaw)
 			}
@@ -414,22 +434,5 @@ func TestRenameInInstruction(t *testing.T) {
 				tt.checkAST(t, tt.inst)
 			}
 		})
-	}
-}
-
-func TestReplaceSymbol(t *testing.T) {
-	tests := []struct{ in, want string }{
-		{"call void @main.max(ptr undef)", "call void @max(ptr undef)"},
-		{"call void @main.maxArgs(ptr undef)", "call void @main.maxArgs(ptr undef)"},
-		{"load i32, ptr @main.max, align 4", "load i32, ptr @max, align 4"},
-		{"@main.max = global i32 0", "@max = global i32 0"},
-		{"store i32 1, ptr @main.max.1", "store i32 1, ptr @main.max.1"},
-		{"ptr @main.max, ptr @main.max", "ptr @max, ptr @max"},
-		{"no symbol here", "no symbol here"},
-	}
-	for _, tt := range tests {
-		if got := replaceSymbol(tt.in, "@main.max", "@max"); got != tt.want {
-			t.Errorf("replaceSymbol(%q) = %q, want %q", tt.in, got, tt.want)
-		}
 	}
 }
