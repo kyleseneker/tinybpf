@@ -901,7 +901,7 @@ func testOpt(tb testing.TB) func(string, ...string) (string, error) {
 		if err := os.WriteFile(in, []byte(text), 0o600); err != nil {
 			return "", err
 		}
-		res, err := llvm.Run(context.Background(), time.Minute, tools.Opt, append(args, "-S", in, "-o", out)...)
+		res, err := llvm.Run(context.Background(), time.Minute, nil, tools.Opt, append(args, "-S", in, "-o", out)...)
 		if err != nil {
 			return "", fmt.Errorf("%w: %s", err, res.Stderr)
 		}

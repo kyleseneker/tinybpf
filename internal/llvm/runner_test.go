@@ -84,39 +84,34 @@ func TestIsVersionSuffix(t *testing.T) {
 	}
 }
 
-func TestSanitizedEnv(t *testing.T) {
+func TestToolEnv(t *testing.T) {
+	t.Setenv("TINYBPF_TEST_VAR", "inherited")
+	t.Setenv("GOOS", "darwin")
 	tests := []struct {
-		name        string
-		wantPresent []string
-		wantAbsent  []string
+		name string
+		env  []string
+		want map[string]string // each variable's value in the environment, as the tool reads it
 	}{
 		{
-			name:        "includes required keys and excludes others",
-			wantPresent: []string{"LC_ALL", "TZ"},
-			wantAbsent:  []string{"GOPATH", "GOROOT", "USER", "SHELL"},
+			name: "tinybpf's own, in English",
+			want: map[string]string{"TINYBPF_TEST_VAR": "inherited", "GOOS": "darwin", "LC_ALL": "C"},
+		},
+		{
+			name: "with env over tinybpf's own",
+			env:  []string{"GOOS=linux", "GOARCH=arm64"},
+			want: map[string]string{"TINYBPF_TEST_VAR": "inherited", "GOOS": "linux", "GOARCH": "arm64", "LC_ALL": "C"},
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			env := sanitizedEnv()
-			hasKey := func(key string) bool {
-				prefix := key + "="
-				for _, e := range env {
-					if strings.HasPrefix(e, prefix) {
-						return true
-					}
-				}
-				return false
+			got := map[string]string{}
+			for _, kv := range toolEnv(tt.env) {
+				name, value, _ := strings.Cut(kv, "=")
+				got[name] = value // a later variable of a name overrides an earlier one, as os/exec has it
 			}
-
-			for _, key := range tt.wantPresent {
-				if !hasKey(key) {
-					t.Errorf("expected %s in sanitized env", key)
-				}
-			}
-			for _, key := range tt.wantAbsent {
-				if hasKey(key) {
-					t.Errorf("unexpected %s in sanitized env", key)
+			for name, want := range tt.want {
+				if got[name] != want {
+					t.Errorf("%s = %q, want %q", name, got[name], want)
 				}
 			}
 		})
@@ -446,7 +441,7 @@ func TestRun(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			res, err := Run(context.Background(), tt.timeout, tt.bin, tt.args...)
+			res, err := Run(context.Background(), tt.timeout, nil, tt.bin, tt.args...)
 			if tt.wantErr {
 				if err == nil {
 					t.Fatal("expected error")
@@ -536,7 +531,7 @@ func TestRunWith(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			res, err := runWith(context.Background(), tt.timeout, "/usr/bin/echo", []string{"test"}, tt.run)
+			res, err := runWith(context.Background(), tt.timeout, nil, "/usr/bin/echo", []string{"test"}, tt.run)
 			if tt.wantErr {
 				if err == nil {
 					t.Fatal("expected error")
@@ -824,25 +819,30 @@ func TestFirstNonEmpty(t *testing.T) {
 
 func TestFormatCommand(t *testing.T) {
 	tests := []struct {
-		name        string
-		bin         string
-		args        []string
-		wantContain []string
+		name string
+		env  []string
+		bin  string
+		args []string
+		want string
 	}{
 		{
-			name:        "quoted path",
-			bin:         "llc",
-			args:        []string{"-march=bpf", "input file.ll"},
-			wantContain: []string{"llc", "'input file.ll'"},
+			name: "quoted path",
+			bin:  "llc",
+			args: []string{"-march=bpf", "input file.ll"},
+			want: "llc -march=bpf 'input file.ll'",
+		},
+		{
+			name: "variables before the tool, values quoted",
+			env:  []string{"GOOS=linux", "GOFLAGS=-tags=a b"},
+			bin:  "/opt/tinygo bin/tinygo",
+			args: []string{"build"},
+			want: "GOOS=linux GOFLAGS='-tags=a b' '/opt/tinygo bin/tinygo' build",
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := formatCommand(tt.bin, tt.args)
-			for _, want := range tt.wantContain {
-				if !strings.Contains(got, want) {
-					t.Fatalf("expected %q in %q", want, got)
-				}
+			if got := formatCommand(tt.env, tt.bin, tt.args); got != tt.want {
+				t.Fatalf("formatCommand = %q, want %q", got, tt.want)
 			}
 		})
 	}

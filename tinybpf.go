@@ -99,8 +99,8 @@ type Result struct {
 	// Output is the path to the final BPF ELF object.
 	Output string
 
-	// TempDir is the directory containing intermediate artifacts, which are kept when KeepTemp or DumpIR is set or
-	// TempDir was specified.
+	// TempDir is the directory holding the intermediate artifacts, TinyGo's IR among them, when the build keeps them:
+	// when KeepTemp or DumpIR is set or TempDir was specified. Otherwise it is empty.
 	TempDir string
 
 	// Programs lists the programs of the output object, as cilium/ebpf loads them.

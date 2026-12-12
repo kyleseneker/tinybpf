@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"os"
@@ -265,6 +266,40 @@ func TestRunSuccess(t *testing.T) {
 				t.Helper()
 				if !strings.Contains(stdout, "[llvm-link]") {
 					t.Errorf("expected verbose stage output, got: %q", stdout)
+				}
+			},
+		},
+		{
+			name: "a package TinyGo compiles for Linux in the work dir, which the build keeps",
+			setup: func(t *testing.T, env *pipelineEnv, cfg *Config) {
+				t.Helper()
+				cfg.TinyGo = makeFakeTool(t, env.ToolDir, "tinygo",
+					fmt.Sprintf(`for a in "$@"; do [ "$p" = -o ] && out="$a"; p="$a"; done; cat %q > "$out"`, env.Input))
+				cfg.Package, cfg.Arch, cfg.Inputs = "./bpf", "arm64", nil
+				cfg.TempDir, cfg.Verbose = filepath.Join(env.Dir, "work"), true
+			},
+			check: func(t *testing.T, a *Artifacts, stdout string) {
+				t.Helper()
+				if !strings.Contains(stdout, "[tinygo-compile] GOOS=linux GOARCH=arm64 ") {
+					t.Errorf("stdout = %q, want TinyGo's command for linux/arm64", stdout)
+				}
+				if a.TempDir == "" || filepath.Dir(a.CompiledLL) != a.TempDir {
+					t.Fatalf("TempDir = %q, CompiledLL = %q; want the IR in the work dir", a.TempDir, a.CompiledLL)
+				}
+				if _, err := os.Stat(a.CompiledLL); err != nil {
+					t.Fatal(err)
+				}
+			},
+		},
+		{
+			name: "no work dir, which the build removes",
+			check: func(t *testing.T, a *Artifacts, _ string) {
+				t.Helper()
+				if a.TempDir != "" {
+					t.Fatalf("TempDir = %q, want none", a.TempDir)
+				}
+				if _, err := os.Stat(filepath.Dir(a.LinkedLL)); !errors.Is(err, fs.ErrNotExist) {
+					t.Fatalf("the work dir is left: %v", err)
 				}
 			},
 		},
@@ -583,57 +618,62 @@ func TestApplyConfigDefaults(t *testing.T) {
 	}
 }
 
-func TestRunStage(t *testing.T) {
+func TestRunTool(t *testing.T) {
 	tests := []struct {
-		name      string
-		script    string
-		verbose   bool
-		wantErr   bool
-		wantStage diag.Stage
-		check     func(t *testing.T, stdout string)
+		name       string
+		script     string
+		verbose    bool
+		hint       func(string) string
+		wantLog    string // what -v writes to stdout, with the tool for <bin>
+		wantStderr string // what -v writes to stderr
+		wantErr    []string
 	}{
+		{name: "a tool that succeeds, quietly", script: "echo out; echo err >&2"},
 		{
-			name:   "success",
-			script: "echo done",
+			name:       "the command, with its variables, and what the tool wrote to stderr, with -v",
+			script:     `echo out; echo "GOOS=$GOOS LC_ALL=$LC_ALL" >&2`,
+			verbose:    true,
+			wantLog:    "[llvm-link] GOOS=linux <bin> -o out.ll\n",
+			wantStderr: "GOOS=linux LC_ALL=C\n",
 		},
 		{
-			name:    "verbose",
-			script:  "echo out; echo err >&2",
-			verbose: true,
-			check: func(t *testing.T, stdout string) {
-				t.Helper()
-				if !strings.Contains(stdout, "llvm-link") {
-					t.Errorf("expected stage name in verbose output, got: %q", stdout)
-				}
-			},
+			name:    "a failure, with the hint for what the tool wrote",
+			script:  "echo bad >&2; exit 1",
+			hint:    func(stderr string) string { return "hint for " + strings.TrimSpace(stderr) },
+			wantErr: []string{"test-tool failed: exit status 1", "command: GOOS=linux <bin> -o out.ll", "hint: hint for bad"},
 		},
 		{
-			name:      "failure",
-			script:    "echo bad >&2; exit 1",
-			wantErr:   true,
-			wantStage: diag.StageLink,
+			name:    "a failure without a hint",
+			script:  "exit 1",
+			wantErr: []string{"test-tool failed: exit status 1"},
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			bin := makeFakeTool(t, t.TempDir(), "test-tool", tt.script)
 			var stdout, stderr bytes.Buffer
-			cfg := Config{Timeout: 5 * time.Second, Verbose: tt.verbose, Stdout: &stdout, Stderr: &stderr}
-			err := runStage(context.Background(), cfg, diag.StageLink, bin, nil, "hint")
-			if tt.wantErr {
-				if err == nil {
-					t.Fatal("expected error")
+			rc := &runContext{ctx: context.Background(),
+				cfg: Config{Timeout: 5 * time.Second, Verbose: tt.verbose, Stdout: &stdout, Stderr: &stderr}}
+			_, err := rc.runTool(diag.StageLink, []string{"GOOS=linux"}, bin, []string{"-o", "out.ll"}, tt.hint)
+			if tt.wantErr != nil {
+				for _, w := range tt.wantErr {
+					if err == nil || !strings.Contains(err.Error(), strings.ReplaceAll(w, "<bin>", bin)) {
+						t.Errorf("runTool error = %v, want one containing %q", err, w)
+					}
 				}
-				if tt.wantStage != "" && !diag.IsStage(err, tt.wantStage) {
-					t.Fatalf("expected stage %v, got: %v", tt.wantStage, err)
+				if !diag.IsStage(err, diag.StageLink) || (tt.hint == nil && strings.Contains(err.Error(), "hint:")) {
+					t.Errorf("runTool error = %v, want one of stage llvm-link, with a hint only from hint", err)
 				}
 				return
 			}
 			if err != nil {
 				t.Fatal(err)
 			}
-			if tt.check != nil {
-				tt.check(t, stdout.String())
+			if got, want := stdout.String(), strings.ReplaceAll(tt.wantLog, "<bin>", bin); got != want {
+				t.Errorf("stdout = %q, want %q", got, want)
+			}
+			if got := stderr.String(); got != tt.wantStderr {
+				t.Errorf("stderr = %q, want %q", got, tt.wantStderr)
 			}
 		})
 	}

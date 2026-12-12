@@ -55,8 +55,9 @@ Everything below `internal/` is hidden from external consumers.
 
 ```
 internal/
-  pipeline/                Orchestration: normalize -> link -> transform -> opt -> codegen -> BTF -> validate
-    pipeline.go            Stage sequencing, caching, verbose logging, BTF injection
+  pipeline/                Orchestration: compile or normalize -> link -> transform -> opt -> codegen -> BTF -> validate
+    pipeline.go            Stage sequencing, caching, the tool runner and its verbose log
+    tinygo.go              Compiling the package with TinyGo, the first stage of a package build
     normalize.go           Input normalization (.a expansion, .o bitcode extraction)
     progtype.go            BPF program type validation and section name mapping
     btf.go                 pahole's BTF, and the kfuncs' from the kernel's vmlinux BTF
@@ -95,7 +96,7 @@ internal/
 ```
 internal/
   llvm/                    Tool discovery, optimization profiles, process execution
-    runner.go              Tool resolution, binary validation, environment sanitization, exec with timeout
+    runner.go              Tool resolution, binary validation, exec with timeout
     passes.go              Named optimization profiles and custom pass validation
 ```
 

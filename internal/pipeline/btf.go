@@ -9,7 +9,6 @@ import (
 
 	"github.com/kyleseneker/tinybpf/diag"
 	"github.com/kyleseneker/tinybpf/internal/fail"
-	"github.com/kyleseneker/tinybpf/internal/llvm"
 	"github.com/kyleseneker/tinybpf/internal/object"
 )
 
@@ -28,14 +27,10 @@ func (rc *runContext) injectBTF(f *object.File) (*object.File, error) {
 	if err := copyFile(rc.artifacts.CodegenObj, obj); err != nil {
 		return nil, fail.Wrap(diag.StageBTF, fmt.Errorf("writing %s: %w", obj, err), "")
 	}
-	res, err := llvm.Run(rc.ctx, rc.cfg.Timeout, rc.tools.Pahole, "-J", obj)
-	if rc.cfg.Verbose && strings.TrimSpace(res.Stderr) != "" {
-		fmt.Fprintf(rc.cfg.Stderr, "%s\n", res.Stderr)
+	if _, err := rc.runTool(diag.StageBTF, nil, rc.tools.Pahole, []string{"-J", obj}, nil); err != nil {
+		return nil, err
 	}
-	if err != nil {
-		return nil, fail.WrapCmd(diag.StageBTF, err, res.Command, res.Stderr, "")
-	}
-	f, err = object.Read(obj)
+	f, err := object.Read(obj)
 	if err != nil {
 		return nil, fail.Wrap(diag.StageBTF, err, "")
 	}

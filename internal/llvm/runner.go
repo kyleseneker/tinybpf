@@ -84,18 +84,10 @@ func isVersionSuffix(s string) bool {
 	return true
 }
 
-// sanitizedEnv returns a minimal, deterministic environment for subprocess execution.
-func sanitizedEnv() []string {
-	env := []string{
-		"LC_ALL=C",
-		"TZ=UTC",
-	}
-	for _, key := range []string{"PATH", "HOME", "TMPDIR"} {
-		if v := os.Getenv(key); v != "" {
-			env = append(env, key+"="+v)
-		}
-	}
-	return env
+// toolEnv returns the environment a tool runs in: tinybpf's own, as TinyGo needs to build Go; with LC_ALL=C, so the
+// tools' messages that hints match are in English; and with env, whose variables override any of the same name.
+func toolEnv(env []string) []string {
+	return slices.Concat(os.Environ(), []string{"LC_ALL=C"}, env)
 }
 
 // Tools holds resolved paths to all required and optional LLVM binaries.
@@ -242,7 +234,7 @@ func toolVersionHash(t Tools) string {
 		if bin == "" {
 			continue
 		}
-		res, err := Run(context.Background(), 5*time.Second, bin, "--version")
+		res, err := Run(context.Background(), 5*time.Second, nil, bin, "--version")
 		if err != nil {
 			h.Write([]byte(bin))
 		} else {
@@ -290,22 +282,24 @@ type Result struct {
 // commandRunner is a function that executes a command and returns the stdout and stderr.
 type commandRunner func(ctx context.Context, bin string, args, env []string) (stdout, stderr []byte, err error)
 
-// Run executes an LLVM binary with a per-invocation timeout.
-func Run(ctx context.Context, timeout time.Duration, bin string, args ...string) (Result, error) {
-	return runWith(ctx, timeout, bin, args, execCommand)
+// Run runs the tool bin with args, with the variables env sets, which its command shows before it, as GOOS=linux, and
+// stops it after timeout.
+func Run(ctx context.Context, timeout time.Duration, env []string, bin string, args ...string) (Result, error) {
+	return runWith(ctx, timeout, env, bin, args, execCommand)
 }
 
-// runWith executes a command with a timeout and returns the result.
-func runWith(ctx context.Context, timeout time.Duration, bin string, args []string, run commandRunner) (Result, error) {
+// runWith runs bin with args and env, as Run does, with run.
+func runWith(ctx context.Context, timeout time.Duration, env []string, bin string, args []string,
+	run commandRunner) (Result, error) {
 	if timeout <= 0 {
 		timeout = 30 * time.Second
 	}
 	cmdCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
-	stdout, stderr, runErr := run(cmdCtx, bin, args, sanitizedEnv())
+	stdout, stderr, runErr := run(cmdCtx, bin, args, toolEnv(env))
 	result := Result{
-		Command: formatCommand(bin, args),
+		Command: formatCommand(env, bin, args),
 		Stdout:  string(stdout),
 		Stderr:  string(stderr),
 	}
@@ -371,9 +365,13 @@ func firstNonEmpty(v, fallback string) string {
 	return fallback
 }
 
-// formatCommand formats a command and its arguments as a single string.
-func formatCommand(bin string, args []string) string {
-	parts := make([]string, 0, len(args)+1)
+// formatCommand returns the command line that runs bin with args and the variables env sets, as a shell reads it.
+func formatCommand(env []string, bin string, args []string) string {
+	parts := make([]string, 0, len(env)+len(args)+1)
+	for _, v := range env {
+		name, value, _ := strings.Cut(v, "=")
+		parts = append(parts, name+"="+shellQuote(value))
+	}
 	parts = append(parts, shellQuote(bin))
 	for _, arg := range args {
 		parts = append(parts, shellQuote(arg))

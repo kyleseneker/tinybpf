@@ -6,6 +6,8 @@
 
 ```mermaid
 graph TD
+    P["Go package"] --> Q["tinygo build<br>compile for Linux to LLVM IR"]
+    Q --> C
     A[".ll / .bc / .o / .a"] --> B["Normalize<br>expand archives, extract bitcode"]
     B --> C["llvm-link<br>merge into single IR module"]
     C --> D["IR Transform<br>12-pass AST rewrite"]
@@ -23,6 +25,7 @@ graph TD
 
 | Stage | Input | Output | Cached | Error stage |
 |-------|-------|--------|--------|-------------|
+| Compile | Go package | `00-compiled.ll` | No | `tinygo-compile` |
 | Normalize | `.ll`, `.bc`, `.o`, `.a` | IR/bitcode paths | No | `input-normalization` |
 | Link | Normalized IR | `01-linked.ll` | Yes | `llvm-link` |
 | Transform | `01-linked.ll` | `02-transformed.ll` | Yes | `transform` |
@@ -154,10 +157,12 @@ TinyGo-output drift the user needs to know about.
   operate on structure, not text.
 - **Unknown helpers suggest alternatives.** Levenshtein-based "did you mean?"
   hints on the generated helper table.
-- **Subprocess sanitization.** Every tool invocation passes through
-  `llvm.Run`, which sets `LC_ALL=C`, `TZ=UTC`, and forwards only
-  `PATH`/`HOME`/`TMPDIR`. Resolved paths are checked against a basename
-  allowlist; shell metacharacters in paths are rejected.
+- **One tool runner.** Every tool, TinyGo and pahole as well as LLVM's, runs
+  through `llvm.Run`, in tinybpf's environment with `LC_ALL=C`, so the
+  messages hints match are in English, and with the variables its stage sets,
+  such as TinyGo's `GOOS` and `GOARCH`, which the command in an error shows.
+  Resolved paths are checked against a basename allowlist; shell
+  metacharacters in paths are rejected.
 - **Content-addressed cache.** Per-stage artifacts in
   `$XDG_CACHE_HOME/tinybpf/v1/`, sharded by two-char hex prefix. BTF
   injection and ELF validation are not cached: BTF augmentation reads the

@@ -2,7 +2,6 @@ package pipeline
 
 import (
 	"bytes"
-	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -14,7 +13,6 @@ import (
 
 	"github.com/kyleseneker/tinybpf/diag"
 	"github.com/kyleseneker/tinybpf/internal/fail"
-	"github.com/kyleseneker/tinybpf/internal/llvm"
 	"github.com/kyleseneker/tinybpf/internal/object"
 )
 
@@ -47,19 +45,19 @@ func kindOf(in input) (inputKind, error) {
 		"supported inputs are .ll, .bc, .o, and .a")
 }
 
-// normalizeInputs resolves the inputs to the LLVM modules llvm-link reads, in the inputs' order, up to cfg.Jobs
-// inputs at once. It reports every input it cannot resolve.
-func normalizeInputs(ctx context.Context, cfg Config, tools llvm.Tools, workDir string) ([]string, error) {
-	modules := make([][]string, len(cfg.Inputs))
-	errs := make([]error, len(cfg.Inputs))
-	sem := make(chan struct{}, max(cfg.Jobs, 1))
+// normalizeInputs resolves inputs to the LLVM modules llvm-link reads, in the inputs' order, up to cfg.Jobs inputs
+// at once. It reports every input it cannot resolve.
+func (rc *runContext) normalizeInputs(inputs []string) ([]string, error) {
+	modules := make([][]string, len(inputs))
+	errs := make([]error, len(inputs))
+	sem := make(chan struct{}, max(rc.cfg.Jobs, 1))
 	var wg sync.WaitGroup
-	for i, path := range cfg.Inputs {
+	for i, path := range inputs {
 		wg.Go(func() {
 			sem <- struct{}{}
 			defer func() { <-sem }()
 			in := input{path: path, name: path, work: strconv.Itoa(i) + "_" + filepath.Base(path)}
-			modules[i], errs[i] = normalizeInput(ctx, cfg, tools, workDir, in)
+			modules[i], errs[i] = rc.normalizeInput(in)
 		})
 	}
 	wg.Wait()
@@ -70,34 +68,34 @@ func normalizeInputs(ctx context.Context, cfg Config, tools llvm.Tools, workDir 
 }
 
 // normalizeInput resolves in to its LLVM modules.
-func normalizeInput(ctx context.Context, cfg Config, tools llvm.Tools, workDir string, in input) ([]string, error) {
+func (rc *runContext) normalizeInput(in input) ([]string, error) {
 	kind, err := kindOf(in)
 	if err != nil {
 		return nil, err
 	}
 	switch kind {
 	case objectInput:
-		module, err := extractBitcode(in, workDir)
+		module, err := extractBitcode(in, rc.workDir)
 		if err != nil {
 			return nil, err
 		}
 		return []string{module}, nil
 	case archiveInput:
-		return expandArchive(ctx, cfg, tools, workDir, in)
+		return rc.expandArchive(in)
 	}
 	return []string{in.path}, nil
 }
 
 // expandArchive extracts the members of the archive in with llvm-ar, and resolves each, named as in lib.a(prog.o),
 // to its LLVM modules.
-func expandArchive(ctx context.Context, cfg Config, tools llvm.Tools, workDir string, in input) ([]string, error) {
-	if tools.LLVMAr == "" {
+func (rc *runContext) expandArchive(in input) ([]string, error) {
+	if rc.tools.LLVMAr == "" {
 		return nil, fail.Wrap(diag.StageInput, fmt.Errorf("archive input %q requires llvm-ar", in.name),
 			"install llvm-ar or pass --llvm-ar")
 	}
-	list, err := llvm.Run(ctx, cfg.Timeout, tools.LLVMAr, "t", in.path)
+	list, err := rc.runTool(diag.StageInput, nil, rc.tools.LLVMAr, []string{"t", in.path}, nil)
 	if err != nil {
-		return nil, fail.WrapCmd(diag.StageInput, err, list.Command, list.Stderr, "")
+		return nil, err
 	}
 	var modules []string
 	for i, line := range strings.Split(strings.TrimSpace(list.Stdout), "\n") {
@@ -105,16 +103,16 @@ func expandArchive(ctx context.Context, cfg Config, tools llvm.Tools, workDir st
 		if name == "" {
 			continue
 		}
-		res, err := llvm.Run(ctx, cfg.Timeout, tools.LLVMAr, "p", in.path, name)
+		res, err := rc.runTool(diag.StageInput, nil, rc.tools.LLVMAr, []string{"p", in.path, name}, nil)
 		if err != nil {
-			return nil, fail.WrapCmd(diag.StageInput, err, res.Command, res.Stderr, "")
+			return nil, err
 		}
 		work := in.work + "_" + strconv.Itoa(i) + "_" + sanitizeName(name)
-		member := input{path: filepath.Join(workDir, work), name: in.name + "(" + name + ")", work: work}
+		member := input{path: filepath.Join(rc.workDir, work), name: in.name + "(" + name + ")", work: work}
 		if err := os.WriteFile(member.path, []byte(res.Stdout), 0o600); err != nil {
 			return nil, fail.Wrap(diag.StageInput, fmt.Errorf("writing %s: %w", member.name, err), "")
 		}
-		mods, err := normalizeInput(ctx, cfg, tools, workDir, member)
+		mods, err := rc.normalizeInput(member)
 		if err != nil {
 			return nil, err
 		}

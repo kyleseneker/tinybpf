@@ -8,6 +8,7 @@ All notable changes to tinybpf are documented in this file. Format follows [Keep
 - Errors give their Go line after the problem, as `(prog.go:12)`, and those about programs, maps, helpers, and variables now give one
 - `tinybpf generate` checks the object as `tinybpf verify` does
 - Every input that cannot be read is reported at once, with one job as with many
+- Every tool runs in tinybpf's environment with `LC_ALL=C`, as TinyGo did, and `-v` logs each one's command and stderr
 
 ### Removed
 - `diag.Wrap`, `diag.WrapCmd`, `diag.WrapErrors`, and `diag.Errors.PassName`, which only tinybpf used
@@ -15,6 +16,7 @@ All notable changes to tinybpf are documented in this file. Format follows [Keep
 - `--llvm-objcopy`, `toolchain.llvm_objcopy`, and `Toolchain.Objcopy`: tinybpf reads `.llvmbc` itself
 
 ### Fixed
+- `--keep-temp` keeps TinyGo's IR with the other intermediates, and `Result.TempDir` is empty when they are not kept
 - A `.o` that `clang -flto` wrote, which is bitcode, links
 - Two archives of the same name each link their own members, not one's twice
 - An archive in an archive is linked, and a member that is no input fails the build instead of being dropped

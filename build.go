@@ -1,24 +1,18 @@
 package tinybpf
 
 import (
-	"bytes"
 	"context"
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
-	"path/filepath"
-	"regexp"
 	"runtime"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/kyleseneker/tinybpf/diag"
 	"github.com/kyleseneker/tinybpf/internal/fail"
 	"github.com/kyleseneker/tinybpf/internal/llvm"
 	"github.com/kyleseneker/tinybpf/internal/pipeline"
-	"github.com/kyleseneker/tinybpf/internal/transform"
 )
 
 // Build compiles Go source or links pre-compiled LLVM IR into a BPF ELF
@@ -29,38 +23,7 @@ func Build(ctx context.Context, req Request) (*Result, error) {
 	}
 	applyRequestDefaults(&req)
 
-	inputs := req.Inputs
-	var cleanTempDir func()
-
-	if req.Package != "" {
-		tinygo, err := resolveTinyGo(req.Toolchain.TinyGo)
-		if err != nil {
-			return nil, err
-		}
-
-		buildDir := req.TempDir
-		if buildDir == "" {
-			var err error
-			buildDir, cleanTempDir, err = makeTempBuildDir()
-			if err != nil {
-				return nil, fmt.Errorf("creating build directory: %w", err)
-			}
-			defer func() {
-				if !req.KeepTemp && cleanTempDir != nil {
-					cleanTempDir()
-				}
-			}()
-		}
-
-		irFile, err := compileTinyGo(ctx, req, tinygo, req.Package, buildDir)
-		if err != nil {
-			return nil, err
-		}
-		inputs = []string{irFile}
-	}
-
-	cfg := requestToPipelineConfig(req, inputs)
-	artifacts, err := pipeline.Run(ctx, cfg)
+	artifacts, err := pipeline.Run(ctx, requestToPipelineConfig(req))
 	if err != nil {
 		return nil, err
 	}
@@ -127,9 +90,12 @@ func applyRequestDefaults(req *Request) {
 }
 
 // requestToPipelineConfig converts the request to a pipeline configuration.
-func requestToPipelineConfig(req Request, inputs []string) pipeline.Config {
+func requestToPipelineConfig(req Request) pipeline.Config {
 	return pipeline.Config{
-		Inputs:       inputs,
+		Package:      req.Package,
+		Arch:         req.Arch,
+		TinyGo:       req.Toolchain.TinyGo,
+		Inputs:       req.Inputs,
 		Output:       req.Output,
 		CPU:          req.CPU,
 		KeepTemp:     req.KeepTemp,
@@ -150,79 +116,4 @@ func requestToPipelineConfig(req Request, inputs []string) pipeline.Config {
 		ProgramType:  req.ProgramType,
 		Cache:        req.Cache,
 	}
-}
-
-// compileTinyGo compiles the TinyGo package for Linux on req.Arch, as the object's kernels run, and returns the IR
-// file. The target sets the layout of bpf.PtRegs and the values of the syscall package's constants.
-func compileTinyGo(ctx context.Context, req Request, tinygo, pkg, workDir string) (string, error) {
-	irFile := filepath.Join(workDir, "program.ll")
-	args := append([]string{"build"}, transform.TinyGoFlags...)
-	args = append(args, "-o", irFile, pkg)
-	target := targetEnv(req.Arch)
-	cmdStr := strings.Join(target, " ") + " " + tinygo + " " + strings.Join(args, " ")
-
-	if req.Verbose {
-		fmt.Fprintf(req.Stdout, "[tinygo-compile] %s\n", cmdStr)
-	}
-
-	cmdCtx, cancel := context.WithTimeout(ctx, req.Timeout)
-	defer cancel()
-
-	cmd := exec.CommandContext(cmdCtx, tinygo, args...)
-	cmd.Env = append(os.Environ(), target...)
-	var stderrBuf bytes.Buffer
-	cmd.Stderr = &stderrBuf
-
-	if err := cmd.Run(); err != nil {
-		return "", fail.WrapCmd(diag.StageCompile, err, cmdStr, stderrBuf.String(),
-			tinygoCompileHint(stderrBuf.String(), pkg, req.Arch))
-	}
-	return irFile, nil
-}
-
-// targetEnv returns the environment that has TinyGo compile for Linux on arch.
-func targetEnv(arch string) []string {
-	return []string{"GOOS=linux", "GOARCH=" + arch}
-}
-
-// tinygoCompileHint picks a user-facing hint for a failed TinyGo compile of pkg for arch.
-func tinygoCompileHint(stderr, pkg, arch string) string {
-	build := strings.Join(targetEnv(arch), " ") + " tinygo build " + strings.Join(transform.TinyGoFlags, " ") + " " + pkg
-	switch {
-	case strings.Contains(stderr, "requires go version"):
-		return "this TinyGo release does not support the Go toolchain on PATH; " +
-			"upgrade TinyGo or put a supported Go first on PATH (see docs/support-matrix.md)"
-	case strings.Contains(stderr, "goroutine without a scheduler"):
-		return "a BPF program has no scheduler, so it cannot start a goroutine"
-	case reGoError.MatchString(stderr):
-		return "fix the Go errors above; tinybpf compiles the package with: " + build
-	}
-	return "ensure TinyGo is installed and the package compiles with: " + build
-}
-
-// reGoError matches an error that TinyGo reports at a Go source position, such as "bpf/main.go:3:2: undefined: x".
-var reGoError = regexp.MustCompile(`(?m)^\S+\.go:\d+(:\d+)?: `)
-
-// resolveTinyGo resolves the TinyGo binary and returns the path.
-func resolveTinyGo(override string) (string, error) {
-	if override != "" {
-		if _, err := os.Stat(override); err != nil {
-			return "", fmt.Errorf("tinygo not found at %q: %w", override, err)
-		}
-		return override, nil
-	}
-	path, err := exec.LookPath("tinygo")
-	if err != nil {
-		return "", fmt.Errorf("tinygo not found on PATH (install from tinygo.org or set Toolchain.TinyGo)")
-	}
-	return path, nil
-}
-
-// makeTempBuildDir makes a temporary build directory and returns the path and a cleanup function.
-func makeTempBuildDir() (dir string, cleanup func(), err error) {
-	dir, err = os.MkdirTemp("", "tinybpf-build-")
-	if err != nil {
-		return "", nil, err
-	}
-	return dir, func() { _ = os.RemoveAll(dir) }, nil
 }

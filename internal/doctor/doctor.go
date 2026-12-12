@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"os/exec"
 	"slices"
 	"strconv"
@@ -131,15 +130,11 @@ func tinygoGoWarning(ctx context.Context, cfg Config, path string) string {
 	if path == "" {
 		return ""
 	}
-	cmdCtx, cancel := context.WithTimeout(ctx, cfg.Timeout)
-	defer cancel()
-	cmd := exec.CommandContext(cmdCtx, path, "info")
-	cmd.Env = append(os.Environ(), "GOOS=linux", "GOARCH=amd64")
-	out, err := cmd.CombinedOutput()
+	res, err := llvm.Run(ctx, cfg.Timeout, []string{"GOOS=linux", "GOARCH=amd64"}, path, "info")
 	if err == nil {
 		return ""
 	}
-	msg := cmp.Or(firstNonEmptyLine(string(out)), err.Error())
+	msg := cmp.Or(firstNonEmptyLine(res.Stderr), firstNonEmptyLine(res.Stdout), err.Error())
 	if strings.Contains(msg, "requires go version") {
 		return fmt.Sprintf("TinyGo refuses the Go on PATH (%s); put a Go it accepts first on PATH (see docs/support-matrix.md)", msg)
 	}
@@ -148,7 +143,7 @@ func tinygoGoWarning(ctx context.Context, cfg Config, path string) string {
 
 // getToolVersion gets the version of a tool.
 func getToolVersion(ctx context.Context, cfg Config, path, name, flag string) string {
-	res, runErr := llvm.Run(ctx, cfg.Timeout, path, flag)
+	res, runErr := llvm.Run(ctx, cfg.Timeout, nil, path, flag)
 	if runErr != nil {
 		fmt.Fprintf(cfg.Stderr, "  [FAIL] %s --version: %v\n", name, runErr)
 		return "(version check failed)"

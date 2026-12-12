@@ -13,6 +13,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/kyleseneker/tinybpf/diag"
@@ -25,6 +26,9 @@ import (
 
 // Config holds all user-provided settings for a linker pipeline run.
 type Config struct {
+	Package      string // the TinyGo package to compile, instead of Inputs
+	Arch         string // the GOARCH to compile Package for
+	TinyGo       string // the tinygo to compile Package with; "" for PATH's
 	Inputs       []string
 	Output       string
 	CPU          string
@@ -47,9 +51,11 @@ type Config struct {
 	Cache        bool
 }
 
-// Artifacts records the paths of intermediate and final build products, and what the output object holds.
+// Artifacts records the paths of intermediate and final build products, and what the output object holds. TempDir is
+// the work directory when the build keeps it, and otherwise "".
 type Artifacts struct {
 	TempDir       string
+	CompiledLL    string
 	LinkedLL      string
 	TransformedLL string
 	OptimizedLL   string
@@ -67,9 +73,10 @@ type runContext struct {
 	workDir   string
 	artifacts *Artifacts
 	store     *cache.Store
+	logMu     sync.Mutex // serializes the -v log of the tools normalization runs at once
 }
 
-// Run executes the full linking pipeline: normalize -> llvm-link ->
+// Run executes the full linking pipeline: compile the package with TinyGo, or normalize the inputs -> llvm-link ->
 // IR transform -> opt -> llc -> finalize -> optional BTF -> ELF validation.
 func Run(ctx context.Context, cfg Config) (*Artifacts, error) {
 	rc, cleanup, err := prepareRunContext(ctx, cfg)
@@ -80,7 +87,14 @@ func Run(ctx context.Context, cfg Config) (*Artifacts, error) {
 		defer cleanup()
 	}
 
-	if err := rc.linkInputs(); err != nil {
+	inputs := rc.cfg.Inputs
+	if rc.cfg.Package != "" {
+		if err := rc.compile(); err != nil {
+			return nil, err
+		}
+		inputs = []string{rc.artifacts.CompiledLL}
+	}
+	if err := rc.linkInputs(inputs); err != nil {
 		return nil, err
 	}
 	if err := rc.transformAndOptimize(); err != nil {
@@ -132,7 +146,7 @@ func prepareRunContext(ctx context.Context, cfg Config) (*runContext, func(), er
 		workDir: workDir,
 		store:   store,
 		artifacts: &Artifacts{
-			TempDir:       workDir,
+			CompiledLL:    filepath.Join(workDir, "00-compiled.ll"),
 			LinkedLL:      filepath.Join(workDir, "01-linked.ll"),
 			TransformedLL: filepath.Join(workDir, "02-transformed.ll"),
 			OptimizedLL:   filepath.Join(workDir, "03-optimized.ll"),
@@ -140,21 +154,25 @@ func prepareRunContext(ctx context.Context, cfg Config) (*runContext, func(), er
 			FinalObj:      filepath.Join(workDir, "05-final.o"),
 		},
 	}
+	if cleanup == nil {
+		rc.artifacts.TempDir = workDir
+	}
 	return rc, cleanup, nil
 }
 
-// linkInputs normalizes input files and links them into a single IR module.
-func (rc *runContext) linkInputs() error {
-	inputs, err := normalizeInputs(rc.ctx, rc.cfg, rc.tools, rc.workDir)
+// linkInputs normalizes the input files and links them into a single IR module.
+func (rc *runContext) linkInputs(inputs []string) error {
+	modules, err := rc.normalizeInputs(inputs)
 	if err != nil {
 		return err
 	}
 
-	linkArgs := append(append([]string{}, inputs...), "-S", "-o", rc.artifacts.LinkedLL)
-	key := rc.toolKey("link", rc.tools.LLVMLink, linkArgs, inputs)
+	linkArgs := append(append([]string{}, modules...), "-S", "-o", rc.artifacts.LinkedLL)
+	key := rc.toolKey("link", rc.tools.LLVMLink, linkArgs, modules)
 	return rc.cachedStage("link", diag.StageLink, key, rc.artifacts.LinkedLL, func() error {
-		return runStage(rc.ctx, rc.cfg, diag.StageLink, rc.tools.LLVMLink, linkArgs,
-			"validate your IR files and ensure they are LLVM .ll/.bc modules")
+		_, err := rc.runTool(diag.StageLink, nil, rc.tools.LLVMLink, linkArgs,
+			fixedHint("validate your IR files and ensure they are LLVM .ll/.bc modules"))
+		return err
 	})
 }
 
@@ -205,8 +223,8 @@ func (rc *runContext) transformOpt(ir string, args ...string) (string, error) {
 	if err := os.WriteFile(in, []byte(ir), 0o600); err != nil {
 		return "", err
 	}
-	if err := runStage(rc.ctx, rc.cfg, diag.StageTransform, rc.tools.Opt, append(args, "-S", in, "-o", out),
-		fail.BugHint); err != nil {
+	if _, err := rc.runTool(diag.StageTransform, nil, rc.tools.Opt, append(args, "-S", in, "-o", out),
+		fixedHint(fail.BugHint)); err != nil {
 		return "", err
 	}
 	data, err := os.ReadFile(out)
@@ -252,8 +270,9 @@ func (rc *runContext) runOpt() error {
 
 	key := rc.toolKey("opt", rc.tools.Opt, optArgs, []string{rc.artifacts.TransformedLL})
 	return rc.cachedStage("opt", diag.StageOpt, key, rc.artifacts.OptimizedLL, func() error {
-		return runStage(rc.ctx, rc.cfg, diag.StageOpt, rc.tools.Opt, optArgs,
-			"try a less aggressive --pass-pipeline or inspect linked IR")
+		_, err := rc.runTool(diag.StageOpt, nil, rc.tools.Opt, optArgs,
+			fixedHint("try a less aggressive --pass-pipeline or inspect linked IR"))
+		return err
 	})
 }
 
@@ -292,11 +311,7 @@ func (rc *runContext) runCodegen() error {
 	llcArgs := buildLLCArgs(rc.cfg.CPU, rc.artifacts.OptimizedLL, rc.artifacts.CodegenObj)
 	key := rc.toolKey("codegen", rc.tools.LLC, llcArgs, []string{rc.artifacts.OptimizedLL})
 	return rc.cachedStage("codegen", diag.StageCodegen, key, rc.artifacts.CodegenObj, func() error {
-		err := runStage(rc.ctx, rc.cfg, diag.StageCodegen, rc.tools.LLC, llcArgs, "")
-		var derr *diag.Error
-		if errors.As(err, &derr) {
-			derr.Hint = llcHint(derr.Stderr)
-		}
+		_, err := rc.runTool(diag.StageCodegen, nil, rc.tools.LLC, llcArgs, llcHint)
 		return err
 	})
 }
@@ -425,7 +440,7 @@ func setupDumpIR(cfg Config, workDir string) (string, error) {
 // validateRequiredFields rejects configs missing mandatory inputs/output or
 // containing unsupported file types and inconsistent program-type flags.
 func validateRequiredFields(cfg *Config) error {
-	if len(cfg.Inputs) == 0 {
+	if cfg.Package == "" && len(cfg.Inputs) == 0 {
 		return fail.Wrap(diag.StageInput, fmt.Errorf("no inputs provided"),
 			"provide at least one --input file")
 	}
@@ -471,22 +486,32 @@ func applyConfigDefaults(cfg *Config) {
 	}
 }
 
-// runStage executes a single LLVM tool invocation with logging and error wrapping.
-func runStage(ctx context.Context, cfg Config, stage diag.Stage, bin string, args []string, hint string) error {
-	res, err := llvm.Run(ctx, cfg.Timeout, bin, args...)
-	if cfg.Verbose {
-		fmt.Fprintf(cfg.Stdout, "[%s] %s\n", stage, res.Command)
-		if s := strings.TrimSpace(res.Stdout); s != "" {
-			fmt.Fprintf(cfg.Stdout, "%s\n", s)
-		}
+// runTool runs the tool bin with args and the variables env sets, as stage. With -v it logs the command and what the
+// tool wrote to stderr. A failure is an error of stage, with the hint that hint, if not nil, gives for that stderr.
+func (rc *runContext) runTool(stage diag.Stage, env []string, bin string, args []string,
+	hint func(stderr string) string) (llvm.Result, error) {
+	res, err := llvm.Run(rc.ctx, rc.cfg.Timeout, env, bin, args...)
+	if rc.cfg.Verbose {
+		rc.logMu.Lock()
+		fmt.Fprintf(rc.cfg.Stdout, "[%s] %s\n", stage, res.Command)
 		if s := strings.TrimSpace(res.Stderr); s != "" {
-			fmt.Fprintf(cfg.Stderr, "%s\n", s)
+			fmt.Fprintf(rc.cfg.Stderr, "%s\n", s)
 		}
+		rc.logMu.Unlock()
 	}
 	if err != nil {
-		return fail.WrapCmd(stage, err, res.Command, res.Stderr, hint)
+		var h string
+		if hint != nil {
+			h = hint(res.Stderr)
+		}
+		return res, fail.WrapCmd(stage, err, res.Command, res.Stderr, h)
 	}
-	return nil
+	return res, nil
+}
+
+// fixedHint returns a hint for runTool that is hint whatever the tool wrote.
+func fixedHint(hint string) func(string) string {
+	return func(string) string { return hint }
 }
 
 // makeWorkDir creates or reuses a directory for intermediate artifacts, and returns its absolute path.
