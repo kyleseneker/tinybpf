@@ -11,10 +11,13 @@ FROM docker.io/library/debian:bookworm
 
 COPY toolchain.env /tmp/setup/
 COPY scripts/setup.sh /tmp/setup/scripts/
-RUN /tmp/setup/scripts/setup.sh && rm -rf /tmp/setup /var/lib/apt/lists/*
+RUN /tmp/setup/scripts/setup.sh \
+ && . /tmp/setup/toolchain.env && ln -s "llvm-${LLVM_VERSION}" /usr/lib/llvm \
+ && rm -rf /tmp/setup /var/lib/apt/lists/*
 
-# Where setup.sh puts Go and go install its commands; tinybpf finds LLVM in /usr/lib/llvm-N/bin.
-ENV PATH=/usr/local/go/bin:/root/go/bin:$PATH
+# Where setup.sh puts Go and go install its commands, and LLVM's tools, which tinybpf finds without PATH and the docs
+# run by name.
+ENV PATH=/usr/local/go/bin:/root/go/bin:/usr/lib/llvm/bin:$PATH
 
 ARG VERSION=dev
 COPY . /src
