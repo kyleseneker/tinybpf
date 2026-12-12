@@ -611,7 +611,6 @@ func TestSerializeFunction(t *testing.T) {
 					Label: "entry",
 					Instructions: []*Instruction{
 						{
-							Kind:     InstCall,
 							Modified: true,
 							Call:     &CallInst{RetType: "void", Callee: "foo", Args: ""},
 						},
@@ -652,27 +651,24 @@ func TestSerializeInstruction(t *testing.T) {
 		wantLine string
 	}{
 		{
-			name: "InstOther uses raw",
+			name: "an instruction without fields uses raw",
 			inst: &Instruction{
-				Kind:     InstOther,
 				Modified: true,
 				Raw:      "  ret void",
 			},
 			wantLine: "  ret void",
 		},
 		{
-			name: "InstCall dispatches",
+			name: "a call dispatches",
 			inst: &Instruction{
-				Kind:     InstCall,
 				Modified: true,
 				Call:     &CallInst{RetType: "void", Callee: "nop", Args: ""},
 			},
 			wantLine: "  call void @nop()",
 		},
 		{
-			name: "InstGEP dispatches",
+			name: "a getelementptr dispatches",
 			inst: &Instruction{
-				Kind:     InstGEP,
 				Modified: true,
 				SSAName:  "%p",
 				GEP: &GEPInst{
@@ -684,9 +680,8 @@ func TestSerializeInstruction(t *testing.T) {
 			wantLine: "  %p = getelementptr i8, ptr %x",
 		},
 		{
-			name: "InstAlloca dispatches",
+			name: "an alloca dispatches",
 			inst: &Instruction{
-				Kind:     InstAlloca,
 				Modified: true,
 				SSAName:  "%a",
 				Alloca:   &AllocaInst{Type: "i32"},
@@ -714,7 +709,6 @@ func TestSerializeCallInst(t *testing.T) {
 		{
 			name: "no SSAName no Tail",
 			inst: &Instruction{
-				Kind:     InstCall,
 				Modified: true,
 				Call:     &CallInst{RetType: "void", Callee: "foo", Args: ""},
 			},
@@ -723,7 +717,6 @@ func TestSerializeCallInst(t *testing.T) {
 		{
 			name: "with SSAName",
 			inst: &Instruction{
-				Kind:     InstCall,
 				Modified: true,
 				SSAName:  "%0",
 				Call:     &CallInst{RetType: "i32", Callee: "bar", Args: "i32 1"},
@@ -733,7 +726,6 @@ func TestSerializeCallInst(t *testing.T) {
 		{
 			name: "with Tail",
 			inst: &Instruction{
-				Kind:     InstCall,
 				Modified: true,
 				Call:     &CallInst{RetType: "void", Callee: "baz", Args: "", Tail: "tail"},
 			},
@@ -742,7 +734,6 @@ func TestSerializeCallInst(t *testing.T) {
 		{
 			name: "with SSAName and Tail",
 			inst: &Instruction{
-				Kind:     InstCall,
 				Modified: true,
 				SSAName:  "%1",
 				Call:     &CallInst{RetType: "i64", Callee: "qux", Args: "ptr %p", Tail: "musttail"},
@@ -752,7 +743,6 @@ func TestSerializeCallInst(t *testing.T) {
 		{
 			name: "with metadata",
 			inst: &Instruction{
-				Kind:     InstCall,
 				Modified: true,
 				Call:     &CallInst{RetType: "void", Callee: "foo", Args: ""},
 				Metadata: []MetaAttach{{Key: "dbg", Value: "!3"}},
@@ -762,7 +752,6 @@ func TestSerializeCallInst(t *testing.T) {
 		{
 			name: "quoted name",
 			inst: &Instruction{
-				Kind:     InstCall,
 				Modified: true,
 				Call:     &CallInst{RetType: "void", Callee: "main$1"},
 			},
@@ -771,7 +760,6 @@ func TestSerializeCallInst(t *testing.T) {
 		{
 			name: "indirect",
 			inst: &Instruction{
-				Kind:     InstCall,
 				Modified: true,
 				Call:     &CallInst{RetType: "i64", Callee: "inttoptr (i64 1 to ptr)", Indirect: true, Args: "ptr %p"},
 			},
@@ -798,7 +786,6 @@ func TestSerializeGEPInst(t *testing.T) {
 		{
 			name: "minimal without inbounds or PtrType",
 			inst: &Instruction{
-				Kind:     InstGEP,
 				Modified: true,
 				GEP: &GEPInst{
 					BaseType: "i8",
@@ -810,7 +797,6 @@ func TestSerializeGEPInst(t *testing.T) {
 		{
 			name: "with inbounds",
 			inst: &Instruction{
-				Kind:     InstGEP,
 				Modified: true,
 				SSAName:  "%gep",
 				GEP: &GEPInst{
@@ -826,7 +812,6 @@ func TestSerializeGEPInst(t *testing.T) {
 		{
 			name: "with flags",
 			inst: &Instruction{
-				Kind:     InstGEP,
 				Modified: true,
 				GEP: &GEPInst{
 					Inbounds: true,
@@ -842,7 +827,6 @@ func TestSerializeGEPInst(t *testing.T) {
 		{
 			name: "with PtrType and multiple indices",
 			inst: &Instruction{
-				Kind:     InstGEP,
 				Modified: true,
 				SSAName:  "%ptr",
 				GEP: &GEPInst{
@@ -858,7 +842,6 @@ func TestSerializeGEPInst(t *testing.T) {
 		{
 			name: "with metadata",
 			inst: &Instruction{
-				Kind:     InstGEP,
 				Modified: true,
 				SSAName:  "%g",
 				GEP: &GEPInst{
@@ -893,7 +876,6 @@ func TestSerializeAllocaInst(t *testing.T) {
 		{
 			name: "without align",
 			inst: &Instruction{
-				Kind:     InstAlloca,
 				Modified: true,
 				SSAName:  "%a",
 				Alloca:   &AllocaInst{Type: "i32"},
@@ -903,7 +885,6 @@ func TestSerializeAllocaInst(t *testing.T) {
 		{
 			name: "with align",
 			inst: &Instruction{
-				Kind:     InstAlloca,
 				Modified: true,
 				SSAName:  "%buf",
 				Alloca:   &AllocaInst{Type: "[16 x i8]", Align: 4},
@@ -913,7 +894,6 @@ func TestSerializeAllocaInst(t *testing.T) {
 		{
 			name: "no SSAName",
 			inst: &Instruction{
-				Kind:     InstAlloca,
 				Modified: true,
 				Alloca:   &AllocaInst{Type: "i8"},
 			},
@@ -922,7 +902,6 @@ func TestSerializeAllocaInst(t *testing.T) {
 		{
 			name: "with metadata",
 			inst: &Instruction{
-				Kind:     InstAlloca,
 				Modified: true,
 				SSAName:  "%s",
 				Alloca:   &AllocaInst{Type: "%myStruct", Align: 8},
@@ -1167,7 +1146,6 @@ func TestSerializeMetaAttachments(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			inst := &Instruction{
-				Kind:     InstCall,
 				Modified: true,
 				Call:     &CallInst{RetType: "void", Callee: "target", Args: ""},
 				Metadata: tt.meta,

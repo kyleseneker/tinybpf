@@ -223,29 +223,6 @@ func TestParseAddrInst(t *testing.T) {
 	}
 }
 
-func TestInstBody(t *testing.T) {
-	tests := []struct {
-		line, want string
-		wantOK     bool
-	}{
-		{"  %0 = add i64 %a, 1, !dbg !5", "add i64 %a, 1", true},
-		{"  %p = phi i64 [ %a, %entry ], [ %b, %loop ]", "phi i64 [ %a, %entry ], [ %b, %loop ]", true},
-		{"  store i64 %a, ptr %p, align 8, !dbg !5", "", false},
-	}
-	for _, tt := range tests {
-		t.Run(tt.line, func(t *testing.T) {
-			m, err := ir.Parse("define void @f() {\nentry:\n" + tt.line + "\n  ret void\n}\n")
-			if err != nil {
-				t.Fatal(err)
-			}
-			got, ok := instBody(m.Functions[0].Blocks[0].Instructions[0])
-			if got != tt.want || ok != tt.wantOK {
-				t.Errorf("instBody(%q) = %q, %v, want %q, %v", tt.line, got, ok, tt.want, tt.wantOK)
-			}
-		})
-	}
-}
-
 func TestTwoOperands(t *testing.T) {
 	tests := []struct {
 		s, wantX, wantY string
@@ -283,29 +260,6 @@ func TestCastOperand(t *testing.T) {
 			got, ok := castOperand(tt.s, tt.typ, tt.suffix)
 			if ok != tt.wantOK || ok && got != tt.want {
 				t.Errorf("castOperand(%q) = %q, %v, want %q, %v", tt.s, got, ok, tt.want, tt.wantOK)
-			}
-		})
-	}
-}
-
-func TestPhiIncoming(t *testing.T) {
-	tests := []struct {
-		s      string
-		want   []string
-		wantOK bool
-	}{
-		{"i64 [ %a, %entry ], [ 0, %loop ]", []string{"%a", "0"}, true},
-		{"i64 [ %a, %entry ]", []string{"%a"}, true},
-		{"i64 [ add (i64 ptrtoint (ptr @x to i64), i64 4), %entry ]", []string{"add (i64 ptrtoint (ptr @x to i64), i64 4)"}, true},
-		{"i64 %a, %entry", nil, false},
-		{"ptr [ %a, %entry ]", nil, false},
-		{"i64 ", nil, false},
-	}
-	for _, tt := range tests {
-		t.Run(tt.s, func(t *testing.T) {
-			got, ok := phiIncoming(tt.s)
-			if !reflect.DeepEqual(got, tt.want) || ok != tt.wantOK {
-				t.Errorf("phiIncoming(%q) = %q, %v, want %q, %v", tt.s, got, ok, tt.want, tt.wantOK)
 			}
 		})
 	}

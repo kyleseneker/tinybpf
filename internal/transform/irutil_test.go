@@ -56,15 +56,15 @@ func TestFindSSADef(t *testing.T) {
 		{
 			Label: "entry",
 			Instructions: []*ir.Instruction{
-				{SSAName: "%0", Kind: ir.InstAlloca, Raw: "  %0 = alloca i32"},
-				{SSAName: "%1", Kind: ir.InstOther, Raw: "  %1 = load i32, ptr %0"},
+				{SSAName: "%0", Raw: "  %0 = alloca i32"},
+				{SSAName: "%1", Raw: "  %1 = load i32, ptr %0"},
 			},
 		},
 		{
 			Label: "body",
 			Instructions: []*ir.Instruction{
-				{SSAName: "%2", Kind: ir.InstOther, Raw: "  %2 = add i32 %1, 1"},
-				{SSAName: "", Kind: ir.InstOther, Raw: "  store i32 %2, ptr %0"},
+				{SSAName: "%2", Raw: "  %2 = add i32 %1, 1"},
+				{SSAName: "", Raw: "  store i32 %2, ptr %0"},
 			},
 		},
 	}
@@ -400,6 +400,32 @@ func TestIdentReferencedElsewhere(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			if got := identReferencedElsewhere(tt.refs, tt.ident, tt.defIdx); got != tt.want {
 				t.Errorf("got %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestPhiIncoming(t *testing.T) {
+	tests := []struct {
+		operands string
+		wantType string
+		want     []string
+		wantOK   bool
+	}{
+		{"i64 [ %a, %entry ], [ 0, %loop ]", "i64", []string{"%a", "0"}, true},
+		{"i64 [ %a, %entry ]", "i64", []string{"%a"}, true},
+		{"ptr [ @counts, %entry ], [ %m, %loop ]", "ptr", []string{"@counts", "%m"}, true},
+		{"i64 [ add (i64 ptrtoint (ptr @x to i64), i64 4), %entry ]", "i64",
+			[]string{"add (i64 ptrtoint (ptr @x to i64), i64 4)"}, true},
+		{"i64 %a, %entry", "", nil, false},
+		{"i64 ", "", nil, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.operands, func(t *testing.T) {
+			typ, got, ok := phiIncoming(tt.operands)
+			if typ != tt.wantType || !slices.Equal(got, tt.want) || ok != tt.wantOK {
+				t.Errorf("phiIncoming(%q) = %q, %q, %v, want %q, %q, %v", tt.operands, typ, got, ok, tt.wantType, tt.want,
+					tt.wantOK)
 			}
 		})
 	}

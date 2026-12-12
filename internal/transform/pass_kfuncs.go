@@ -48,7 +48,7 @@ func applyKfuncRenames(m *ir.Module, renames []symbolRename) {
 	for _, fn := range m.Functions {
 		for _, block := range fn.Blocks {
 			for _, inst := range block.Instructions {
-				if inst.Kind != ir.InstCall || inst.Call == nil {
+				if inst.Call == nil {
 					continue
 				}
 				for _, r := range renames {

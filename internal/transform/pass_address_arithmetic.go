@@ -44,13 +44,13 @@ var unsignedPredicates = map[string]bool{"ult": true, "ule": true, "ugt": true, 
 // parseAddrInst parses inst into an addrInst, and reports whether it is of a form addrInst holds with operands that
 // are values or integers.
 func parseAddrInst(inst *ir.Instruction) (addrInst, bool) {
-	body, ok := instBody(inst)
-	if !ok {
+	if inst.SSAName == "" {
 		return addrInst{}, false
 	}
-	op, rest, _ := strings.Cut(body, " ")
-	d := addrInst{name: inst.SSAName, op: op}
-	switch op {
+	var ok bool
+	rest := inst.Operands
+	d := addrInst{name: inst.SSAName, op: inst.Op}
+	switch inst.Op {
 	case "add", "sub":
 		d.x, d.y, ok = twoOperands(strings.TrimPrefix(strings.TrimPrefix(rest, "nuw "), "nsw "), "i64 ")
 	case "icmp":
@@ -64,7 +64,9 @@ func parseAddrInst(inst *ir.Instruction) (addrInst, bool) {
 		d.x, ok = castOperand(rest, "ptr ", " to i64")
 		ok = ok && (isValue(d.x) || strings.HasPrefix(d.x, "@"))
 	case "phi":
-		d.incoming, ok = phiIncoming(rest)
+		var typ string
+		typ, d.incoming, ok = phiIncoming(rest)
+		ok = ok && typ == "i64"
 	default:
 		ok = false
 	}
@@ -72,18 +74,6 @@ func parseAddrInst(inst *ir.Instruction) (addrInst, bool) {
 		return addrInst{}, false
 	}
 	return d, true
-}
-
-// instBody returns what inst assigns, without its metadata attachments, and reports whether it is an assignment.
-func instBody(inst *ir.Instruction) (string, bool) {
-	if inst.SSAName == "" {
-		return "", false
-	}
-	_, body, ok := strings.Cut(strings.TrimSpace(inst.Raw), " = ")
-	if i := strings.Index(body, ", !"); i >= 0 {
-		body = body[:i]
-	}
-	return body, ok
 }
 
 // twoOperands returns the two operands of s, which is typ and then two values or integers, such as "i64 %a, 8".
@@ -106,26 +96,6 @@ func castOperand(s, typ, suffix string) (string, bool) {
 		return "", false
 	}
 	return strings.CutSuffix(s, suffix)
-}
-
-// phiIncoming returns the values of a phi of i64s, s being its type and incoming pairs, such as
-// "i64 [ %a, %entry ], [ 0, %loop ]".
-func phiIncoming(s string) ([]string, bool) {
-	s, ok := strings.CutPrefix(s, "i64 ")
-	if !ok {
-		return nil, false
-	}
-	var values []string
-	for _, pair := range ir.SplitOperands(s) {
-		inner, open := strings.CutPrefix(pair, "[")
-		inner, closed := strings.CutSuffix(inner, "]")
-		ops := ir.SplitOperands(inner)
-		if !open || !closed || len(ops) != 2 {
-			return nil, false
-		}
-		values = append(values, ops[0])
-	}
-	return values, len(values) > 0
 }
 
 // isValue reports whether s names a local value, such as %5, %data, or %"a.b".
@@ -246,7 +216,7 @@ func rewriteAddresses(fn *ir.Function, insts []addrInst, addrs map[string]bool) 
 			out = r.paramPointers()
 		}
 		for _, inst := range block.Instructions {
-			if afterPhis != nil && !strings.Contains(inst.Raw, " = phi ") {
+			if afterPhis != nil && inst.Op != "phi" {
 				out = append(out, afterPhis...)
 				afterPhis = nil
 			}
@@ -311,7 +281,7 @@ func (r *addrRewriter) rewriteAddress(inst *ir.Instruction) ([]*ir.Instruction, 
 		return []*ir.Instruction{inst}, nil
 	}
 	conv := newInst(r.ptr(inst.SSAName), "inttoptr i64 "+inst.SSAName+" to ptr", dbg)
-	if strings.Contains(inst.Raw, " = phi ") {
+	if inst.Op == "phi" {
 		return []*ir.Instruction{inst}, conv
 	}
 	return []*ir.Instruction{inst, conv}, nil

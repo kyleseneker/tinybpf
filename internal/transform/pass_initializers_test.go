@@ -268,7 +268,7 @@ func TestStorePointer(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.raw, func(t *testing.T) {
-			if got := storePointer(tt.raw); got != tt.want {
+			if got := storePointer(ir.ParseInstruction(tt.raw)); got != tt.want {
 				t.Errorf("storePointer(%q) = %q, want %q", tt.raw, got, tt.want)
 			}
 		})

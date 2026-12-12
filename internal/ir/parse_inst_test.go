@@ -6,92 +6,125 @@ import (
 
 func TestParseInstruction(t *testing.T) {
 	tests := []struct {
-		name     string
-		line     string
-		wantKind InstKind
-		wantSSA  string
-		wantCall bool
-		wantGEP  bool
-		wantAlc  bool
+		name         string
+		line         string
+		wantOp       string
+		wantOperands string
+		wantSSA      string
+		wantCall     bool
+		wantGEP      bool
+		wantAlc      bool
 	}{
 		{
-			name:     "call with SSA assignment",
-			line:     "  %0 = call i64 @main.bpfGetCurrentPidTgid(ptr undef)",
-			wantKind: InstCall,
-			wantSSA:  "%0",
-			wantCall: true,
+			name:         "call with SSA assignment",
+			line:         "  %0 = call i64 @main.bpfGetCurrentPidTgid(ptr undef)",
+			wantOp:       "call",
+			wantOperands: "i64 @main.bpfGetCurrentPidTgid(ptr undef)",
+			wantSSA:      "%0",
+			wantCall:     true,
 		},
 		{
-			name:     "call without SSA assignment",
-			line:     "  call void @llvm.memset.p0.i64(ptr null, i8 0, i64 16, i1 false)",
-			wantKind: InstCall,
-			wantSSA:  "",
-			wantCall: true,
+			name:         "call without SSA assignment",
+			line:         "  call void @llvm.memset.p0.i64(ptr null, i8 0, i64 16, i1 false)",
+			wantOp:       "call",
+			wantOperands: "void @llvm.memset.p0.i64(ptr null, i8 0, i64 16, i1 false)",
+			wantSSA:      "",
+			wantCall:     true,
 		},
 		{
-			name:     "getelementptr with SSA",
-			line:     "  %1 = getelementptr inbounds i8, ptr %core, i64 4",
-			wantKind: InstGEP,
-			wantSSA:  "%1",
-			wantGEP:  true,
+			name:         "getelementptr with SSA",
+			line:         "  %1 = getelementptr inbounds i8, ptr %core, i64 4",
+			wantOp:       "getelementptr",
+			wantOperands: "inbounds i8, ptr %core, i64 4",
+			wantSSA:      "%1",
+			wantGEP:      true,
 		},
 		{
-			name:     "alloca with SSA",
-			line:     "  %core = alloca %main.bpfCoreTaskStruct, align 4",
-			wantKind: InstAlloca,
-			wantSSA:  "%core",
-			wantAlc:  true,
+			name:         "alloca with SSA",
+			line:         "  %core = alloca %main.bpfCoreTaskStruct, align 4",
+			wantOp:       "alloca",
+			wantOperands: "%main.bpfCoreTaskStruct, align 4",
+			wantSSA:      "%core",
+			wantAlc:      true,
 		},
 		{
-			name:     "other instruction - ret",
-			line:     "  ret i32 0",
-			wantKind: InstOther,
-			wantSSA:  "",
+			name:         "ret",
+			line:         "  ret i32 0",
+			wantOp:       "ret",
+			wantOperands: "i32 0",
+			wantSSA:      "",
 		},
 		{
-			name:     "other instruction - store",
-			line:     "  store i32 42, ptr %x",
-			wantKind: InstOther,
-			wantSSA:  "",
+			name:         "store",
+			line:         "  store i32 42, ptr %x",
+			wantOp:       "store",
+			wantOperands: "i32 42, ptr %x",
+			wantSSA:      "",
 		},
 		{
-			name:     "other instruction with SSA - load",
-			line:     "  %val = load i32, ptr %pid_ptr",
-			wantKind: InstOther,
-			wantSSA:  "%val",
+			name:         "load with SSA",
+			line:         "  %val = load i32, ptr %pid_ptr",
+			wantOp:       "load",
+			wantOperands: "i32, ptr %pid_ptr",
+			wantSSA:      "%val",
 		},
 		{
-			name:     "empty trimmed falls through to other",
-			line:     "",
-			wantKind: InstOther,
-			wantSSA:  "",
+			name:         "empty",
+			line:         "",
+			wantOp:       "",
+			wantOperands: "",
+			wantSSA:      "",
 		},
 		{
-			name:     "call via inttoptr",
-			line:     "  %task = call ptr inttoptr (i64 35 to ptr)()",
-			wantKind: InstCall,
-			wantSSA:  "%task",
-			wantCall: true,
+			name:         "call via inttoptr",
+			line:         "  %task = call ptr inttoptr (i64 35 to ptr)()",
+			wantOp:       "call",
+			wantOperands: "ptr inttoptr (i64 35 to ptr)()",
+			wantSSA:      "%task",
+			wantCall:     true,
 		},
 		{
-			name:     "GEP without SSA name uses work=trimmed",
-			line:     "  getelementptr inbounds i8, ptr %p, i64 0",
-			wantKind: InstGEP,
-			wantGEP:  true,
+			name:         "getelementptr without SSA",
+			line:         "  getelementptr inbounds i8, ptr %p, i64 0",
+			wantOp:       "getelementptr",
+			wantOperands: "inbounds i8, ptr %p, i64 0",
+			wantGEP:      true,
 		},
 		{
-			name:     "alloca without SSA falls through to work=trimmed",
-			line:     "  alloca i32, align 4",
-			wantKind: InstAlloca,
-			wantAlc:  true,
+			name:         "alloca without SSA",
+			line:         "  alloca i32, align 4",
+			wantOp:       "alloca",
+			wantOperands: "i32, align 4",
+			wantAlc:      true,
+		},
+		{
+			name:         "tail call with attachments",
+			line:         "  %r = tail call i64 @f(i64 1) #3, !dbg !7",
+			wantOp:       "call",
+			wantOperands: "i64 @f(i64 1) #3",
+			wantSSA:      "%r",
+			wantCall:     true,
+		},
+		{
+			name:         "store to a constant getelementptr",
+			line:         "  store i32 0, ptr getelementptr (i8, ptr @g, i64 4), align 4, !dbg !5",
+			wantOp:       "store",
+			wantOperands: "i32 0, ptr getelementptr (i8, ptr @g, i64 4), align 4",
+		},
+		{
+			name:         "load with a call in a quoted name",
+			line:         `  %v = load i32, ptr @"call x", align 4`,
+			wantOp:       "load",
+			wantOperands: `i32, ptr @"call x", align 4`,
+			wantSSA:      "%v",
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			inst := ParseInstruction(tt.line)
-			if inst.Kind != tt.wantKind {
-				t.Errorf("Kind = %d, want %d", inst.Kind, tt.wantKind)
+			if inst.Op != tt.wantOp || inst.Operands != tt.wantOperands {
+				t.Errorf("Op, Operands = %q, %q, want %q, %q", inst.Op, inst.Operands, tt.wantOp, tt.wantOperands)
 			}
 			if inst.SSAName != tt.wantSSA {
 				t.Errorf("SSAName = %q, want %q", inst.SSAName, tt.wantSSA)
@@ -107,6 +140,25 @@ func TestParseInstruction(t *testing.T) {
 			}
 			if inst.Raw != tt.line {
 				t.Errorf("Raw = %q, want %q", inst.Raw, tt.line)
+			}
+		})
+	}
+}
+
+func TestOpcode(t *testing.T) {
+	tests := []struct {
+		body, wantOp, wantOperands string
+	}{
+		{"load i32, ptr %p, align 4", "load", "i32, ptr %p, align 4"},
+		{"tail call void @f()", "call", "void @f()"},
+		{"musttail call i64 @g(i64 %x)", "call", "i64 @g(i64 %x)"},
+		{"unreachable", "unreachable", ""},
+		{"", "", ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.body, func(t *testing.T) {
+			if op, operands := opcode(tt.body); op != tt.wantOp || operands != tt.wantOperands {
+				t.Errorf("opcode(%q) = %q, %q, want %q, %q", tt.body, op, operands, tt.wantOp, tt.wantOperands)
 			}
 		})
 	}
@@ -418,7 +470,7 @@ func TestTryParseCall(t *testing.T) {
 func TestTryParseGEP(t *testing.T) {
 	tests := []struct {
 		name         string
-		work         string
+		operands     string
 		wantNil      bool
 		wantInbounds bool
 		wantFlags    string
@@ -429,7 +481,7 @@ func TestTryParseGEP(t *testing.T) {
 	}{
 		{
 			name:         "inbounds with two indices",
-			work:         "getelementptr inbounds %main.bpfCoreTaskStruct, ptr %task, i32 0, i32 0",
+			operands:     "inbounds %main.bpfCoreTaskStruct, ptr %task, i32 0, i32 0",
 			wantInbounds: true,
 			wantBaseType: "%main.bpfCoreTaskStruct",
 			wantPtrType:  "ptr",
@@ -437,17 +489,8 @@ func TestTryParseGEP(t *testing.T) {
 			wantIndices:  []string{"i32 0", "i32 0"},
 		},
 		{
-			name:         "trailing !dbg is not an index",
-			work:         "getelementptr inbounds %main.bpfCoreTaskStruct, ptr %core, i32 0, i32 1, !dbg !2736",
-			wantInbounds: true,
-			wantBaseType: "%main.bpfCoreTaskStruct",
-			wantPtrType:  "ptr",
-			wantBase:     "%core",
-			wantIndices:  []string{"i32 0", "i32 1"},
-		},
-		{
 			name:         "inbounds single index",
-			work:         "getelementptr inbounds i8, ptr %core, i64 4",
+			operands:     "inbounds i8, ptr %core, i64 4",
 			wantInbounds: true,
 			wantBaseType: "i8",
 			wantPtrType:  "ptr",
@@ -456,7 +499,7 @@ func TestTryParseGEP(t *testing.T) {
 		},
 		{
 			name:         "nuw flag",
-			work:         "getelementptr inbounds nuw i8, ptr %p, i64 8",
+			operands:     "inbounds nuw i8, ptr %p, i64 8",
 			wantInbounds: true,
 			wantFlags:    "nuw",
 			wantBaseType: "i8",
@@ -466,7 +509,7 @@ func TestTryParseGEP(t *testing.T) {
 		},
 		{
 			name:         "nuw nsw flags",
-			work:         "getelementptr nuw nsw i8, ptr %p, i64 8",
+			operands:     "nuw nsw i8, ptr %p, i64 8",
 			wantInbounds: false,
 			wantFlags:    "nuw nsw",
 			wantBaseType: "i8",
@@ -475,18 +518,13 @@ func TestTryParseGEP(t *testing.T) {
 			wantIndices:  []string{"i64 8"},
 		},
 		{
-			name:    "too few parts returns nil",
-			work:    "getelementptr i8, ptr %p",
-			wantNil: true,
-		},
-		{
-			name:    "no getelementptr keyword",
-			work:    "load i32, ptr %x",
-			wantNil: true,
+			name:     "too few parts returns nil",
+			operands: "i8, ptr %p",
+			wantNil:  true,
 		},
 		{
 			name:         "no inbounds, no flags",
-			work:         "getelementptr i8, ptr %p, i64 0",
+			operands:     "i8, ptr %p, i64 0",
 			wantInbounds: false,
 			wantBaseType: "i8",
 			wantPtrType:  "ptr",
@@ -495,7 +533,7 @@ func TestTryParseGEP(t *testing.T) {
 		},
 		{
 			name:         "three indices",
-			work:         "getelementptr inbounds %struct.T, ptr %s, i32 0, i32 1, i32 2",
+			operands:     "inbounds %struct.T, ptr %s, i32 0, i32 1, i32 2",
 			wantInbounds: true,
 			wantBaseType: "%struct.T",
 			wantPtrType:  "ptr",
@@ -504,27 +542,18 @@ func TestTryParseGEP(t *testing.T) {
 		},
 		{
 			name:         "single ptr part in operand",
-			work:         "getelementptr i8, %p, i64 0",
+			operands:     "i8, %p, i64 0",
 			wantInbounds: false,
 			wantBaseType: "i8",
 			wantPtrType:  "",
 			wantBase:     "%p",
 			wantIndices:  []string{"i64 0"},
 		},
-		{
-			name:         "metadata stripped from index",
-			work:         "getelementptr inbounds i8, ptr %x, i64 4 !dbg !42",
-			wantInbounds: true,
-			wantBaseType: "i8",
-			wantPtrType:  "ptr",
-			wantBase:     "%x",
-			wantIndices:  []string{"i64 4"},
-		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			gi := tryParseGEP(tt.work)
+			gi := tryParseGEP(tt.operands)
 			if tt.wantNil {
 				if gi != nil {
 					t.Fatalf("expected nil, got %+v", gi)
@@ -565,63 +594,46 @@ func TestTryParseGEP(t *testing.T) {
 // tryParseAlloca
 // ---------------------------------------------------------------------------
 
-func TestTryParseAlloca(t *testing.T) {
+func TestParseAlloca(t *testing.T) {
 	tests := []struct {
 		name      string
-		work      string
-		wantNil   bool
+		operands  string
 		wantType  string
 		wantAlign int
 	}{
 		{
 			name:      "struct type with align",
-			work:      "alloca %main.bpfCoreTaskStruct, align 4",
+			operands:  "%main.bpfCoreTaskStruct, align 4",
 			wantType:  "%main.bpfCoreTaskStruct",
 			wantAlign: 4,
 		},
 		{
 			name:      "simple type without align",
-			work:      "alloca i32",
+			operands:  "i32",
 			wantType:  "i32",
 			wantAlign: 0,
 		},
 		{
 			name:      "array type",
-			work:      "alloca [16 x i8], align 1",
+			operands:  "[16 x i8], align 1",
 			wantType:  "[16 x i8]",
 			wantAlign: 1,
 		},
 		{
-			name:      "metadata-only suffix",
-			work:      "alloca i64 !dbg !42",
-			wantType:  "i64",
-			wantAlign: 0,
-		},
-		{
-			name:    "no alloca keyword",
-			work:    "load i32, ptr %x",
-			wantNil: true,
-		},
-		{
 			name:      "align 8",
-			work:      "alloca i8, align 8",
+			operands:  "i8, align 8",
 			wantType:  "i8",
 			wantAlign: 8,
 		},
 		{
 			name:      "array type with nested bracket",
-			work:      "alloca [4 x [2 x i32]], align 4",
+			operands:  "[4 x [2 x i32]], align 4",
 			wantType:  "[4 x [2 x i32]]",
 			wantAlign: 4,
 		},
 		{
-			name:    "no alloca space (alloca suffix mismatch)",
-			work:    "allocate something",
-			wantNil: true,
-		},
-		{
-			name:      "comma but no align keyword",
-			work:      "alloca i32, !dbg !5",
+			name:      "comma but no align",
+			operands:  "i32, addrspace(5)",
 			wantType:  "i32",
 			wantAlign: 0,
 		},
@@ -629,16 +641,7 @@ func TestTryParseAlloca(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			ai := tryParseAlloca(tt.work)
-			if tt.wantNil {
-				if ai != nil {
-					t.Fatalf("expected nil, got %+v", ai)
-				}
-				return
-			}
-			if ai == nil {
-				t.Fatal("unexpected nil result")
-			}
+			ai := parseAlloca(tt.operands)
 			if ai.Type != tt.wantType {
 				t.Errorf("Type = %q, want %q", ai.Type, tt.wantType)
 			}

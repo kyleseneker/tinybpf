@@ -18,7 +18,7 @@ func rewriteHelpersModule(m *ir.Module) error {
 			insts := make([]*ir.Instruction, 0, len(block.Instructions))
 			for _, inst := range block.Instructions {
 				insts = append(insts, inst)
-				if inst.Kind == ir.InstCall && inst.Call != nil {
+				if inst.Call != nil {
 					helperID, err := rewriteHelperInst(inst, fn, defined)
 					if err != nil {
 						errs = append(errs, err)
@@ -102,8 +102,8 @@ func signExtendResult(inst *ir.Instruction, helperID int64, n int) []*ir.Instruc
 	inst.SSAName = raw
 	inst.Modified = true
 	return []*ir.Instruction{
-		{SSAName: low, Kind: ir.InstOther, Raw: fmt.Sprintf("  %s = trunc i64 %s to i32", low, raw)},
-		{SSAName: result, Kind: ir.InstOther, Raw: fmt.Sprintf("  %s = sext i32 %s to i64", result, low)},
+		ir.ParseInstruction(fmt.Sprintf("  %s = trunc i64 %s to i32", low, raw)),
+		ir.ParseInstruction(fmt.Sprintf("  %s = sext i32 %s to i64", result, low)),
 	}
 }
 

@@ -87,7 +87,7 @@ func callees(fn *ir.Function) []string {
 // storedGlobal returns the global that inst, an instruction of fn, stores to, directly or through getelementptrs, or
 // "" if inst is not a store or stores elsewhere, such as to a local variable.
 func storedGlobal(fn *ir.Function, inst *ir.Instruction) string {
-	ptr := storePointer(inst.Raw)
+	ptr := storePointer(inst)
 	for range 64 {
 		switch {
 		case strings.HasPrefix(ptr, "@"), strings.HasPrefix(ptr, "getelementptr"):
@@ -97,7 +97,7 @@ func storedGlobal(fn *ir.Function, inst *ir.Instruction) string {
 			return ""
 		case strings.HasPrefix(ptr, "%"):
 			def := findSSADef(fn.Blocks, reLocalRef.FindString(ptr))
-			if def == nil || def.Kind != ir.InstGEP {
+			if def == nil || def.GEP == nil {
 				return ""
 			}
 			ptr = def.GEP.Base
@@ -108,14 +108,12 @@ func storedGlobal(fn *ir.Function, inst *ir.Instruction) string {
 	return ""
 }
 
-// storePointer returns the pointer operand of the store instruction text raw, such as "@main.x" or "%3", or "" if raw
-// is not a store.
-func storePointer(raw string) string {
-	body, ok := strings.CutPrefix(strings.TrimSpace(raw), "store ")
-	if !ok {
+// storePointer returns the pointer operand of inst, such as "@main.x" or "%3", or "" if inst is not a store.
+func storePointer(inst *ir.Instruction) string {
+	if inst.Op != "store" {
 		return ""
 	}
-	body = strings.TrimPrefix(body, "atomic ")
+	body := strings.TrimPrefix(inst.Operands, "atomic ")
 	body = strings.TrimPrefix(body, "volatile ")
 	ops := ir.SplitOperands(body)
 	if len(ops) < 2 {

@@ -249,12 +249,12 @@ func SerializeInstruction(inst *Instruction) string {
 
 // serializeInstruction dispatches to the appropriate instruction serializer by kind.
 func serializeInstruction(b *strings.Builder, inst *Instruction) {
-	switch inst.Kind {
-	case InstCall:
+	switch {
+	case inst.Call != nil:
 		serializeCallInst(b, inst)
-	case InstGEP:
+	case inst.GEP != nil:
 		serializeGEPInst(b, inst)
-	case InstAlloca:
+	case inst.Alloca != nil:
 		serializeAllocaInst(b, inst)
 	default:
 		b.WriteString(inst.Raw)

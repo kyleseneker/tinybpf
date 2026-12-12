@@ -188,12 +188,13 @@ func TestChosenValues(t *testing.T) {
 	}{
 		{"  %v = phi ptr [ @a, %entry ], [ %b, %loop ]", []string{"@a", "%b"}},
 		{"  %v = select i1 %c, ptr @a, ptr %b, !dbg !4", []string{"@a", "%b"}},
+		{"  %v = phi ptr [ getelementptr (i8, ptr @a, i64 8), %entry ], [ %b, %loop ]", []string{"@a", "%b"}},
 		{"  %v = load ptr, ptr %p, align 8", nil},
 		{"  call void @f()", nil},
 	}
 	for _, tt := range tests {
 		t.Run(tt.raw, func(t *testing.T) {
-			if got := chosenValues(tt.raw); !slices.Equal(got, tt.want) {
+			if got := chosenValues(ir.ParseInstruction(tt.raw)); !slices.Equal(got, tt.want) {
 				t.Errorf("chosenValues(%q) = %q, want %q", tt.raw, got, tt.want)
 			}
 		})

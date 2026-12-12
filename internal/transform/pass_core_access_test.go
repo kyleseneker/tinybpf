@@ -10,7 +10,6 @@ import (
 func TestRewriteCoreGEPInst(t *testing.T) {
 	gep := func() *ir.Instruction {
 		return &ir.Instruction{
-			Kind:    ir.InstGEP,
 			SSAName: "%0",
 			GEP:     &ir.GEPInst{BaseType: "%main.bpfCoreTaskStruct", Base: "%p", Indices: []string{"i32 0", "i32 2"}},
 			Raw:     "  %0 = getelementptr %main.bpfCoreTaskStruct, ptr %p, i32 0, i32 2",

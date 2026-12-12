@@ -63,7 +63,7 @@ func rewriteUnreachableInFunction(fn *ir.Function) (int, int, *ir.Instruction) {
 				count++
 				continue
 			}
-			if isUnreachable(inst) {
+			if inst.Op == "unreachable" {
 				inst.SetText(leadingWhitespace(inst.Raw) + retStmt)
 				count++
 			}

@@ -233,24 +233,14 @@ type BasicBlock struct {
 	Instructions []*Instruction
 }
 
-// InstKind classifies instructions into those we parse structurally and
-// those we treat as opaque.
-type InstKind int
-
-const (
-	InstOther  InstKind = iota // opaque: load, store, br, icmp, phi, etc.
-	InstCall                   // call/invoke with parsed callee and args
-	InstGEP                    // getelementptr with parsed base type and indices
-	InstAlloca                 // alloca with parsed type and alignment
-)
-
 // Instruction represents a single IR instruction within a basic block.
 type Instruction struct {
 	SSAName  string      // "%4" if this is an SSA assignment (empty otherwise)
-	Kind     InstKind    // determines which sub-struct is populated
-	Call     *CallInst   // non-nil when Kind == InstCall
-	GEP      *GEPInst    // non-nil when Kind == InstGEP
-	Alloca   *AllocaInst // non-nil when Kind == InstAlloca
+	Op       string      // the opcode, such as "load" or "call", or "" for a blank line, comment, or debug record
+	Operands string      // what follows the opcode, without metadata attachments, such as "i32, ptr %p, align 4"
+	Call     *CallInst   // the call's fields, if Op is call
+	GEP      *GEPInst    // the getelementptr's fields, if Op is getelementptr
+	Alloca   *AllocaInst // the alloca's fields, if Op is alloca
 	Metadata Attachments // trailing !dbg !N, !llvm.preserve.access.index !N
 	Raw      string      // always preserved
 	Modified bool
@@ -262,7 +252,7 @@ type CallInst struct {
 	Callee   string // the called function's name, e.g. "main.bpfGetCurrentPidTgid", or the called value if Indirect
 	Indirect bool   // the call is through a value, such as %fp or inttoptr (i64 35 to ptr), not to a function by name
 	Args     string // raw argument list text
-	Tail     string // calling convention, attributes before the callee
+	Tail     string // the call's marker, such as tail or musttail
 }
 
 // Arg returns c's argument i, such as "ptr nonnull @counts", or "" if c has no argument i.
@@ -281,7 +271,7 @@ func (inst *Instruction) SetText(line string) {
 // CalleeName returns the name of the function inst calls directly, such as "main.bpfGetCurrentPidTgid", or "" if inst
 // is not a direct call.
 func (inst *Instruction) CalleeName() string {
-	if inst.Kind != InstCall || inst.Call == nil || inst.Call.Indirect {
+	if inst.Call == nil || inst.Call.Indirect {
 		return ""
 	}
 	return inst.Call.Callee
