@@ -2,7 +2,7 @@ name: CI
 
 # Lint, tests, example builds, and the dev container image on every push and PR. The compatibility
 # matrix (multi-Go, multi-LLVM, arm64, macOS) is in compat.yml, and loading on
-# real kernels in e2e.yml, verifier.yml, and kernel-matrix.yml; they run on
+# real kernels in e2e.yml and kernel-matrix.yml; they run on
 # every push to main and PR too.
 
 on:

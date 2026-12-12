@@ -62,7 +62,7 @@ setup_macos() {
   echo "For E2E testing on a Linux VM:"
   echo "  make vm       # create and boot a QEMU VM"
   echo "  make sync     # sync repo into the VM"
-  echo "  make e2e      # run full validation (inside VM)"
+  echo "  make e2e      # run the e2e checks (inside VM)"
 }
 
 # ---------------------------------------------------------------------------

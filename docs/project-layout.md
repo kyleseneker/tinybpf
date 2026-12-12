@@ -164,7 +164,7 @@ scripts/
   smoke-examples.sh        Run each example's scripts/smoke.sh, its runtime check (used by E2E and kernel-matrix.sh)
   lib.sh                   What the runtime checks share: starting, waiting for, and stopping commands, and failing
   kernel-matrix.sh         Boot a kernel in a virtme-ng VM and run smoke-examples.sh there (used by CI)
-  verify-examples.sh       Build, validate, and verifier-load every example (used by compat and verifier CI)
+  verify-examples.sh       Build, validate, and verifier-load every example (used by compat)
   scaffold-smoke.sh        Build and run a tinybpf init project; it must report a known exec (used by E2E)
   tutorial-smoke.sh        Build and run docs/tutorial.md's code; it must count a known program's execs (used by E2E)
   check-doc-links.sh       Fail on broken relative Markdown links (used by CI)

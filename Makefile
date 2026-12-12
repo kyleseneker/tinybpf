@@ -29,7 +29,7 @@ help:
 	@echo "  setup              Install dev dependencies"
 	@echo "  vm                 Create and boot a QEMU VM (macOS only)"
 	@echo "  sync               Sync repo into the VM"
-	@echo "  e2e                Run E2E validation (Linux, requires root)"
+	@echo "  e2e                Run e2e.sh and every example's smoke check (Linux, requires root)"
 	@echo "  clean              Remove build artifacts"
 
 build:

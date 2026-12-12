@@ -244,7 +244,7 @@ make sync        # sync repo into VM
 # inside VM:
 cd ~/tinybpf
 sudo make setup  # install toolchain
-sudo make e2e    # full validation
+sudo make e2e    # the e2e checks: minimal by hand, then every example run
 ```
 
 ### Syscall entry tracepoint programs only run on CPU 0

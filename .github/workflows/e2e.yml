@@ -1,15 +1,14 @@
 name: E2E
 
+# On the runner's kernel: minimal through TinyGo, tinybpf link, and the verifier by hand (e2e.sh), then a tinybpf init
+# project, the tutorial's code, and every example, each run and checked against what it reports. Every example's
+# verifier load, with each toolchain, is compat's; every kernel's, kernel-matrix's.
+
 on:
   push:
     branches: [main]
   pull_request:
   workflow_dispatch:
-    inputs:
-      skip-attach:
-        description: "Skip tracepoint attach and event capture"
-        type: boolean
-        default: false
   schedule:
     - cron: "0 6 * * 1" # weekly, Monday 06:00 UTC
 
@@ -21,7 +20,7 @@ permissions:
   contents: read
 
 jobs:
-  e2e-build-and-verify:
+  e2e:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -33,21 +32,8 @@ jobs:
         with:
           bpftool: "true"
 
-      - name: Run E2E (build + verifier)
+      - name: e2e (minimal through TinyGo, tinybpf link, and the verifier, by hand)
         run: sudo -E env "PATH=$PATH" ./scripts/e2e.sh
-
-  e2e-attach:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.skip-attach) }}
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Setup toolchain
-        uses: ./.github/actions/setup-toolchain
-        with:
-          bpftool: "true"
 
       - name: scaffold smoke (a tinybpf init project builds, generates, and reports a known exec)
         run: sudo -E env "PATH=$PATH" ./scripts/scaffold-smoke.sh
