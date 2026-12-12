@@ -17,6 +17,25 @@ func CoreFieldSize(field unsafe.Pointer) uint32
 // loaded on, as libbpf's bpf_core_field_offset does. field is as CoreFieldExists takes it.
 func CoreFieldOffset(field unsafe.Pointer) uint32
 
+// CoreReadBitfield returns the value of the field field addresses, which the kernel may declare as a bit field, read
+// with bpf_probe_read_kernel at its offset and size in the kernel the program is loaded on and extended by its sign,
+// as libbpf's BPF_CORE_READ_BITFIELD_PROBED does. field is as CoreFieldExists takes it, such as
+// unsafe.Pointer(&sk.__skCommon.SkcReuse); the loader resolves the field's position from the kernel's BTF.
+func CoreReadBitfield(field unsafe.Pointer) uint64 { return coreReadBitfield(field, 0, 0, 0, 0, 0) }
+
+// coreReadBitfield reads size bytes at offset from base, the struct a bit field is in, and moves the field's bits to
+// the bottom of the result by shifting left by lshift and right by rshift, extending the sign if signed is not 0.
+// tinybpf replaces each call to CoreReadBitfield with it, given the field's relocated position.
+func coreReadBitfield(base unsafe.Pointer, offset, size, signed, lshift, rshift uint32) uint64 {
+	var v uint64
+	ProbeReadKernel(unsafe.Pointer(&v), size, unsafe.Add(base, offset))
+	v <<= lshift
+	if signed != 0 {
+		return uint64(int64(v) >> rshift)
+	}
+	return v >> rshift
+}
+
 // CoreTypeExists returns 1 if the kernel the program is loaded on has the type T is named after, such as struct
 // task_struct for bpfCoreTaskStruct, or 0 if it does not, as libbpf's bpf_core_type_exists does. T must be a bpfCore
 // struct; the loader resolves the result from the kernel's BTF.

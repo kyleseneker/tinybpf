@@ -21,6 +21,7 @@ A BPF program in Go is a `main` package that `tinybpf build` compiles to a BPF o
 | `BPF_KSYSCALL(prog, const char *pathname)` | `(*bpf.PtRegs)(ctx).SyscallParm1()` | [Kprobes](#kprobes-and-system-calls) |
 | `BPF_PROG(prog, int dfd, struct filename *name)` | A struct of the arguments, one 8-byte field each: `args := (*unlinkatArgs)(ctx)` | [fentry](#fentry-fexit-and-btf-tracepoints) |
 | `vmlinux.h` and `BPF_CORE_READ(task, real_parent, tgid)` | A `bpfCoreTaskStruct` with the fields you read, and `bpf.ProbeReadKernel` | [CO-RE](#co-re) |
+| `BPF_CORE_READ_BITFIELD_PROBED(sk, __sk_common.skc_reuse)` | `bpf.CoreReadBitfield(unsafe.Pointer(&sk.__skCommon.SkcReuse))` | [CO-RE](#co-re) |
 | `bpf_core_field_exists(t->f)`, `bpf_core_field_size`, `bpf_core_field_offset` | `bpf.CoreFieldExists(unsafe.Pointer(&t.F))`, `bpf.CoreFieldSize`, `bpf.CoreFieldOffset` | [Kernel checks](#kernel-checks) |
 | `bpf_core_type_exists(T)`, `bpf_core_type_size(T)` | `bpf.CoreTypeExists[T]()`, `bpf.CoreTypeSize[T]()` | [Kernel checks](#kernel-checks) |
 | `bpf_core_enum_value(enum cgroup_subsys_id, memory_cgrp_id)`, `bpf_core_enum_value_exists` | `bpf.CoreEnumValue[bpfCoreCgroupSubsysID]("memory_cgrp_id")`, `bpf.CoreEnumValueExists` | [Kernel checks](#kernel-checks) |
@@ -442,6 +443,12 @@ bpf.ProbeReadKernel(unsafe.Pointer(&ppid), 4, unsafe.Pointer(&parent.Tgid))
 ```
 
 A struct the kernel embeds by value, such as `struct sock`'s `__sk_common`, is a field of struct type, declared as a `bpfCore` struct or an anonymous one; read through it as in C (`&sk.__skCommon.SkcDport`).
+
+A bit field, such as `struct sock_common`'s `skc_reuse:4`, is a field of any integer type. Read it with `bpf.CoreReadBitfield`, as C reads one with `BPF_CORE_READ_BITFIELD_PROBED`: it reads the bytes that hold the field at the kernel's offset and returns the field's bits, sign-extended if the kernel's field is signed:
+
+```go
+reuse := bpf.CoreReadBitfield(unsafe.Pointer(&sk.__skCommon.SkcReuse))
+```
 
 Don't copy a whole struct with one read (`bpf.ProbeReadKernel(&local, size, task)`): the Go struct's layout isn't the kernel's. The build fails on a field read it has no type to relocate against.
 

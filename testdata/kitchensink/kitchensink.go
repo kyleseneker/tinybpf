@@ -1,9 +1,9 @@
 // The source of tinygo_kitchensink.ll, real TinyGo output that uses every feature of the bpf package and the shapes
 // that have broken builds: a panic path the transform keeps, a kfunc of five parameters, a program array, a map of
-// maps, a map and a kfunc in another package, CO-RE existence checks, a spin lock, struct_ops, packet bounds checks, an
-// allocation of size zero, and an exported function a program calls, which is no program. make fixtures regenerates
-// it, for linux/amd64 with a pinned TinyGo image, and the pipeline tests build it into an object and compare it with
-// kitchensink.manifest.
+// maps, a map and a kfunc in another package, CO-RE checks and a bit field read, a spin lock, struct_ops, packet
+// bounds checks, an allocation of size zero, and an exported function a program calls, which is no program. make
+// fixtures regenerates it, for linux/amd64 with a pinned TinyGo image, and the pipeline tests build it into an object
+// and compare it with kitchensink.manifest.
 
 //go:build tinygo
 
@@ -22,6 +22,7 @@ type bpfCoreTaskStruct struct {
 	Pid        int32
 	Tgid       int32
 	RealParent *bpfCoreTaskStruct
+	InIowait   uint32 // a bit field, unsigned in_iowait:1
 }
 
 // bpfCoreCgroupSubsysID is enum cgroup_subsys_id, whose values the kernel's configuration sets.
@@ -126,6 +127,7 @@ func handle_exec(ctx unsafe.Pointer) int32 {
 		if bpf.CoreEnumValueExists[bpfCoreCgroupSubsysID]("memory_cgrp_id") != 0 {
 			e.Layout += uint32(bpf.CoreEnumValue[bpfCoreCgroupSubsysID]("memory_cgrp_id"))
 		}
+		e.Layout += uint32(bpf.CoreReadBitfield(unsafe.Pointer(&task.InIowait)))
 		bpf.RingbufSubmit(unsafe.Pointer(e), 0)
 	}
 	shared.TaskRelease(unsafe.Pointer(task))

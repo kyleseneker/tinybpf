@@ -6,16 +6,21 @@ program countRunning
 program handle_exec
 	section tracepoint/sched/sched_process_exec
 	type TracePoint
-	helpers FnGetCurrentPidTgid FnMapLookupElem FnMapUpdateElem FnRingbufReserve FnRingbufSubmit FnSpinLock FnSpinUnlock FnTailCall
+	helpers FnGetCurrentPidTgid FnMapLookupElem FnMapUpdateElem FnProbeReadKernel FnRingbufReserve FnRingbufSubmit FnSpinLock FnSpinUnlock FnTailCall
 	kfuncs bpf_rbtree_add_impl bpf_task_from_pid bpf_task_release
 	maps .bss .data Hits counters events jumps stats
 	core CORERelocation(byte_off, Struct:"task_struct"[0:0])
 	core CORERelocation(byte_off, Struct:"task_struct"[0:1])
 	core CORERelocation(byte_off, Struct:"task_struct"[0:2])
+	core CORERelocation(byte_off, Struct:"task_struct"[0:3])
 	core CORERelocation(byte_sz, Struct:"task_struct"[0:1])
+	core CORERelocation(byte_sz, Struct:"task_struct"[0:3])
 	core CORERelocation(enumval_exists, Enum:"cgroup_subsys_id"[0])
 	core CORERelocation(enumval_value, Enum:"cgroup_subsys_id"[0])
 	core CORERelocation(field_exists, Struct:"task_struct"[0:1])
+	core CORERelocation(lshift_u64, Struct:"task_struct"[0:3])
+	core CORERelocation(rshift_u64, Struct:"task_struct"[0:3])
+	core CORERelocation(signed, Struct:"task_struct"[0:3])
 	core CORERelocation(type_exists, Struct:"task_struct"[0])
 	core CORERelocation(type_size, Struct:"task_struct"[0])
 program kprobe_open
