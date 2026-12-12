@@ -113,6 +113,7 @@ internal/
   doctor/                  Toolchain diagnostic subcommand (tool discovery, version checks)
   fail/                    Constructors of the diag errors tinybpf's packages return, and the tinybpf-bug hint
   scaffold/                Project scaffolding (tinybpf init)
+  suggest/                 Edit distance, for "did you mean" suggestions of helpers and sections
   testutil/                Test helpers (fake LLVM tools, sample IR fixtures)
 ```
 

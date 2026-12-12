@@ -173,26 +173,3 @@ func TestSuggestSection(t *testing.T) {
 		})
 	}
 }
-
-func TestEditDistance(t *testing.T) {
-	tests := []struct {
-		a, b string
-		want int
-	}{
-		{"", "", 0},
-		{"xdp", "xdp", 0},
-		{"", "xdp", 3},
-		{"kprob", "kprobe", 1},
-		{"xpd", "xdp", 1},
-		{"tracepiont", "tracepoint", 1},
-		{"tc", "tp", 1},
-		{"cgroup", "lsm", 6},
-	}
-	for _, tt := range tests {
-		t.Run(tt.a+"/"+tt.b, func(t *testing.T) {
-			if got := editDistance(tt.a, tt.b); got != tt.want {
-				t.Errorf("editDistance(%q, %q) = %d, want %d", tt.a, tt.b, got, tt.want)
-			}
-		})
-	}
-}
