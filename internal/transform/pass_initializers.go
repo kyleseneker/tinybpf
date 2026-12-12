@@ -117,7 +117,7 @@ func storePointer(raw string) string {
 	}
 	body = strings.TrimPrefix(body, "atomic ")
 	body = strings.TrimPrefix(body, "volatile ")
-	ops := splitAggregate(body)
+	ops := ir.SplitOperands(body)
 	if len(ops) < 2 {
 		return ""
 	}

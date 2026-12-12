@@ -62,8 +62,7 @@ func addCoreExistsIntrinsics(m *ir.Module, needField bool) {
 // must be the address of a bpfCore struct's field: a relocated field access that the core-access pass made. Any other
 // argument fails, since the relocation would not know which field it asks about.
 func rewriteFieldExistsInst(fn *ir.Function, inst *ir.Instruction) error {
-	args := stripTrailingUndef(inst.Call.Args)
-	ref := reLocalRef.FindString(firstCommaArg(args))
+	ref := reLocalRef.FindString(inst.Call.Arg(0))
 	var def *ir.Instruction
 	if ref != "" {
 		def = findSSADef(fn.Blocks, ref)

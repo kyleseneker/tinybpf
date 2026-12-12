@@ -230,33 +230,12 @@ func paramListEnd(raw string) int {
 	if at < 0 {
 		return -1
 	}
-	i := at + 1
-	if i < len(raw) && raw[i] == '"' {
-		close := strings.IndexByte(raw[i+1:], '"')
-		if close < 0 {
-			return -1
-		}
-		i += close + 2
-	}
-	open := strings.IndexByte(raw[i:], '(')
-	if open < 0 {
+	open := identEnd(raw, at+1)
+	if open >= len(raw) || raw[open] != '(' {
 		return -1
 	}
-	depth := 0
-	inQuote := false
-	for j := i + open; j < len(raw); j++ {
-		switch c := raw[j]; {
-		case c == '"':
-			inQuote = !inQuote
-		case inQuote:
-		case c == '(':
-			depth++
-		case c == ')':
-			depth--
-			if depth == 0 {
-				return j + 1
-			}
-		}
+	if end := closeBracket(raw, open); end >= 0 {
+		return end + 1
 	}
 	return -1
 }

@@ -12,7 +12,7 @@ import (
 	"github.com/kyleseneker/tinybpf/internal/ir"
 )
 
-func TestParseI32Initializer(t *testing.T) {
+func TestI32Values(t *testing.T) {
 	tests := []struct {
 		name    string
 		input   string
@@ -32,7 +32,7 @@ func TestParseI32Initializer(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := parseI32Initializer(tt.input)
+			got := i32Values(ir.SplitOperands(tt.input))
 			if tt.wantNil {
 				if got != nil {
 					t.Fatalf("expected nil, got %v", got)
@@ -245,19 +245,20 @@ func TestReadMapDef(t *testing.T) {
 func TestInitializerFields(t *testing.T) {
 	tests := []struct {
 		init   string
-		want   string
+		want   []string
 		wantOK bool
 	}{
-		{"zeroinitializer", "", true},
-		{"{ i32 1, i32 4 }", "i32 1, i32 4", true},
-		{"{}", "", true},
-		{"42", "", false},
-		{"{ i32 1", "", false},
+		{"zeroinitializer", nil, true},
+		{"{ i32 1, i32 4 }", []string{"i32 1", "i32 4"}, true},
+		{"{ i32 1, ptr getelementptr (i8, ptr @x, i64 4) }", []string{"i32 1", "ptr getelementptr (i8, ptr @x, i64 4)"}, true},
+		{"{}", nil, true},
+		{"42", nil, false},
+		{"{ i32 1", nil, false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.init, func(t *testing.T) {
 			got, ok := initializerFields(tt.init)
-			if got != tt.want || ok != tt.wantOK {
+			if !slices.Equal(got, tt.want) || ok != tt.wantOK {
 				t.Errorf("initializerFields(%q) = %q, %v, want %q, %v", tt.init, got, ok, tt.want, tt.wantOK)
 			}
 		})
@@ -413,7 +414,7 @@ func TestReadTypedMap(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			got, err := readTypedMap(m, m.Globals[0], tt.init)
+			got, err := readTypedMap(m, m.Globals[0], ir.SplitOperands(tt.init))
 			if tt.wantErr != "" {
 				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
 					t.Fatalf("readTypedMap error = %v, want it to contain %q", err, tt.wantErr)

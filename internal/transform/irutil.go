@@ -78,11 +78,6 @@ const (
 	memsetDecl          = "declare void @llvm.memset.p0.i64(ptr, i8, i64, i1)"
 )
 
-// firstCommaArg returns the first comma-delimited argument, trimmed.
-func firstCommaArg(args string) string {
-	return strings.TrimSpace(strings.SplitN(args, ",", 2)[0])
-}
-
 // findSSADef returns the instruction in blocks that defines ssaName, or nil.
 func findSSADef(blocks []*ir.BasicBlock, ssaName string) *ir.Instruction {
 	for _, block := range blocks {
@@ -105,15 +100,15 @@ func sliceBacking(g *ir.Global, i int, globals map[string]*ir.Global) (*ir.Globa
 	if !strings.HasPrefix(init, "{") || !strings.HasSuffix(init, "}") {
 		return nil, 0, fmt.Errorf("its initializer %q is not a struct", init)
 	}
-	fields := splitAggregate(init[1 : len(init)-1])
+	fields := ir.SplitOperands(init[1 : len(init)-1])
 	if i >= len(fields) {
 		return nil, 0, fmt.Errorf("its initializer has %d fields, not %d", len(fields), i+1)
 	}
-	_, val := splitTypedValue(fields[i])
+	_, val := ir.SplitTypedValue(fields[i])
 	if isZeroInitializer(val) {
 		return nil, 0, nil
 	}
-	parts := splitAggregate(strings.TrimSuffix(strings.TrimPrefix(val, "{"), "}"))
+	parts := ir.SplitOperands(strings.TrimSuffix(strings.TrimPrefix(val, "{"), "}"))
 	if len(parts) != 3 {
 		return nil, 0, fmt.Errorf("field %d, %q, is not a slice", i, val)
 	}
@@ -161,7 +156,7 @@ func pointerWords(typ, val string) ([]string, error) {
 			return aggregatePointerWords(val, "{", "}")
 		}
 		var words []string
-		for _, t := range splitAggregate(typ[1 : len(typ)-1]) {
+		for _, t := range ir.SplitOperands(typ[1 : len(typ)-1]) {
 			w, err := pointerWords(t, "zeroinitializer")
 			if err != nil {
 				return nil, err
@@ -194,8 +189,8 @@ func aggregatePointerWords(val, open, closing string) ([]string, error) {
 		return nil, fmt.Errorf("%q is not an aggregate constant", val)
 	}
 	var words []string
-	for _, elem := range splitAggregate(val[len(open) : len(val)-len(closing)]) {
-		w, err := pointerWords(splitTypedValue(elem))
+	for _, elem := range ir.SplitOperands(val[len(open) : len(val)-len(closing)]) {
+		w, err := pointerWords(ir.SplitTypedValue(elem))
 		if err != nil {
 			return nil, err
 		}

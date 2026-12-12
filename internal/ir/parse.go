@@ -162,11 +162,10 @@ func (p *parser) parseTypeDef(trimmed string) *TypeDef {
 	if eqIdx > 0 {
 		td.Name = trimmed[:eqIdx]
 	}
-	braceStart := strings.IndexByte(trimmed, '{')
-	braceEnd := strings.LastIndexByte(trimmed, '}')
-	if braceStart >= 0 && braceEnd > braceStart {
-		body := trimmed[braceStart+1 : braceEnd]
-		td.Fields = splitStructFields(body)
+	if start := strings.IndexByte(trimmed, '{'); start >= 0 {
+		if end := closeBracket(trimmed, start); end > start {
+			td.Fields = SplitOperands(trimmed[start+1 : end])
+		}
 	}
 	return td
 }
@@ -197,47 +196,15 @@ func parseGlobal(line, trimmed string) *Global {
 	return g
 }
 
-// parseGlobalBody extracts the linkage, type, and initializer from the right-hand side of a global definition.
+// parseGlobalBody extracts the linkage, type, and initializer from the right-hand side of a global definition. A
+// declaration, such as an extern variable, has no initializer: a comma or nothing follows its type.
 func parseGlobalBody(rest string) (linkage, typeName, init string) {
 	linkage, rest = consumeLinkage(rest)
-
-	if strings.HasPrefix(rest, "zeroinitializer") {
-		return linkage, "", "zeroinitializer"
+	end := typeEnd(rest)
+	typeName = rest[:end]
+	if rest = strings.TrimSpace(rest[end:]); rest != "" && rest[0] != ',' {
+		init = SplitOperands(rest)[0]
 	}
-
-	typeEnd := findTypeEnd(rest)
-	if typeEnd > 0 {
-		typeName = strings.TrimSpace(rest[:typeEnd])
-		rest = strings.TrimSpace(rest[typeEnd:])
-	}
-
-	switch {
-	case strings.HasPrefix(rest, "{"):
-		braceEnd := findMatchingBrace(rest, '{', '}')
-		if braceEnd > 0 {
-			init = rest[:braceEnd+1]
-		}
-	case strings.HasPrefix(rest, "["):
-		bracketEnd := findMatchingBrace(rest, '[', ']')
-		if bracketEnd > 0 {
-			init = rest[:bracketEnd+1]
-		}
-	case strings.HasPrefix(rest, "zeroinitializer"):
-		init = "zeroinitializer"
-	case strings.HasPrefix(rest, `c"`):
-		qEnd := strings.Index(rest[2:], `"`)
-		if qEnd >= 0 {
-			init = rest[:qEnd+3]
-		}
-	default:
-		// A declaration, such as an extern variable, has no initializer: a comma or nothing follows its type.
-		if commaIdx := strings.IndexByte(rest, ','); commaIdx >= 0 {
-			init = strings.TrimSpace(rest[:commaIdx])
-		} else {
-			init = strings.TrimSpace(rest)
-		}
-	}
-
 	return linkage, typeName, init
 }
 
@@ -281,65 +248,6 @@ func consumeLinkage(s string) (string, string) {
 	return "", s
 }
 
-// findTypeEnd returns the byte offset where the leading type token in s ends.
-func findTypeEnd(s string) int {
-	if len(s) == 0 {
-		return 0
-	}
-	if s[0] == '%' {
-		return identEnd(s, 1)
-	}
-	if s[0] == '[' {
-		brEnd := findMatchingBrace(s, '[', ']')
-		if brEnd >= 0 {
-			return brEnd + 1
-		}
-	}
-	if s[0] == '{' {
-		brEnd := findMatchingBrace(s, '{', '}')
-		if brEnd >= 0 {
-			return brEnd + 1
-		}
-	}
-	if strings.HasPrefix(s, "<{") {
-		if brEnd := findMatchingBrace(s, '<', '>'); brEnd >= 0 {
-			return brEnd + 1
-		}
-	}
-	types := []string{"i8", "i16", "i32", "i64", "i128", "ptr", "void", "float", "double"}
-	for _, t := range types {
-		if strings.HasPrefix(s, t) && (len(s) == len(t) || !IsIdentChar(s[len(t)])) {
-			return len(t)
-		}
-	}
-	return 0
-}
-
-// findMatchingBrace returns the index of the closing delimiter that matches s[0], or -1.
-func findMatchingBrace(s string, open, close byte) int {
-	if len(s) == 0 || s[0] != open {
-		return -1
-	}
-	depth := 0
-	quoted := false
-	for i := range len(s) {
-		switch c := s[i]; {
-		case c == '"':
-			// Strings such as c"a}b" can hold either brace; LLVM escapes a quote in one as \22.
-			quoted = !quoted
-		case quoted:
-		case c == open:
-			depth++
-		case c == close:
-			depth--
-			if depth == 0 {
-				return i
-			}
-		}
-	}
-	return -1
-}
-
 // parseDeclare parses a function declaration line into a Declare node.
 func parseDeclare(trimmed string) *Declare {
 	d := &Declare{}
@@ -353,7 +261,7 @@ func parseDeclare(trimmed string) *Declare {
 	nameEnd := identEnd(trimmed, nameStart)
 	d.Name = unquoteIdent(trimmed[nameStart:nameEnd])
 	if nameEnd < len(trimmed) && trimmed[nameEnd] == '(' {
-		if parenEnd := findCloseParen(trimmed, nameEnd); parenEnd > nameEnd {
+		if parenEnd := closeBracket(trimmed, nameEnd); parenEnd > nameEnd {
 			d.Params = trimmed[nameEnd+1 : parenEnd]
 		}
 	}
@@ -379,7 +287,7 @@ func (p *parser) parseFunction() (*Function, error) {
 	fn.Name = unquoteIdent(trimmed[nameStart:nameEnd])
 
 	if nameEnd < len(trimmed) && trimmed[nameEnd] == '(' {
-		parenEnd := findCloseParen(trimmed, nameEnd)
+		parenEnd := closeBracket(trimmed, nameEnd)
 		if parenEnd > nameEnd {
 			fn.Params = trimmed[nameEnd+1 : parenEnd]
 			fn.Attrs = strings.TrimSpace(trimmed[parenEnd+1:])
@@ -390,24 +298,20 @@ func (p *parser) parseFunction() (*Function, error) {
 	fn.AttrRef = extractAttrRef(fn.Attrs)
 	fn.Metadata = extractMetaAttachments(trimmed)
 
-	depth := strings.Count(trimmed, "{") - strings.Count(trimmed, "}")
-	if depth > 0 {
-		p.parseFunctionBody(fn, depth)
+	if strings.HasSuffix(trimmed, "{") {
+		p.parseFunctionBody(fn)
 	}
 
 	return fn, nil
 }
 
-// parseFunctionBody parses the body lines of a function definition into basic blocks.
-func (p *parser) parseFunctionBody(fn *Function, depth int) {
+// parseFunctionBody parses the body lines of a function definition into basic blocks, up to the line that closes it.
+func (p *parser) parseFunctionBody(fn *Function) {
 	var curBlock *BasicBlock
-	for !p.atEnd() && depth > 0 {
+	for !p.atEnd() {
 		bline := p.advance()
 		btrimmed := strings.TrimSpace(bline)
-
-		depth += strings.Count(btrimmed, "{") - strings.Count(btrimmed, "}")
-
-		if depth <= 0 {
+		if btrimmed == "}" {
 			break
 		}
 
@@ -574,7 +478,7 @@ func extractDefineRetType(line string) string {
 	}
 	rest := strings.TrimSpace(line[len("define "):atIdx])
 	for rest != "" {
-		tok := rest[:balancedEnd(rest, 0, ' ')]
+		tok := rest[:wordEnd(rest)]
 		name, _, _ := strings.Cut(tok, "(")
 		if !definePrefixes[name] {
 			break
@@ -588,10 +492,7 @@ func extractDefineRetType(line string) string {
 	if rest == "" {
 		return ""
 	}
-	if strings.ContainsRune("{[<", rune(rest[0])) {
-		return rest[:balancedEnd(rest, 0, 0)]
-	}
-	return strings.Fields(rest)[0]
+	return rest[:typeEnd(rest)]
 }
 
 // definePrefixes are the keywords and return attributes that can come before a define's return type.
@@ -603,50 +504,6 @@ var definePrefixes = map[string]bool{
 	"ccc": true, "fastcc": true, "coldcc": true, "cc": true,
 	"noundef": true, "zeroext": true, "signext": true, "inreg": true, "noalias": true, "nonnull": true,
 	"dereferenceable": true, "dereferenceable_or_null": true, "align": true, "range": true, "nofpclass": true,
-}
-
-// balancedEnd returns the end of the text in s that starts at i and runs to stop (or the end of s) outside any
-// brackets, or, with stop 0, to the end of the bracketed group that starts at i.
-func balancedEnd(s string, i int, stop byte) int {
-	depth := 0
-	for j := i; j < len(s); j++ {
-		switch c := s[j]; {
-		case c == '(' || c == '[' || c == '{' || c == '<':
-			depth++
-		case c == ')' || c == ']' || c == '}' || c == '>':
-			depth--
-			if depth == 0 && stop == 0 {
-				return j + 1
-			}
-		case c == stop && depth == 0:
-			return j
-		}
-	}
-	return len(s)
-}
-
-// findCloseParen returns the index of the closing ')' matching s[openIdx], or -1. A parenthesis in a quoted name or
-// string, such as @"f(x)", is not one.
-func findCloseParen(s string, openIdx int) int {
-	depth := 0
-	for i := openIdx; i < len(s); i++ {
-		switch s[i] {
-		case '"':
-			end := strings.IndexByte(s[i+1:], '"')
-			if end < 0 {
-				return -1
-			}
-			i += end + 1
-		case '(':
-			depth++
-		case ')':
-			depth--
-			if depth == 0 {
-				return i
-			}
-		}
-	}
-	return -1
 }
 
 // isLabel reports whether trimmed is a basic block label (e.g. "entry:").
@@ -674,31 +531,4 @@ func extractMetadataID(line string) int {
 		return id
 	}
 	return -1
-}
-
-// splitStructFields splits the body of a struct type into individual field type strings.
-func splitStructFields(body string) []string {
-	var fields []string
-	depth := 0
-	start := 0
-	for i := range len(body) {
-		switch body[i] {
-		case '[', '{', '(':
-			depth++
-		case ']', '}', ')':
-			depth--
-		case ',':
-			if depth == 0 {
-				f := strings.TrimSpace(body[start:i])
-				if f != "" {
-					fields = append(fields, f)
-				}
-				start = i + 1
-			}
-		}
-	}
-	if f := strings.TrimSpace(body[start:]); f != "" {
-		fields = append(fields, f)
-	}
-	return fields
 }

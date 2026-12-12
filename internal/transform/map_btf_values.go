@@ -109,11 +109,11 @@ func readMapOfMaps(m *ir.Module, g *ir.Global, globals map[string]*ir.Global) (v
 	if isZeroInitializer(init) {
 		return valuesMap{}, errors.New("give it a Type, MaxEntries, and an Inner or Values")
 	}
-	fields := splitAggregate(strings.TrimSuffix(strings.TrimPrefix(init, "{"), "}"))
+	fields := ir.SplitOperands(strings.TrimSuffix(strings.TrimPrefix(init, "{"), "}"))
 	if len(fields) != mapOfMapsFields {
 		return valuesMap{}, fmt.Errorf("its initializer has %d fields, want %d: %s", len(fields), mapOfMapsFields, init)
 	}
-	ints := parseI32Initializer(strings.Join(fields[:len(typedMapFields)], ","))
+	ints := i32Values(fields[:len(typedMapFields)])
 	if ints == nil {
 		return valuesMap{}, fmt.Errorf("give each field a constant value: %s", init)
 	}
@@ -157,7 +157,7 @@ func readMapOfMaps(m *ir.Module, g *ir.Global, globals map[string]*ir.Global) (v
 // readInnerMap reads a map of maps' Inner, field, a bpf.Map or bpf.MapDef whose debug type is the node of m that ref
 // refers to. It returns nil when Inner is zero, for the definition of the map of maps' first map.
 func readInnerMap(m *ir.Module, field, ref string) (*mapDefinition, error) {
-	typ, val := splitTypedValue(field)
+	typ, val := ir.SplitTypedValue(field)
 	var def mapDefinition
 	switch {
 	case strings.HasPrefix(typ, bpfPackageMapPrefix):
@@ -191,11 +191,11 @@ func leadingInts(init string, n int) ([]int, error) {
 	if isZeroInitializer(init) {
 		return make([]int, n), nil
 	}
-	fields := splitAggregate(strings.TrimSuffix(strings.TrimPrefix(init, "{"), "}"))
+	fields := ir.SplitOperands(strings.TrimSuffix(strings.TrimPrefix(init, "{"), "}"))
 	if len(fields) < n {
 		return nil, fmt.Errorf("its initializer has %d fields, want at least %d: %s", len(fields), n, init)
 	}
-	ints := parseI32Initializer(strings.Join(fields[:n], ","))
+	ints := i32Values(fields[:n])
 	if ints == nil {
 		return nil, fmt.Errorf("give each field a constant value: %s", init)
 	}

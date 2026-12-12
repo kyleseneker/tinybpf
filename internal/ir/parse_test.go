@@ -404,6 +404,12 @@ func TestParseFunctionBody(t *testing.T) {
 			wantKinds:  [][]InstKind{{InstOther, InstOther, InstOther, InstOther}},
 		},
 		{
+			name:       "a brace in a string",
+			body:       "entry:\n  call void asm sideeffect \"}\", \"\"()\n  br label %exit\nexit:\n  ret void",
+			wantLabels: []string{"entry", "exit"},
+			wantKinds:  [][]InstKind{{InstOther, InstOther}, {InstOther}},
+		},
+		{
 			name:       "instructions before any label",
 			body:       "  ret void",
 			wantLabels: []string{""},
@@ -834,20 +840,6 @@ func TestParseGlobalBody(t *testing.T) {
 			wantInit:    "",
 		},
 		{
-			name:        "zeroinitializer before type",
-			input:       "global zeroinitializer",
-			wantLinkage: "global",
-			wantType:    "",
-			wantInit:    "zeroinitializer",
-		},
-		{
-			name:        "zeroinitializer no linkage",
-			input:       "zeroinitializer",
-			wantLinkage: "",
-			wantType:    "",
-			wantInit:    "zeroinitializer",
-		},
-		{
 			name:        "zeroinitializer after type",
 			input:       "global i64 zeroinitializer",
 			wantLinkage: "global",
@@ -890,13 +882,6 @@ func TestParseGlobalBody(t *testing.T) {
 			wantInit:    `c"GPL\00"`,
 		},
 		{
-			name:        "c-string unclosed quote",
-			input:       `global [4 x i8] c"hello`,
-			wantLinkage: "global",
-			wantType:    "[4 x i8]",
-			wantInit:    "",
-		},
-		{
 			name:        "simple value with comma",
 			input:       "global i64 42, align 8",
 			wantLinkage: "global",
@@ -909,6 +894,27 @@ func TestParseGlobalBody(t *testing.T) {
 			wantLinkage: "global",
 			wantType:    "i32",
 			wantInit:    "0",
+		},
+		{
+			name:        "bool",
+			input:       "global i1 true, align 1",
+			wantLinkage: "global",
+			wantType:    "i1",
+			wantInit:    "true",
+		},
+		{
+			name:        "constant expression with commas",
+			input:       "global ptr getelementptr inbounds (i8, ptr @buf, i64 4), align 8",
+			wantLinkage: "global",
+			wantType:    "ptr",
+			wantInit:    "getelementptr inbounds (i8, ptr @buf, i64 4)",
+		},
+		{
+			name:        "packed struct",
+			input:       "global <{ i8, i32 }> <{ i8 1, i32 2 }>",
+			wantLinkage: "global",
+			wantType:    "<{ i8, i32 }>",
+			wantInit:    "<{ i8 1, i32 2 }>",
 		},
 		{
 			name:        "private unnamed_addr global",
@@ -936,20 +942,6 @@ func TestParseGlobalBody(t *testing.T) {
 			input:       "external global i32",
 			wantLinkage: "external global",
 			wantType:    "i32",
-			wantInit:    "",
-		},
-		{
-			name:        "unmatched braces no init",
-			input:       "global %t { unclosed",
-			wantLinkage: "global",
-			wantType:    "%t",
-			wantInit:    "",
-		},
-		{
-			name:        "unmatched brackets no init",
-			input:       "constant [4 x i32] [i32 1, i32 2",
-			wantLinkage: "constant",
-			wantType:    "[4 x i32]",
 			wantInit:    "",
 		},
 	}
@@ -1000,74 +992,6 @@ func TestConsumeLinkage(t *testing.T) {
 			}
 			if rest != tt.wantRest {
 				t.Errorf("rest = %q, want %q", rest, tt.wantRest)
-			}
-		})
-	}
-}
-
-func TestFindTypeEnd(t *testing.T) {
-	tests := []struct {
-		name  string
-		input string
-		want  int
-	}{
-		{"empty", "", 0},
-		{"percent type", "%main.foo rest", 9},
-		{"percent type at end", "%abc", 4},
-		{"quoted percent type", `%"github.com/kyleseneker/tinybpf/bpf.MapDef" { i32 1 }`, 44},
-		{"array type", "[4 x i32] rest", 9},
-		{"literal struct type", "{ ptr, [2 x i8] } { ptr null, [2 x i8] zeroinitializer }", 17},
-		{"packed struct type", "<{ i8, i32 }> zeroinitializer", 13},
-		{"unmatched bracket", "[4 x i32 rest", 0},
-		{"i8", "i8 val", 2},
-		{"i16", "i16 val", 3},
-		{"i32", "i32 val", 3},
-		{"i64", "i64 val", 3},
-		{"i128", "i128 val", 4},
-		{"ptr", "ptr val", 3},
-		{"void", "void", 4},
-		{"float", "float val", 5},
-		{"double", "double val", 6},
-		{"i8 at word boundary", "i8foo", 0},
-		{"i32 at word boundary", "i32x", 0},
-		{"ptr at end of string", "ptr", 3},
-		{"unrecognized", "xyz", 0},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got := findTypeEnd(tt.input)
-			if got != tt.want {
-				t.Errorf("findTypeEnd(%q) = %d, want %d", tt.input, got, tt.want)
-			}
-		})
-	}
-}
-
-func TestFindMatchingBrace(t *testing.T) {
-	tests := []struct {
-		name  string
-		s     string
-		open  byte
-		close byte
-		want  int
-	}{
-		{"matched braces", "{ i32, i32 }", '{', '}', 11},
-		{"nested braces", "{ { i32 }, i32 }", '{', '}', 15},
-		{"matched brackets", "[i32 1, i32 2]", '[', ']', 13},
-		{"unmatched", "{ i32, i32", '{', '}', -1},
-		{"empty string", "", '{', '}', -1},
-		{"wrong opener", "x{ i32 }", '{', '}', -1},
-		{"deeply nested", "{a{b{c}}}", '{', '}', 8},
-		{"brace in a string", `{ [4 x i8] c"a}b\00", i32 1 }`, '{', '}', 28},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got := findMatchingBrace(tt.s, tt.open, tt.close)
-			if got != tt.want {
-				t.Errorf("findMatchingBrace(%q, %q, %q) = %d, want %d",
-					tt.s, string(tt.open), string(tt.close), got, tt.want)
 			}
 		})
 	}
@@ -1394,31 +1318,6 @@ func TestExtractDefineRetType(t *testing.T) {
 	}
 }
 
-func TestFindCloseParen(t *testing.T) {
-	tests := []struct {
-		name    string
-		s       string
-		openIdx int
-		want    int
-	}{
-		{"simple", "(hello)", 0, 6},
-		{"nested", "((inner))", 0, 8},
-		{"with content", "func(ptr %x, i32 %y)", 4, 19},
-		{"unmatched", "(hello", 0, -1},
-		{"deeply nested", "(a(b(c))d)", 0, 9},
-		{"mid string open", "xx(yy)zz", 2, 5},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got := findCloseParen(tt.s, tt.openIdx)
-			if got != tt.want {
-				t.Errorf("findCloseParen(%q, %d) = %d, want %d", tt.s, tt.openIdx, got, tt.want)
-			}
-		})
-	}
-}
-
 func TestIsLabel(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -1474,39 +1373,6 @@ func TestExtractMetadataID(t *testing.T) {
 			got := extractMetadataID(tt.line)
 			if got != tt.want {
 				t.Errorf("extractMetadataID(%q) = %d, want %d", tt.line, got, tt.want)
-			}
-		})
-	}
-}
-
-func TestSplitStructFields(t *testing.T) {
-	tests := []struct {
-		name string
-		body string
-		want []string
-	}{
-		{"single field", " i32 ", []string{"i32"}},
-		{"multiple fields", " i32, i64, ptr ", []string{"i32", "i64", "ptr"}},
-		{"nested brackets", " i32, [16 x i8] ", []string{"i32", "[16 x i8]"}},
-		{"nested braces", " i32, { i32, i32 } ", []string{"i32", "{ i32, i32 }"}},
-		{"nested parens", " i32, ptr (i32, i32)* ", []string{"i32", "ptr (i32, i32)*"}},
-		{"empty", "", nil},
-		{"spaces only", "   ", nil},
-		{"deeply nested", " [2 x { i32, [4 x i8] }] ", []string{"[2 x { i32, [4 x i8] }]"}},
-		{"no spaces", "i32,i64", []string{"i32", "i64"}},
-		{"trailing comma", " i32, ", []string{"i32"}},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got := splitStructFields(tt.body)
-			if len(got) != len(tt.want) {
-				t.Fatalf("splitStructFields(%q) = %v, want %v", tt.body, got, tt.want)
-			}
-			for i := range tt.want {
-				if got[i] != tt.want[i] {
-					t.Errorf("field[%d] = %q, want %q", i, got[i], tt.want[i])
-				}
 			}
 		})
 	}

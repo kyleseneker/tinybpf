@@ -265,6 +265,14 @@ type CallInst struct {
 	Tail     string // calling convention, attributes before the callee
 }
 
+// Arg returns c's argument i, such as "ptr nonnull @counts", or "" if c has no argument i.
+func (c *CallInst) Arg(i int) string {
+	if args := SplitOperands(c.Args); i < len(args) {
+		return args[i]
+	}
+	return ""
+}
+
 // SetText makes inst the instruction line is, parsed, so its fields and its text agree.
 func (inst *Instruction) SetText(line string) {
 	*inst = *ParseInstruction(line)
@@ -390,7 +398,7 @@ type NamedMetadata struct {
 
 // ParamList returns fn's parameters, each its type, attributes, and name.
 func (fn *Function) ParamList() []string {
-	return splitStructFields(fn.Params)
+	return SplitOperands(fn.Params)
 }
 
 // AddAttribute adds a function attribute, such as alwaysinline, to fn's define line, after its other attributes.

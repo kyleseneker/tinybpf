@@ -65,7 +65,7 @@ func applyKfuncRenames(m *ir.Module, renames []symbolRename) {
 // stripContextParam removes the context pointer TinyGo appends to a Go function's parameters, the last, a ptr, from
 // params, a declaration's parameter list.
 func stripContextParam(params string) string {
-	ps := splitAggregate(params)
+	ps := ir.SplitOperands(params)
 	if len(ps) == 0 || ps[len(ps)-1] != "ptr" && !strings.HasPrefix(ps[len(ps)-1], "ptr ") {
 		return params
 	}

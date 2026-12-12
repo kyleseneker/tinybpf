@@ -28,15 +28,12 @@ var mapFields = []mapFieldInfo{
 	{"Pinning", "pinning"},
 }
 
-// parseI32Initializer extracts integer values from an LLVM IR struct initializer.
-func parseI32Initializer(s string) []int {
-	parts := strings.Split(s, ",")
+// i32Values returns the values of fields, a struct initializer's fields such as "i32 4", or nil if one is not a
+// constant.
+func i32Values(fields []string) []int {
 	var vals []int
-	for _, p := range parts {
-		p = strings.TrimSpace(p)
-		p = strings.TrimPrefix(p, "i32 ")
-		p = strings.TrimSpace(p)
-		v, err := strconv.Atoi(p)
+	for _, f := range fields {
+		v, err := strconv.Atoi(strings.TrimSpace(strings.TrimPrefix(f, "i32 ")))
 		if err != nil {
 			return nil
 		}
@@ -153,12 +150,12 @@ func collectTypedMaps(m *ir.Module) ([]typedMap, []error) {
 			continue
 		}
 		g := e.Global
-		init, ok := initializerFields(g.Initializer)
+		fields, ok := initializerFields(g.Initializer)
 		if !ok {
 			errs = append(errs, fmt.Errorf("map %q: give each field a constant value: %s", g.Name, g.Initializer))
 			continue
 		}
-		tm, err := readTypedMap(m, g, init)
+		tm, err := readTypedMap(m, g, fields)
 		if err != nil {
 			errs = append(errs, fmt.Errorf("map %q: %w", g.Name, err))
 			continue
@@ -169,35 +166,35 @@ func collectTypedMaps(m *ir.Module) ([]typedMap, []error) {
 	return maps, errs
 }
 
-// initializerFields returns the fields of init, a struct's initializer, as "i32 1, i32 4", or "" for a
+// initializerFields returns the fields of init, a struct's initializer such as "{ i32 1, i32 4 }", or none for a
 // zeroinitializer, and whether init is either.
-func initializerFields(init string) (string, bool) {
+func initializerFields(init string) ([]string, bool) {
 	if init == "zeroinitializer" {
-		return "", true
+		return nil, true
 	}
 	inner, ok := strings.CutPrefix(init, "{")
 	if !ok {
-		return "", false
+		return nil, false
 	}
 	if inner, ok = strings.CutSuffix(inner, "}"); !ok {
-		return "", false
+		return nil, false
 	}
-	return strings.TrimSpace(inner), true
+	return ir.SplitOperands(inner), true
 }
 
-// readTypedMap reads the integer fields of g, a bpf.Map global of m, from init, its initializer's fields, and its key
-// and value types from its debug type, whose key and value members are pointers to them.
-func readTypedMap(m *ir.Module, g *ir.Global, init string) (typedMap, error) {
+// readTypedMap reads the integer fields of g, a bpf.Map global of m, from fields, its initializer's fields, and its
+// key and value types from its debug type, whose key and value members are pointers to them.
+func readTypedMap(m *ir.Module, g *ir.Global, fields []string) (typedMap, error) {
 	var tm typedMap
 	tm.values = make([]int, len(typedMapFields))
-	if init != "" {
-		parts := strings.Split(init, ",")
-		if len(parts) != len(typedMapFields)+2 {
-			return tm, fmt.Errorf("initializer has %d fields, want %d: %s", len(parts), len(typedMapFields)+2, init)
+	if len(fields) > 0 {
+		if len(fields) != len(typedMapFields)+2 {
+			return tm, fmt.Errorf("initializer has %d fields, want %d: %s", len(fields), len(typedMapFields)+2,
+				g.Initializer)
 		}
-		tm.values = parseI32Initializer(strings.Join(parts[:len(typedMapFields)], ","))
+		tm.values = i32Values(fields[:len(typedMapFields)])
 		if tm.values == nil {
-			return tm, fmt.Errorf("give each field a constant value: %s", init)
+			return tm, fmt.Errorf("give each field a constant value: %s", g.Initializer)
 		}
 	}
 	gv, err := globalVar(m, g)
@@ -328,9 +325,9 @@ func readMapDef(g *ir.Global, n int) (mapDef, error) {
 		return mapDef{}, fmt.Errorf("its type %s has %d fields, want %d", g.Type, n, len(mapFields))
 	}
 	values := make([]int, n)
-	init, ok := initializerFields(g.Initializer)
-	if ok && init != "" {
-		values = parseI32Initializer(init)
+	fields, ok := initializerFields(g.Initializer)
+	if ok && len(fields) > 0 {
+		values = i32Values(fields)
 	}
 	switch {
 	case !ok || values == nil:

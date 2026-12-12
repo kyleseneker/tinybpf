@@ -64,11 +64,11 @@ func mapArgument(inst *ir.Instruction) (int64, string, bool) {
 		return 0, "", false
 	}
 	i, ok := bpfHelperMapArgs[id]
-	args := splitAggregate(inst.Call.Args)
-	if !ok || i >= len(args) {
+	arg := inst.Call.Arg(i)
+	if !ok || arg == "" {
 		return 0, "", false
 	}
-	return id, operandValue(args[i]), true
+	return id, operandValue(arg), true
 }
 
 // operandValue returns the value of arg, a typed operand such as "ptr nonnull @counts": the last field, or the first
@@ -139,7 +139,7 @@ func chosenValues(raw string) []string {
 		}
 		return values
 	case strings.HasPrefix(rhs, "select "):
-		ops := splitAggregate(strings.TrimPrefix(rhs, "select "))
+		ops := ir.SplitOperands(strings.TrimPrefix(rhs, "select "))
 		if len(ops) < 3 {
 			return nil
 		}

@@ -51,23 +51,6 @@ func TestIsRuntimeGlobal(t *testing.T) {
 	}
 }
 
-func TestFirstCommaArg(t *testing.T) {
-	tests := []struct {
-		args string
-		want string
-	}{
-		{"ptr %0, i32 4", "ptr %0"},
-		{"i64 42", "i64 42"},
-		{" ptr nonnull %sa , i32 16", "ptr nonnull %sa"},
-		{"", ""},
-	}
-	for _, tt := range tests {
-		if got := firstCommaArg(tt.args); got != tt.want {
-			t.Errorf("firstCommaArg(%q) = %q, want %q", tt.args, got, tt.want)
-		}
-	}
-}
-
 func TestFindSSADef(t *testing.T) {
 	blocks := []*ir.BasicBlock{
 		{

@@ -296,6 +296,8 @@ func TestPhiIncoming(t *testing.T) {
 	}{
 		{"i64 [ %a, %entry ], [ 0, %loop ]", []string{"%a", "0"}, true},
 		{"i64 [ %a, %entry ]", []string{"%a"}, true},
+		{"i64 [ add (i64 ptrtoint (ptr @x to i64), i64 4), %entry ]", []string{"add (i64 ptrtoint (ptr @x to i64), i64 4)"}, true},
+		{"i64 %a, %entry", nil, false},
 		{"ptr [ %a, %entry ]", nil, false},
 		{"i64 ", nil, false},
 	}
