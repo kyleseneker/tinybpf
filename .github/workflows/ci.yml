@@ -32,9 +32,7 @@ jobs:
         with:
           go-only: "true"
 
-      - name: Vet
-        run: go vet ./...
-
+      # golangci-lint's standard linters vet.
       - name: Lint
         uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
         with:
@@ -116,15 +114,8 @@ jobs:
             exit 1
           }
 
-      - name: Print tool versions
-        run: |
-          go version
-          echo "LLVM:   $(llvm-link --version 2>&1 | head -1)"
-          echo "opt:    $(opt --version 2>&1 | head -1)"
-          echo "llc:    $(llc --version 2>&1 | head -1)"
-
       - name: Test
-        run: go test -race -timeout 5m ./...
+        run: go test -race -timeout 5m -coverprofile=coverage.out ./...
 
       - name: Build every example
         run: make test-examples
@@ -144,7 +135,6 @@ jobs:
 
       - name: Coverage
         run: |
-          go test -coverprofile=coverage.out ./...
           total=$(go tool cover -func=coverage.out | grep ^total: | awk '{print $3}' | tr -d '%')
           echo "Coverage: ${total}%"
           threshold=90
