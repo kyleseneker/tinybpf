@@ -1,4 +1,4 @@
-.PHONY: help build test test-examples fixtures bench cover vet fmt lint check clean doctor setup vm sync e2e
+.PHONY: help build test test-examples fixtures generate bench cover vet fmt lint check clean doctor setup vm sync e2e
 
 .DEFAULT_GOAL := build
 
@@ -15,6 +15,7 @@ help:
 	@echo "  test               Run unit tests (UPDATE=1 rewrites testdata/kitchensink.manifest)"
 	@echo "  test-examples      Build every example twice per arch and check it against testdata/examples (UPDATE=1 rewrites them; needs TinyGo, LLVM)"
 	@echo "  fixtures           Regenerate the TinyGo IR fixtures the transform tests read (needs docker or podman)"
+	@echo "  generate           Regenerate the helper tables from the kernel's bpf.h and the examples' loaders (needs TinyGo, LLVM)"
 	@echo "  bench              Run transform-pass benchmarks"
 	@echo "  cover              Run tests with coverage report"
 	@echo "  vet                Run go vet"
@@ -54,6 +55,12 @@ fixtures:
 	mv testdata/tinygo_core.ll.tmp testdata/tinygo_core.ll
 	$(call FIXTURE_TINYGO,.,./testdata/kitchensink) > testdata/tinygo_kitchensink.ll.tmp
 	mv testdata/tinygo_kitchensink.ll.tmp testdata/tinygo_kitchensink.ll
+
+# go generate's output, which CI regenerates and fails on a diff: the helper tables, from the kernel's bpf.h, and each
+# example's loader, from its object.
+generate:
+	go generate ./internal/transform
+	for dir in examples/*/; do $(MAKE) -C "$$dir" generate || exit 1; done
 
 bench:
 	go test -bench=. -benchmem ./internal/transform/

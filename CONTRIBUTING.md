@@ -25,9 +25,11 @@ The contributor-facing project rules:
   skip it.
 - The helper table in `internal/transform/bpfhelpers_gen.go`, and the bpf
   package's `helpers.go` and `maptypes.go`, are generated from the kernel's
-  `bpf.h` by `internal/transform/gen.go`; don't edit them by hand. The kernel
-  no longer adds helpers (new interfaces are kfuncs), so regenerate them with
-  `go generate ./internal/transform` only when a new map type or flag is needed.
+  `bpf.h` by `internal/transform/gen.go`, and each example's loader by
+  `tinybpf generate`; don't edit them by hand. `make generate` regenerates
+  them all, and CI fails if they differ from what it writes. The kernel no
+  longer adds helpers (new interfaces are kfuncs), so the helper tables change
+  only for a new map type or flag, from a newer kernel's `bpf.h`.
 
 ## Setup
 

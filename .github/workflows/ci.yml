@@ -104,6 +104,15 @@ jobs:
             exit 1
           }
 
+      # make generate writes the helper tables and the examples' loaders, so a diff means the committed ones are stale.
+      - name: Check the generated files are current
+        run: |
+          make generate
+          git diff --exit-code --stat || {
+            echo "::error::make generate's output differs from the committed files; run make generate and commit it"
+            exit 1
+          }
+
       - name: Print tool versions
         run: |
           go version
