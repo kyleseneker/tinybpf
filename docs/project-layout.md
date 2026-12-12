@@ -107,7 +107,7 @@ internal/
   codegen/                 Go loader code generation from BPF ELF objects (tinybpf generate)
   doctor/                  Toolchain diagnostic subcommand (tool discovery, version checks)
   fail/                    Constructors of the diag errors tinybpf's packages return, and the tinybpf-bug hint
-  object/                  BPF ELF objects, each read once: validation, section rewriting, and their BTF
+  object/                  BPF ELF objects, each read once: what they hold for a loader, validation, section rewriting, and their BTF
   scaffold/                Project scaffolding (tinybpf init)
   suggest/                 Edit distance, for "did you mean" suggestions of helpers and sections
   testutil/                Test helpers (fake LLVM tools, sample IR fixtures)

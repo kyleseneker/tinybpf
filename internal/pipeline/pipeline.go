@@ -47,7 +47,7 @@ type Config struct {
 	Cache        bool
 }
 
-// Artifacts records the paths of intermediate and final build products.
+// Artifacts records the paths of intermediate and final build products, and what the output object holds.
 type Artifacts struct {
 	TempDir       string
 	LinkedLL      string
@@ -56,6 +56,7 @@ type Artifacts struct {
 	CodegenObj    string
 	FinalObj      string
 	DumpIRDir     string
+	Contents      *object.Contents
 }
 
 // runContext holds the resolved state for a single pipeline execution.
@@ -357,12 +358,14 @@ func (rc *runContext) finalizeOutput() error {
 	if err := os.WriteFile(path, final.Bytes(), 0o600); err != nil {
 		return fail.Wrap(diag.StageFinalize, fmt.Errorf("writing %s: %w", path, err), "")
 	}
-	if _, err := object.Validate(final, f); err != nil {
+	contents, err := object.Validate(final, f)
+	if err != nil {
 		return err
 	}
 	if err := installOutput(path, rc.cfg.Output); err != nil {
 		return fail.Wrap(diag.StageFinalize, fmt.Errorf("writing %s: %w", rc.cfg.Output, err), "")
 	}
+	rc.artifacts.Contents = contents
 	return nil
 }
 

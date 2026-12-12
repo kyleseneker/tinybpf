@@ -15,7 +15,6 @@ import (
 	"time"
 
 	"github.com/kyleseneker/tinybpf/diag"
-	"github.com/kyleseneker/tinybpf/internal/codegen"
 	"github.com/kyleseneker/tinybpf/internal/fail"
 	"github.com/kyleseneker/tinybpf/internal/llvm"
 	"github.com/kyleseneker/tinybpf/internal/pipeline"
@@ -65,17 +64,12 @@ func Build(ctx context.Context, req Request) (*Result, error) {
 		return nil, err
 	}
 
-	result := &Result{
-		Output:  req.Output,
-		TempDir: artifacts.TempDir,
-	}
-
-	if obj, err := codegen.ReadObject(req.Output, nil); err == nil {
-		result.Programs = obj.Programs
-		result.Maps = obj.Maps
-	}
-
-	return result, nil
+	return &Result{
+		Output:   req.Output,
+		TempDir:  artifacts.TempDir,
+		Programs: artifacts.Contents.Programs,
+		Maps:     artifacts.Contents.Maps,
+	}, nil
 }
 
 // validateRequest validates the request and returns an error if the request is invalid. For a package, it resolves

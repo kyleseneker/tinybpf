@@ -17,6 +17,7 @@ import (
 
 	"github.com/kyleseneker/tinybpf/config"
 	"github.com/kyleseneker/tinybpf/internal/codegen"
+	"github.com/kyleseneker/tinybpf/internal/object"
 )
 
 // Config holds settings for project scaffolding.
@@ -111,7 +112,7 @@ func validateProgramName(name string) error {
 	case strings.HasSuffix(name, "_test") || !buildsForLinux(name+".go"):
 		return fmt.Errorf("program name %q gives bpf/%s.go, a file Go leaves out of a build for Linux", name, name)
 	}
-	return codegen.CheckNames(&codegen.Object{Programs: []string{name}, Maps: []string{"events"}})
+	return codegen.CheckNames(&object.Contents{Programs: []string{name}, Maps: []string{"events"}})
 }
 
 // buildsForLinux reports whether Go builds a file of the given name for Linux on each architecture tinybpf builds

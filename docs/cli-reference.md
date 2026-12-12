@@ -120,7 +120,7 @@ tinybpf generate [flags] <object.bpf.o>
 | `--ident` | *(none)* | Prefix of the generated types and functions, as bpf2go's identifier stem, so a package can hold the loaders of several objects: `Probe` gives `ProbeObjects` and `LoadProbe`, and `probe` keeps them unexported, as `probeObjects` and `loadProbe` |
 | `--type` | *(none)* | A BTF type to declare beyond those the loader declares itself, as bpf2go's `-type`; repeatable. The type must be a struct, union, or enum in the object's BTF, which holds only types a map, variable, or function uses |
 
-It reads the object with cilium/ebpf's `LoadCollectionSpec`, as the loader it generates does, so the two agree on what the object holds: a function in `.text`, such as an exported one a program calls, is no program.
+It reads the object with cilium/ebpf's `LoadCollectionSpec`, as the loader it generates does, so the two agree on what the object holds: a function in `.text`, such as an exported one a program calls, is no program. It first runs the checks of [`verify`](#verify), so it generates no loader for an object a loader or the kernel would reject.
 
 Generates a Go source file containing:
 

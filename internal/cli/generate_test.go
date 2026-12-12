@@ -45,7 +45,7 @@ func TestRunGenerate(t *testing.T) {
 				return []string{"generate", "/no/such/file.bpf.o"}
 			},
 			wantCode: 1,
-			wantErr:  "read BPF object",
+			wantErr:  "as an ELF object",
 		},
 		{
 			name: "not an ELF",
@@ -56,7 +56,7 @@ func TestRunGenerate(t *testing.T) {
 				return []string{"generate", p}
 			},
 			wantCode: 1,
-			wantErr:  "read BPF object",
+			wantErr:  "as an ELF object",
 		},
 		{
 			name: "valid BPF ELF generates output",

@@ -17,13 +17,13 @@ import (
 	"github.com/kyleseneker/tinybpf/internal/fail"
 )
 
-// Validate checks that f is a BPF object that loaders can load, and returns the spec cilium/ebpf reads from it:
-// cilium/ebpf's LoadCollectionSpec, which generated loaders load objects with, reads it, gives each program a type, and
-// finds a program or a struct_ops map. It also checks what loaders leave to the kernel and to the programs: the kernel
-// rejects BTF names that aren't C identifiers, and a program would read the addresses in a variable without the
-// relocations loaders don't apply. It names such a variable at its Go line from the DWARF of debug: f, or the object
-// f was rewritten from without it.
-func Validate(f, debug *File) (*ebpf.CollectionSpec, error) {
+// Validate checks that f is a BPF object that loaders can load, and returns what it holds for them: cilium/ebpf's
+// LoadCollectionSpec, which generated loaders load objects with, reads it, gives each program a type, and finds a
+// program or a struct_ops map. It also checks what loaders leave to the kernel and to the programs: the kernel rejects
+// BTF names that aren't C identifiers, and a program would read the addresses in a variable without the relocations
+// loaders don't apply. It names such a variable at its Go line from the DWARF of debug: f, or the object f was
+// rewritten from without it.
+func Validate(f, debug *File) (*Contents, error) {
 	if err := validateClassAndMachine(f); err != nil {
 		return nil, err
 	}
@@ -42,7 +42,11 @@ func Validate(f, debug *File) (*ebpf.CollectionSpec, error) {
 	if err := validateSpec(spec); err != nil {
 		return nil, err
 	}
-	return spec, nil
+	c, err := contentsOf(f, spec)
+	if err != nil {
+		return nil, fail.Wrap(diag.StageValidate, err, "")
+	}
+	return c, nil
 }
 
 // validateSpec checks that each of spec's programs has a type, which cilium/ebpf gives a program by its section and

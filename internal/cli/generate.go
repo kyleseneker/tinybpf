@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/kyleseneker/tinybpf/internal/codegen"
+	"github.com/kyleseneker/tinybpf/internal/object"
 )
 
 // runGenerate generates Go loader code from a compiled BPF ELF object.
@@ -50,13 +51,21 @@ func runGenerate(_ context.Context, args []string, stdout, stderr io.Writer) int
 		pkg = filepath.Base(filepath.Dir(absOutput))
 	}
 
-	obj, err := codegen.ReadObject(objectPath, types)
+	f, err := object.Read(objectPath)
+	if err != nil {
+		return cliErrorf(stderr, "%v", err)
+	}
+	contents, err := object.Validate(f, f)
+	if err != nil {
+		return cliErrorf(stderr, "%v", err)
+	}
+	declared, err := codegen.Types(contents, types)
 	if err != nil {
 		return cliErrorf(stderr, "%v", err)
 	}
 
-	src, err := codegen.Generate(obj, codegen.Options{
-		Package: pkg, EmbedPath: computeEmbedPath(objectPath, output), Ident: ident,
+	src, err := codegen.Generate(contents, codegen.Options{
+		Package: pkg, EmbedPath: computeEmbedPath(objectPath, output), Types: declared, Ident: ident,
 	})
 	if err != nil {
 		return cliErrorf(stderr, "%v", err)
@@ -67,7 +76,7 @@ func runGenerate(_ context.Context, args []string, stdout, stderr io.Writer) int
 	}
 
 	fmt.Fprintf(stdout, "wrote %s (%d programs, %d maps, %d variables, %d types)\n",
-		output, len(obj.Programs), len(obj.Maps), len(obj.Variables), len(obj.Types))
+		output, len(contents.Programs), len(contents.Maps), len(contents.Variables), len(declared))
 	return 0
 }
 

@@ -3,14 +3,10 @@ package codegen
 
 import (
 	"bytes"
-	"debug/elf"
 	_ "embed"
-	"errors"
 	"fmt"
 	"go/format"
 	"go/token"
-	"maps"
-	"regexp"
 	"slices"
 	"strings"
 	"text/template"
@@ -18,118 +14,37 @@ import (
 
 	"github.com/cilium/ebpf"
 	"github.com/cilium/ebpf/btf"
+	"github.com/kyleseneker/tinybpf/internal/object"
 )
 
-// Object holds the programs, maps, global variables, and types of a BPF object, as cilium/ebpf reads them for the
-// loader.
-type Object struct {
-	Programs  []string
-	Maps      []string
-	Variables []string
-	// Types are the types the loader declares in Go, as bpf2go does: the structs, unions, and enums of the maps' keys
-	// and values and of the variables, and the types ReadObject is asked for, sorted by name.
-	Types []btf.Type
-	// Arch is the architecture of the kernels the object is for, such as "amd64", as tinybpf build records it, or empty
-	// if the object records none.
-	Arch string
-}
-
-// ReadObject reads the BPF object at path with cilium/ebpf's LoadCollectionSpec, the reading the generated loader
-// loads it by, so the two can't disagree: a function in .text, such as an exported one a program calls, is no program.
-// Its Types include those named types, such as an event struct a ring buffer carries, whatever holds them.
-func ReadObject(path string, types []string) (*Object, error) {
-	spec, err := ebpf.LoadCollectionSpec(path)
-	if err != nil {
-		return nil, fmt.Errorf("read BPF object: %w", err)
+// Types returns the types a loader for c declares in Go, as bpf2go does, sorted by name: the structs, unions, and enums
+// of the maps' keys and values and of the variables, and the types names names, such as an event struct a ring buffer
+// carries, whatever holds them.
+func Types(c *object.Contents, names []string) ([]btf.Type, error) {
+	var types []btf.Type
+	for _, name := range c.Maps {
+		// A struct_ops map's value is the kernel's struct of operations, whose function pointers Go can't declare.
+		if m := c.Spec.Maps[name]; m.Type != ebpf.StructOpsMap {
+			types = addType(addType(types, m.Key), m.Value)
+		}
 	}
-	obj, err := objectOf(spec)
-	if err != nil {
-		return nil, fmt.Errorf("%s: %w", path, err)
+	for _, name := range c.Variables {
+		if v := c.Spec.Variables[name].Type; v != nil {
+			types = addType(types, v.Type)
+		}
 	}
-	if obj.Arch, err = objectArch(path); err != nil {
-		return nil, fmt.Errorf("read BPF object: %w", err)
-	}
-	for _, name := range types {
-		typ, err := spec.Types.AnyTypeByName(name)
+	for _, name := range names {
+		typ, err := c.Spec.Types.AnyTypeByName(name)
 		if err != nil {
 			return nil, fmt.Errorf("type %s: %w", name, err)
 		}
 		if declaredType(typ) == nil {
 			return nil, fmt.Errorf("type %s is no struct, union, or enum, which a loader declares", name)
 		}
-		obj.Types = addType(obj.Types, typ)
+		types = addType(types, typ)
 	}
-	slices.SortFunc(obj.Types, func(a, b btf.Type) int { return strings.Compare(a.TypeName(), b.TypeName()) })
-	return obj, nil
-}
-
-// archPrefix starts the string of an object's .comment section in which tinybpf build records the architecture of the
-// kernels the object is for, as "tinybpf arch=amd64".
-const archPrefix = "tinybpf arch="
-
-// reGOARCH matches a GOARCH, as a build constraint names it.
-var reGOARCH = regexp.MustCompile(`^[a-z][a-z0-9]*$`)
-
-// objectArch returns the architecture that the object at path records in its .comment section, or "" if it records
-// none, as an object from another compiler or an older tinybpf does.
-func objectArch(path string) (string, error) {
-	f, err := elf.Open(path)
-	if err != nil {
-		return "", err
-	}
-	defer func() { _ = f.Close() }()
-	sec := f.Section(".comment")
-	if sec == nil {
-		return "", nil
-	}
-	data, err := sec.Data()
-	if err != nil {
-		return "", fmt.Errorf("%s: .comment: %w", path, err)
-	}
-	for _, s := range strings.Split(string(data), "\x00") {
-		arch, ok := strings.CutPrefix(s, archPrefix)
-		if !ok {
-			continue
-		}
-		if !reGOARCH.MatchString(arch) {
-			return "", fmt.Errorf("%s: .comment records architecture %q, which is no GOARCH", path, arch)
-		}
-		return arch, nil
-	}
-	return "", nil
-}
-
-// objectOf returns the programs, maps, variables, and types of spec, each sorted. Its maps are those the program
-// declares, not the maps of .data, .bss, and .rodata sections that hold the variables, whose names start with a dot.
-func objectOf(spec *ebpf.CollectionSpec) (*Object, error) {
-	obj := &Object{
-		Programs:  slices.Sorted(maps.Keys(spec.Programs)),
-		Variables: slices.Sorted(maps.Keys(spec.Variables)),
-	}
-	structOps := false
-	for _, name := range slices.Sorted(maps.Keys(spec.Maps)) {
-		if m := spec.Maps[name]; !strings.HasPrefix(name, ".") {
-			obj.Maps = append(obj.Maps, name)
-			// A struct_ops map's value is the kernel's struct of operations, whose function pointers Go can't declare.
-			if m.Type == ebpf.StructOpsMap {
-				structOps = true
-				continue
-			}
-			obj.Types = addType(addType(obj.Types, m.Key), m.Value)
-		}
-	}
-	for _, name := range obj.Variables {
-		if v := spec.Variables[name].Type; v != nil {
-			obj.Types = addType(obj.Types, v.Type)
-		}
-	}
-	slices.SortFunc(obj.Types, func(a, b btf.Type) int { return strings.Compare(a.TypeName(), b.TypeName()) })
-	// An object of struct_ops maps alone, such as a sched_ext scheduler with the kernel's default operations, has
-	// no programs.
-	if len(obj.Programs) == 0 && !structOps {
-		return nil, errors.New("no BPF programs or struct_ops maps")
-	}
-	return obj, nil
+	slices.SortFunc(types, func(a, b btf.Type) int { return strings.Compare(a.TypeName(), b.TypeName()) })
+	return types, nil
 }
 
 // addType adds to types the type a loader declares for t, unless types holds one of its name: the struct, union, or
@@ -167,6 +82,8 @@ type Options struct {
 	// EmbedPath is the object's path from the loader's directory, which the loader embeds; if empty, the loader's
 	// functions take the object's path.
 	EmbedPath string
+	// Types are the types the loader declares, as Types returns them.
+	Types []btf.Type
 	// Ident prefixes the loader's top-level identifiers, as bpf2go's identifier stem does, so a package can hold the
 	// loaders of several objects: Probe gives ProbeObjects and LoadProbe, and probe keeps them unexported, as
 	// probeObjects and loadProbe. If empty, they are Objects and Load.
@@ -207,8 +124,8 @@ func fields(names []string) []field {
 	return fs
 }
 
-// Generate returns the formatted Go source of a loader for obj.
-func Generate(obj *Object, opts Options) ([]byte, error) {
+// Generate returns the formatted Go source of a loader for c.
+func Generate(c *object.Contents, opts Options) ([]byte, error) {
 	if !token.IsIdentifier(opts.Package) {
 		return nil, fmt.Errorf("package name %q is not a Go identifier", opts.Package)
 	}
@@ -218,7 +135,7 @@ func Generate(obj *Object, opts Options) ([]byte, error) {
 	if strings.ContainsAny(opts.EmbedPath, "\n\r") {
 		return nil, fmt.Errorf("embed path %q has a line break", opts.EmbedPath)
 	}
-	if err := CheckNames(obj); err != nil {
+	if err := CheckNames(c); err != nil {
 		return nil, err
 	}
 	data := loader{
@@ -226,17 +143,17 @@ func Generate(obj *Object, opts Options) ([]byte, error) {
 		Embed:     opts.EmbedPath,
 		What:      "the BPF object from objectPath",
 		N:         names{opts.Ident},
-		Programs:  fields(obj.Programs),
-		Maps:      fields(obj.Maps),
-		Variables: fields(obj.Variables),
+		Programs:  fields(c.Programs),
+		Maps:      fields(c.Maps),
+		Variables: fields(c.Variables),
 	}
 	if opts.EmbedPath != "" {
 		data.What = "the embedded BPF object"
 		// The embedded object is for one architecture, while one a loader takes the path of can be for any.
-		data.Arch = obj.Arch
+		data.Arch = c.Arch
 	}
 	var err error
-	if data.Types, data.NeedsStructs, err = typeDeclarations(obj.Types, data.N, opts.EmbedPath != ""); err != nil {
+	if data.Types, data.NeedsStructs, err = typeDeclarations(opts.Types, data.N, opts.EmbedPath != ""); err != nil {
 		return nil, err
 	}
 	var b bytes.Buffer
@@ -368,13 +285,13 @@ func ExportedName(s string) string {
 
 // CheckNames returns an error for a program, map, or variable whose loader field would not compile or could not be
 // set: one that is no exported Go identifier, the name of its struct's Close method, or another's field.
-func CheckNames(obj *Object) error {
+func CheckNames(c *object.Contents) error {
 	seen := make(map[string]string)
 	for _, group := range []struct {
 		kind   string
 		names  []string
 		closer bool // whether the struct has a Close method
-	}{{"program", obj.Programs, true}, {"map", obj.Maps, true}, {"variable", obj.Variables, false}} {
+	}{{"program", c.Programs, true}, {"map", c.Maps, true}, {"variable", c.Variables, false}} {
 		for _, name := range group.names {
 			field := ExportedName(name)
 			switch {
