@@ -219,3 +219,55 @@ func TestGoVarName(t *testing.T) {
 		})
 	}
 }
+
+func TestGoName(t *testing.T) {
+	tests := []struct {
+		sym  string
+		want string
+	}{
+		{"main.events", "events"},
+		{"example.com/sub/counts.Counts", "Counts"},
+		{"example.com/sub/v2.Counts", "Counts"},
+		{"events", "events"},
+		{"main.", ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.sym, func(t *testing.T) {
+			if got := goName(tt.sym); got != tt.want {
+				t.Errorf("goName(%q) = %q, want %q", tt.sym, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestDeclOf(t *testing.T) {
+	tests := []struct {
+		name       string
+		wantKind   declKind
+		wantGoName string
+	}{
+		{"llvm.memset.p0.i64", intrinsicDecl, ""},
+		{"tinybpf.panic", panicDecl, ""},
+		{"main.bpfMapLookupElem", helperDecl, "bpfMapLookupElem"},
+		{"example.com/lib.bpfMapLookupElem", helperDecl, "bpfMapLookupElem"},
+		{"github.com/kyleseneker/tinybpf/bpf.MapLookupElem", helperDecl, "bpfMapLookupElem"},
+		{"github.com/kyleseneker/tinybpf/bpf.coreTypeInfo", coreDecl, "coreTypeInfo"},
+		{"main.bpfKfuncBpfTaskFromPid", kfuncDecl, "bpfKfuncBpfTaskFromPid"},
+		{"example.com/kfuncs.bpfKfuncBpfTaskFromPid", kfuncDecl, "bpfKfuncBpfTaskFromPid"},
+		{"main.bpfCoreFieldExists", coreDecl, "bpfCoreFieldExists"},
+		{"main.helper", otherDecl, ""},
+		{"runtime.bpfAlloc", otherDecl, ""},
+		{"(*main.T).bpfMapLookupElem", otherDecl, ""},
+		{"main.bpfLookup[basic:uint32]", otherDecl, ""},
+		{"main$bpf", otherDecl, ""},
+		{"example.com/fork/bpf.GetCurrentPidTgid", otherDecl, ""},
+		{"bpf_task_from_pid", otherDecl, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if kind, goName := declOf(tt.name); kind != tt.wantKind || goName != tt.wantGoName {
+				t.Errorf("declOf(%q) = %d, %q, want %d, %q", tt.name, kind, goName, tt.wantKind, tt.wantGoName)
+			}
+		})
+	}
+}

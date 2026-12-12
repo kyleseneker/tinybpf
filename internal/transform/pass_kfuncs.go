@@ -7,22 +7,16 @@ import (
 	"github.com/kyleseneker/tinybpf/internal/ir"
 )
 
-// kernelKfuncName translates a Go kfunc symbol like `main.bpfKfuncBpfTaskFromPid`
-// to the kernel kfunc symbol `bpf_task_from_pid`. Callers pass the full Go
-// symbol including the `main.` package prefix.
+// kernelKfuncName returns the kernel name of the kfunc whose Go name is goName: bpf_task_from_pid for
+// bpfKfuncBpfTaskFromPid.
 func kernelKfuncName(goName string) string {
-	name := strings.TrimPrefix(goName, "main.")
-	name = strings.TrimPrefix(name, "bpfKfunc")
-	return camelToSnake(name)
+	return camelToSnake(strings.TrimPrefix(goName, "bpfKfunc"))
 }
 
-// stripKfuncPrefixModule renames kfunc declarations and call sites from
-// @main.bpfKfuncXxx to the kernel kfunc name (CamelCase -> snake_case), and
-// strips the context pointer TinyGo appends to a Go function's parameters from
-// each declaration and its calls' arguments (ptr undef), which the kfunc does
-// not take and a kfunc of five parameters has no register for. The naming
-// convention: a Go function `bpfKfuncBpfTaskFromPid` maps to the kernel kfunc
-// `bpf_task_from_pid`.
+// stripKfuncPrefixModule renames each kfunc declaration, bpfKfunc plus the kfunc's name in camel case in any package
+// of the program, and its calls, to the kernel function's name: bpfKfuncBpfTaskFromPid to bpf_task_from_pid. It strips
+// the context pointer TinyGo appends to a Go function's parameters from each declaration and its calls' arguments
+// (ptr undef), which the kfunc does not take and a kfunc of five parameters has no register for.
 func stripKfuncPrefixModule(m *ir.Module) error {
 	var renames []symbolRename
 	for i := range m.Entries {
@@ -30,10 +24,11 @@ func stripKfuncPrefixModule(m *ir.Module) error {
 		if e.Kind != ir.TopDeclare || e.Declare == nil {
 			continue
 		}
-		if !strings.HasPrefix(e.Declare.Name, "main.bpfKfunc") {
+		kind, goName := declOf(e.Declare.Name)
+		if kind != kfuncDecl {
 			continue
 		}
-		renames = append(renames, symbolRename{old: e.Declare.Name, new: kernelKfuncName(e.Declare.Name)})
+		renames = append(renames, symbolRename{old: e.Declare.Name, new: kernelKfuncName(goName)})
 		e.Declare.Params = stripContextParam(e.Declare.Params)
 	}
 	errs := applyRenames(m, renames, "kfunc")

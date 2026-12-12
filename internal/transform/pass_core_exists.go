@@ -3,7 +3,6 @@ package transform
 import (
 	"fmt"
 	"strconv"
-	"strings"
 
 	"github.com/kyleseneker/tinybpf/diag"
 	"github.com/kyleseneker/tinybpf/internal/ir"
@@ -33,8 +32,8 @@ func rewriteCoreExistsModule(m *ir.Module) error {
 func rewriteCoreExistsInFunc(fn *ir.Function, errs *[]error) (needField bool) {
 	for _, block := range fn.Blocks {
 		for _, inst := range block.Instructions {
-			if name := inst.CalleeName(); strings.HasPrefix(name, "main.bpfCore") && strings.HasSuffix(name, "Exists") {
-				switch strings.TrimPrefix(name, "main.") {
+			if kind, goName := declOf(inst.CalleeName()); kind == coreDecl {
+				switch goName {
 				case "bpfCoreFieldExists":
 					if err := rewriteFieldExistsInst(fn, inst); err != nil {
 						*errs = append(*errs, err)

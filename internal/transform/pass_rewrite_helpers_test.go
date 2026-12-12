@@ -211,6 +211,8 @@ func TestRewriteHelperInst(t *testing.T) {
 		{"helper", "%0 = call i64 @main.bpfMapUpdateElem(ptr null, ptr null, ptr null, i64 0, ptr undef)", nil, 2, "inttoptr (i64 2 to ptr)", ""},
 		{"function with a body", "%0 = call i64 @main.bpfWrapper(ptr undef)", map[string]*ir.Function{"main.bpfWrapper": {}}, 0, "main.bpfWrapper", ""},
 		{"unknown helper", "%0 = call i64 @main.bpfMapUpdateElm(ptr undef)", nil, 0, "main.bpfMapUpdateElm", "did you mean"},
+		{"helper of another package", `%0 = call i64 @"example.com/lib.bpfGetCurrentPidTgid"(ptr undef)`, nil, 14,
+			"inttoptr (i64 14 to ptr)", ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -222,6 +224,29 @@ func TestRewriteHelperInst(t *testing.T) {
 			if id != tt.wantID || inst.Call.Callee != tt.wantCallee || inst.Call.Indirect != (tt.wantID != 0) {
 				t.Errorf("rewriteHelperInst() = %d, callee %q, indirect %v; want %d, callee %q", id, inst.Call.Callee,
 					inst.Call.Indirect, tt.wantID, tt.wantCallee)
+			}
+		})
+	}
+}
+
+func TestHelperName(t *testing.T) {
+	tests := []struct {
+		name    string
+		defined map[string]*ir.Function
+		want    string
+		wantOK  bool
+	}{
+		{"main.bpfGetCurrentPidTgid", nil, "bpfGetCurrentPidTgid", true},
+		{"example.com/lib.bpfGetCurrentPidTgid", nil, "bpfGetCurrentPidTgid", true},
+		{"github.com/kyleseneker/tinybpf/bpf.GetCurrentPidTgid", nil, "bpfGetCurrentPidTgid", true},
+		{"main.bpfWrapper", map[string]*ir.Function{"main.bpfWrapper": {}}, "", false},
+		{"main.bpfKfuncBpfTaskFromPid", nil, "bpfKfuncBpfTaskFromPid", false},
+		{"main.helper", nil, "", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got, ok := helperName(tt.name, tt.defined); ok != tt.wantOK || ok && got != tt.want {
+				t.Errorf("helperName(%q) = %q, %v, want %q, %v", tt.name, got, ok, tt.want, tt.wantOK)
 			}
 		})
 	}

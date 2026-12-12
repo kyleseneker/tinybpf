@@ -164,6 +164,7 @@ func TestIsClaimedDeclaration(t *testing.T) {
 		{"llvm.memcpy.p0.p0.i64", true},
 		{"tinybpf.panic", true},
 		{"main.bpfKfuncBpfTaskFromPid", true},
+		{"example.com/kfuncs.bpfKfuncBpfTaskFromPid", true},
 		{"main.bpfCoreFieldExist", false},
 		{"main.helper", false},
 		{"example.com/fork/bpf.GetCurrentPidTgid", false},

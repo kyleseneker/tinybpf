@@ -2,7 +2,6 @@ package transform
 
 import (
 	"fmt"
-	"strings"
 
 	"github.com/kyleseneker/tinybpf/internal/ir"
 )
@@ -39,13 +38,6 @@ func goNameRenames(globals []*ir.Global) []symbolRename {
 		}
 	}
 	return renames
-}
-
-// goName returns the Go name of sym, the symbol of a package-level variable or function: count for main.count and for
-// example.com/pkg.count.
-func goName(sym string) string {
-	sym = sym[strings.LastIndexByte(sym, '/')+1:]
-	return sym[strings.IndexByte(sym, '.')+1:]
 }
 
 // applyRenames renames symbols of m, each one's definition and references, and returns an error, in place of a

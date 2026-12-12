@@ -1,6 +1,7 @@
 package transform
 
 import (
+	"go/token"
 	"strings"
 
 	"github.com/kyleseneker/tinybpf/internal/ir"
@@ -82,6 +83,16 @@ func isGeneratedFunc(name string) bool {
 		strings.Contains(name, "$thunk") || strings.Contains(name, "$bound")
 }
 
+// goName returns the Go name of sym, the symbol of a package-level variable or function: count for main.count and for
+// example.com/pkg.count, or sym if it is no Go symbol's.
+func goName(sym string) string {
+	pkg, _ := symbolPackage(sym)
+	if pkg == "" {
+		return sym
+	}
+	return sym[len(pkg)+1:]
+}
+
 // goVarName returns the Go name of the package variable whose symbol is sym: "count" for main.count, and "pkg.count"
 // for example.com/pkg.count.
 func goVarName(sym string) string {
@@ -90,4 +101,48 @@ func goVarName(sym string) string {
 		return sym[len("main."):]
 	}
 	return sym[strings.LastIndexByte(pkg, '/')+1:]
+}
+
+// declKind is what tinybpf takes a function without a body to be.
+type declKind int
+
+// The kinds of functions without a body.
+const (
+	otherDecl     declKind = iota // one tinybpf does not know, which closed-world fails the build at a call to
+	helperDecl                    // a BPF helper, which rewrite-helpers calls by its number
+	kfuncDecl                     // a kfunc, which kfuncs names for the kernel function
+	coreDecl                      // a CO-RE check or marker, which the core passes rewrite
+	intrinsicDecl                 // an LLVM intrinsic, which llc lowers
+	panicDecl                     // panicCallee, which the post-opt passes remove
+)
+
+// declOf returns what the function without a body named name is, and the Go name that names a helper, kfunc, or CO-RE
+// check. An exported function of the bpf package is the helper bpf plus its name, such as bpfMapLookupElem for
+// bpf.MapLookupElem, and an unexported one, such as coreTypeInfo, a CO-RE marker. In any other package of the
+// program, a function named bpfKfunc plus a kfunc's name is the kfunc, bpfCore plus a check's name the CO-RE check,
+// and bpf plus a helper's name the helper.
+func declOf(name string) (declKind, string) {
+	switch {
+	case isLLVMName(name):
+		return intrinsicDecl, ""
+	case name == panicCallee:
+		return panicDecl, ""
+	}
+	pkg, data := symbolPackage(name)
+	ident := goName(name)
+	switch {
+	case pkg == "" || data || isRuntimeSymbol(name) || !token.IsIdentifier(ident):
+		return otherDecl, ""
+	case pkg == bpfPackage && token.IsExported(ident):
+		return helperDecl, "bpf" + ident
+	case pkg == bpfPackage:
+		return coreDecl, ident
+	case strings.HasPrefix(ident, "bpfKfunc"):
+		return kfuncDecl, ident
+	case strings.HasPrefix(ident, "bpfCore"):
+		return coreDecl, ident
+	case strings.HasPrefix(ident, "bpf"):
+		return helperDecl, ident
+	}
+	return otherDecl, ""
 }

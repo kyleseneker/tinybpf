@@ -72,26 +72,6 @@ entry:
 	}
 }
 
-func TestGoName(t *testing.T) {
-	tests := []struct {
-		sym  string
-		want string
-	}{
-		{"main.events", "events"},
-		{"example.com/sub/counts.Counts", "Counts"},
-		{"example.com/sub/v2.Counts", "Counts"},
-		{"events", "events"},
-		{"main.", ""},
-	}
-	for _, tt := range tests {
-		t.Run(tt.sym, func(t *testing.T) {
-			if got := goName(tt.sym); got != tt.want {
-				t.Errorf("goName(%q) = %q, want %q", tt.sym, got, tt.want)
-			}
-		})
-	}
-}
-
 func TestApplyRenames(t *testing.T) {
 	tests := []struct {
 		name        string

@@ -525,6 +525,8 @@ func bpfKfuncBpfTaskRelease(task unsafe.Pointer)
 
 A run of capitals is one word, so `bpfKfuncBpfTaskFromPID` also names `bpf_task_from_pid`; underscores are kept, for names camel case can't express (`bpfKfuncBpf_x_y` names `bpf_x_y`).
 
+A package the program imports can declare kfuncs too, as a C header does. Go keeps an unexported name in its package, so the package calls each one from an exported function, such as `func TaskRelease(task unsafe.Pointer) { bpfKfuncBpfTaskRelease(task) }`.
+
 Build on Linux: `tinybpf` copies each kfunc's prototype from `/sys/kernel/btf/vmlinux` into the object, as clang does, and libbpf refuses an object without it. On a host without that file the build skips this, with a notice under `--verbose`, and the object won't load. See [`examples/kfunc-task`](../examples/kfunc-task/).
 
 ## Not supported

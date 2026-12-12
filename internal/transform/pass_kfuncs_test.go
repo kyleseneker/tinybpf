@@ -24,6 +24,14 @@ func TestStripKfuncPrefixModule(t *testing.T) {
 			wantAbsent: []string{"main.bpfKfunc", "undef"},
 		},
 		{
+			name: "kfunc of another package",
+			ir: `declare ptr @"example.com/kfuncs.bpfKfuncBpfTaskFromPid"(i32, ptr)` + "\n\n" +
+				"define i32 @prog(ptr %ctx) {\nentry:\n" +
+				`  %0 = call ptr @"example.com/kfuncs.bpfKfuncBpfTaskFromPid"(i32 42, ptr undef)` + "\n  ret i32 0\n}\n",
+			want:       []string{"declare ptr @bpf_task_from_pid(i32)", "call ptr @bpf_task_from_pid(i32 42)"},
+			wantAbsent: []string{"bpfKfunc", "undef"},
+		},
+		{
 			name: "kfunc of five parameters",
 			ir: "declare void @main.bpfKfuncScxBpfDsqInsertVtime(ptr, i64, i64, i64, i64, ptr)\n\n" +
 				"define i32 @prog(ptr %p) {\nentry:\n" +
@@ -80,6 +88,24 @@ func TestStripKfuncPrefixModule(t *testing.T) {
 				if strings.Contains(out, absent) {
 					t.Errorf("output has %q:\n%s", absent, out)
 				}
+			}
+		})
+	}
+}
+
+func TestKernelKfuncName(t *testing.T) {
+	tests := []struct {
+		goName string
+		want   string
+	}{
+		{"bpfKfuncBpfTaskFromPid", "bpf_task_from_pid"},
+		{"bpfKfuncBpfRbtreeAddImpl", "bpf_rbtree_add_impl"},
+		{"bpfKfuncScxBpfDsqInsertVtime", "scx_bpf_dsq_insert_vtime"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.goName, func(t *testing.T) {
+			if got := kernelKfuncName(tt.goName); got != tt.want {
+				t.Errorf("kernelKfuncName(%q) = %q, want %q", tt.goName, got, tt.want)
 			}
 		})
 	}

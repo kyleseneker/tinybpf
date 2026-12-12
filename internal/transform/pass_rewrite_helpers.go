@@ -2,7 +2,6 @@ package transform
 
 import (
 	"fmt"
-	"strings"
 
 	"github.com/kyleseneker/tinybpf/diag"
 	"github.com/kyleseneker/tinybpf/internal/ir"
@@ -36,25 +35,14 @@ func rewriteHelpersModule(m *ir.Module) error {
 		"check that helper names match kernel BPF helpers")
 }
 
-// helperName returns the name to look a call's callee up by, "main.bpfXxx", when it is a BPF helper: a function
-// without a body named bpfXxx in package main, other than a CO-RE intrinsic or kfunc, or an exported one in the bpf
-// package. The bpf package's unexported functions without a body, such as coreTypeInfo, are markers other passes
-// replace.
+// helperName returns the Go name of the helper that a call's callee, the function named name, calls, such as
+// bpfMapLookupElem, when it is one: a function without a body that declOf takes to be a helper.
 func helperName(name string, defined map[string]*ir.Function) (string, bool) {
 	if defined[name] != nil {
 		return "", false
 	}
-	if rest, ok := strings.CutPrefix(name, bpfPackage+"."); ok {
-		if rest == "" || rest[0] < 'A' || rest[0] > 'Z' {
-			return "", false
-		}
-		return "main.bpf" + rest, true
-	}
-	if strings.HasPrefix(name, "main.bpf") && !strings.HasPrefix(name, "main.bpfCore") &&
-		!strings.HasPrefix(name, "main.bpfKfunc") {
-		return name, true
-	}
-	return "", false
+	kind, goName := declOf(name)
+	return goName, kind == helperDecl
 }
 
 // rewriteHelperInst rewrites a call of a BPF helper declaration into an inttoptr-based kernel helper call, and returns
@@ -64,7 +52,7 @@ func rewriteHelperInst(inst *ir.Instruction, fn *ir.Function, defined map[string
 	if !ok {
 		return 0, nil
 	}
-	helperID, ok := helperIDsByKey[helperKey(funcName)]
+	helperID, ok := helperIDs[helperKey(funcName)]
 	if !ok {
 		return 0, unknownHelperErr(funcName)
 	}

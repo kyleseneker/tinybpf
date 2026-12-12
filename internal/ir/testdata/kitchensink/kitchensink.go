@@ -1,6 +1,6 @@
 // The source of tinygo_kitchensink.ll, real TinyGo output that uses every feature of the bpf package and the shapes
 // that have broken builds: a panic path the transform keeps, a kfunc of five parameters, a program array, a map of
-// maps, a map in another package, CO-RE existence checks, a spin lock, struct_ops, packet bounds checks, and an
+// maps, a map and a kfunc in another package, CO-RE existence checks, a spin lock, struct_ops, packet bounds checks, and an
 // exported function a program calls, which is no program. make fixtures regenerates it, for linux/amd64 with a pinned
 // TinyGo image, and the pipeline tests build it into an object and check what the object holds.
 
@@ -81,8 +81,6 @@ func bpfGetCurrentPidTgid() uint64
 
 func bpfKfuncBpfTaskFromPid(pid int32) *bpfCoreTaskStruct
 
-func bpfKfuncBpfTaskRelease(task *bpfCoreTaskStruct)
-
 func bpfKfuncBpfRbtreeAddImpl(root, node, less, meta unsafe.Pointer, off uint64) int32
 
 //export handle_exec
@@ -119,7 +117,7 @@ func handle_exec(ctx unsafe.Pointer) int32 {
 		}
 		bpf.RingbufSubmit(unsafe.Pointer(e), 0)
 	}
-	bpfKfuncBpfTaskRelease(task)
+	shared.TaskRelease(unsafe.Pointer(task))
 	bpfKfuncBpfRbtreeAddImpl(nil, nil, nil, nil, 0)
 	jumps.TailCall(ctx, 0)
 	return 0

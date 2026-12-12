@@ -34,6 +34,24 @@ func TestSnakeToCamel(t *testing.T) {
 	}
 }
 
+func TestHelperGoName(t *testing.T) {
+	tests := []struct {
+		id   int
+		want string
+	}{
+		{1, "bpfMapLookupElem"},
+		{14, "bpfGetCurrentPidTgid"},
+		{15, "bpfGetCurrentUidGid"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.want, func(t *testing.T) {
+			if got := helperGoName(tt.id); got != tt.want {
+				t.Errorf("helperGoName(%d) = %q, want %q", tt.id, got, tt.want)
+			}
+		})
+	}
+}
+
 func TestHelperCallee(t *testing.T) {
 	tests := []struct {
 		id   int64
@@ -111,14 +129,14 @@ func TestBPFPackageMatchesHelperTable(t *testing.T) {
 	}
 	declared := make(map[string]bool)
 	for _, m := range regexp.MustCompile(`(?m)^func (\w+)\(`).FindAllStringSubmatch(string(src), -1) {
-		declared[helperKey("main.bpf"+m[1])] = true
+		declared[helperKey("bpf"+m[1])] = true
 	}
 	for id, name := range bpfHelperNames {
-		if name != "" && !declared[helperKey("main."+snakeToCamel("bpf_"+name))] {
+		if name != "" && !declared[helperKey(helperGoName(id))] {
 			t.Errorf("helper %d (bpf_%s) has no declaration in bpf/helpers.go; run go generate in internal/transform", id, name)
 		}
 	}
-	if len(declared) != len(helperIDsByKey) {
-		t.Errorf("bpf/helpers.go declares %d helpers, the table has %d", len(declared), len(helperIDsByKey))
+	if len(declared) != len(helperIDs) {
+		t.Errorf("bpf/helpers.go declares %d helpers, the table has %d", len(declared), len(helperIDs))
 	}
 }

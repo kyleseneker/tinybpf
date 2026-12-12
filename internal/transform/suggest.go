@@ -32,18 +32,19 @@ func levenshtein(a, b string) int {
 
 const maxSuggestDistance = 3
 
-// closestHelper returns the known helper name closest to name, or "" if no
-// match is within maxSuggestDistance edits.
+// closestHelper returns the Go name of the helper closest to name, a helper's Go name, ignoring case and underscores as
+// helper lookup does, or "" if none is within maxSuggestDistance edits.
 func closestHelper(name string) string {
+	key := helperKey(name)
 	best, bestDist := "", maxSuggestDistance+1
-	for known := range helperIDs {
-		d := levenshtein(name, known)
-		if d < bestDist {
-			best, bestDist = known, d
+	for id, kernelName := range bpfHelperNames {
+		if kernelName == "" {
+			continue
 		}
-	}
-	if bestDist > maxSuggestDistance {
-		return ""
+		goName := helperGoName(id)
+		if d := levenshtein(key, helperKey(goName)); d < bestDist {
+			best, bestDist = goName, d
+		}
 	}
 	return best
 }

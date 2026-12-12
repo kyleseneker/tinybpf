@@ -58,10 +58,15 @@ func unclaimedCalls(m *ir.Module) []error {
 	return errs
 }
 
-// isClaimedDeclaration reports whether a call to the declaration named name is one llc and the loader know: an LLVM
-// intrinsic, the panics pass's callee, which the post-opt passes remove, or a kfunc, which finalize renames.
+// isClaimedDeclaration reports whether a call to the declaration named name is one llc and the loader know: a kfunc,
+// which kfuncs names for the kernel function, an LLVM intrinsic, or the panics pass's callee, which the post-opt
+// passes remove. A helper's or CO-RE check's call is left only if no pass knew it.
 func isClaimedDeclaration(name string) bool {
-	return isLLVMName(name) || name == panicCallee || strings.HasPrefix(name, "main.bpfKfunc")
+	switch kind, _ := declOf(name); kind {
+	case kfuncDecl, intrinsicDecl, panicDecl:
+		return true
+	}
+	return false
 }
 
 // mapHolders returns an error for each variable outside .maps that holds maps without being one, such as an array of

@@ -10,6 +10,8 @@ All notable changes to tinybpf are documented in this file. Format follows [Keep
 - Errors name a source file whose name has a non-ASCII letter as it is, not as LLVM escapes it
 - A bool variable without a value goes in `.bss`, as other such variables do, not `.data`
 - IR that tinybpf cannot read fails with its line number instead of passing through unread
+- Kfuncs and helpers declared in a package the program imports build, as those in package main do
+- An unknown helper's suggestion ignores case, as helper names do
 
 ## [0.11.0] - 2026-12-07
 

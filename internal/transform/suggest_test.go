@@ -33,10 +33,11 @@ func TestClosestHelper(t *testing.T) {
 		input string
 		want  string
 	}{
-		{name: "exact match", input: "main.bpfMapLookupElem", want: "main.bpfMapLookupElem"},
-		{name: "one-char typo", input: "main.bpfMapLookpElem", want: "main.bpfMapLookupElem"},
-		{name: "trailing extra char", input: "main.bpfProbeReadUserr", want: "main.bpfProbeReadUser"},
-		{name: "too far", input: "main.bpfCompletelyWrong", want: ""},
+		{name: "exact match", input: "bpfMapLookupElem", want: "bpfMapLookupElem"},
+		{name: "one-char typo", input: "bpfMapLookpElem", want: "bpfMapLookupElem"},
+		{name: "trailing extra char", input: "bpfProbeReadUserr", want: "bpfProbeReadUser"},
+		{name: "a typo in other case", input: "bpfGetCurrentPIDTGD", want: "bpfGetCurrentPidTgid"},
+		{name: "too far", input: "bpfCompletelyWrong", want: ""},
 		{name: "empty string", input: "", want: ""},
 	}
 	for _, tt := range tests {
