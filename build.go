@@ -16,6 +16,7 @@ import (
 
 	"github.com/kyleseneker/tinybpf/diag"
 	"github.com/kyleseneker/tinybpf/internal/codegen"
+	"github.com/kyleseneker/tinybpf/internal/fail"
 	"github.com/kyleseneker/tinybpf/internal/llvm"
 	"github.com/kyleseneker/tinybpf/internal/pipeline"
 )
@@ -108,7 +109,7 @@ func targetArch(arch string) (string, error) {
 		arch = runtime.GOARCH
 	}
 	if !slices.Contains(supportedArches, arch) {
-		return "", diag.Wrap(diag.StageCompile, fmt.Errorf("tinybpf builds objects for amd64 and arm64 kernels, not %s", arch),
+		return "", fail.Wrap(diag.StageCompile, fmt.Errorf("tinybpf builds objects for amd64 and arm64 kernels, not %s", arch),
 			"name the architecture of the kernels the object is for with --arch, build.arch in tinybpf.json, or GOARCH")
 	}
 	return arch, nil
@@ -181,7 +182,7 @@ func compileTinyGo(ctx context.Context, req Request, tinygo, pkg, workDir string
 	cmd.Stderr = &stderrBuf
 
 	if err := cmd.Run(); err != nil {
-		return "", diag.WrapCmd(diag.StageCompile, err, cmdStr, stderrBuf.String(),
+		return "", fail.WrapCmd(diag.StageCompile, err, cmdStr, stderrBuf.String(),
 			tinygoCompileHint(stderrBuf.String(), pkg, req.Arch))
 	}
 	return irFile, nil

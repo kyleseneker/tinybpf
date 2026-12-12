@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	"github.com/kyleseneker/tinybpf/diag"
+	"github.com/kyleseneker/tinybpf/internal/fail"
 	"github.com/kyleseneker/tinybpf/internal/ir"
 )
 
@@ -31,7 +32,7 @@ func rewriteHelpersModule(m *ir.Module) error {
 			block.Instructions = insts
 		}
 	}
-	return diag.WrapErrors(diag.StageTransform, "rewrite-helpers", errs,
+	return fail.WrapErrors(diag.StageTransform, errs,
 		"check that helper names match kernel BPF helpers")
 }
 

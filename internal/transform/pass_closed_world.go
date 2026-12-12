@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/kyleseneker/tinybpf/diag"
+	"github.com/kyleseneker/tinybpf/internal/fail"
 	"github.com/kyleseneker/tinybpf/internal/ir"
 )
 
@@ -32,7 +33,7 @@ func closedWorldModule(m *ir.Module) error {
 	if holders := mapHolders(m); len(holders) > 0 {
 		errs, hints = append(errs, holders...), append(hints, mapHolderHint)
 	}
-	return diag.WrapErrors(diag.StageTransform, "closed-world", errs, strings.Join(hints, "; "))
+	return fail.WrapErrors(diag.StageTransform, errs, strings.Join(hints, "; "))
 }
 
 // unclaimedCalls returns an error for each function without a body that the program calls and no pass claimed:

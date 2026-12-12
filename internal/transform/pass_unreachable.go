@@ -5,6 +5,7 @@ import (
 	"io"
 
 	"github.com/kyleseneker/tinybpf/diag"
+	"github.com/kyleseneker/tinybpf/internal/fail"
 	"github.com/kyleseneker/tinybpf/internal/ir"
 )
 
@@ -27,7 +28,7 @@ func rewriteUnreachableModule(m *ir.Module, w io.Writer) error {
 		}
 	}
 	if len(errs) > 0 {
-		return diag.WrapErrors(diag.StageOpt, "unreachable", errs,
+		return fail.WrapErrors(diag.StageOpt, errs,
 			"a function whose address is taken, such as a callback, is not inlined; check the condition that panics "+
 				"before the call and return instead")
 	}

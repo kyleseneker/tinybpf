@@ -80,9 +80,8 @@ func TestClosedWorldModule(t *testing.T) {
 			if !errors.As(err, &errs) {
 				t.Fatalf("closedWorldModule() = %v, want diag.Errors", err)
 			}
-			if errs.Stage != diag.StageTransform || errs.PassName != "closed-world" || len(errs.Errs) != tt.wantErrs {
-				t.Errorf("stage, pass, errors = %v, %q, %d, want transform, closed-world, %d", errs.Stage, errs.PassName,
-					len(errs.Errs), tt.wantErrs)
+			if errs.Stage != diag.StageTransform || len(errs.Errs) != tt.wantErrs {
+				t.Errorf("stage, errors = %v, %d, want transform, %d", errs.Stage, len(errs.Errs), tt.wantErrs)
 			}
 			for _, want := range tt.wantHint {
 				if !strings.Contains(errs.Hint, want) {

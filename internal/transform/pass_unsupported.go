@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/kyleseneker/tinybpf/diag"
+	"github.com/kyleseneker/tinybpf/internal/fail"
 	"github.com/kyleseneker/tinybpf/internal/ir"
 )
 
@@ -99,7 +100,7 @@ func unsupportedModule(m *ir.Module) error {
 			}
 		}
 	}
-	return diag.WrapErrors(diag.StageTransform, "unsupported", selectReports(reports), unsupportedHint)
+	return fail.WrapErrors(diag.StageTransform, selectReports(reports), unsupportedHint)
 }
 
 // unsupportedReport is the error for one use of an unsupported construct. A use in the program's own code has the

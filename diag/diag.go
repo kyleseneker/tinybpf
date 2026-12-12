@@ -12,14 +12,14 @@ import (
 type Stage string
 
 const (
-	StageDiscover  Stage = "discover-tools"      // LLVM and TinyGo tool resolution
+	StageDiscover  Stage = "discover-tools"      // finding the LLVM tools
 	StageInput     Stage = "input-normalization" // input file format conversion
 	StageLink      Stage = "llvm-link"           // IR module linking
 	StageTransform Stage = "transform"           // AST-based IR transformation passes
 	StageOpt       Stage = "opt"                 // LLVM optimization pipeline
 	StageCodegen   Stage = "llc"                 // BPF bytecode generation
-	StageFinalize  Stage = "finalize"            // license injection and cleanup
-	StageBTF       Stage = "btf"                 // BTF metadata injection via pahole
+	StageFinalize  Stage = "finalize"            // writing the object, without its DWARF
+	StageBTF       Stage = "btf"                 // the object's BTF: pahole's, and its kfuncs'
 	StageValidate  Stage = "elf-validate"        // output ELF structure validation
 	StageCompile   Stage = "tinygo-compile"      // TinyGo compilation to LLVM IR
 )
@@ -107,8 +107,6 @@ func IsStage(err error, stage Stage) bool {
 type Errors struct {
 	// Stage identifies which pipeline step produced the errors.
 	Stage Stage
-	// PassName is the name of the specific pass within the stage (e.g. "rewrite-helpers").
-	PassName string
 	// Errs contains the individual errors from the pass.
 	Errs []error
 	// Hint is a user-facing suggestion for resolving the errors.
@@ -133,24 +131,6 @@ func (e *Errors) Error() string {
 // Unwrap returns the individual errors for use with [errors.Is] and [errors.As].
 func (e *Errors) Unwrap() []error {
 	return e.Errs
-}
-
-// WrapErrors creates a multi-error for a stage/pass, returning nil when errs is empty.
-func WrapErrors(stage Stage, passName string, errs []error, hint string) error {
-	if len(errs) == 0 {
-		return nil
-	}
-	return &Errors{Stage: stage, PassName: passName, Errs: errs, Hint: hint}
-}
-
-// Wrap creates a stage-attributed error with a user-facing hint.
-func Wrap(stage Stage, err error, hint string) *Error {
-	return &Error{Stage: stage, Err: err, Hint: hint}
-}
-
-// WrapCmd creates a stage-attributed error for a failed command invocation.
-func WrapCmd(stage Stage, err error, command, stderr, hint string) *Error {
-	return &Error{Stage: stage, Err: err, Command: command, Stderr: stderr, Hint: hint}
 }
 
 // trimLong truncates s to maxLines, appending a truncation marker if needed.

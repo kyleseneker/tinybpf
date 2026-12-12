@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/kyleseneker/tinybpf/diag"
+	"github.com/kyleseneker/tinybpf/internal/fail"
 	"github.com/kyleseneker/tinybpf/internal/ir"
 )
 
@@ -23,7 +24,7 @@ func extractProgramsModule(m *ir.Module, opts Options, programs programSet) erro
 	if err := addPrograms(m, opts.Programs, programs); err != nil {
 		return err
 	}
-	if err := diag.WrapErrors(diag.StageTransform, "extract-programs", unknownSectionFuncs(m, opts.Sections),
+	if err := fail.WrapErrors(diag.StageTransform, unknownSectionFuncs(m, opts.Sections),
 		programHint); err != nil {
 		return err
 	}
@@ -108,7 +109,7 @@ func placeFunctions(m *ir.Module, programs programSet, sections map[string]strin
 			errs = append(errs, fmt.Errorf("function %s is in section %s, but it is no program", fn.Name, fn.Section))
 		}
 	}
-	return subprograms, diag.WrapErrors(diag.StageTransform, "extract-programs", errs,
+	return subprograms, fail.WrapErrors(diag.StageTransform, errs,
 		"a program's section, such as kprobe/<function> or xdp, comes from build.programs in tinybpf.json or from "+
 			"--section <program>=<section>, which a bpf.ProgArray's programs need too; a struct_ops program's comes "+
 			"from the bpf.StructOps variable that holds it; a function that is no program stays in .text")
@@ -135,8 +136,7 @@ func addPrograms(m *ir.Module, names []string, programs programSet) error {
 	if len(names) == 0 {
 		names = exported
 		if len(names) == 0 && len(programs) == 0 && !hasStructOps(m) {
-			return diag.WrapErrors(diag.StageTransform, "extract-programs",
-				[]error{errors.New("the package exports no functions, so it has no programs")}, programHint)
+			return fail.WrapErrors(diag.StageTransform, []error{errors.New("the package exports no functions, so it has no programs")}, programHint)
 		}
 	}
 	defined := m.FunctionsByName()
@@ -152,7 +152,7 @@ func addPrograms(m *ir.Module, names []string, programs programSet) error {
 			errs = append(errs, err)
 		}
 	}
-	return diag.WrapErrors(diag.StageTransform, "extract-programs", errs, programHint)
+	return fail.WrapErrors(diag.StageTransform, errs, programHint)
 }
 
 // unknownSectionFuncs returns an error for each function sections maps that m does not define.

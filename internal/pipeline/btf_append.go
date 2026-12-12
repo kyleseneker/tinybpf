@@ -11,10 +11,8 @@ import (
 	"github.com/cilium/ebpf/btf"
 
 	"github.com/kyleseneker/tinybpf/diag"
+	"github.com/kyleseneker/tinybpf/internal/fail"
 )
-
-// bugHint is the hint for an error that tinybpf, not the program, causes.
-const bugHint = "this is a tinybpf bug; please report it with the Go source"
 
 // btfMagic is the first field of a BTF header.
 const btfMagic = 0xeB9F
@@ -208,15 +206,15 @@ func relocateBTFTypes(types []byte, order binary.ByteOrder, typeID func(btf.Type
 func appendKfuncBTF(raw []byte, kernelSpec *btf.Spec, kfuncs []string) ([]byte, int, error) {
 	orig, err := parseRawBTF(raw)
 	if err != nil {
-		return nil, 0, diag.Wrap(diag.StageBTF, fmt.Errorf("reading the object's .BTF section: %w", err), "")
+		return nil, 0, fail.Wrap(diag.StageBTF, fmt.Errorf("reading the object's .BTF section: %w", err), "")
 	}
 	progSpec, err := btf.LoadSpecFromReader(bytes.NewReader(raw))
 	if err != nil {
-		return nil, 0, diag.Wrap(diag.StageBTF, fmt.Errorf("reading the object's .BTF section: %w", err), "")
+		return nil, 0, fail.Wrap(diag.StageBTF, fmt.Errorf("reading the object's .BTF section: %w", err), "")
 	}
 	records, err := relocateBTFTypes(bytes.Clone(orig.types), orig.order, func(id btf.TypeID) btf.TypeID { return id }, 0)
 	if err != nil {
-		return nil, 0, diag.Wrap(diag.StageBTF, fmt.Errorf("reading the object's .BTF section: %w", err), "")
+		return nil, 0, fail.Wrap(diag.StageBTF, fmt.Errorf("reading the object's .BTF section: %w", err), "")
 	}
 	listed, err := ksymsFuncNames(progSpec)
 	if err != nil {
@@ -231,8 +229,8 @@ func appendKfuncBTF(raw []byte, kernelSpec *btf.Spec, kfuncs []string) ([]byte, 
 		return nil, 0, nil
 	}
 	if listed != nil {
-		return nil, 0, diag.Wrap(diag.StageBTF, errors.New("the object's BTF has a .ksyms section that does not list all its kfuncs"),
-			bugHint)
+		return nil, 0, fail.Wrap(diag.StageBTF, errors.New("the object's BTF has a .ksyms section that does not list all its kfuncs"),
+			fail.BugHint)
 	}
 
 	out := &rawBTF{order: orig.order, header: orig.header, types: bytes.Clone(orig.types), strings: bytes.Clone(orig.strings)}
@@ -247,7 +245,7 @@ func appendKfuncBTF(raw []byte, kernelSpec *btf.Spec, kfuncs []string) ([]byte, 
 	appendKsymsDatasec(out, entries)
 	encoded, err := out.encode()
 	if err != nil {
-		return nil, 0, diag.Wrap(diag.StageBTF, fmt.Errorf("encoding the object's BTF with its kfuncs: %w", err), "")
+		return nil, 0, fail.Wrap(diag.StageBTF, fmt.Errorf("encoding the object's BTF with its kfuncs: %w", err), "")
 	}
 	return encoded, len(added), nil
 }
@@ -265,7 +263,7 @@ func sortKfuncs(progSpec, kernelSpec *btf.Spec, kfuncs []string, listed map[stri
 		if err := progSpec.TypeByName(name, &fn); err == nil {
 			id, err := progSpec.TypeID(fn)
 			if err != nil {
-				return nil, nil, diag.Wrap(diag.StageBTF, fmt.Errorf("reading the object's BTF for kfunc %s: %w", name, err), "")
+				return nil, nil, fail.Wrap(diag.StageBTF, fmt.Errorf("reading the object's BTF for kfunc %s: %w", name, err), "")
 			}
 			declared = append(declared, id)
 			continue
@@ -285,7 +283,7 @@ func ksymsFuncNames(progSpec *btf.Spec) (map[string]bool, error) {
 	if err := progSpec.TypeByName(".ksyms", &ds); errors.Is(err, btf.ErrNotFound) {
 		return nil, nil
 	} else if err != nil {
-		return nil, diag.Wrap(diag.StageBTF, fmt.Errorf("reading the object's .ksyms section: %w", err), "")
+		return nil, fail.Wrap(diag.StageBTF, fmt.Errorf("reading the object's .ksyms section: %w", err), "")
 	}
 	names := make(map[string]bool, len(ds.Vars))
 	for _, v := range ds.Vars {
@@ -301,30 +299,30 @@ func appendTypes(out *rawBTF, count uint32, fns []*btf.Func, prog *btf.Spec) ([]
 	shaped, reused := shapeKfuncs(fns, prog)
 	b, err := btf.NewBuilder(nil, nil)
 	if err != nil {
-		return nil, diag.Wrap(diag.StageBTF, fmt.Errorf("encoding the BTF of the object's kfuncs: %w", err), "")
+		return nil, fail.Wrap(diag.StageBTF, fmt.Errorf("encoding the BTF of the object's kfuncs: %w", err), "")
 	}
 	// The builder gives the types added first the first IDs and records, so those standing for the program's types are
 	// IDs 1 to len(reused), whose records are left out.
 	for _, r := range reused {
 		if _, err := b.Add(r.stub); err != nil {
-			return nil, diag.Wrap(diag.StageBTF, fmt.Errorf("adding %v to the object's BTF: %w", r.stub, err), "")
+			return nil, fail.Wrap(diag.StageBTF, fmt.Errorf("adding %v to the object's BTF: %w", r.stub, err), "")
 		}
 	}
 	ids := make([]btf.TypeID, len(shaped))
 	for i, fn := range shaped {
 		id, err := b.Add(fn)
 		if err != nil {
-			return nil, diag.Wrap(diag.StageBTF, fmt.Errorf("adding kfunc %s to the object's BTF: %w", fn.Name, err), "")
+			return nil, fail.Wrap(diag.StageBTF, fmt.Errorf("adding kfunc %s to the object's BTF: %w", fn.Name, err), "")
 		}
 		ids[i] = id
 	}
 	encoded, err := b.Marshal(nil, &btf.MarshalOptions{Order: out.order})
 	if err != nil {
-		return nil, diag.Wrap(diag.StageBTF, fmt.Errorf("encoding the BTF of the object's kfuncs: %w", err), "")
+		return nil, fail.Wrap(diag.StageBTF, fmt.Errorf("encoding the BTF of the object's kfuncs: %w", err), "")
 	}
 	add, err := parseRawBTF(encoded)
 	if err != nil {
-		return nil, diag.Wrap(diag.StageBTF, fmt.Errorf("encoding the BTF of the object's kfuncs: %w", err), bugHint)
+		return nil, fail.Wrap(diag.StageBTF, fmt.Errorf("encoding the BTF of the object's kfuncs: %w", err), fail.BugHint)
 	}
 	skip := btf.TypeID(btfLen(len(reused)))
 	typeID := func(id btf.TypeID) btf.TypeID {
@@ -336,10 +334,10 @@ func appendTypes(out *rawBTF, count uint32, fns []*btf.Func, prog *btf.Spec) ([]
 	types := bytes.Clone(add.types)
 	records, err := relocateBTFTypes(types, out.order, typeID, btfLen(len(out.strings)))
 	if err != nil {
-		return nil, diag.Wrap(diag.StageBTF, fmt.Errorf("encoding the BTF of the object's kfuncs: %w", err), bugHint)
+		return nil, fail.Wrap(diag.StageBTF, fmt.Errorf("encoding the BTF of the object's kfuncs: %w", err), fail.BugHint)
 	}
 	if len(records) <= len(reused) {
-		return nil, diag.Wrap(diag.StageBTF, errors.New("encoding the BTF of the object's kfuncs: no FUNC records"), bugHint)
+		return nil, fail.Wrap(diag.StageBTF, errors.New("encoding the BTF of the object's kfuncs: no FUNC records"), fail.BugHint)
 	}
 	out.types = append(out.types, types[records[len(reused)]:]...)
 	out.strings = append(out.strings, add.strings...)

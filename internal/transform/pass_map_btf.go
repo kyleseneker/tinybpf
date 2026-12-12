@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/kyleseneker/tinybpf/diag"
+	"github.com/kyleseneker/tinybpf/internal/fail"
 	"github.com/kyleseneker/tinybpf/internal/ir"
 )
 
@@ -57,7 +58,7 @@ func mapBTFPassModule(m *ir.Module) error {
 // another symbol has.
 func stripMapPrefixModule(m *ir.Module) error {
 	errs := applyRenames(m, collectMapRenames(m), "map")
-	return diag.WrapErrors(diag.StageTransform, "map-btf", errs,
+	return fail.WrapErrors(diag.StageTransform, errs,
 		"a map is named for its Go name in the object, as C names a map for its variable: rename one of them")
 }
 
@@ -114,7 +115,7 @@ func rewriteMapForBTFModule(m *ir.Module) error {
 		}
 	}
 
-	return diag.WrapErrors(diag.StageTransform, "map-btf", errs,
+	return fail.WrapErrors(diag.StageTransform, errs,
 		"a map needs the debug information TinyGo emits; build the IR with TinyGo, without -no-debug")
 }
 
@@ -311,7 +312,7 @@ func collectMapDefs(m *ir.Module) ([]mapDef, error) {
 		}
 		maps = append(maps, md)
 	}
-	if err := diag.WrapErrors(diag.StageTransform, "map-btf", errs,
+	if err := fail.WrapErrors(diag.StageTransform, errs,
 		"give each map's fields constant values, as in bpf.MapDef{Type: bpf.MapTypeHash, KeySize: 4, ValueSize: 8, MaxEntries: 1024}"); err != nil {
 		return nil, err
 	}

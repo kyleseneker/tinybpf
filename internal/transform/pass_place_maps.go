@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/kyleseneker/tinybpf/diag"
+	"github.com/kyleseneker/tinybpf/internal/fail"
 	"github.com/kyleseneker/tinybpf/internal/ir"
 )
 
@@ -31,7 +32,7 @@ func placeMapsModule(m *ir.Module) error {
 			g.Section = ".maps"
 		}
 	}
-	return diag.WrapErrors(diag.StageTransform, "place-maps", errs,
+	return fail.WrapErrors(diag.StageTransform, errs,
 		"a map goes in section .maps, which tinybpf gives it, and a variable that is no map goes elsewhere: remove "+
 			"the variable's //go:section")
 }

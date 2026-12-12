@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/kyleseneker/tinybpf/diag"
+	"github.com/kyleseneker/tinybpf/internal/fail"
 	"github.com/kyleseneker/tinybpf/internal/ir"
 )
 
@@ -61,7 +62,7 @@ func structOpsModule(m *ir.Module, programs programSet) error {
 		renames = append(renames, r...)
 	}
 	errs = append(errs, applyRenames(m, renames, "program")...)
-	return diag.WrapErrors(diag.StageTransform, "struct-ops", errs,
+	return fail.WrapErrors(diag.StageTransform, errs,
 		"pass bpf.StructOps the address of a package-level variable of a bpfCore struct type")
 }
 

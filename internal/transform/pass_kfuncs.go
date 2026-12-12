@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"github.com/kyleseneker/tinybpf/diag"
+	"github.com/kyleseneker/tinybpf/internal/fail"
 	"github.com/kyleseneker/tinybpf/internal/ir"
 )
 
@@ -33,7 +34,7 @@ func stripKfuncPrefixModule(m *ir.Module) error {
 	}
 	errs := applyRenames(m, renames, "kfunc")
 	applyKfuncRenames(m, renames)
-	return diag.WrapErrors(diag.StageTransform, "kfuncs", errs,
+	return fail.WrapErrors(diag.StageTransform, errs,
 		"a kfunc is named for the kernel function it calls in the object: rename the other symbol")
 }
 

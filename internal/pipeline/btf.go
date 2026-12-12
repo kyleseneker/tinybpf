@@ -13,6 +13,7 @@ import (
 	"github.com/cilium/ebpf/btf"
 
 	"github.com/kyleseneker/tinybpf/diag"
+	"github.com/kyleseneker/tinybpf/internal/fail"
 	"github.com/kyleseneker/tinybpf/internal/llvm"
 )
 
@@ -25,7 +26,7 @@ func injectBTF(ctx context.Context, cfg Config, tools llvm.Tools, obj string) er
 		return nil
 	}
 	if tools.Pahole == "" {
-		return diag.Wrap(diag.StageBTF, fmt.Errorf("pahole not found"),
+		return fail.Wrap(diag.StageBTF, fmt.Errorf("pahole not found"),
 			"install pahole or pass --pahole when using --btf")
 	}
 
@@ -34,7 +35,7 @@ func injectBTF(ctx context.Context, cfg Config, tools llvm.Tools, obj string) er
 		fmt.Fprintf(cfg.Stderr, "%s\n", res.Stderr)
 	}
 	if err != nil {
-		return diag.WrapCmd(diag.StageBTF, err, res.Command, res.Stderr, "")
+		return fail.WrapCmd(diag.StageBTF, err, res.Command, res.Stderr, "")
 	}
 	return nil
 }
@@ -47,7 +48,7 @@ func injectBTF(ctx context.Context, cfg Config, tools llvm.Tools, obj string) er
 func (rc *runContext) injectKfuncBTF(obj string) error {
 	kfuncs, err := findUndefinedFuncSymbols(obj)
 	if err != nil {
-		return diag.Wrap(diag.StageBTF, fmt.Errorf("reading the object's kfunc calls: %w", err), "")
+		return fail.Wrap(diag.StageBTF, fmt.Errorf("reading the object's kfunc calls: %w", err), "")
 	}
 	if len(kfuncs) == 0 {
 		return nil
@@ -58,10 +59,10 @@ func (rc *runContext) injectKfuncBTF(obj string) error {
 	}
 	raw, err := readELFBTF(obj)
 	if err != nil {
-		return diag.Wrap(diag.StageBTF, fmt.Errorf("reading the object's .BTF section: %w", err), "")
+		return fail.Wrap(diag.StageBTF, fmt.Errorf("reading the object's .BTF section: %w", err), "")
 	}
 	if raw == nil {
-		return diag.Wrap(diag.StageBTF, fmt.Errorf("object calls kfuncs %v but has no .BTF section", kfuncs),
+		return fail.Wrap(diag.StageBTF, fmt.Errorf("object calls kfuncs %v but has no .BTF section", kfuncs),
 			"llc emits .BTF from debug info; build without stripping debug info (TinyGo emits it unless -no-debug is set), or pass --btf to generate it with pahole")
 	}
 	newBTF, added, err := appendKfuncBTF(raw, kernelSpec, kfuncs)
@@ -69,7 +70,7 @@ func (rc *runContext) injectKfuncBTF(obj string) error {
 		return err
 	}
 	if err := rewriteELFFile(obj, nil, map[string][]byte{".BTF": newBTF}); err != nil {
-		return diag.Wrap(diag.StageBTF, fmt.Errorf("writing the object's .BTF section: %w", err), "")
+		return fail.Wrap(diag.StageBTF, fmt.Errorf("writing the object's .BTF section: %w", err), "")
 	}
 	fmt.Fprintf(rc.verboseLog(), "[btf] injected %d kfunc FUNC entries from kernel BTF (%s)\n",
 		added, strings.Join(kfuncs, ", "))
@@ -95,7 +96,7 @@ func loadKernelBTFOrSkip(w io.Writer, kfuncs []string) *btf.Spec {
 func externKfunc(kernelSpec *btf.Spec, name string) (*btf.Func, error) {
 	var kernelFn *btf.Func
 	if err := kernelSpec.TypeByName(name, &kernelFn); err != nil {
-		return nil, diag.Wrap(diag.StageBTF, fmt.Errorf("kfunc %q not found in kernel BTF: %w", name, err),
+		return nil, fail.Wrap(diag.StageBTF, fmt.Errorf("kfunc %q not found in kernel BTF: %w", name, err),
 			"ensure the kernel registers it (kernel >= 6.1 for task kfuncs)")
 	}
 	return &btf.Func{

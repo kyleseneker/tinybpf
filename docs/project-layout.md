@@ -111,6 +111,7 @@ internal/
   cache/                   Content-addressed build cache for pipeline artifacts
   codegen/                 Go loader code generation from BPF ELF objects (tinybpf generate)
   doctor/                  Toolchain diagnostic subcommand (tool discovery, version checks)
+  fail/                    Constructors of the diag errors tinybpf's packages return, and the tinybpf-bug hint
   scaffold/                Project scaffolding (tinybpf init)
   testutil/                Test helpers (fake LLVM tools, sample IR fixtures)
 ```

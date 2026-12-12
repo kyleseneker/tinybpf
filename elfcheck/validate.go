@@ -15,6 +15,7 @@ import (
 	"github.com/cilium/ebpf"
 
 	"github.com/kyleseneker/tinybpf/diag"
+	"github.com/kyleseneker/tinybpf/internal/fail"
 )
 
 // Validate checks that the ELF at path is a BPF object that loaders can load: cilium/ebpf's LoadCollectionSpec, which
@@ -24,7 +25,7 @@ import (
 func Validate(path string) error {
 	f, err := elf.Open(path)
 	if err != nil {
-		return diag.Wrap(diag.StageValidate, fmt.Errorf("reading %s as an ELF object: %w", path, err), "")
+		return fail.Wrap(diag.StageValidate, fmt.Errorf("reading %s as an ELF object: %w", path, err), "")
 	}
 	defer func() { _ = f.Close() }()
 
@@ -39,9 +40,9 @@ func Validate(path string) error {
 	}
 	spec, err := ebpf.LoadCollectionSpec(path)
 	if err != nil {
-		return diag.Wrap(diag.StageValidate, fmt.Errorf("loaders can't read the object: %w", err),
+		return fail.Wrap(diag.StageValidate, fmt.Errorf("loaders can't read the object: %w", err),
 			"cilium/ebpf, which generated loaders load objects with, rejects the object; if tinybpf built it from Go, "+
-				"this is a tinybpf bug, please report it with the Go source")
+				fail.BugHint)
 	}
 	return validateSpec(spec)
 }
@@ -57,7 +58,7 @@ func validateSpec(spec *ebpf.CollectionSpec) error {
 				"so they would skip it", name, p.SectionName))
 		}
 	}
-	if err := diag.WrapErrors(diag.StageValidate, "program types", errs,
+	if err := fail.WrapErrors(diag.StageValidate, errs,
 		"put a program in the section of its BPF program type, as libbpf names it, such as kprobe/<function>, "+
 			"tracepoint/<category>/<event>, or xdp"); err != nil {
 		return err
@@ -70,7 +71,7 @@ func validateSpec(spec *ebpf.CollectionSpec) error {
 			return nil
 		}
 	}
-	return diag.Wrap(diag.StageValidate, errors.New("the object holds no programs or struct_ops maps"),
+	return fail.Wrap(diag.StageValidate, errors.New("the object holds no programs or struct_ops maps"),
 		"verify input IR contains at least one BPF program function section or a bpf.StructOps variable")
 }
 
@@ -91,7 +92,7 @@ func validateDataRelocations(f *elf.File) error {
 		}
 		offsets, err := relocationOffsets(rel)
 		if err != nil {
-			return diag.Wrap(diag.StageValidate, fmt.Errorf("reading %s: %w", rel.Name, err), "")
+			return fail.Wrap(diag.StageValidate, fmt.Errorf("reading %s: %w", rel.Name, err), "")
 		}
 		for _, off := range offsets {
 			name := variableAt(f, elf.SectionIndex(rel.Info), off)
@@ -120,7 +121,7 @@ func validateDataRelocations(f *elf.File) error {
 		errs = append(errs, fmt.Errorf("variable %s holds an address, as a Go string, slice, or pointer does, which "+
 			"loaders do not relocate%s", name, where))
 	}
-	return diag.WrapErrors(diag.StageValidate, "data relocations", errs, dataAddressHint)
+	return fail.WrapErrors(diag.StageValidate, errs, dataAddressHint)
 }
 
 // isDataSection reports whether sec holds variables: .data, .bss, .rodata, or one of their named sections, such as
@@ -244,12 +245,12 @@ func compactSorted(names []string) []string {
 // validateClassAndMachine checks for 64-bit class and EM_BPF machine type.
 func validateClassAndMachine(f *elf.File) error {
 	if f.Class != elf.ELFCLASS64 {
-		return diag.Wrap(diag.StageValidate,
+		return fail.Wrap(diag.StageValidate,
 			fmt.Errorf("expected ELFCLASS64, got %s", f.Class),
 			"use llc with BPF target")
 	}
 	if f.Machine != elf.EM_BPF {
-		return diag.Wrap(diag.StageValidate,
+		return fail.Wrap(diag.StageValidate,
 			fmt.Errorf("expected machine %s, got %s", elf.EM_BPF, f.Machine),
 			"ensure llc uses -march=bpf")
 	}

@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/kyleseneker/tinybpf/diag"
+	"github.com/kyleseneker/tinybpf/internal/fail"
 	"github.com/kyleseneker/tinybpf/internal/ir"
 )
 
@@ -50,7 +51,7 @@ func initializersModule(m *ir.Module) error {
 				"supported in BPF programs", strings.TrimSuffix(callee, ".init")))
 		}
 	}
-	return diag.WrapErrors(diag.StageTransform, "initializers", errs, initializersHint)
+	return fail.WrapErrors(diag.StageTransform, errs, initializersHint)
 }
 
 // reachableFunctions returns root and the functions defined in byName that it calls, directly or not, in the order

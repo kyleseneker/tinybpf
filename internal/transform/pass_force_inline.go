@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/kyleseneker/tinybpf/diag"
+	"github.com/kyleseneker/tinybpf/internal/fail"
 	"github.com/kyleseneker/tinybpf/internal/ir"
 )
 
@@ -31,7 +32,7 @@ func forceInlineModule(m *ir.Module) error {
 			fn.Attrs = strings.TrimSpace(fn.Attrs + " alwaysinline")
 		}
 	}
-	return diag.WrapErrors(diag.StageTransform, "force-inline", errs,
+	return fail.WrapErrors(diag.StageTransform, errs,
 		"remove //go:noinline from the function: one that can panic is inlined into the programs that call it, "+
 			"since a panic ends the program, and one that returns or takes a struct by value, or has more than five "+
 			"parameters, since a BPF call cannot, unless it takes and returns pointers instead")

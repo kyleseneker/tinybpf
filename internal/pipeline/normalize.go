@@ -10,6 +10,7 @@ import (
 	"sync"
 
 	"github.com/kyleseneker/tinybpf/diag"
+	"github.com/kyleseneker/tinybpf/internal/fail"
 	"github.com/kyleseneker/tinybpf/internal/llvm"
 )
 
@@ -86,7 +87,7 @@ func normalizeInputsParallel(ctx context.Context, cfg Config, tools llvm.Tools, 
 // requireModules returns an error if no LLVM modules were produced.
 func requireModules(paths []string) ([]string, error) {
 	if len(paths) == 0 {
-		return nil, diag.Wrap(diag.StageInput, fmt.Errorf("no usable modules after normalization"),
+		return nil, fail.Wrap(diag.StageInput, fmt.Errorf("no usable modules after normalization"),
 			"verify provided inputs contain LLVM IR/bitcode")
 	}
 	return paths, nil
@@ -119,13 +120,13 @@ func normalizeSingle(ctx context.Context, cfg Config, tools llvm.Tools, workDir,
 // then recursively normalizes each member.
 func expandArchive(ctx context.Context, cfg Config, tools llvm.Tools, archivePath, workDir string) ([]string, error) {
 	if tools.LLVMAr == "" {
-		return nil, diag.Wrap(diag.StageInput, fmt.Errorf("archive input %q requires llvm-ar", archivePath),
+		return nil, fail.Wrap(diag.StageInput, fmt.Errorf("archive input %q requires llvm-ar", archivePath),
 			"install llvm-ar or pass --llvm-ar")
 	}
 
 	listRes, err := llvm.Run(ctx, cfg.Timeout, tools.LLVMAr, "t", archivePath)
 	if err != nil {
-		return nil, diag.WrapCmd(diag.StageInput, err, listRes.Command, listRes.Stderr, "")
+		return nil, fail.WrapCmd(diag.StageInput, err, listRes.Command, listRes.Stderr, "")
 	}
 
 	var out []string
@@ -137,13 +138,13 @@ func expandArchive(ctx context.Context, cfg Config, tools llvm.Tools, archivePat
 
 		printRes, printErr := llvm.Run(ctx, cfg.Timeout, tools.LLVMAr, "p", archivePath, member)
 		if printErr != nil {
-			return nil, diag.WrapCmd(diag.StageInput, printErr, printRes.Command, printRes.Stderr, "")
+			return nil, fail.WrapCmd(diag.StageInput, printErr, printRes.Command, printRes.Stderr, "")
 		}
 
 		memberPath := filepath.Join(workDir,
 			fmt.Sprintf("%s_member_%d_%s", filepath.Base(archivePath), i, sanitizeName(member)))
 		if err := os.WriteFile(memberPath, []byte(printRes.Stdout), 0o600); err != nil {
-			return nil, diag.Wrap(diag.StageInput, fmt.Errorf("writing archive member %s: %w", member, err), "")
+			return nil, fail.Wrap(diag.StageInput, fmt.Errorf("writing archive member %s: %w", member, err), "")
 		}
 
 		ext := strings.ToLower(filepath.Ext(memberPath))
@@ -160,7 +161,7 @@ func expandArchive(ctx context.Context, cfg Config, tools llvm.Tools, archivePat
 	}
 
 	if len(out) == 0 {
-		return nil, diag.Wrap(diag.StageInput, fmt.Errorf("archive %q contained no LLVM module members", archivePath),
+		return nil, fail.Wrap(diag.StageInput, fmt.Errorf("archive %q contained no LLVM module members", archivePath),
 			"expected .ll/.bc files or .o with embedded .llvmbc section")
 	}
 	return out, nil
@@ -170,7 +171,7 @@ func expandArchive(ctx context.Context, cfg Config, tools llvm.Tools, archivePat
 // from an object file into a standalone bitcode file.
 func extractBitcodeFromObject(ctx context.Context, cfg Config, tools llvm.Tools, objectPath, outPath string) error {
 	if tools.Objcopy == "" {
-		return diag.Wrap(diag.StageInput, fmt.Errorf("object input %q requires llvm-objcopy", objectPath),
+		return fail.Wrap(diag.StageInput, fmt.Errorf("object input %q requires llvm-objcopy", objectPath),
 			"install llvm-objcopy or pass --llvm-objcopy")
 	}
 
@@ -180,20 +181,20 @@ func extractBitcodeFromObject(ctx context.Context, cfg Config, tools llvm.Tools,
 	}
 	res, err := llvm.Run(ctx, cfg.Timeout, tools.Objcopy, args...)
 	if err != nil {
-		return diag.WrapCmd(diag.StageInput, err, res.Command, res.Stderr,
+		return fail.WrapCmd(diag.StageInput, err, res.Command, res.Stderr,
 			"object must include .llvmbc section for extraction")
 	}
 
 	info, statErr := os.Stat(outPath)
 	if statErr != nil {
 		if errors.Is(statErr, os.ErrNotExist) {
-			return diag.Wrap(diag.StageInput, fmt.Errorf("no .llvmbc section found in %q", objectPath),
+			return fail.Wrap(diag.StageInput, fmt.Errorf("no .llvmbc section found in %q", objectPath),
 				"the object likely does not contain embedded bitcode")
 		}
-		return diag.Wrap(diag.StageInput, fmt.Errorf("reading the bitcode extracted from %q: %w", objectPath, statErr), "")
+		return fail.Wrap(diag.StageInput, fmt.Errorf("reading the bitcode extracted from %q: %w", objectPath, statErr), "")
 	}
 	if info.Size() == 0 {
-		return diag.Wrap(diag.StageInput, fmt.Errorf("empty .llvmbc section in %q", objectPath), "")
+		return fail.Wrap(diag.StageInput, fmt.Errorf("empty .llvmbc section in %q", objectPath), "")
 	}
 	return nil
 }

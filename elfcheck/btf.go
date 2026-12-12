@@ -8,6 +8,7 @@ import (
 	"fmt"
 
 	"github.com/kyleseneker/tinybpf/diag"
+	"github.com/kyleseneker/tinybpf/internal/fail"
 )
 
 // BTF type kinds, from include/uapi/linux/btf.h.
@@ -57,11 +58,11 @@ func validateBTFNames(f *elf.File) error {
 	}
 	data, err := sec.Data()
 	if err != nil {
-		return diag.Wrap(diag.StageValidate, fmt.Errorf("reading the .BTF section: %w", err), "")
+		return fail.Wrap(diag.StageValidate, fmt.Errorf("reading the .BTF section: %w", err), "")
 	}
 	if err := checkBTFNames(data); err != nil {
-		return diag.Wrap(diag.StageValidate, err,
-			"the kernel rejects this BTF when loading the object; this is a tinybpf bug, please report it with the Go source")
+		return fail.Wrap(diag.StageValidate, err,
+			"the kernel rejects this BTF when loading the object; "+fail.BugHint)
 	}
 	return nil
 }

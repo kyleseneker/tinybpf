@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/kyleseneker/tinybpf/diag"
+	"github.com/kyleseneker/tinybpf/internal/fail"
 	"github.com/kyleseneker/tinybpf/internal/ir"
 )
 
@@ -53,7 +54,7 @@ func rewriteCoreAccessModule(m *ir.Module) error {
 		}
 	}
 
-	if err := diag.WrapErrors(diag.StageTransform, "core-access", errs,
+	if err := fail.WrapErrors(diag.StageTransform, errs,
 		"read a kernel struct's fields one at a time through a typed pointer to its bpfCore struct, as in task.Tgid"); err != nil {
 		return err
 	}

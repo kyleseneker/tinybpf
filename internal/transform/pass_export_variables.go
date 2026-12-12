@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/kyleseneker/tinybpf/diag"
+	"github.com/kyleseneker/tinybpf/internal/fail"
 	"github.com/kyleseneker/tinybpf/internal/ir"
 )
 
@@ -18,7 +19,7 @@ func exportUserGlobalsModule(m *ir.Module) error {
 		}
 	}
 	errs := applyRenames(m, goNameRenames(vars), "variable")
-	if err := diag.WrapErrors(diag.StageTransform, "export-variables", errs,
+	if err := fail.WrapErrors(diag.StageTransform, errs,
 		"a variable is named for its Go name in the object, as C names a variable, so a loader can set it by name: "+
 			"rename one of them"); err != nil {
 		return err

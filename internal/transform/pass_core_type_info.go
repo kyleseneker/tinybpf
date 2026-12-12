@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/kyleseneker/tinybpf/diag"
+	"github.com/kyleseneker/tinybpf/internal/fail"
 	"github.com/kyleseneker/tinybpf/internal/ir"
 )
 
@@ -43,7 +44,7 @@ func rewriteCoreTypeInfoModule(m *ir.Module) error {
 	if seq > 0 {
 		m.AddDeclaration(typeInfoIntrinsicDecl)
 	}
-	return diag.WrapErrors(diag.StageTransform, "core-type-info", errs,
+	return fail.WrapErrors(diag.StageTransform, errs,
 		"pass a bpfCore struct type, such as bpf.CoreTypeExists[bpfCoreTaskStruct]()")
 }
 

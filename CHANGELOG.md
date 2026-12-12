@@ -4,6 +4,9 @@ All notable changes to tinybpf are documented in this file. Format follows [Keep
 
 ## [Unreleased]
 
+### Removed
+- `diag.Wrap`, `diag.WrapCmd`, `diag.WrapErrors`, and `diag.Errors.PassName`, which only tinybpf used
+
 ### Fixed
 - A struct_ops member's BTF prototype matches its program's
 - A tail-call or struct_ops program, or a kfunc, whose name another symbol has fails with an error naming both

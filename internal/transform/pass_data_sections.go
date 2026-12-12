@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/kyleseneker/tinybpf/diag"
+	"github.com/kyleseneker/tinybpf/internal/fail"
 	"github.com/kyleseneker/tinybpf/internal/ir"
 )
 
@@ -36,7 +37,7 @@ func assignDataSectionsModule(m *ir.Module) error {
 			}
 		}
 	}
-	return diag.WrapErrors(diag.StageTransform, "data-sections", errs,
+	return fail.WrapErrors(diag.StageTransform, errs,
 		"a variable's section, from //go:section, must be one that loaders read variables from: .data, .bss, "+
 			".rodata, .data.<name>, or .rodata.<name>; extern variables, from //go:extern, are not supported")
 }

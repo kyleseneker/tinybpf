@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/kyleseneker/tinybpf/diag"
+	"github.com/kyleseneker/tinybpf/internal/fail"
 	"github.com/kyleseneker/tinybpf/internal/ir"
 )
 
@@ -42,7 +43,7 @@ func mapArgumentsModule(m *ir.Module) error {
 			}
 		}
 	}
-	return diag.WrapErrors(diag.StageOpt, "map-arguments", errs, mapArgumentHint)
+	return fail.WrapErrors(diag.StageOpt, errs, mapArgumentHint)
 }
 
 // mapArgument returns the helper ID and map argument of inst if it calls a helper that takes a map.

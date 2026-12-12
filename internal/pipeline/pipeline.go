@@ -18,6 +18,7 @@ import (
 	"github.com/kyleseneker/tinybpf/diag"
 	"github.com/kyleseneker/tinybpf/elfcheck"
 	"github.com/kyleseneker/tinybpf/internal/cache"
+	"github.com/kyleseneker/tinybpf/internal/fail"
 	"github.com/kyleseneker/tinybpf/internal/llvm"
 	"github.com/kyleseneker/tinybpf/internal/transform"
 )
@@ -106,7 +107,7 @@ func prepareRunContext(ctx context.Context, cfg Config) (*runContext, func(), er
 	// The IR snapshots are written into the work directory, so --dump-ir keeps it.
 	workDir, cleanup, err := makeWorkDir(cfg.TempDir, cfg.KeepTemp || cfg.DumpIR)
 	if err != nil {
-		return nil, nil, diag.Wrap(diag.StageInput, fmt.Errorf("creating the work directory: %w", err), "")
+		return nil, nil, fail.Wrap(diag.StageInput, fmt.Errorf("creating the work directory: %w", err), "")
 	}
 
 	var store *cache.Store
@@ -197,7 +198,7 @@ func (rc *runContext) transform(dumpDir string) error {
 		if diag.IsStage(err, diag.StageTransform) || rc.ctx.Err() != nil {
 			return err
 		}
-		return diag.Wrap(diag.StageTransform, err,
+		return fail.Wrap(diag.StageTransform, err,
 			"check that the input IR was produced by TinyGo with -gc=none -scheduler=none -panic=trap -opt=0")
 	}
 	return nil
@@ -211,7 +212,7 @@ func (rc *runContext) transformOpt(ir string, args ...string) (string, error) {
 		return "", err
 	}
 	if err := runStage(rc.ctx, rc.cfg, diag.StageTransform, rc.tools.Opt, append(args, "-S", in, "-o", out),
-		bugHint); err != nil {
+		fail.BugHint); err != nil {
 		return "", err
 	}
 	data, err := os.ReadFile(out)
@@ -237,7 +238,7 @@ func (rc *runContext) runOptStage() error {
 		if diag.IsStage(err, diag.StageOpt) || rc.ctx.Err() != nil {
 			return err
 		}
-		return diag.Wrap(diag.StageOpt, err, bugHint)
+		return fail.Wrap(diag.StageOpt, err, fail.BugHint)
 	}
 	return nil
 }
@@ -256,7 +257,7 @@ func (rc *runContext) runOpt() error {
 	if len(rc.cfg.CustomPasses) > 0 {
 		validated, vErr := llvm.AppendCustomPasses(optArgs, rc.cfg.CustomPasses)
 		if vErr != nil {
-			return diag.Wrap(diag.StageOpt, vErr, "check custom_passes in tinybpf.json")
+			return fail.Wrap(diag.StageOpt, vErr, "check custom_passes in tinybpf.json")
 		}
 		optArgs = validated
 	}
@@ -345,7 +346,7 @@ var reMemCall = regexp.MustCompile(`built-in function 'mem(?:move|cpy|set)'`)
 func (rc *runContext) finalizeOutput() error {
 	final := rc.artifacts.FinalObj
 	if err := copyFile(rc.artifacts.CodegenObj, final); err != nil {
-		return diag.Wrap(diag.StageFinalize, fmt.Errorf("writing %s: %w", final, err), "")
+		return fail.Wrap(diag.StageFinalize, fmt.Errorf("writing %s: %w", final, err), "")
 	}
 	if rc.cfg.EnableBTF {
 		if err := injectBTF(rc.ctx, rc.cfg, rc.tools, final); err != nil {
@@ -361,10 +362,10 @@ func (rc *runContext) finalizeOutput() error {
 	}
 	// pahole and validation have read the DWARF, which loaders ignore: the BTF holds what they use of it.
 	if err := rewriteELFFile(final, isDWARF, nil); err != nil {
-		return diag.Wrap(diag.StageFinalize, fmt.Errorf("stripping DWARF from %s: %w", final, err), "")
+		return fail.Wrap(diag.StageFinalize, fmt.Errorf("stripping DWARF from %s: %w", final, err), "")
 	}
 	if err := installOutput(final, rc.cfg.Output); err != nil {
-		return diag.Wrap(diag.StageFinalize, fmt.Errorf("writing %s: %w", rc.cfg.Output, err), "")
+		return fail.Wrap(diag.StageFinalize, fmt.Errorf("writing %s: %w", rc.cfg.Output, err), "")
 	}
 	return nil
 }
@@ -414,7 +415,7 @@ func setupDumpIR(cfg Config, workDir string) (string, error) {
 	}
 	dir := filepath.Join(workDir, "dump-ir")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return "", diag.Wrap(diag.StageTransform, fmt.Errorf("creating the dump-ir directory: %w", err), "")
+		return "", fail.Wrap(diag.StageTransform, fmt.Errorf("creating the dump-ir directory: %w", err), "")
 	}
 	if cfg.Verbose {
 		fmt.Fprintf(cfg.Stdout, "[dump-ir] writing stage snapshots to %s\n", dir)
@@ -426,11 +427,11 @@ func setupDumpIR(cfg Config, workDir string) (string, error) {
 // containing unsupported file types and inconsistent program-type flags.
 func validateRequiredFields(cfg *Config) error {
 	if len(cfg.Inputs) == 0 {
-		return diag.Wrap(diag.StageInput, fmt.Errorf("no inputs provided"),
+		return fail.Wrap(diag.StageInput, fmt.Errorf("no inputs provided"),
 			"provide at least one --input file")
 	}
 	if strings.TrimSpace(cfg.Output) == "" {
-		return diag.Wrap(diag.StageInput, fmt.Errorf("no output path provided"),
+		return fail.Wrap(diag.StageInput, fmt.Errorf("no output path provided"),
 			"provide --output path")
 	}
 
@@ -442,14 +443,14 @@ func validateRequiredFields(cfg *Config) error {
 
 	for fn, section := range cfg.Sections {
 		if section == fn {
-			return diag.Wrap(diag.StageInput,
+			return fail.Wrap(diag.StageInput,
 				fmt.Errorf("program %q is placed in a section of the same name, which llc cannot emit", fn),
 				"use the section of the program's BPF type, such as kprobe/<function> or tracepoint/<category>/<event>")
 		}
 	}
 
 	if err := ValidateProgramType(cfg.ProgramType, cfg.Sections); err != nil {
-		return diag.Wrap(diag.StageInput, err, "check --program-type and --section flags are consistent")
+		return fail.Wrap(diag.StageInput, err, "check --program-type and --section flags are consistent")
 	}
 	return nil
 }
@@ -477,7 +478,7 @@ func ensureInputSupported(path string) error {
 	case ".ll", ".bc", ".o", ".a":
 		return nil
 	default:
-		return diag.Wrap(diag.StageInput, fmt.Errorf("unsupported input format %q", path),
+		return fail.Wrap(diag.StageInput, fmt.Errorf("unsupported input format %q", path),
 			"supported inputs are .ll, .bc, .o, and .a")
 	}
 }
@@ -495,7 +496,7 @@ func runStage(ctx context.Context, cfg Config, stage diag.Stage, bin string, arg
 		}
 	}
 	if err != nil {
-		return diag.WrapCmd(stage, err, res.Command, res.Stderr, hint)
+		return fail.WrapCmd(stage, err, res.Command, res.Stderr, hint)
 	}
 	return nil
 }
@@ -556,14 +557,14 @@ func (rc *runContext) cachedStage(name string, stage diag.Stage, key, path strin
 		if entry, hit := rc.store.Lookup(key); hit {
 			rc.logCache(name, key, true)
 			if err := copyFile(entry, path); err != nil {
-				return diag.Wrap(stage, fmt.Errorf("copying the cached %s output: %w", name, err), "")
+				return fail.Wrap(stage, fmt.Errorf("copying the cached %s output: %w", name, err), "")
 			}
 			return nil
 		}
 		rc.logCache(name, key, false)
 	}
 	if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return diag.Wrap(stage, fmt.Errorf("removing %s: %w", path, err), "")
+		return fail.Wrap(stage, fmt.Errorf("removing %s: %w", path, err), "")
 	}
 	if err := produce(); err != nil {
 		return err

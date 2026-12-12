@@ -5,6 +5,7 @@ import (
 	"strconv"
 
 	"github.com/kyleseneker/tinybpf/diag"
+	"github.com/kyleseneker/tinybpf/internal/fail"
 	"github.com/kyleseneker/tinybpf/internal/ir"
 )
 
@@ -19,7 +20,7 @@ func rewriteCoreExistsModule(m *ir.Module) error {
 		}
 	}
 
-	if err := diag.WrapErrors(diag.StageTransform, "core-exists", errs, ""); err != nil {
+	if err := fail.WrapErrors(diag.StageTransform, errs, ""); err != nil {
 		return err
 	}
 

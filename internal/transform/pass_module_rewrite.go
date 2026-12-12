@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/kyleseneker/tinybpf/diag"
+	"github.com/kyleseneker/tinybpf/internal/fail"
 	"github.com/kyleseneker/tinybpf/internal/ir"
 )
 
@@ -40,7 +41,7 @@ func moduleRewriteModule(m *ir.Module) error {
 // its ints, pointers, and struct layouts then differ from the kernel's.
 func retargetModule(m *ir.Module) error {
 	if err := checkDataLayout(m.DataLayout); err != nil {
-		return diag.WrapErrors(diag.StageTransform, "module-rewrite", []error{err},
+		return fail.WrapErrors(diag.StageTransform, []error{err},
 			"tinybpf build compiles for amd64 or arm64 (--arch); compile IR from elsewhere for one of them")
 	}
 	recordArch(m)

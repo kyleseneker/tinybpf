@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/kyleseneker/tinybpf/diag"
+	"github.com/kyleseneker/tinybpf/internal/fail"
 )
 
 // allowedToolBases is the canonical set of tool basenames this linker
@@ -162,7 +163,7 @@ func FindTools(o ToolOverrides) []FoundTool {
 			if !s.required {
 				hint = fmt.Sprintf("install %s or pass %s explicitly", s.name, s.flag)
 			}
-			f.Path, f.Err = "", diag.Wrap(diag.StageDiscover, fmt.Errorf("finding %s: %w", s.name, err), hint)
+			f.Path, f.Err = "", fail.Wrap(diag.StageDiscover, fmt.Errorf("finding %s: %w", s.name, err), hint)
 		}
 		found[i] = f
 	}

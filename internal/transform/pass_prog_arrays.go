@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/kyleseneker/tinybpf/diag"
+	"github.com/kyleseneker/tinybpf/internal/fail"
 	"github.com/kyleseneker/tinybpf/internal/ir"
 )
 
@@ -31,7 +32,7 @@ func progArraysModule(m *ir.Module, programs programSet) error {
 		renames = append(renames, r...)
 	}
 	errs = append(errs, applyRenames(m, renames, "program")...)
-	return diag.WrapErrors(diag.StageTransform, "prog-arrays", errs,
+	return fail.WrapErrors(diag.StageTransform, errs,
 		"give a bpf.ProgArray's Programs functions of package main that take the program's context and are not "+
 			"exported, as in Programs: []bpf.Program{0: parse_packet}")
 }
