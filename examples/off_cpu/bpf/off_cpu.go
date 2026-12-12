@@ -31,6 +31,10 @@ const (
 	maxCPUs      = 4096
 	maxOffcpuLen = 37
 
+	// maxSubsys bounds the index into css_set's subsys, whose length, CGROUP_SUBSYS_COUNT, the kernel's configuration
+	// sets; the kernel lists fewer than 20 subsystems.
+	maxSubsys = 32
+
 	perfContextUser = 0xfffffffffffffe00 // PERF_CONTEXT_USER, (__u64)-512
 )
 
@@ -140,10 +144,20 @@ type bpfCoreTaskStruct struct {
 	Cgroups *bpfCoreCssSet
 }
 
-// bpfCoreCssSet names the css_set field this program reads.
+// bpfCoreCssSet names the css_set fields this program reads.
 type bpfCoreCssSet struct {
+	Subsys  [maxSubsys]*bpfCoreCgroupSubsysState
 	DflCgrp *bpfCoreCgroup
 }
+
+// bpfCoreCgroupSubsysState names the cgroup_subsys_state field this program reads.
+type bpfCoreCgroupSubsysState struct {
+	Cgroup *bpfCoreCgroup
+}
+
+// bpfCoreCgroupSubsysID is enum cgroup_subsys_id, the indexes of css_set's subsys, which the kernel's configuration
+// sets.
+type bpfCoreCgroupSubsysID int32
 
 // bpfCoreCgroup names the cgroup field this program reads.
 type bpfCoreCgroup struct {
@@ -158,7 +172,8 @@ type bpfCoreKernfsNode struct {
 // enabled is set by userspace to start recording.
 var enabled int32
 
-// hasCPU, hasTask, hasCgroup, usesTgid, hasPrevState, and needsCgroup are set by the loader before load.
+// hasCPU, hasTask, hasCgroup, usesTgid, hasPrevState, needsCgroup, and usesCgroupV1 are set by the loader before
+// load.
 var (
 	hasCPU       int32
 	hasTask      int32
@@ -166,7 +181,11 @@ var (
 	usesTgid     int32
 	hasPrevState bool
 	needsCgroup  bool
+	usesCgroupV1 bool
 )
+
+// perfSubsysID is the perf_event controller's index in css_set's subsys, found on first use.
+var perfSubsysID int32 = -1
 
 // offcpuThreshNs is the time off the CPU from which a wait is sent to userspace as a sample.
 var offcpuThreshNs uint64
@@ -184,14 +203,25 @@ func getTaskState(t *bpfCoreTaskStruct) int32 {
 	return int32(state)
 }
 
-// getCgroupID reads task->cgroups->dfl_cgrp->kn->id, the id of the task's cgroup v2 cgroup.
+// getCgroupID returns the id of the task's cgroup: its cgroup v2 cgroup, task->cgroups->dfl_cgrp->kn->id, or with
+// usesCgroupV1 its cgroup in the perf_event controller's v1 hierarchy,
+// task->cgroups->subsys[perf_event_cgrp_id]->cgroup->kn->id.
 func getCgroupID(t *bpfCoreTaskStruct) uint64 {
 	var cgroups *bpfCoreCssSet
 	var cgrp *bpfCoreCgroup
 	var kn *bpfCoreKernfsNode
 	var id uint64
 	bpf.ProbeReadKernel(unsafe.Pointer(&cgroups), 8, unsafe.Pointer(&t.Cgroups))
-	bpf.ProbeReadKernel(unsafe.Pointer(&cgrp), 8, unsafe.Pointer(&cgroups.DflCgrp))
+	if usesCgroupV1 {
+		if perfSubsysID == -1 {
+			perfSubsysID = int32(bpf.CoreEnumValue[bpfCoreCgroupSubsysID]("perf_event_cgrp_id"))
+		}
+		var css *bpfCoreCgroupSubsysState
+		bpf.ProbeReadKernel(unsafe.Pointer(&css), 8, unsafe.Pointer(&cgroups.Subsys[perfSubsysID]))
+		bpf.ProbeReadKernel(unsafe.Pointer(&cgrp), 8, unsafe.Pointer(&css.Cgroup))
+	} else {
+		bpf.ProbeReadKernel(unsafe.Pointer(&cgrp), 8, unsafe.Pointer(&cgroups.DflCgrp))
+	}
 	bpf.ProbeReadKernel(unsafe.Pointer(&kn), 8, unsafe.Pointer(&cgrp.Kn))
 	bpf.ProbeReadKernel(unsafe.Pointer(&id), 8, unsafe.Pointer(&kn.ID))
 	return id

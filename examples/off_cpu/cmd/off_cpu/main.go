@@ -28,23 +28,26 @@ func main() {
 	var objectPath string
 	var pid uint
 	var threshMs, seconds uint64
+	var cgroups bool
 	flag.StringVar(&objectPath, "object", "build/off_cpu.bpf.o", "Path to BPF object built by tinybpf.")
 	flag.UintVar(&pid, "p", 0, "Record only this process and the processes it forks.")
 	flag.Uint64Var(&threshMs, "t", 500, "Report waits of at least this many ms as they end; sum shorter ones.")
 	flag.Uint64Var(&seconds, "d", 0, "Record for this many seconds, or until interrupted when 0.")
+	flag.BoolVar(&cgroups, "cgroup", false, "Report each wait's cgroup id, as perf's --all-cgroups.")
 	flag.Parse()
 
 	err := run(os.Stdout, objectPath, uint32(pid), time.Duration(threshMs)*time.Millisecond,
-		time.Duration(seconds)*time.Second)
+		time.Duration(seconds)*time.Second, cgroups)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
 }
 
-// run records until interrupted or for duration, printing each long wait as it ends and the totals at the end.
-func run(w io.Writer, objectPath string, pid uint32, thresh, duration time.Duration) error {
-	loaded, err := loader.LoadAndAttach(objectPath, pid, thresh)
+// run records until interrupted or for duration, printing each long wait as it ends and the totals at the end, with
+// cgroups each one's cgroup id.
+func run(w io.Writer, objectPath string, pid uint32, thresh, duration time.Duration, cgroups bool) error {
+	loaded, err := loader.LoadAndAttach(objectPath, pid, thresh, cgroups)
 	if err != nil {
 		return fmt.Errorf("failed to load/attach: %w", err)
 	}
@@ -69,7 +72,8 @@ func run(w io.Writer, objectPath string, pid uint32, thresh, duration time.Durat
 	}()
 
 	fmt.Fprintf(w, "Recording off-CPU time; waits of at least %v as they end, shorter ones at exit.\n", thresh)
-	fmt.Fprintf(w, "%-8s %-7s %-7s %11s %s\n", "TIME", "TGID", "PID", "OFF-CPU(ms)", "FRAMES")
+	fmt.Fprintf(w, "%-8s %-7s %-7s %11s ", "TIME", "TGID", "PID", "OFF-CPU(ms)")
+	endLine(w, cgroups, "FRAMES", "CGROUP")
 	for {
 		rec, err := rd.Read()
 		if errors.Is(err, perf.ErrClosed) {
@@ -86,10 +90,19 @@ func run(w io.Writer, objectPath string, pid uint32, thresh, duration time.Durat
 		if err != nil {
 			return err
 		}
-		fmt.Fprintf(w, "%-8s %-7d %-7d %11d %d\n", time.Now().Format("15:04:05"), s.Tgid, s.Pid,
-			s.OffCPU.Milliseconds(), len(s.Stack))
+		fmt.Fprintf(w, "%-8s %-7d %-7d %11d ", time.Now().Format("15:04:05"), s.Tgid, s.Pid, s.OffCPU.Milliseconds())
+		endLine(w, cgroups, len(s.Stack), s.CgroupID)
 	}
-	return printTotals(w, objs.OffCPU, objs.Stacks)
+	return printTotals(w, objs.OffCPU, objs.Stacks, cgroups)
+}
+
+// endLine ends a line with its FRAMES column and, when cgroups are recorded, its CGROUP column.
+func endLine(w io.Writer, cgroups bool, frames, cgroup any) {
+	if cgroups {
+		fmt.Fprintf(w, "%-6v %v\n", frames, cgroup)
+		return
+	}
+	fmt.Fprintf(w, "%v\n", frames)
 }
 
 // total is a sum of waits shorter than the threshold.
@@ -99,8 +112,8 @@ type total struct {
 	frames int
 }
 
-// printTotals prints the sums of the shorter waits, longest first.
-func printTotals(w io.Writer, offCPU, stacks *ebpf.Map) error {
+// printTotals prints the sums of the shorter waits, longest first, with cgroups each one's cgroup id.
+func printTotals(w io.Writer, offCPU, stacks *ebpf.Map, cgroups bool) error {
 	var totals []total
 	var key event.Key
 	var ns uint64
@@ -118,10 +131,12 @@ func printTotals(w io.Writer, offCPU, stacks *ebpf.Map) error {
 	}
 	slices.SortFunc(totals, func(a, b total) int { return cmp.Compare(b.offCPU, a.offCPU) })
 
-	fmt.Fprintf(w, "\n%-7s %-7s %-5s %11s %s\n", "TGID", "PID", "STATE", "OFF-CPU(ms)", "FRAMES")
+	fmt.Fprintf(w, "\n%-7s %-7s %-5s %11s ", "TGID", "PID", "STATE", "OFF-CPU(ms)")
+	endLine(w, cgroups, "FRAMES", "CGROUP")
 	for _, t := range totals {
-		fmt.Fprintf(w, "%-7d %-7d %-5s %11d %d\n", t.key.Tgid, t.key.Pid, event.StateName(t.key.State),
-			t.offCPU.Milliseconds(), t.frames)
+		fmt.Fprintf(w, "%-7d %-7d %-5s %11d ", t.key.Tgid, t.key.Pid, event.StateName(t.key.State),
+			t.offCPU.Milliseconds())
+		endLine(w, cgroups, t.frames, t.key.CgroupID)
 	}
 	return nil
 }

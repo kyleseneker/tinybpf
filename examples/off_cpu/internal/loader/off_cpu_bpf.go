@@ -56,6 +56,8 @@ type Variables struct {
 	HasTask        *ebpf.Variable `ebpf:"hasTask"`
 	NeedsCgroup    *ebpf.Variable `ebpf:"needsCgroup"`
 	OffcpuThreshNs *ebpf.Variable `ebpf:"offcpuThreshNs"`
+	PerfSubsysID   *ebpf.Variable `ebpf:"perfSubsysID"`
+	UsesCgroupV1   *ebpf.Variable `ebpf:"usesCgroupV1"`
 	UsesTgid       *ebpf.Variable `ebpf:"usesTgid"`
 }
 
@@ -94,6 +96,8 @@ type VariableSpecs struct {
 	HasTask        *ebpf.VariableSpec `ebpf:"hasTask"`
 	NeedsCgroup    *ebpf.VariableSpec `ebpf:"needsCgroup"`
 	OffcpuThreshNs *ebpf.VariableSpec `ebpf:"offcpuThreshNs"`
+	PerfSubsysID   *ebpf.VariableSpec `ebpf:"perfSubsysID"`
+	UsesCgroupV1   *ebpf.VariableSpec `ebpf:"usesCgroupV1"`
 	UsesTgid       *ebpf.VariableSpec `ebpf:"usesTgid"`
 }
 
@@ -156,6 +160,8 @@ func LoadWithOptions(objectPath string, configure func(*Specs) error, opts *ebpf
 			HasTask:        coll.Variables["hasTask"],
 			NeedsCgroup:    coll.Variables["needsCgroup"],
 			OffcpuThreshNs: coll.Variables["offcpuThreshNs"],
+			PerfSubsysID:   coll.Variables["perfSubsysID"],
+			UsesCgroupV1:   coll.Variables["usesCgroupV1"],
 			UsesTgid:       coll.Variables["usesTgid"],
 		},
 	}, nil

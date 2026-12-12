@@ -8,6 +8,9 @@ package loader
 import (
 	"errors"
 	"fmt"
+	"os"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/cilium/ebpf"
@@ -26,8 +29,9 @@ type Loaded struct {
 
 // LoadAndAttach loads the collection from objectPath, attaches its programs, and turns recording on. A non-zero pid
 // records only that process and the processes it forks; waits of at least thresh are sent as samples, and shorter
-// ones summed in the OffCPU map.
-func LoadAndAttach(objectPath string, pid uint32, thresh time.Duration) (*Loaded, error) {
+// ones summed in the OffCPU map; with cgroups, each wait records the task's cgroup id, in the perf_event controller's
+// hierarchy.
+func LoadAndAttach(objectPath string, pid uint32, thresh time.Duration, cgroups bool) (*Loaded, error) {
 	ns := thresh.Nanoseconds()
 	if ns < 0 {
 		return nil, fmt.Errorf("negative threshold %v", thresh)
@@ -37,20 +41,36 @@ func LoadAndAttach(objectPath string, pid uint32, thresh time.Duration) (*Loaded
 	if err != nil {
 		return nil, err
 	}
+	var cgroupV1 bool
+	if cgroups {
+		if cgroupV1, err = perfEventCgroupV1(); err != nil {
+			return nil, err
+		}
+	}
+	hasTask := int32(0)
+	if pid != 0 {
+		hasTask = 1
+	}
 	objs, err := LoadWith(objectPath, func(specs *Specs) error {
 		if pid != 0 {
 			specs.TaskFilter.MaxEntries = maxProc
-			if err := specs.HasTask.Set(int32(1)); err != nil {
-				return err
-			}
-			if err := specs.UsesTgid.Set(int32(1)); err != nil {
+		}
+		for _, v := range []struct {
+			spec  *ebpf.VariableSpec
+			value any
+		}{
+			{specs.HasTask, hasTask},
+			{specs.UsesTgid, hasTask},
+			{specs.HasPrevState, hasPrevState},
+			{specs.NeedsCgroup, cgroups},
+			{specs.UsesCgroupV1, cgroupV1},
+			{specs.OffcpuThreshNs, threshNs},
+		} {
+			if err := v.spec.Set(v.value); err != nil {
 				return err
 			}
 		}
-		if err := specs.HasPrevState.Set(hasPrevState); err != nil {
-			return err
-		}
-		return specs.OffcpuThreshNs.Set(threshNs)
+		return nil
 	})
 	if err != nil {
 		return nil, err
@@ -105,6 +125,22 @@ func schedSwitchHasPrevState() (bool, error) {
 	proto, ok := ptr.Target.(*btf.FuncProto)
 	// The prototype has one parameter more than the tracepoint, for the context.
 	return ok && len(proto.Params) == 5, nil
+}
+
+// perfEventCgroupV1 reports whether the perf_event cgroup controller is mounted in a cgroup v1 hierarchy, whose
+// cgroups the program then reads instead of cgroup v2's, as perf's cgroup_is_v2("perf_event") does.
+func perfEventCgroupV1() (bool, error) {
+	mounts, err := os.ReadFile("/proc/mounts")
+	if err != nil {
+		return false, fmt.Errorf("read mounts: %w", err)
+	}
+	for line := range strings.Lines(string(mounts)) {
+		f := strings.Fields(line)
+		if len(f) >= 4 && f[2] == "cgroup" && slices.Contains(strings.Split(f[3], ","), "perf_event") {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // Close detaches the programs and releases all kernel resources.

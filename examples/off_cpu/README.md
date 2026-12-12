@@ -17,7 +17,7 @@ graph LR
     end
 ```
 
-**Concepts:** task local storage in a typed `bpf.Map`, CO-RE flavors for a field the kernel renamed (`task_struct___new` / `task_struct___old`), checking a field exists, stack traces, a perf buffer, BTF tracepoints, following forks, variables set before load and written after it
+**Concepts:** task local storage in a typed `bpf.Map`, CO-RE flavors for a field the kernel renamed (`task_struct___new` / `task_struct___old`), checking a field exists, an enum value the kernel's configuration sets, stack traces, a perf buffer, BTF tracepoints, following forks, variables set before load and written after it
 
 ## Prerequisites
 
@@ -32,6 +32,7 @@ make build
 go build -o build/ ./cmd/...
 sudo build/off_cpu -p 4242       # process 4242 and the processes it forks
 sudo build/off_cpu -t 100 -d 10  # all tasks for 10s, reporting waits of 100ms or more as they end
+sudo build/off_cpu -cgroup       # with each wait's cgroup id, as perf's --all-cgroups
 ```
 
 ```
@@ -45,7 +46,7 @@ TGID    PID     STATE OFF-CPU(ms) FRAMES
 4251    4251    S              50 4
 ```
 
-`scripts/smoke.sh` (run in CI) records a process that waits one second for a child that sleeps, then for five children that sleep 50ms, and checks the samples of the one-second waits and the totals of the short ones, the children's included.
+`scripts/smoke.sh` (run in CI) records a process that waits one second for a child that sleeps, then for five children that sleep 50ms, and checks the samples of the one-second waits and the totals of the short ones, the children's included. It runs the process in a cgroup v2 cgroup, then again with the perf_event controller moved to a cgroup v1 hierarchy, in a cgroup there, and checks that each run reports the process's cgroup.
 
 ## How it works
 
@@ -53,11 +54,12 @@ TGID    PID     STATE OFF-CPU(ms) FRAMES
 
 The task's state is `task->__state` since Linux 5.14 and `task->state` before. The program declares a `bpfCoreTaskStruct___new` and a `bpfCoreTaskStruct___old` with one field each, checks which field the running kernel has with `bpf.CoreFieldExists`, and reads it through a variable of that flavor; the loader ignores the `___` suffix when it matches kernel types. Since Linux 5.18 the tracepoint passes the state, and the loader sets `hasPrevState` when the kernel's `btf_trace_sched_switch` has that parameter, as perf does.
 
+With `-cgroup`, each wait records the task's cgroup id: its cgroup v2 cgroup, `task->cgroups->dfl_cgrp`, or, when the perf_event controller is mounted in a cgroup v1 hierarchy, as the loader finds in `/proc/mounts`, its cgroup there, `task->cgroups->subsys[perf_event_cgrp_id]->cgroup`. Which controllers the kernel is built with sets that index, so the program reads it with `bpf.CoreEnumValue[bpfCoreCgroupSubsysID]("perf_event_cgrp_id")`, which the loader relocates to the running kernel's value.
+
 With `-p`, `on_newtask` adds each process the recorded process forks to `taskFilter`, so the children are recorded too. The loader sets the filter and threshold variables before load, and `enabled` once the programs are attached, through the variables `tinybpf generate` emits.
 
 ## Differences from the C version
 
-- No cgroup v1 path: `get_cgroup_id` reads the cgroup v2 id only, since the v1 path needs `bpf_core_enum_value`, which tinybpf does not support.
 - The command reports samples and totals itself, with the number of user frames, instead of writing them to `perf.data` for `perf report`; it has no CPU or cgroup filter flags, though the program keeps both filters.
 
 See [Troubleshooting](../../docs/troubleshooting.md) for general guidance.

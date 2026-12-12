@@ -26,6 +26,7 @@ All notable changes to tinybpf are documented in this file. Format follows [Keep
 - `tinybpf generate` names the package `$GOPACKAGE` when `go generate` writes the loader into its package
 - Help goes to stdout, and every usage error prints the error, then the command's usage
 - Examples build with `make build`, as `tinybpf init` projects do, not `make example` or their `scripts/build.sh`
+- off_cpu reports each wait's cgroup with `-cgroup`, in cgroup v1 too, as perf does
 
 ### Removed
 - `diag.Wrap`, `diag.WrapCmd`, `diag.WrapErrors`, and `diag.Errors.PassName`, which only tinybpf used
