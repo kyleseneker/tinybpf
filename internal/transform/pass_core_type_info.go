@@ -77,7 +77,7 @@ func coreTypeInfoTarget(fn *ir.Function, typeMeta map[string]*ir.MetadataNode) (
 	}
 	arg := fn.Name[open+1 : len(fn.Name)-1]
 	typeName, named := strings.CutPrefix(arg, "named:")
-	if !named || !strings.Contains(typeName, "bpfCore") {
+	if !named || !isCoreTypeName(typeName) {
 		return nil, fmt.Errorf("%s: %s is not a bpfCore struct", fn.Name, arg)
 	}
 	comp := typeMeta["%"+typeName]

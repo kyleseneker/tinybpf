@@ -27,7 +27,7 @@ func rewriteCoreAccessModule(m *ir.Module) error {
 		typeMeta:  coreTypeMeta(m),
 	}
 	for _, td := range m.TypeDefs {
-		if strings.Contains(td.Name, "bpfCore") && td.Type != nil && len(td.Type.Fields) > 0 {
+		if isCoreTypeName(ir.LocalName(td.Name)) && td.Type != nil && len(td.Type.Fields) > 0 {
 			ctx.coreTypes[td.Name] = true
 		}
 	}
@@ -100,7 +100,7 @@ func newCorePointers(fn *ir.Function, ctx *coreAccessContext) *corePointers {
 			if line, col := lineColumn(loc); col > 0 {
 				p.selected[selectorUse{value, line, col + len(name) + 1}] = t
 			}
-			if c := resolveTypedefs(ctx.m, t); c != nil && strings.Contains(c.Fields["name"], "bpfCore") {
+			if c := resolveTypedefs(ctx.m, t); c != nil && isCoreTypeName(c.Fields["name"]) {
 				p.core[value] = true
 			}
 		}
@@ -270,7 +270,7 @@ func coreStructAccess(inst *ir.Instruction, fields []*ir.Type, pointee *ir.Metad
 	comp := resolveTypedefs(ctx.m, pointee)
 	if comp != nil && comp.Kind == "DICompositeType" {
 		if (ctx.coreTypes[irType] && ctx.typeMeta[irType] == comp) || sameCoreLayout(ctx.m, ctx.layout, fields, comp) {
-			return comp, strings.Contains(comp.Fields["name"], "bpfCore"), nil
+			return comp, isCoreTypeName(comp.Fields["name"]), nil
 		}
 	}
 	if !ctx.coreTypes[irType] && (!ptrs.core[inst.Operands[0].Value] || !hasCoreLayout(fields, ctx)) {
@@ -278,7 +278,7 @@ func coreStructAccess(inst *ir.Instruction, fields []*ir.Type, pointee *ir.Metad
 	}
 	example := "bpfCoreTaskStruct"
 	if ctx.coreTypes[irType] {
-		example = goTypeName(irType)
+		example = goName(ir.LocalName(irType))
 	}
 	where := atSource(ctx.m, inst)
 	err := fmt.Errorf("field access%s reads a kernel struct through neither a variable nor a struct field of its "+
@@ -298,11 +298,6 @@ func hasCoreLayout(fields []*ir.Type, ctx *coreAccessContext) bool {
 		}
 	}
 	return false
-}
-
-// goTypeName returns an IR type name without its package path, as in bpfCoreTask for %main.bpfCoreTask.
-func goTypeName(irType string) string {
-	return irType[strings.LastIndex(irType, ".")+1:]
 }
 
 // isFieldGEP reports whether gep, a getelementptr, addresses one field of the struct its base points to.

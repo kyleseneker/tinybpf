@@ -75,3 +75,22 @@ func TestSanitizeCoreFieldNamesModule(t *testing.T) {
 		})
 	}
 }
+
+func TestKernelTypeName(t *testing.T) {
+	tests := []struct {
+		name string
+		want string
+	}{
+		{"main.bpfCoreTaskStruct", "task_struct"},
+		{"main.bpfCoreTaskStruct___old", "task_struct___old"},
+		{"main.bpfCore__SkBuff", "__sk_buff"},
+		{"example.com/vmlinux.bpfCoreXdpMd", "xdp_md"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := kernelTypeName(tt.name); got != tt.want {
+				t.Errorf("kernelTypeName(%q) = %q, want %q", tt.name, got, tt.want)
+			}
+		})
+	}
+}

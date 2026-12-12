@@ -111,6 +111,9 @@ func TestCoreTypeInfoTarget(t *testing.T) {
 		{"instance", "github.com/kyleseneker/tinybpf/bpf.CoreTypeExists[named:main.bpfCoreTaskStruct]", "", 14},
 		{"not an instance", "github.com/kyleseneker/tinybpf/bpf.CoreTypeExists", "is not an instance of a generic function", 0},
 		{"unterminated type argument", "github.com/kyleseneker/tinybpf/bpf.CoreTypeExists[named:main.bpfCoreTaskStruct", "is not an instance", 0},
+		{"a basic type", "github.com/kyleseneker/tinybpf/bpf.CoreTypeExists[basic:uint32]", "is not a bpfCore struct", 0},
+		{"a name that only contains bpfCore", "github.com/kyleseneker/tinybpf/bpf.CoreTypeExists[named:main.mybpfCoreTask]",
+			"is not a bpfCore struct", 0},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

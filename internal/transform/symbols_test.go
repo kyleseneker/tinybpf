@@ -240,6 +240,29 @@ func TestGoName(t *testing.T) {
 	}
 }
 
+func TestIsCoreTypeName(t *testing.T) {
+	tests := []struct {
+		name string
+		want bool
+	}{
+		{"main.bpfCoreTaskStruct", true},
+		{"main.bpfCoreTaskStruct___old", true},
+		{"main.bpfCore__SkBuff", true},
+		{"example.com/vmlinux.bpfCoreTaskStruct", true},
+		{"main.mybpfCoreTaskStruct", false},
+		{"github.com/kyleseneker/tinybpf/bpf.CoreTypeExists[main.bpfCoreTaskStruct]", false},
+		{"task_struct", false},
+		{"main.event", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := isCoreTypeName(tt.name); got != tt.want {
+				t.Errorf("isCoreTypeName(%q) = %v, want %v", tt.name, got, tt.want)
+			}
+		})
+	}
+}
+
 func TestDeclOf(t *testing.T) {
 	tests := []struct {
 		name       string

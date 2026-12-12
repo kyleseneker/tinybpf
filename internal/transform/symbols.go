@@ -93,6 +93,13 @@ func goName(sym string) string {
 	return sym[len(pkg)+1:]
 }
 
+// isCoreTypeName reports whether name, a Go type's name as TinyGo writes it in debug info, such as
+// main.bpfCoreTaskStruct, names a CO-RE struct: bpfCore plus a kernel struct's name, with any flavor, such as ___old,
+// in any package of the program.
+func isCoreTypeName(name string) bool {
+	return strings.HasPrefix(goName(name), "bpfCore")
+}
+
 // goVarName returns the Go name of the package variable whose symbol is sym: "count" for main.count, and "pkg.count"
 // for example.com/pkg.count.
 func goVarName(sym string) string {

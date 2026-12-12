@@ -29,12 +29,10 @@ func camelToSnake(s string) string {
 	return b.String()
 }
 
-// kernelTypeName converts a bpfCore type name such as "main.bpfCoreTaskStruct" to "task_struct".
+// kernelTypeName returns the kernel's name for the CO-RE struct whose Go type's name is name: task_struct for
+// main.bpfCoreTaskStruct.
 func kernelTypeName(name string) string {
-	if i := strings.Index(name, "bpfCore"); i >= 0 {
-		name = name[i+len("bpfCore"):]
-	}
-	return camelToSnake(name)
+	return camelToSnake(strings.TrimPrefix(goName(name), "bpfCore"))
 }
 
 // sanitizeCoreFieldNamesModule renames bpfCore struct types and their members to kernel-style snake_case, and the
@@ -45,7 +43,7 @@ func sanitizeCoreFieldNamesModule(m *ir.Module) {
 	for _, mn := range m.MetadataNodes {
 		name := mn.Fields["name"]
 		if mn.Kind != "DICompositeType" || mn.Fields["tag"] != "DW_TAG_structure_type" ||
-			!strings.Contains(name, "bpfCore") || kernelTypeName(name) == "" {
+			!isCoreTypeName(name) || kernelTypeName(name) == "" {
 			continue
 		}
 		mn.SetString("name", kernelTypeName(name))
@@ -69,7 +67,7 @@ func sanitizeMemberNames(m *ir.Module, comp *ir.MetadataNode, visited map[*ir.Me
 		for t != nil && t.Kind == "DICompositeType" && t.Fields["tag"] == "DW_TAG_array_type" {
 			t = resolveTypedefs(m, m.Meta(t.Fields["baseType"]))
 		}
-		if t == nil || t.Kind != "DICompositeType" || strings.Contains(t.Fields["name"], "bpfCore") {
+		if t == nil || t.Kind != "DICompositeType" || isCoreTypeName(t.Fields["name"]) {
 			continue
 		}
 		if tag := t.Fields["tag"]; tag == "DW_TAG_structure_type" || tag == "DW_TAG_union_type" {

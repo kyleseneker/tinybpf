@@ -1,8 +1,6 @@
 package transform
 
 import (
-	"strings"
-
 	"github.com/kyleseneker/tinybpf/internal/ir"
 )
 
@@ -29,7 +27,7 @@ func coreTypeMeta(m *ir.Module) map[string]*ir.MetadataNode {
 	meta := make(map[string]*ir.MetadataNode)
 	for _, mn := range m.MetadataNodes {
 		name := mn.Fields["name"]
-		if !strings.Contains(name, "bpfCore") {
+		if !isCoreTypeName(name) {
 			continue
 		}
 		switch {

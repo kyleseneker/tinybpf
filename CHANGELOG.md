@@ -12,6 +12,7 @@ All notable changes to tinybpf are documented in this file. Format follows [Keep
 - IR that tinybpf cannot read fails with its line number instead of passing through unread
 - Kfuncs and helpers declared in a package the program imports build, as those in package main do
 - An unknown helper's suggestion ignores case, as helper names do
+- Only a struct whose name starts with `bpfCore` is a CO-RE struct, not one whose name contains it
 
 ## [0.11.0] - 2026-12-07
 
