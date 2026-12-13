@@ -12,6 +12,7 @@ All notable changes to tinybpf are documented in this file. Format follows [Keep
 - `build.program_type`, `build.pass_pipeline`, `--custom-pass`, and `--llvm-dir`
 - `generate -o`, as `build` and `link` take it
 - The `bindsnoop` example, a port of libbpf-tools bindsnoop
+- The `fsdist` example, a port of libbpf-tools fsdist
 
 ### Changed
 - `bpf.CoreFieldExists` replaces a program's own `bpfCoreFieldExists`

@@ -1,0 +1,27 @@
+{
+  "build": {
+    "output": "build/fsdist.bpf.o",
+    "programs": {
+      "file_read_entry": "kprobe/dummy_file_read",
+      "file_read_exit": "kretprobe/dummy_file_read",
+      "file_read_fentry": "fentry/dummy_file_read",
+      "file_read_fexit": "fexit/dummy_file_read",
+      "file_write_entry": "kprobe/dummy_file_write",
+      "file_write_exit": "kretprobe/dummy_file_write",
+      "file_write_fentry": "fentry/dummy_file_write",
+      "file_write_fexit": "fexit/dummy_file_write",
+      "file_open_entry": "kprobe/dummy_file_open",
+      "file_open_exit": "kretprobe/dummy_file_open",
+      "file_open_fentry": "fentry/dummy_file_open",
+      "file_open_fexit": "fexit/dummy_file_open",
+      "file_sync_entry": "kprobe/dummy_file_sync",
+      "file_sync_exit": "kretprobe/dummy_file_sync",
+      "file_sync_fentry": "fentry/dummy_file_sync",
+      "file_sync_fexit": "fexit/dummy_file_sync",
+      "getattr_entry": "kprobe/dummy_getattr",
+      "getattr_exit": "kretprobe/dummy_getattr",
+      "getattr_fentry": "fentry/dummy_getattr",
+      "getattr_fexit": "fexit/dummy_getattr"
+    }
+  }
+}

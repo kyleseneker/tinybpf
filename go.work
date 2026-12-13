@@ -9,6 +9,7 @@ use (
 	./examples/execsnoop
 	./examples/fentry
 	./examples/flows
+	./examples/fsdist
 	./examples/kfunc-task
 	./examples/kprobe
 	./examples/lsm

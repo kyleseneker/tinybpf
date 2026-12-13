@@ -1,0 +1,128 @@
+program file_open_entry
+	section kprobe/dummy_file_open
+	type Kprobe
+	helpers FnGetCurrentPidTgid FnKtimeGetNs FnMapUpdateElem
+	maps .rodata starts
+program file_open_exit
+	section kretprobe/dummy_file_open
+	type Kprobe
+	helpers FnGetCurrentPidTgid FnKtimeGetNs FnMapDeleteElem FnMapLookupElem
+	maps .bss .rodata starts
+program file_open_fentry
+	section fentry/dummy_file_open
+	type Tracing
+	helpers FnGetCurrentPidTgid FnKtimeGetNs FnMapUpdateElem
+	maps .rodata starts
+program file_open_fexit
+	section fexit/dummy_file_open
+	type Tracing
+	helpers FnGetCurrentPidTgid FnKtimeGetNs FnMapDeleteElem FnMapLookupElem
+	maps .bss .rodata starts
+program file_read_entry
+	section kprobe/dummy_file_read
+	type Kprobe
+	helpers FnGetCurrentPidTgid FnKtimeGetNs FnMapUpdateElem
+	maps .rodata starts
+program file_read_exit
+	section kretprobe/dummy_file_read
+	type Kprobe
+	helpers FnGetCurrentPidTgid FnKtimeGetNs FnMapDeleteElem FnMapLookupElem
+	maps .bss .rodata starts
+program file_read_fentry
+	section fentry/dummy_file_read
+	type Tracing
+	helpers FnGetCurrentPidTgid FnKtimeGetNs FnMapUpdateElem
+	maps .rodata starts
+program file_read_fexit
+	section fexit/dummy_file_read
+	type Tracing
+	helpers FnGetCurrentPidTgid FnKtimeGetNs FnMapDeleteElem FnMapLookupElem
+	maps .bss .rodata starts
+program file_sync_entry
+	section kprobe/dummy_file_sync
+	type Kprobe
+	helpers FnGetCurrentPidTgid FnKtimeGetNs FnMapUpdateElem
+	maps .rodata starts
+program file_sync_exit
+	section kretprobe/dummy_file_sync
+	type Kprobe
+	helpers FnGetCurrentPidTgid FnKtimeGetNs FnMapDeleteElem FnMapLookupElem
+	maps .bss .rodata starts
+program file_sync_fentry
+	section fentry/dummy_file_sync
+	type Tracing
+	helpers FnGetCurrentPidTgid FnKtimeGetNs FnMapUpdateElem
+	maps .rodata starts
+program file_sync_fexit
+	section fexit/dummy_file_sync
+	type Tracing
+	helpers FnGetCurrentPidTgid FnKtimeGetNs FnMapDeleteElem FnMapLookupElem
+	maps .bss .rodata starts
+program file_write_entry
+	section kprobe/dummy_file_write
+	type Kprobe
+	helpers FnGetCurrentPidTgid FnKtimeGetNs FnMapUpdateElem
+	maps .rodata starts
+program file_write_exit
+	section kretprobe/dummy_file_write
+	type Kprobe
+	helpers FnGetCurrentPidTgid FnKtimeGetNs FnMapDeleteElem FnMapLookupElem
+	maps .bss .rodata starts
+program file_write_fentry
+	section fentry/dummy_file_write
+	type Tracing
+	helpers FnGetCurrentPidTgid FnKtimeGetNs FnMapUpdateElem
+	maps .rodata starts
+program file_write_fexit
+	section fexit/dummy_file_write
+	type Tracing
+	helpers FnGetCurrentPidTgid FnKtimeGetNs FnMapDeleteElem FnMapLookupElem
+	maps .bss .rodata starts
+program getattr_entry
+	section kprobe/dummy_getattr
+	type Kprobe
+	helpers FnGetCurrentPidTgid FnKtimeGetNs FnMapUpdateElem
+	maps .rodata starts
+program getattr_exit
+	section kretprobe/dummy_getattr
+	type Kprobe
+	helpers FnGetCurrentPidTgid FnKtimeGetNs FnMapDeleteElem FnMapLookupElem
+	maps .bss .rodata starts
+program getattr_fentry
+	section fentry/dummy_getattr
+	type Tracing
+	helpers FnGetCurrentPidTgid FnKtimeGetNs FnMapUpdateElem
+	maps .rodata starts
+program getattr_fexit
+	section fexit/dummy_getattr
+	type Tracing
+	helpers FnGetCurrentPidTgid FnKtimeGetNs FnMapDeleteElem FnMapLookupElem
+	maps .bss .rodata starts
+map .bss
+	type Array
+	key 4 Void
+	value 640 Datasec:".bss"
+	max entries 1
+map .rodata
+	type Array
+	key 4 Void
+	value 5 Datasec:".rodata"
+	max entries 1
+	flags 0x80
+map starts
+	type Hash
+	key 4 Int:"uint32"[unsigned size=4]
+	value 8 Int:"uint64"[unsigned size=8]
+	max entries 10240
+variable hists
+	section .bss
+	size 640
+	type Array[index=Int:"__ARRAY_SIZE_TYPE__" type=Typedef:"hist" n=5]
+variable inMs
+	section .rodata
+	size 1
+	type Int:"bool"[bool size=1]
+variable targetPid
+	section .rodata
+	size 4
+	type Int:"int32"[signed size=4]

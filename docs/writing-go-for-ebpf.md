@@ -388,6 +388,8 @@ bpf.ProbeReadKernelStr(unsafe.Pointer(&buf), uint32(len(buf)), unsafe.Pointer(ar
 
 See [`examples/fentry`](../examples/fentry/).
 
+To use fentry where the kernel can attach it and a kprobe where it can't, as libbpf-tools do, build both into one object and, in `LoadWith`, set the spec of the one the kernel can't attach to `nil`, which skips loading it, and the other's `AttachTo` to the function. See [`examples/fsdist`](../examples/fsdist/).
+
 ### Packets
 
 An XDP or TC program reads the packet between the context's `data` and `data_end`, and must check each header lies within it before reading it:

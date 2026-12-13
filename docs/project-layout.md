@@ -142,6 +142,7 @@ examples/
   bootstrap/               Port of libbpf-bootstrap's bootstrap: sched tracepoints + ring buffer + CO-RE
   execsnoop/               Port of libbpf-tools execsnoop: tracepoint pair + per-pid hash map + perf output
   bindsnoop/               Port of libbpf-tools bindsnoop: kprobe/kretprobe pairs + CO-RE bit fields and flavors + perf output
+  fsdist/                  Port of libbpf-tools fsdist: fentry/fexit or kprobe/kretprobe per kernel + global array histograms
   sched_ext/               Port of cilium/ebpf's sched_ext: struct_ops map with the kernel's default operations
   sched_ext_counter/       sched_ext scheduler with a Go running operation: struct_ops program + CO-RE + atomic counts
   lsm/                     Port of libbpf-bootstrap's lsm: deny bpf() + per-kernel program selection with LoadWith
