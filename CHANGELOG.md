@@ -4,6 +4,8 @@ All notable changes to tinybpf are documented in this file. Format follows [Keep
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-13
+
 ### Added
 - `bpf.CoreFieldSize`, `bpf.CoreFieldOffset`, and `bpf.CoreTypeSize`
 - `bpf.CoreEnumValue` and `bpf.CoreEnumValueExists`, libbpf's `bpf_core_enum_value` checks
