@@ -17,38 +17,40 @@ func TestStripKfuncPrefixModule(t *testing.T) {
 	}{
 		{
 			name: "renames a kfunc and strips the context argument",
-			ir: "declare ptr @main.bpfKfuncBpfTaskFromPid(i32, ptr) #0\n\n" +
+			ir: "declare !dbg !5 ptr @main.bpfKfuncBpfTaskFromPid(i32, ptr) #0\n\n" +
 				"define i32 @prog(ptr %ctx) {\nentry:\n" +
 				"  %0 = call ptr @main.bpfKfuncBpfTaskFromPid(i32 42, ptr undef), !dbg !5\n  ret i32 0\n}\n",
-			want:       []string{"declare ptr @bpf_task_from_pid(i32)", "call ptr @bpf_task_from_pid(i32 42), !dbg !5"},
+			want: []string{`declare !dbg !5 ptr @bpf_task_from_pid(i32) #0 section ".ksyms"`,
+				"call ptr @bpf_task_from_pid(i32 42), !dbg !5"},
 			wantAbsent: []string{"main.bpfKfunc", "undef"},
 		},
 		{
 			name: "kfunc of another package",
-			ir: `declare ptr @"example.com/kfuncs.bpfKfuncBpfTaskFromPid"(i32, ptr)` + "\n\n" +
+			ir: `declare !dbg !5 ptr @"example.com/kfuncs.bpfKfuncBpfTaskFromPid"(i32, ptr)` + "\n\n" +
 				"define i32 @prog(ptr %ctx) {\nentry:\n" +
 				`  %0 = call ptr @"example.com/kfuncs.bpfKfuncBpfTaskFromPid"(i32 42, ptr undef)` + "\n  ret i32 0\n}\n",
-			want:       []string{"declare ptr @bpf_task_from_pid(i32)", "call ptr @bpf_task_from_pid(i32 42)"},
+			want:       []string{`declare !dbg !5 ptr @bpf_task_from_pid(i32) section ".ksyms"`, "call ptr @bpf_task_from_pid(i32 42)"},
 			wantAbsent: []string{"bpfKfunc", "undef"},
 		},
 		{
 			name: "kfunc of five parameters",
-			ir: "declare void @main.bpfKfuncScxBpfDsqInsertVtime(ptr, i64, i64, i64, i64, ptr)\n\n" +
+			ir: "declare !dbg !5 void @main.bpfKfuncScxBpfDsqInsertVtime(ptr, i64, i64, i64, i64, ptr)\n\n" +
 				"define i32 @prog(ptr %p) {\nentry:\n" +
 				"  call void @main.bpfKfuncScxBpfDsqInsertVtime(ptr %p, i64 1, i64 2, i64 3, i64 4, ptr undef)\n" +
 				"  ret i32 0\n}\n",
 			want: []string{
-				"declare void @scx_bpf_dsq_insert_vtime(ptr, i64, i64, i64, i64)",
+				`declare !dbg !5 void @scx_bpf_dsq_insert_vtime(ptr, i64, i64, i64, i64) section ".ksyms"`,
 				"call void @scx_bpf_dsq_insert_vtime(ptr %p, i64 1, i64 2, i64 3, i64 4)",
 			},
 			wantAbsent: []string{"undef"},
 		},
 		{
 			name: "kfunc called twice",
-			ir: "declare void @main.bpfKfuncBpfTaskRelease(ptr, ptr)\n\n" +
+			ir: "declare !dbg !5 void @main.bpfKfuncBpfTaskRelease(ptr, ptr)\n\n" +
 				"define i32 @prog(ptr %t) {\nentry:\n  call void @main.bpfKfuncBpfTaskRelease(ptr %t, ptr undef)\n" +
 				"  call void @main.bpfKfuncBpfTaskRelease(ptr %t, ptr undef)\n  ret i32 0\n}\n",
-			want:       []string{"declare void @bpf_task_release(ptr)", "call void @bpf_task_release(ptr %t)\n  call void @bpf_task_release(ptr %t)"},
+			want: []string{`declare !dbg !5 void @bpf_task_release(ptr) section ".ksyms"`,
+				"call void @bpf_task_release(ptr %t)\n  call void @bpf_task_release(ptr %t)"},
 			wantAbsent: []string{"undef"},
 		},
 		{
@@ -60,12 +62,19 @@ func TestStripKfuncPrefixModule(t *testing.T) {
 		},
 		{
 			name: "kfunc with the name of another symbol",
-			ir: "declare ptr @main.bpfKfuncBpfTaskFromPid(i32, ptr)\n\n" +
+			ir: "declare !dbg !5 ptr @main.bpfKfuncBpfTaskFromPid(i32, ptr)\n\n" +
 				"define ptr @bpf_task_from_pid(i32 %pid) {\nentry:\n  ret ptr null\n}\n\n" +
 				"define i32 @prog(ptr %ctx) {\nentry:\n" +
 				"  %0 = call ptr @main.bpfKfuncBpfTaskFromPid(i32 42, ptr undef)\n  ret i32 0\n}\n",
 			wantErr: "kfunc main.bpfKfuncBpfTaskFromPid and bpf_task_from_pid would both be named bpf_task_from_pid in " +
 				"the object",
+		},
+		{
+			name: "kfunc without a prototype",
+			ir: "declare ptr @main.bpfKfuncBpfTaskFromPid(i32, ptr)\n\n" +
+				"define i32 @prog(ptr %ctx) {\nentry:\n" +
+				"  %0 = call ptr @main.bpfKfuncBpfTaskFromPid(i32 42, ptr undef)\n  ret i32 0\n}\n",
+			wantErr: "kfunc bpfKfuncBpfTaskFromPid has no prototype",
 		},
 	}
 	for _, tt := range tests {

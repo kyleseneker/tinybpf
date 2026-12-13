@@ -115,7 +115,7 @@ func corruptFile(t *testing.T, obj string, corrupt func(t *testing.T, data []byt
 }
 
 // checkRewritten checks that the object at obj, which Rewrite rewrote with drop, has the sections and symbols
-// it had, before, but those drop removes, and the source lines of debugObject's program.
+// it had, before, but those drop removes, the source lines of debugObject's program, and its kfunc's BTF.
 func checkRewritten(t *testing.T, obj string, drop func(name string) bool, beforeSections, beforeSymbols []string) {
 	t.Helper()
 	sections, symbols := elfLayout(t, obj)
@@ -128,51 +128,56 @@ func checkRewritten(t *testing.T, obj string, drop func(name string) bool, befor
 	if got := sourceLines(t, obj); !strings.Contains(got, "bpf.TaskRelease(nil)") || !strings.Contains(got, "return 2") {
 		t.Errorf("line information = %q, want the source lines", got)
 	}
+	if got := ksyms(t, obj); !slices.Equal(got, []string{"bpf_task_release"}) {
+		t.Errorf(".ksyms = %q, want the kfunc bpf_task_release", got)
+	}
 }
 
-// kfuncBTF returns the object at obj's .BTF section with bpf_task_release's BTF appended, as Rewrite replaces it.
-func kfuncBTF(t *testing.T, obj string) map[string][]byte {
+// ksyms returns the names of what the BTF of the object at obj lists in its .ksyms section.
+func ksyms(t *testing.T, obj string) []string {
+	t.Helper()
+	spec, err := btf.LoadSpec(obj)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ds *btf.Datasec
+	if err := spec.TypeByName(".ksyms", &ds); err != nil {
+		t.Fatalf("no .ksyms section in the BTF: %v", err)
+	}
+	var names []string
+	for _, v := range ds.Vars {
+		names = append(names, v.Type.TypeName())
+	}
+	return names
+}
+
+// rewriteFile rewrites the object at obj with Rewrite, and writes the result over it.
+func rewriteFile(t *testing.T, obj string, drop func(name string) bool) error {
 	t.Helper()
 	f, err := Read(obj)
 	if err != nil {
 		t.Fatal(err)
 	}
-	newBTF, _, err := f.KfuncBTF(testutil.KfuncKernel(t), []string{"bpf_task_release"})
+	got, err := f.Rewrite(drop)
 	if err != nil {
-		t.Fatal(err)
-	}
-	return map[string][]byte{".BTF": newBTF}
-}
-
-// rewriteFile rewrites the object at obj with Rewrite, writes the result over it, and returns it.
-func rewriteFile(t *testing.T, obj string, drop func(name string) bool, replace map[string][]byte) (*File, error) {
-	t.Helper()
-	f, err := Read(obj)
-	if err != nil {
-		t.Fatal(err)
-	}
-	got, err := f.Rewrite(drop, replace)
-	if err != nil {
-		return nil, err
+		return err
 	}
 	if err := os.WriteFile(obj, got.Bytes(), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	return got, nil
+	return nil
 }
 
 func TestFileRewrite(t *testing.T) {
 	tests := []struct {
-		name      string
-		corrupt   func(t *testing.T, data []byte) // changes the object before the rewrite
-		drop      func(name string) bool
-		replace   func(t *testing.T, obj string) map[string][]byte
-		objcopy   []string // the llvm-objcopy arguments whose sections and symbols the rewrite's must be
-		wantKsyms bool
-		wantErr   string
+		name    string
+		corrupt func(t *testing.T, data []byte) // changes the object before the rewrite
+		drop    func(name string) bool
+		objcopy []string // the llvm-objcopy arguments whose sections and symbols the rewrite's must be
+		wantErr string
 	}{
 		{
-			name: "nothing to drop or replace",
+			name: "nothing to drop",
 		},
 		{
 			name:    "DWARF, with its relocations and symbols, as llvm-objcopy --remove-section drops it",
@@ -180,29 +185,11 @@ func TestFileRewrite(t *testing.T) {
 			objcopy: []string{"--wildcard", "--remove-section=.debug_*"},
 		},
 		{
-			name:      "a section's contents",
-			replace:   kfuncBTF,
-			wantKsyms: true,
-		},
-		{
-			name:      "DWARF dropped and a section replaced",
-			drop:      IsDWARF,
-			replace:   kfuncBTF,
-			wantKsyms: true,
-		},
-		{
 			name: "the string table a symbol table links to",
 			drop: func(name string) bool {
 				return name == ".strtab"
 			},
 			wantErr: "links to .strtab, which is removed",
-		},
-		{
-			name: "a section that isn't there",
-			replace: func(*testing.T, string) map[string][]byte {
-				return map[string][]byte{".BTF.missing": {1}}
-			},
-			wantErr: "object has no section .BTF.missing",
 		},
 		{
 			name: "an executable",
@@ -232,11 +219,7 @@ func TestFileRewrite(t *testing.T) {
 			if tt.corrupt != nil {
 				corruptFile(t, obj, tt.corrupt)
 			}
-			var replace map[string][]byte
-			if tt.replace != nil {
-				replace = tt.replace(t, obj)
-			}
-			got, err := rewriteFile(t, obj, tt.drop, replace)
+			err := rewriteFile(t, obj, tt.drop)
 			if tt.wantErr != "" || err != nil {
 				if tt.wantErr == "" || err == nil || !strings.Contains(err.Error(), tt.wantErr) {
 					t.Fatalf("Rewrite error = %v, want %q", err, tt.wantErr)
@@ -244,13 +227,6 @@ func TestFileRewrite(t *testing.T) {
 				return
 			}
 			checkRewritten(t, obj, tt.drop, beforeSections, beforeSymbols)
-			if tt.wantKsyms {
-				raw, err := got.section(".BTF")
-				if err != nil {
-					t.Fatal(err)
-				}
-				requireExternKsyms(t, raw, []string{"bpf_task_release"})
-			}
 			if tt.objcopy != nil {
 				if sections, symbols := elfLayout(t, obj); !slices.Equal(sections, refSections) || !slices.Equal(symbols, refSymbols) {
 					t.Errorf("sections %q, symbols %q; llvm-objcopy's are %q, %q", sections, symbols, refSections, refSymbols)

@@ -78,6 +78,5 @@ instead requires the example to report what is missing: `sched_ext` and
 `sched_ext_counter` need sched_ext (6.12+), `off_cpu` task storage (5.11+), and
 `kfunc-task` the `bpf_task_from_pid` kfunc.
 
-CO-RE requires `CONFIG_DEBUG_INFO_BTF=y` (default on most distros since 5.4).
-The same kernel-BTF requirement applies to kfuncs -- see the
-[kfunc-task example](../examples/kfunc-task/).
+CO-RE and kfuncs require `CONFIG_DEBUG_INFO_BTF=y` on the kernel that loads the
+object (default on most distros since 5.4); the machine that builds it needs none.

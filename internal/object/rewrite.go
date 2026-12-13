@@ -30,10 +30,9 @@ const (
 // droppedSym marks a symbol Rewrite drops, in the map from old symbol indexes to new.
 const droppedSym = ^uint32(0)
 
-// Rewrite returns f without the sections drop reports, and with the contents of each section that replace names, as
-// llvm-objcopy --remove-section and --update-section make it: a dropped section's relocation sections and symbols go
-// with it, and the section and symbol indexes the rest refer to are renumbered.
-func (f *File) Rewrite(drop func(name string) bool, replace map[string][]byte) (*File, error) {
+// Rewrite returns f without the sections drop reports, as llvm-objcopy --remove-section makes it: a dropped section's
+// relocation sections and symbols go with it, and the section and symbol indexes the rest refer to are renumbered.
+func (f *File) Rewrite(drop func(name string) bool) (*File, error) {
 	if f.elf.Class != elf.ELFCLASS64 || f.elf.Type != elf.ET_REL {
 		return nil, fmt.Errorf("not an ELF64 relocatable object: %s %s", f.elf.Class, f.elf.Type)
 	}
@@ -48,9 +47,6 @@ func (f *File) Rewrite(drop func(name string) bool, replace map[string][]byte) (
 		return nil, err
 	}
 	if err := e.renumberRelocations(); err != nil {
-		return nil, err
-	}
-	if err := e.replace(replace); err != nil {
 		return nil, err
 	}
 	data, err := e.write()
@@ -266,26 +262,6 @@ func (e *elfRewrite) renumberRelocations() error {
 			e.order.PutUint64(out[j*size+8:], uint64(e.symIndex[r.sym])<<32|uint64(r.typ))
 		}
 		e.contents[i] = out
-	}
-	return nil
-}
-
-// replace gives each section replace names its new contents.
-func (e *elfRewrite) replace(replace map[string][]byte) error {
-	for name, data := range replace {
-		i := -1
-		for j, s := range e.sections {
-			if s.Name == name && !e.removed[j] {
-				i = j
-			}
-		}
-		if i < 0 {
-			return fmt.Errorf("object has no section %s", name)
-		}
-		if e.sections[i].Type == elf.SHT_NOBITS {
-			return fmt.Errorf("section %s has no contents to replace", name)
-		}
-		e.contents[i] = data
 	}
 	return nil
 }

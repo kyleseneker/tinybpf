@@ -255,10 +255,12 @@ type Global struct {
 // Declare represents a function declaration: declare retType @name(params)
 type Declare struct {
 	Name     string
-	RetAttrs string // the words before the return type, such as noalias nonnull
+	Metadata Attachments // !dbg !N after declare, a prototype's debug info, as clang gives a kfunc's
+	RetAttrs string      // the words before the return type, such as noalias nonnull
 	RetType  string
 	Params   string // raw parameter list text
-	Attrs    string // what follows the parameter list, such as #0
+	Attrs    string // what follows the parameter list, before any section, such as #0
+	Section  string // section name if present, such as .ksyms
 }
 
 // Function represents a function definition: the parts of its define line, and its body, from which it is written.

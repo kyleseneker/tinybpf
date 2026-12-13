@@ -13,22 +13,27 @@ import (
 	"github.com/kyleseneker/tinybpf/diag"
 	"github.com/kyleseneker/tinybpf/internal/llvm/llvmtest"
 	"github.com/kyleseneker/tinybpf/internal/testutil"
+	"github.com/kyleseneker/tinybpf/internal/transform/transformtest"
 )
 
 func TestRunE2E(t *testing.T) {
+	// fixture returns the path of the fixture name in testdata.
+	fixture := func(name string) func(testing.TB) string {
+		return func(testing.TB) string { return testutil.Fixture(name) }
+	}
 	tests := []struct {
 		name      string
-		fixture   string
+		input     func(tb testing.TB) string // the path of the IR to build
 		programs  map[string]string
 		wantErr   bool
 		wantStage diag.Stage
 		manifest  string // the fixture in testdata that is the object's manifest, if any
 	}{
-		{name: "smoke", fixture: "minimal.ll"},
-		{name: "invalid IR", fixture: "invalid.ll", wantErr: true, wantStage: diag.StageLink},
+		{name: "smoke", input: fixture("minimal.ll")},
+		{name: "invalid IR", input: fixture("invalid.ll"), wantErr: true, wantStage: diag.StageLink},
 		{
 			name:     "every feature of the bpf package",
-			fixture:  "tinygo_kitchensink.ll",
+			input:    transformtest.KitchenSink,
 			programs: testutil.KitchenSinkSections,
 			manifest: "kitchensink.manifest",
 		},
@@ -36,7 +41,7 @@ func TestRunE2E(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			output := filepath.Join(t.TempDir(), "prog.o")
-			cfg := testConfig(output, testutil.Fixture(tt.fixture))
+			cfg := testConfig(output, tt.input(t))
 			cfg.Programs, cfg.Tools = tt.programs, llvmtest.Tools(t)
 			artifacts, err := Run(context.Background(), cfg)
 			if tt.wantErr {

@@ -1,6 +1,7 @@
 package testutil
 
 import (
+	"cmp"
 	"fmt"
 	"maps"
 	"os"
@@ -57,8 +58,8 @@ func Manifest(spec *ebpf.CollectionSpec) string {
 	return b.String()
 }
 
-// writeExterns writes to b the manifest lines of each variable that types, an object's BTF, declares in .kconfig or
-// .ksyms, which loaders resolve, sorted by name. A kfunc .ksyms lists is left out: its BTF is the building machine's.
+// writeExterns writes to b the manifest lines of each variable and kfunc that types, an object's BTF, declares in
+// .kconfig or .ksyms, which loaders resolve, sorted by name: a kfunc's type is its prototype, as C writes it.
 func writeExterns(b *strings.Builder, types *btf.Spec) {
 	if types == nil {
 		return
@@ -70,14 +71,55 @@ func writeExterns(b *strings.Builder, types *btf.Spec) {
 			continue
 		}
 		for _, vs := range ds.Vars {
-			if v, ok := vs.Type.(*btf.Var); ok {
+			switch v := vs.Type.(type) {
+			case *btf.Var:
 				lines = append(lines, fmt.Sprintf("extern %s\n\tsection %s\n\ttype %v\n", v.Name, section, v.Type))
+			case *btf.Func:
+				lines = append(lines, fmt.Sprintf("extern %s\n\tsection %s\n\ttype %s\n", v.Name, section, cType(v.Type)))
 			}
 		}
 	}
 	slices.Sort(lines)
 	for _, l := range lines {
 		b.WriteString(l)
+	}
+}
+
+// cType returns t as C writes a type, with what a loader matches a kfunc's prototype by: a pointer's target, a
+// struct's or union's kind, and an integer's name, past typedefs and qualifiers, which it skips. An anonymous struct,
+// as TinyGo describes a Go struct, is struct {...}.
+func cType(t btf.Type) string {
+	switch t := btf.UnderlyingType(t).(type) {
+	case *btf.Void:
+		return "void"
+	case *btf.Pointer:
+		target := cType(t.Target)
+		if strings.HasSuffix(target, "*") {
+			return target + "*"
+		}
+		return target + " *"
+	case *btf.Struct:
+		return "struct " + cmp.Or(t.Name, "{...}")
+	case *btf.Union:
+		return "union " + cmp.Or(t.Name, "{...}")
+	case *btf.FuncProto:
+		params := make([]string, len(t.Params))
+		for i, p := range t.Params {
+			params[i] = cType(p.Type)
+		}
+		if len(params) == 0 {
+			params = []string{"void"}
+		}
+		ret := cType(t.Return)
+		if !strings.HasSuffix(ret, "*") {
+			ret += " "
+		}
+		return ret + "(" + strings.Join(params, ", ") + ")"
+	default:
+		if name := t.TypeName(); name != "" {
+			return name
+		}
+		return fmt.Sprint(t)
 	}
 }
 

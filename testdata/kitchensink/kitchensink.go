@@ -1,7 +1,7 @@
 // The source of tinygo_kitchensink.ll, real TinyGo output that uses every feature of the bpf package and the shapes
 // that have broken builds: a panic path the transform keeps, a kfunc of five parameters, a program array, a map of
 // maps, a map and a kfunc in another package, CO-RE checks and a bit field read, kconfig variables, a kernel symbol
-// checked with KsymExists, a spin lock, struct_ops, packet bounds checks, an allocation of size zero, and an exported
+// and a kfunc checked with KsymExists, a spin lock, struct_ops, packet bounds checks, an allocation of size zero, and an exported
 // function a program calls, which is no program. make
 // fixtures regenerates it, for linux/amd64 with a pinned TinyGo image, and the pipeline tests build it into an object
 // and compare it with kitchensink.manifest.
@@ -39,6 +39,26 @@ type bpfCoreSchedExtOps struct {
 type bpfCoreXdpMd struct {
 	Data, DataEnd uint32
 }
+
+// ctTuple is struct bpf_sock_tuple's IPv4 member, which a conntrack lookup takes with its size.
+type ctTuple struct {
+	Saddr, Daddr uint32
+	Sport, Dport uint16
+}
+
+// ctOpts is struct bpf_ct_opts, the options a conntrack lookup takes with their size.
+type ctOpts struct {
+	NetnsID   int32
+	Error     int32
+	L4proto   uint8
+	Dir       uint8
+	CtZoneID  uint16
+	CtZoneDir uint8
+	_         [3]uint8
+}
+
+// bpfCoreNfConn is struct nf_conn, which the programs only point to.
+type bpfCoreNfConn struct{}
 
 // ethHdr is struct ethhdr.
 type ethHdr struct {
@@ -104,7 +124,9 @@ func bpfGetCurrentPidTgid() uint64
 
 func bpfKfuncBpfTaskFromPid(pid int32) *bpfCoreTaskStruct
 
-func bpfKfuncBpfRbtreeAddImpl(root, node, less, meta unsafe.Pointer, off uint64) int32
+func bpfKfuncBpfXdpCtLookup(ctx *bpfCoreXdpMd, tuple *ctTuple, tupleSz uint32, opts *ctOpts, optsSz uint32) *bpfCoreNfConn
+
+func bpfKfuncBpfCtRelease(ct *bpfCoreNfConn)
 
 //export handle_exec
 func handle_exec(ctx unsafe.Pointer) int32 {
@@ -125,6 +147,9 @@ func handle_exec(ctx unsafe.Pointer) int32 {
 		if v := inner.Lookup(&key); v != nil {
 			*v += uint64(threshold)
 		}
+	}
+	if !bpf.KsymExists(bpfKfuncBpfTaskFromPid) {
+		return 0
 	}
 	task := bpfKfuncBpfTaskFromPid(int32(pid))
 	if task == nil {
@@ -147,7 +172,6 @@ func handle_exec(ctx unsafe.Pointer) int32 {
 		bpf.RingbufSubmit(unsafe.Pointer(e), 0)
 	}
 	shared.TaskRelease(unsafe.Pointer(task))
-	bpfKfuncBpfRbtreeAddImpl(nil, nil, nil, nil, 0)
 	jumps.TailCall(ctx, 0)
 	return 0
 }
@@ -190,6 +214,12 @@ func xdp_count(ctx unsafe.Pointer) int32 {
 	key := uint32(bpf.Ntohs(eth.Proto) & 1)
 	if v := perCPU.Lookup(&key); v != nil {
 		*v++
+	}
+	tuple := ctTuple{Dport: bpf.Htons(80)}
+	opts := ctOpts{NetnsID: -1, L4proto: 6}
+	if ct := bpfKfuncBpfXdpCtLookup(md, &tuple, uint32(unsafe.Sizeof(tuple)), &opts,
+		uint32(unsafe.Sizeof(opts))); ct != nil {
+		bpfKfuncBpfCtRelease(ct)
 	}
 	return bpf.XDPPass
 }

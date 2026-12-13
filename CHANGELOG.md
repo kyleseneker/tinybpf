@@ -29,6 +29,7 @@ All notable changes to tinybpf are documented in this file. Format follows [Keep
 - Help goes to stdout, and every usage error prints the error, then the command's usage
 - Examples build with `make build`, as `tinybpf init` projects do, not `make example` or their `scripts/build.sh`
 - off_cpu reports each wait's cgroup with `-cgroup`, in cgroup v1 too, as perf does
+- A kfunc's BTF comes from its Go declaration, not the build host's kernel, so declare struct pointers as `*bpfCoreX`
 
 ### Removed
 - `diag.Wrap`, `diag.WrapCmd`, `diag.WrapErrors`, and `diag.Errors.PassName`, which only tinybpf used
@@ -36,6 +37,7 @@ All notable changes to tinybpf are documented in this file. Format follows [Keep
 - `--llvm-objcopy`, `toolchain.llvm_objcopy`, and `Toolchain.Objcopy`: tinybpf reads `.llvmbc` itself
 - `--btf`, `--pahole`, `build.btf`, `toolchain.pahole`, and `Request.EnableBTF`: `llc` emits `.BTF` whenever pahole could
 - The `config` package: `tinybpf.LoadConfig` and `tinybpf.FindConfig` read `tinybpf.json`
+- `diag.StageBTF`: no build step reads the kernel's BTF
 
 ### Fixed
 - A package build whose LLVM is older than TinyGo's says so, not that llvm-link can't parse the IR

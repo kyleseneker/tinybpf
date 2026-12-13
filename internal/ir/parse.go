@@ -320,16 +320,28 @@ func consumeLinkage(s string) (string, string) {
 	return "", s
 }
 
-// parseDeclare parses trimmed, a function declaration such as declare i64 @f(ptr) #0, into a Declare node. One
-// without a name, return type, or parameter list is an error.
+// parseDeclare parses trimmed, a function declaration, which LLVM writes as
+// declare [!<kind> !<N>]... [linkage] [return attributes] <type> @<name>(<params>) [attributes] [section "<name>"]
+// into a Declare node. One without a name, return type, or parameter list is an error, as is a clause after the
+// parameter list that tinybpf does not read.
 func parseDeclare(trimmed string) (*Declare, error) {
 	rest := strings.TrimPrefix(trimmed, "declare ")
+	var metadata Attachments
+	for {
+		kind, after, _ := strings.Cut(rest, " ")
+		ref, after, _ := strings.Cut(after, " ")
+		if id, tail := metadataID(ref); !isMetadataKind(kind) || id < 0 || tail != "" {
+			break
+		}
+		metadata = append(metadata, MetaAttach{Key: kind[1:], Value: ref})
+		rest = after
+	}
 	at := strings.IndexByte(rest, '@')
 	if at < 0 || identEnd(rest, at+1) == at+1 {
 		return nil, fmt.Errorf("declare without a function name: %s", trimmed)
 	}
 	nameEnd := identEnd(rest, at+1)
-	d := &Declare{Name: unquoteIdent(rest[at+1 : nameEnd])}
+	d := &Declare{Name: unquoteIdent(rest[at+1 : nameEnd]), Metadata: metadata}
 	end := prefixEnd(rest[:at])
 	d.RetAttrs, d.RetType = strings.TrimSpace(rest[:end]), strings.TrimSpace(rest[end:at])
 	paramsEnd := -1
@@ -340,7 +352,10 @@ func parseDeclare(trimmed string) (*Declare, error) {
 		return nil, fmt.Errorf("tinybpf does not read this line: %s", trimmed)
 	}
 	d.Params = rest[nameEnd+1 : paramsEnd]
-	d.Attrs = strings.TrimSpace(rest[paramsEnd+1:])
+	var ok bool
+	if d.Attrs, d.Section, ok = parseSectionTail(strings.TrimSpace(rest[paramsEnd+1:])); !ok {
+		return nil, fmt.Errorf("tinybpf does not read this line: %s", trimmed)
+	}
 	return d, nil
 }
 
@@ -408,23 +423,28 @@ func parseDefineTail(fn *Function, tail string) bool {
 	if len(Words(tail[first:])) != 2*len(fn.Metadata) {
 		return false
 	}
-	tail = tail[:first]
+	var ok bool
+	fn.Attrs, fn.Section, ok = parseSectionTail(tail[:first])
+	return ok
+}
+
+// parseSectionTail splits tail, what follows a function's parameter list up to any metadata attachments, into its
+// attributes and the name of its section, if it has one. It reports whether tail has nothing else.
+func parseSectionTail(tail string) (attrs, section string, ok bool) {
 	for start, end := nextWord(tail, 0); start < len(tail); start, end = nextWord(tail, end) {
 		switch word, _, _ := strings.Cut(tail[start:end], "("); word {
 		case "section":
 			nameStart, nameEnd := nextWord(tail, end)
 			name := tail[nameStart:nameEnd]
 			if len(name) < 2 || name[0] != '"' || name[len(name)-1] != '"' || strings.TrimSpace(tail[nameEnd:]) != "" {
-				return false
+				return "", "", false
 			}
-			fn.Attrs, fn.Section = strings.TrimSpace(tail[:start]), name[1:len(name)-1]
-			return true
+			return strings.TrimSpace(tail[:start]), name[1 : len(name)-1], true
 		case "partition", "comdat", "align", "gc", "prefix", "prologue", "personality":
-			return false
+			return "", "", false
 		}
 	}
-	fn.Attrs = strings.TrimSpace(tail)
-	return true
+	return strings.TrimSpace(tail), "", true
 }
 
 // parseFunctionBody parses the body lines of a function definition into basic blocks, up to the line that closes it.

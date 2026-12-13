@@ -533,7 +533,7 @@ entry:
 			contains: []string{`section "lsm/bprm_check_security"`},
 		},
 		{
-			name: "kfunc preserved as extern",
+			name: "kfunc preserved as extern, in .ksyms",
 			input: `target triple = "x86_64-unknown-linux-gnu"
 
 define i32 @my_func(ptr %ctx) {
@@ -542,9 +542,15 @@ entry:
   ret i32 0
 }
 
-declare void @main.bpfKfuncBpfCastToKernCtx(ptr, ptr)`,
+declare !dbg !0 void @main.bpfKfuncBpfCastToKernCtx(ptr, ptr)
+
+!llvm.module.flags = !{!1}
+!0 = !DISubprogram(name: "bpf_cast_to_kern_ctx", type: !2, flags: DIFlagPrototyped, spFlags: 0)
+!1 = !{i32 2, !"Debug Info Version", i32 3}
+!2 = !DISubroutineType(types: !{!3, !3})
+!3 = !DIDerivedType(tag: DW_TAG_pointer_type, baseType: null, size: 64)`,
 			opts:     Options{Programs: myFuncSections},
-			contains: []string{"@bpf_cast_to_kern_ctx"},
+			contains: []string{`void @bpf_cast_to_kern_ctx(ptr) section ".ksyms"`, `!DISubprogram(name: "bpf_cast_to_kern_ctx"`},
 			absent:   []string{"inttoptr", "@main.bpfKfuncBpfCastToKernCtx", "@bpfKfuncBpfCastToKernCtx"},
 		},
 		{

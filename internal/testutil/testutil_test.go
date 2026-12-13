@@ -268,9 +268,14 @@ func TestKfuncIR(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.source, func(t *testing.T) {
-			spec, err := ebpf.LoadCollectionSpec(llvmtest.Object(t, KfuncIR(tt.source)))
+			obj := llvmtest.Object(t, KfuncIR(tt.source))
+			spec, err := ebpf.LoadCollectionSpec(obj)
 			if err != nil {
 				t.Fatal(err)
+			}
+			var fn *btf.Func
+			if err := spec.Types.TypeByName("bpf_task_release", &fn); err != nil || fn.Linkage != btf.ExternFunc {
+				t.Errorf("BTF of bpf_task_release = %v, %v; want an extern FUNC", fn, err)
 			}
 			p := spec.Programs["main_prog"]
 			if p == nil || p.Type != ebpf.XDP {
@@ -287,24 +292,6 @@ func TestKfuncIR(t *testing.T) {
 			}
 			if line, ok := p.Instructions[0].Source().(*btf.Line); !ok || line.FileName() != tt.source+"/prog.go" {
 				t.Errorf("line of the first instruction = %v, want one in %s/prog.go", p.Instructions[0].Source(), tt.source)
-			}
-		})
-	}
-}
-
-func TestKfuncKernel(t *testing.T) {
-	spec := KfuncKernel(t)
-	tests := []struct {
-		kfunc string
-	}{
-		{"bpf_task_from_pid"},
-		{"bpf_task_release"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.kfunc, func(t *testing.T) {
-			var fn *btf.Func
-			if err := spec.TypeByName(tt.kfunc, &fn); err != nil {
-				t.Fatal(err)
 			}
 		})
 	}

@@ -348,6 +348,22 @@ func TestSerializeDeclare(t *testing.T) {
 			want: "declare noalias nonnull ptr @runtime.alloc(i64, ptr, ptr) #0",
 		},
 		{
+			name: "a kfunc's prototype, with debug info and a section",
+			entry: TopLevelEntry{
+				Kind: TopDeclare,
+				Declare: &Declare{
+					Name:     "bpf_task_from_pid",
+					Metadata: Attachments{{Key: "dbg", Value: "!80"}},
+					RetAttrs: "extern_weak",
+					RetType:  "ptr",
+					Params:   "i32",
+					Attrs:    "#2",
+					Section:  ".ksyms",
+				},
+			},
+			want: `declare !dbg !80 extern_weak ptr @bpf_task_from_pid(i32) #2 section ".ksyms"`,
+		},
+		{
 			name: "void no params",
 			entry: TopLevelEntry{
 				Kind: TopDeclare,

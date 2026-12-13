@@ -165,10 +165,11 @@ define i32 @prog(ptr %%ctx) section "xdp" {
 `, dwarfVersion)
 }
 
-// KfuncIR returns IR of a program, main_prog in section xdp, that calls the kfunc bpf_task_release, with debug
-// information that puts it at lines 1 to 3 of prog.go in the directory source.
+// KfuncIR returns IR of a program, main_prog in section xdp, that calls the kfunc bpf_task_release, declared as clang
+// declares one, in .ksyms with its prototype, with debug information that puts it at lines 1 to 3 of prog.go in the
+// directory source.
 func KfuncIR(source string) string {
-	return `declare void @bpf_task_release(ptr)
+	return `declare !dbg !12 void @bpf_task_release(ptr) section ".ksyms"
 
 define i32 @main_prog(ptr %ctx) section "xdp" !dbg !5 {
   call void @bpf_task_release(ptr null), !dbg !9
@@ -188,25 +189,12 @@ define i32 @main_prog(ptr %ctx) section "xdp" !dbg !5 {
 !9 = !DILocation(line: 2, column: 1, scope: !5)
 !10 = !DILocation(line: 3, column: 1, scope: !5)
 !11 = !DIDerivedType(tag: DW_TAG_pointer_type, baseType: null, size: 64)
+!12 = !DISubprogram(name: "bpf_task_release", scope: !1, file: !1, line: 5, type: !13, flags: DIFlagPrototyped, spFlags: 0)
+!13 = !DISubroutineType(types: !14)
+!14 = !{null, !15}
+!15 = !DIDerivedType(tag: DW_TAG_pointer_type, baseType: !16, size: 64)
+!16 = !DICompositeType(tag: DW_TAG_structure_type, name: "task_struct", size: 32, elements: !{})
 `
-}
-
-// KfuncKernel returns a kernel's BTF with two task kfuncs, bpf_task_from_pid and bpf_task_release, whose
-// task_struct refers to an mm_struct.
-func KfuncKernel(tb testing.TB) *btf.Spec {
-	tb.Helper()
-	i32 := &btf.Int{Name: "int", Size: 4, Encoding: btf.Signed}
-	mm := &btf.Struct{Name: "mm_struct", Size: 4, Members: []btf.Member{{Name: "users", Type: i32}}}
-	task := &btf.Struct{Name: "task_struct", Size: 16, Members: []btf.Member{
-		{Name: "pid", Type: i32}, {Name: "mm", Type: &btf.Pointer{Target: mm}, Offset: 64}}}
-	return BTFSpec(tb,
-		&btf.Func{Name: "bpf_task_from_pid", Linkage: btf.GlobalFunc, Type: &btf.FuncProto{
-			Return: &btf.Pointer{Target: task}, Params: []btf.FuncParam{{Name: "pid", Type: i32}},
-		}},
-		&btf.Func{Name: "bpf_task_release", Linkage: btf.GlobalFunc, Type: &btf.FuncProto{
-			Return: &btf.Void{}, Params: []btf.FuncParam{{Name: "p", Type: &btf.Pointer{Target: task}}},
-		}},
-	)
 }
 
 // BTF returns the little-endian .BTF section that encodes types.

@@ -18,6 +18,7 @@ import (
 	"github.com/kyleseneker/tinybpf"
 	"github.com/kyleseneker/tinybpf/diag"
 	"github.com/kyleseneker/tinybpf/internal/testutil"
+	"github.com/kyleseneker/tinybpf/internal/transform/transformtest"
 )
 
 func TestBuild(t *testing.T) {
@@ -32,7 +33,7 @@ func TestBuild(t *testing.T) {
 			name: "programs and maps as cilium/ebpf loads them, without the exported function in .text",
 			cfg: func(t *testing.T) tinybpf.Config {
 				t.Helper()
-				return tinybpf.Config{Inputs: []string{testutil.Fixture("tinygo_kitchensink.ll")},
+				return tinybpf.Config{Inputs: []string{transformtest.KitchenSink(t)},
 					Programs: testutil.KitchenSinkSections}
 			},
 		},

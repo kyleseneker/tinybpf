@@ -1,6 +1,7 @@
 package pipeline
 
 import (
+	"encoding/json"
 	"fmt"
 	"regexp"
 	"slices"
@@ -8,13 +9,15 @@ import (
 
 	"github.com/kyleseneker/tinybpf/diag"
 	"github.com/kyleseneker/tinybpf/internal/fail"
+	"github.com/kyleseneker/tinybpf/internal/gosrc"
 	"github.com/kyleseneker/tinybpf/internal/llvm"
 	"github.com/kyleseneker/tinybpf/internal/transform"
 )
 
 // compile compiles the package, if the build is of one, with TinyGo, for Linux on the architecture to build for, as the
 // object's kernels run, to the IR the pipeline links, which the LLVM tools must be new enough to read. The target sets
-// the layout of bpf.PtRegs and the values of the syscall package's constants.
+// the layout of bpf.PtRegs and the values of the syscall package's constants. It gives each kfunc the IR declares the
+// prototype of its Go declaration, which TinyGo does not.
 func (rc *runContext) compile() error {
 	if rc.cfg.Package == "" {
 		return nil
@@ -30,7 +33,29 @@ func (rc *runContext) compile() error {
 	_, err := rc.runTool(diag.StageCompile, llvm.TinyGoEnv(rc.cfg.Arch), rc.cfg.Tools.TinyGo, args, func(stderr string) string {
 		return tinygoCompileHint(stderr, rc.cfg.Package, rc.cfg.Arch)
 	})
-	return err
+	if err != nil {
+		return err
+	}
+	return transform.DescribeKfuncs(rc.artifacts.CompiledLL, rc.cfg.Arch, rc.loadPackage)
+}
+
+// loadPackage type-checks the package as TinyGo compiled it: from TinyGo's GOROOT, which holds its versions of the
+// standard library, with the build tags TinyGo builds with.
+func (rc *runContext) loadPackage() (*gosrc.Program, error) {
+	env := llvm.TinyGoEnv(rc.cfg.Arch)
+	args := slices.Concat([]string{"info", "-json"}, transform.TinyGoFlags)
+	res, err := rc.runTool(diag.StageCompile, env, rc.cfg.Tools.TinyGo, args, nil)
+	if err != nil {
+		return nil, err
+	}
+	var info struct {
+		GOROOT    string   `json:"goroot"`
+		BuildTags []string `json:"build_tags"`
+	}
+	if err := json.Unmarshal([]byte(res.Stdout), &info); err != nil {
+		return nil, fmt.Errorf("reading %s: %w", res.Command, err)
+	}
+	return gosrc.Load(rc.ctx, "", rc.cfg.Package, append(env, "GOROOT="+info.GOROOT), info.BuildTags)
 }
 
 // tinygoCompileHint picks a user-facing hint for a failed TinyGo compile of pkg for arch.

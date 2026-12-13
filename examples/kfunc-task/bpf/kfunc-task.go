@@ -21,15 +21,19 @@ type taskEvent struct {
 	Found uint32
 }
 
+// bpfCoreTaskStruct is the kernel's struct task_struct, which the program only points to.
+type bpfCoreTaskStruct struct{}
+
 // Kfuncs, declared without a body: bpfKfunc plus the kfunc name in camel case, such as
-// bpfKfuncBpfTaskFromPid for bpf_task_from_pid, which the loader resolves against kernel BTF.
+// bpfKfuncBpfTaskFromPid for bpf_task_from_pid, with the types of the kernel's, which the loader
+// resolves against kernel BTF.
 //
 // bpf_task_from_pid returns a referenced task_struct pointer for the given
 // PID, or NULL if no task is found. The verifier requires the returned
 // reference to be released via bpf_task_release before the program exits.
 // Available since kernel 6.1.
-func bpfKfuncBpfTaskFromPid(pid int32) unsafe.Pointer
-func bpfKfuncBpfTaskRelease(task unsafe.Pointer)
+func bpfKfuncBpfTaskFromPid(pid int32) *bpfCoreTaskStruct
+func bpfKfuncBpfTaskRelease(task *bpfCoreTaskStruct)
 
 // trace_openat2 fires on every file open, looks up the calling task via a
 // kfunc, and emits the PID and lookup result to userspace.

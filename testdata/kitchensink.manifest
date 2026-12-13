@@ -7,8 +7,9 @@ program handle_exec
 	section tracepoint/sched/sched_process_exec
 	type TracePoint
 	helpers FnGetCurrentPidTgid FnMapLookupElem FnMapUpdateElem FnProbeReadKernel FnRingbufReserve FnRingbufSubmit FnSpinLock FnSpinUnlock FnTailCall
-	kfuncs bpf_rbtree_add_impl bpf_task_from_pid bpf_task_release
+	kfuncs bpf_task_from_pid bpf_task_release
 	maps .bss .data Hits counters events jumps stats
+	ksyms bpf_task_from_pid
 	core CORERelocation(byte_off, Struct:"task_struct"[0:0])
 	core CORERelocation(byte_off, Struct:"task_struct"[0:1])
 	core CORERelocation(byte_off, Struct:"task_struct"[0:2])
@@ -37,6 +38,7 @@ program xdp_count
 	section xdp
 	type XDP
 	helpers FnMapLookupElem
+	kfuncs bpf_ct_release bpf_xdp_ct_lookup
 	maps perCPU
 	core CORERelocation(byte_off, Struct:"xdp_md"[0:0])
 	core CORERelocation(byte_off, Struct:"xdp_md"[0:1])
@@ -124,6 +126,18 @@ extern CONFIG_BPF_JIT
 extern LINUX_KERNEL_VERSION
 	section .kconfig
 	type Int:"uint32"[unsigned size=4]
+extern bpf_ct_release
+	section .ksyms
+	type void (struct nf_conn *)
 extern bpf_prog_active
 	section .ksyms
 	type Void
+extern bpf_task_from_pid
+	section .ksyms
+	type struct task_struct *(int32)
+extern bpf_task_release
+	section .ksyms
+	type void (struct task_struct *)
+extern bpf_xdp_ct_lookup
+	section .ksyms
+	type struct nf_conn *(struct xdp_md *, struct {...} *, uint32, struct {...} *, uint32)

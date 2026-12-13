@@ -7,13 +7,14 @@
 ```mermaid
 graph TD
     P["Go package"] --> Q["tinygo build<br>compile for Linux to LLVM IR"]
-    Q --> C
+    Q --> R["kfunc prototypes<br>from the Go declarations"]
+    R --> C
     A[".ll / .bc / .o / .a"] --> B["Normalize<br>expand archives, extract bitcode"]
     B --> C["llvm-link<br>merge into single IR module"]
     C --> D["IR Transform<br>the stages below"]
     D --> E["opt<br>apply optimization pass pipeline"]
     E --> F["llc -march=bpf<br>BPF code generation"]
-    F --> K["kfunc BTF augmentation<br>extern FUNCs + .ksyms"]
+    F --> K["Finalize<br>drop DWARF"]
     K --> I["ELF validation<br>tinybpf verify's checks"]
     I --> J["bpf.o"]
 ```
@@ -29,40 +30,34 @@ graph TD
 | Transform | `01-linked.ll` | `02-transformed.ll` | Yes | `transform` |
 | Opt | `02-transformed.ll` | `03-optimized.ll` | Yes | `opt` |
 | Codegen | `03-optimized.ll` | `04-codegen.o` | Yes | `llc` |
-| Finalize + BTF | `04-codegen.o` | `05-final.o` (with kfunc augmentation, without DWARF) | No | `finalize` / `btf` |
+| Finalize | `04-codegen.o` | `05-final.o` (without DWARF) | No | `finalize` |
 | ELF validate | `05-final.o` | output ELF, renamed into place | No | `elf-validate` |
 
 After opt, the transform's [post-opt stages](#post-opt-stages) rewrite `03-optimized.ll` in place. The opt cache
 holds opt's output from before them, so they run on every build, and llc's cache key holds the source they embed.
 
-Finalize reads the codegen object once and writes it, with its BTF edited and without its DWARF, to `05-final.o` in
-the work directory. It then runs [`tinybpf verify`'s checks](cli-reference.md#verify) on it, naming each variable
+Finalize reads the codegen object once and writes it, without its DWARF, to `05-final.o` in the work directory. It then runs [`tinybpf verify`'s checks](cli-reference.md#verify) on it, naming each variable
 that holds an address at its Go line from the DWARF it dropped. Only an object that passes is
 written beside the output path and renamed over it, so a failed or interrupted build leaves the output path as it was
-(`internal/pipeline/pipeline.go`'s `finalize`). There is no separate Finalize stage between codegen and BTF.
+(`internal/pipeline/pipeline.go`'s `finalize`).
 
 `llc` emits `.BTF` and `.BTF.ext` from the IR's debug info, including
-the `.maps` `DATASEC` that libbpf reads map definitions from.
-
-kfunc augmentation always runs: `tinybpf` scans the ELF for undefined
-symbols but the variables its BTF declares, `//go:extern` variables, which
-leaves the kfunc externs. It adds an extern `FUNC` for each, copied from the
-kernel's `vmlinux` BTF, and lists them in the `.ksyms` `DATASEC`, the one llc
-emits for the object's kernel symbols or a new one. TinyGo emits no
-debug info for extern-only declarations, so without this step libbpf and
-cilium/ebpf cannot resolve the kfunc. It appends these types and their names
-after the section's own, which keeps the type IDs and string offsets that
-`.BTF.ext`, the object's function and line information, refers to. The kernel
-BTF is read from `/sys/kernel/btf/vmlinux`; on hosts where it is unavailable
-(e.g. macOS), the step prints a warning and is skipped. See
-`internal/pipeline/btf.go` and `internal/object/kfuncs.go`.
+the `.maps` `DATASEC` that libbpf reads map definitions from, and each kfunc's
+extern `FUNC` in the `.ksyms` `DATASEC`, from the prototype its declaration
+carries, as for clang's. TinyGo gives a function it only declares no debug info,
+so after TinyGo compiles a package, the compile step type-checks it with
+`golang.org/x/tools/go/packages`, from TinyGo's GOROOT and with its build tags,
+and gives each kfunc declaration in `00-compiled.ll` a `DISubprogram` of its Go
+signature (`internal/transform/kfunc_prototype.go`, `internal/gosrc`). The
+loader matches the prototype to the kernel's, so the object depends on no
+machine's kernel. IR given as input must describe its kfuncs itself, as clang's
+does; the kfuncs stage fails for one without a prototype.
 
 Finalize also removes the object's DWARF sections with their relocations and
 symbols. DWARF is most of an object llc writes, and loaders ignore it: the BTF
 holds what they use of it, the types and the line information, which names
 each line's source file and holds its text, so the verifier's log and
-`llvm-objdump -S` show Go lines without the source. tinybpf rewrites the ELF itself, in the same
-rewrite that replaces `.BTF` for kfuncs (`internal/object/rewrite.go`).
+`llvm-objdump -S` show Go lines without the source. tinybpf rewrites the ELF itself (`internal/object/rewrite.go`).
 
 ### Cache keys
 
@@ -118,7 +113,7 @@ Errors are **collect-all** where a stage checks each item of the module on its o
 | 25 | **kernel-structs** | Give each bpf package type that is a kernel struct, such as `BpfSpinLock`, its kernel name in BTF, with struct members pointing at the struct, not its typedef | None |
 | 26 | **btf-names** | Name each program's debug subprogram after its symbol, as clang does; name each type as package main's source does, as C names a struct (`main.stat` -> `stat`, `example.com/shared.Event` -> `shared_Event`), with `_` for characters BTF rejects | None |
 | 27 | **closed-world** | Fail the build at each call to a function without a body that is not a helper, a kfunc, or an LLVM intrinsic, such as a misspelled CO-RE intrinsic or a helper of another `bpf` package, naming it and its Go line; llc would leave it a call loaders look up as a kfunc. Fail it, too, for each variable that holds maps without being one, such as an array of maps, naming it and its Go line | Collect-all |
-| 28 | **kfuncs** | Rename `@main.bpfKfuncXxx` declarations and call sites to the kernel kfunc name, without the context parameter TinyGo gives Go functions, failing when another symbol has that name | Collect-all |
+| 28 | **kfuncs** | Rename `@main.bpfKfuncXxx` declarations and call sites to the kernel kfunc name, without the context parameter TinyGo gives Go functions, and place each in `.ksyms`, as clang does, where llc lists it from its prototype, failing for a declaration without one and when another symbol has the name | Collect-all |
 | 29 | **license** | Add a `license` section with `"GPL"` if the module has none | None |
 | 30 | **cleanup** | Remove what the stages left unreferenced, such as the declarations of calls they rewrote, with LLVM's `globaldce` and `strip-dead-prototypes` | None |
 

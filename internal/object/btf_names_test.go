@@ -32,7 +32,7 @@ func buildBTF(types ...btfTestType) []byte {
 		typ = le.AppendUint32(typ, addStr(t.name))
 		typ = le.AppendUint32(typ, uint32(t.kind<<24|len(t.members)))
 		typ = le.AppendUint32(typ, 0)
-		n, _, _ := btfRecordLayout(t.kind, len(t.members))
+		n, _ := btfRecordExtra(t.kind, len(t.members))
 		trailer := make([]byte, n)
 		if len(t.members) > 0 && t.kind != btfKindDatasec {
 			size := n / len(t.members)

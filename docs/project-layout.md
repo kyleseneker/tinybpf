@@ -54,11 +54,10 @@ Everything below `internal/` is hidden from external consumers.
 
 ```
 internal/
-  pipeline/                Orchestration: compile or normalize -> link -> transform -> opt -> codegen -> BTF -> validate
+  pipeline/                Orchestration: compile or normalize -> link -> transform -> opt -> codegen -> finalize
     pipeline.go            Stage sequencing, caching, the tool runner and its verbose log
-    tinygo.go              Compiling the package with TinyGo, the first stage of a package build
+    tinygo.go              Compiling the package with TinyGo, and its kfuncs' prototypes, the first stage of a package build
     normalize.go           Input normalization (.a expansion, .o bitcode extraction)
-    btf.go                 The kfuncs' BTF, from the kernel's vmlinux BTF
     pipelinetest/          The kitchen sink built into an object, for the tests of packages that read objects
 ```
 
@@ -87,6 +86,8 @@ internal/
     suggest.go             Fuzzy-match suggestions for unknown helper names
     irutil.go              IR utility functions shared across stages
     irlayout.go            Sizes, alignments, and field offsets of IR types under the BPF datalayout
+    kfunc_prototype.go     DescribeKfuncs, which gives each kfunc the debug info of its Go declaration
+    transformtest/         The kitchen-sink fixture with its kfuncs described, as a package build compiles it
 ```
 
 ### LLVM tooling
@@ -109,6 +110,7 @@ internal/
   doctor/                  Toolchain diagnostic subcommand (tool discovery, version checks)
   fail/                    Constructors of the diag errors tinybpf's packages return, and the tinybpf-bug hint
   files/                   Writing a file whole, which every file tinybpf writes is written by
+  gosrc/                   The type-checked Go source of a program, for the kfunc declarations TinyGo gives no debug info
   object/                  BPF ELF objects, each read once: what they hold for a loader, validation, section rewriting, and their BTF
   scaffold/                Project scaffolding (tinybpf init)
   suggest/                 Edit distance, for "did you mean" suggestions of helpers and sections

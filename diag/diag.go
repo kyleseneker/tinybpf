@@ -20,7 +20,6 @@ const (
 	StageOpt       Stage = "opt"                 // LLVM optimization pipeline
 	StageCodegen   Stage = "llc"                 // BPF bytecode generation
 	StageFinalize  Stage = "finalize"            // writing the object, without its DWARF
-	StageBTF       Stage = "btf"                 // the BTF of the object's kfuncs
 	StageValidate  Stage = "elf-validate"        // output ELF structure validation
 	StageCompile   Stage = "tinygo-compile"      // TinyGo compilation to LLVM IR
 )

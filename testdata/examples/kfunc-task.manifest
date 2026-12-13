@@ -9,3 +9,9 @@ map events
 	key 0
 	value 0
 	max entries 16777216
+extern bpf_task_from_pid
+	section .ksyms
+	type struct task_struct *(int32)
+extern bpf_task_release
+	section .ksyms
+	type void (struct task_struct *)

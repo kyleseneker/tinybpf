@@ -111,12 +111,18 @@ func serializeGlobal(b *strings.Builder, g *Global) {
 // serializeDeclare writes a function declaration.
 func serializeDeclare(b *strings.Builder, d *Declare) {
 	b.WriteString("declare ")
+	for _, ma := range d.Metadata {
+		fmt.Fprintf(b, "!%s %s ", ma.Key, ma.Value)
+	}
 	if d.RetAttrs != "" {
 		b.WriteString(d.RetAttrs + " ")
 	}
 	fmt.Fprintf(b, "%s %s(%s)", d.RetType, Ref(d.Name), d.Params)
 	if d.Attrs != "" {
 		b.WriteString(" " + d.Attrs)
+	}
+	if d.Section != "" {
+		fmt.Fprintf(b, ` section "%s"`, d.Section)
 	}
 }
 

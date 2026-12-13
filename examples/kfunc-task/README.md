@@ -21,14 +21,16 @@ graph LR
 
 Kfuncs are kernel functions exposed to BPF programs and resolved by the loader via kernel BTF rather than the fixed helper-ID table. They extend BPF beyond the ~211 numbered helpers and are the standard way modern kernel features (cgroup, task, dynptr, iterators, ...) are surfaced to BPF.
 
-In tinybpf, kfuncs use a naming convention:
+In tinybpf, a kfunc is a Go function declared without a body, named `bpfKfunc` plus the kfunc's name, with the types of the kernel's prototype:
 
 ```go
-func bpfKfuncBpfTaskFromPid(pid int32) unsafe.Pointer
-func bpfKfuncBpfTaskRelease(task unsafe.Pointer)
+type bpfCoreTaskStruct struct{}
+
+func bpfKfuncBpfTaskFromPid(pid int32) *bpfCoreTaskStruct
+func bpfKfuncBpfTaskRelease(task *bpfCoreTaskStruct)
 ```
 
-The transform pipeline recognises the `bpfKfunc` prefix, keeps the declaration as an extern (instead of rewriting it to a helper ID), and strips the trailing TinyGo context pointer from the call. The BPF loader (`cilium/ebpf` in this example) then resolves the extern against kernel BTF at load time.
+The build keeps the declaration as an extern (instead of rewriting it to a helper ID), strips the trailing TinyGo context pointer from the call, and gives it its Go declaration's prototype, as clang gives a C one. The BPF loader (`cilium/ebpf` in this example) then matches the prototype against kernel BTF at load time: `struct task_struct *` is `*bpfCoreTaskStruct`, a pointer to a struct, where `unsafe.Pointer` would be `void *`, which it refuses.
 
 See [Writing Go for eBPF: kfuncs](../../docs/writing-go-for-ebpf.md#kfuncs) for details.
 

@@ -184,49 +184,25 @@ BPF code generation failed. llc reports the Go file and line, and the hint says 
 
 **Fix:** Check `--output` / `build.output`.
 
-### BTF
-
-Adding the BTF of the program's kfuncs failed.
-
-**Common causes:**
-- The program calls kfuncs but the object has no `.BTF` section. `llc` emits
-  it from debug info, so this means debug info was stripped (for example
-  TinyGo's `-no-debug`).
-- A kfunc is missing from the kernel's BTF, see
-  [kfunc not found](#kfunc-not-found-in-kernel-btf).
-
-On a host without kernel BTF, such as macOS, a program that calls kfuncs builds with a warning that the object has no BTF for them, which loaders need.
-
-**Fix:** Keep debug info in the build, or build on a Linux host with
-`CONFIG_DEBUG_INFO_BTF=y` if you need kfunc resolution at load time.
-
 ### ELF validation
 
 The output file is not a valid BPF ELF object, or its BTF has names the kernel rejects.
 
 [`tinybpf verify`](cli-reference.md#verify) lists the checks. **Fix:** This usually indicates a problem in an earlier step; an error that calls itself a tinybpf bug is one. Use `--keep-temp --verbose` and inspect each intermediate file. The output should be `ELF 64-bit LSB relocatable, eBPF`.
 
-### kfunc not found in kernel BTF
+### A kfunc fails to load
 
-When kfunc resolution fails, the build stops with an error like:
+The loader matches each kfunc's prototype, which the build takes from its Go declaration, to the kernel's, and fails the load when they differ:
 
 ```
-error: kfunc "bpf_task_from_pid" not found in kernel BTF: type name bpf_task_from_pid: not found
-hint: ensure the kernel registers it (kernel >= 6.1 for task kfuncs)
+kfunc "bpf_task_from_pid": type mismatch between Void and Struct:"task_struct"[...]: incompatible types
 ```
 
-**Common causes:**
-- The kfunc name does not match a kernel BTF `FUNC` entry (typo, or the
-  kfunc was added in a newer kernel than the build host runs).
-- Kernel was built without `CONFIG_DEBUG_INFO_BTF=y`.
+libbpf reports the same as `extern (func ksym) 'bpf_task_from_pid': func_proto [5] incompatible with kernel [80921]`.
 
-**Fix:**
+**Fix:** Declare the kfunc with the kernel's types, as [kfuncs](writing-go-for-ebpf.md#kfuncs) lists them: a struct pointer as a pointer to a Go struct, such as `*bpfCoreTaskStruct` for `struct task_struct *`, not `unsafe.Pointer`, which is `void *`. `bpftool btf dump file /sys/kernel/btf/vmlinux format c | grep bpf_task_from_pid` prints the kernel's prototype.
 
-- Confirm the kfunc name matches the kernel BTF entry exactly: the
-  `bpfKfunc` Go prefix is stripped and the rest is converted to
-  snake_case. `bpfKfuncBpfTaskFromPid` -> `bpf_task_from_pid`.
-- Build on a Linux host with kernel BTF available, or downgrade to a kernel
-  that registers the kfunc you need (task kfuncs require kernel >= 6.1).
+A loader that can't find the kfunc at all, as `kfunc "bpf_task_from_pid": not supported`, runs on a kernel without it, or the name is wrong: the `bpfKfunc` prefix is stripped and the rest converted to snake_case, so `bpfKfuncBpfTaskFromPid` is `bpf_task_from_pid`. [`bpf.KsymExists`](writing-go-for-ebpf.md#checking-for-a-symbol) lets a program load without it.
 
 ## Verifier issues
 

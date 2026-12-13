@@ -105,6 +105,7 @@ func TestManifest(t *testing.T) {
 			},
 			want: "program p\n\tsection kprobe/f\n\ttype Kprobe\n\tmaps .kconfig\n\tksyms bpf_prog_active\n" +
 				"extern LINUX_KERNEL_VERSION\n\tsection .kconfig\n\ttype Int:\"uint32\"[unsigned size=4]\n" +
+				"extern bpf_kfunc\n\tsection .ksyms\n\ttype void (void)\n" +
 				"extern bpf_prog_active\n\tsection .ksyms\n\ttype Void\n",
 		},
 		{
@@ -119,6 +120,36 @@ func TestManifest(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			if got := Manifest(tt.spec); got != tt.want {
 				t.Errorf("Manifest =\n%s\nwant\n%s", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestCType(t *testing.T) {
+	i32 := &btf.Int{Name: "int32", Size: 4, Encoding: btf.Signed}
+	task := &btf.Struct{Name: "task_struct"}
+	tests := []struct {
+		name string
+		typ  btf.Type
+		want string
+	}{
+		{"void", &btf.Void{}, "void"},
+		{"an integer", i32, "int32"},
+		{"a struct pointer, past its typedef", &btf.Pointer{Target: &btf.Typedef{Name: "bpfCoreTaskStruct", Type: task}},
+			"struct task_struct *"},
+		{"a pointer to a pointer", &btf.Pointer{Target: &btf.Pointer{Target: &btf.Void{}}}, "void **"},
+		{"a const union", &btf.Const{Type: &btf.Union{Name: "u"}}, "union u"},
+		{"an anonymous struct, as TinyGo describes a Go struct", &btf.Typedef{Name: "ctOpts", Type: &btf.Struct{}},
+			"struct {...}"},
+		{"a prototype", &btf.FuncProto{Return: &btf.Pointer{Target: task}, Params: []btf.FuncParam{{Type: i32}}},
+			"struct task_struct *(int32)"},
+		{"a prototype of no parameters", &btf.FuncProto{Return: &btf.Void{}}, "void (void)"},
+		{"an array, as cilium/ebpf formats it", &btf.Array{Type: i32, Nelems: 2}, "Array[index=<nil> type=Int:\"int32\" n=2]"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := cType(tt.typ); got != tt.want {
+				t.Errorf("cType = %q, want %q", got, tt.want)
 			}
 		})
 	}

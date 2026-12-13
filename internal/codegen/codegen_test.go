@@ -18,6 +18,7 @@ import (
 	"github.com/kyleseneker/tinybpf/internal/object"
 	"github.com/kyleseneker/tinybpf/internal/pipeline/pipelinetest"
 	"github.com/kyleseneker/tinybpf/internal/testutil"
+	"github.com/kyleseneker/tinybpf/internal/transform/transformtest"
 )
 
 func TestExportedName(t *testing.T) {
@@ -56,9 +57,9 @@ func TestGenerate(t *testing.T) {
 		name      string
 		pkg       string
 		obj       *object.Contents
-		object    func(t *testing.T) string // a BPF object whose contents are obj
-		types     []string                  // the names of the types to declare besides the object's own
-		wantArch  func(t *testing.T) string // the architecture the loader builds for
+		object    func(t *testing.T) string  // a BPF object whose contents are obj
+		types     []string                   // the names of the types to declare besides the object's own
+		wantArch  func(tb testing.TB) string // the architecture the loader builds for
 		embedPath string
 		ident     string
 		alongside string // the prefix of another loader of obj, in the package test runs in
@@ -182,7 +183,7 @@ func TestTypes(t *testing.T) {
 			pkg:       "loader",
 			object:    pipelinetest.KitchenSink,
 			embedPath: "sink.bpf.o",
-			wantArch:  kitchenSinkArch,
+			wantArch:  transformtest.KitchenSinkArch,
 		},
 		{
 			name:     "a loader that takes the object's path builds for any architecture",
@@ -529,20 +530,6 @@ func runLoaderTest(t *testing.T, loaders map[string][]byte, test, object string)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("go test of the generated loader: %v\n%s", err, out)
 	}
-}
-
-// kitchenSinkArch returns the GOARCH that TinyGo built the kitchen-sink fixture for, which make fixtures sets to amd64
-// and compat to each lane's architecture, from its target triple.
-func kitchenSinkArch(t *testing.T) string {
-	t.Helper()
-	switch ir := testutil.ReadFixture(t, "tinygo_kitchensink.ll"); {
-	case strings.Contains(ir, `target triple = "x86_64-`):
-		return "amd64"
-	case strings.Contains(ir, `target triple = "aarch64-`):
-		return "arm64"
-	}
-	t.Fatal("the kitchen-sink fixture is for neither amd64 nor arm64")
-	return ""
 }
 
 // readContents returns the contents of the object at path, as Validate reads them.

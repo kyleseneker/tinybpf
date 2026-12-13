@@ -1231,8 +1231,26 @@ func TestParseDeclare(t *testing.T) {
 		wantRet      string
 		wantParams   string
 		wantAttrs    string
+		wantSection  string
+		wantMeta     Attachments
 		wantErr      bool
 	}{
+		{
+			name:         "a kfunc's prototype, as clang writes it",
+			trimmed:      `declare !dbg !80 extern_weak ptr @bpf_task_from_pid(i32 noundef) #2 section ".ksyms"`,
+			wantName:     "bpf_task_from_pid",
+			wantRetAttrs: "extern_weak",
+			wantRet:      "ptr",
+			wantParams:   "i32 noundef",
+			wantAttrs:    "#2",
+			wantSection:  ".ksyms",
+			wantMeta:     Attachments{{Key: "dbg", Value: "!80"}},
+		},
+		{
+			name:    "a clause tinybpf does not read",
+			trimmed: "declare void @f() #0 comdat",
+			wantErr: true,
+		},
 		{
 			name:       "normal with params",
 			trimmed:    "declare i32 @main.bpfCoreFieldExists(ptr, ptr)",
@@ -1320,6 +1338,35 @@ func TestParseDeclare(t *testing.T) {
 			}
 			if d.Params != tt.wantParams || d.Attrs != tt.wantAttrs {
 				t.Errorf("Params, Attrs = %q, %q, want %q, %q", d.Params, d.Attrs, tt.wantParams, tt.wantAttrs)
+			}
+			if d.Section != tt.wantSection || !reflect.DeepEqual(d.Metadata, tt.wantMeta) {
+				t.Errorf("Section, Metadata = %q, %v, want %q, %v", d.Section, d.Metadata, tt.wantSection, tt.wantMeta)
+			}
+		})
+	}
+}
+
+func TestParseSectionTail(t *testing.T) {
+	tests := []struct {
+		name                   string
+		tail                   string
+		wantAttrs, wantSection string
+		wantOK                 bool
+	}{
+		{name: "attributes", tail: "unnamed_addr #0", wantAttrs: "unnamed_addr #0", wantOK: true},
+		{name: "nothing", tail: "", wantOK: true},
+		{name: "a section", tail: `#0 section ".ksyms"`, wantAttrs: "#0", wantSection: ".ksyms", wantOK: true},
+		{name: "a section with a space", tail: `section "a b"`, wantSection: "a b", wantOK: true},
+		{name: "comdat", tail: "#0 comdat"},
+		{name: "align after the section", tail: `#0 section "x" align 16`},
+		{name: "an unquoted section", tail: "section xdp"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			attrs, section, ok := parseSectionTail(tt.tail)
+			if ok != tt.wantOK || attrs != tt.wantAttrs || section != tt.wantSection {
+				t.Errorf("parseSectionTail(%q) = %q, %q, %v; want %q, %q, %v", tt.tail, attrs, section, ok,
+					tt.wantAttrs, tt.wantSection, tt.wantOK)
 			}
 		})
 	}

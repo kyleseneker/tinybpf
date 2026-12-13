@@ -27,7 +27,7 @@ A BPF program in Go is a `main` package that `tinybpf build` compiles to a BPF o
 | `bpf_core_enum_value(enum cgroup_subsys_id, memory_cgrp_id)`, `bpf_core_enum_value_exists` | `bpf.CoreEnumValue[bpfCoreCgroupSubsysID]("memory_cgrp_id")`, `bpf.CoreEnumValueExists` | [Kernel checks](#kernel-checks) |
 | `struct task_struct___old` | `bpfCoreTaskStruct___old` | [Flavors](#fields-that-differ-between-kernels) |
 | `SEC(".struct_ops.link") struct sched_ext_ops ops` | `bpf.StructOps(unsafe.Pointer(&ops))` in `main` | [struct_ops](#struct_ops) |
-| `extern struct task_struct *bpf_task_from_pid(s32) __ksym;` | `func bpfKfuncBpfTaskFromPid(pid int32) unsafe.Pointer` | [kfuncs](#kfuncs) |
+| `extern struct task_struct *bpf_task_from_pid(s32) __ksym;` | `func bpfKfuncBpfTaskFromPid(pid int32) *bpfCoreTaskStruct` | [kfuncs](#kfuncs) |
 | `extern u32 LINUX_KERNEL_VERSION __kconfig;` | `//go:extern LINUX_KERNEL_VERSION` on `var kernelVersion uint32` | [Kernel configuration and symbols](#kernel-configuration-and-symbols) |
 | `extern const void bpf_prog_active __ksym;` | `//go:extern bpf_prog_active` on `var progActive byte` | [Kernel configuration and symbols](#kernel-configuration-and-symbols) |
 | `bpf_ksym_exists(bpf_task_from_pid)` | `bpf.KsymExists(bpfKfuncBpfTaskFromPid)` | [Checking for a symbol](#checking-for-a-symbol) |
@@ -535,18 +535,29 @@ Each function a member holds becomes a struct_ops program in section `struct_ops
 
 ## kfuncs
 
-Kernel features newer than the helper list are kfuncs, kernel functions the loader resolves by name against the kernel's BTF. Declare one without a body, named `bpfKfunc` plus the kfunc's name in camel case:
+Kernel features newer than the helper list are kfuncs, kernel functions the loader resolves by name against the kernel's BTF. Declare one without a body, named `bpfKfunc` plus the kfunc's name in camel case, with the types of the kernel's prototype:
 
 ```go
-func bpfKfuncBpfTaskFromPid(pid int32) unsafe.Pointer
-func bpfKfuncBpfTaskRelease(task unsafe.Pointer)
+// bpfCoreTaskStruct is struct task_struct, with the fields the program reads.
+type bpfCoreTaskStruct struct {
+    Pid int32
+}
+
+func bpfKfuncBpfTaskFromPid(pid int32) *bpfCoreTaskStruct
+func bpfKfuncBpfTaskRelease(task *bpfCoreTaskStruct)
 ```
 
 A run of capitals is one word, so `bpfKfuncBpfTaskFromPID` also names `bpf_task_from_pid`; underscores are kept, for names camel case can't express (`bpfKfuncBpf_x_y` names `bpf_x_y`).
 
-A package the program imports can declare kfuncs too, as a C header does. Go keeps an unexported name in its package, so the package calls each one from an exported function, such as `func TaskRelease(task unsafe.Pointer) { bpfKfuncBpfTaskRelease(task) }`.
+A package the program imports can declare kfuncs too, as a C header does. Go keeps an unexported name in its package, so the package calls each one from an exported function, such as `func TaskRelease(task unsafe.Pointer) { bpfKfuncBpfTaskRelease((*bpfCoreTaskStruct)(task)) }`.
 
-Build on Linux: `tinybpf` copies each kfunc's prototype from `/sys/kernel/btf/vmlinux` into the object, as clang does, and libbpf refuses an object without it. On a host without that file the build skips this and warns that the object won't load. See [`examples/kfunc-task`](../examples/kfunc-task/).
+The build gives each kfunc its declaration's prototype, as clang gives a kfunc its C prototype, and the loader matches it to the kernel's, so build on any machine. The types it matches are:
+
+- An integer of the kernel's width, such as `int32` for `s32` and `uint64` for `u64`, and `bool` for `bool`.
+- `*T` for a pointer to a struct, where `T` is a `bpfCore` struct whose fields the program reads, as above, or a Go struct the program lays out itself, such as the options it passes `bpf_xdp_ct_lookup` with their size.
+- `unsafe.Pointer` for `void *`.
+
+The loader refuses a declaration that does not match: `unsafe.Pointer` for `struct task_struct *` fails the load with `kfunc "bpf_task_from_pid": type mismatch between Void and Struct:"task_struct"` in cilium/ebpf, and `func_proto [5] incompatible with kernel` in libbpf. A type that has no C equivalent, such as a string, fails the build. See [`examples/kfunc-task`](../examples/kfunc-task/).
 
 ## Kernel configuration and symbols
 
@@ -578,7 +589,7 @@ if bpf.KsymExists(bpfKfuncBpfTaskFromPid) {
 }
 ```
 
-The build makes the symbol weak, as C's `__weak` does, so the program loads on a kernel without it, and the verifier drops the code that uses it. A kfunc check needs Linux 6.4 or later, as in C, and the building machine's kernel must have the kfunc, for its prototype.
+The build makes the symbol weak, as C's `__weak` does, so the program loads on a kernel without it, and the verifier drops the code that uses it. A kfunc check needs Linux 6.4 or later, as in C.
 
 ## Not supported
 
@@ -586,5 +597,6 @@ The build makes the symbol weak, as C's `__weak` does, so the program loads on a
 - Sleepable struct_ops programs (`struct_ops.s/`).
 - kconfig options that can be `m`, which C reads into libbpf's `enum libbpf_tristate`.
 - Typed `__ksym` variables, such as `runqueues` for `bpf_per_cpu_ptr`: a `//go:extern` kernel symbol has no type.
+- kfuncs that take a function, such as `bpf_rbtree_add_impl`'s `less`: no Go type is a C function pointer.
 
 Loading needs Linux; macOS builds objects only. See the [Support matrix](support-matrix.md) for toolchain versions.

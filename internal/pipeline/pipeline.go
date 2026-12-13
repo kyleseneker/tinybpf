@@ -241,14 +241,6 @@ func (rc *runContext) postOptimize() error {
 	return transform.RunPostOpt(rc.ctx, rc.artifacts.OptimizedLL, rc.artifacts.OptimizedLL, opts)
 }
 
-// verboseLog returns the writer for progress messages: stdout in verbose mode, and otherwise none.
-func (rc *runContext) verboseLog() io.Writer {
-	if rc.cfg.Verbose {
-		return rc.cfg.Stdout
-	}
-	return io.Discard
-}
-
 // codegen generates the BPF object from the optimized module with llc.
 func (rc *runContext) codegen() error {
 	in, out := rc.artifacts.OptimizedLL, rc.artifacts.CodegenObj
@@ -341,8 +333,8 @@ var reSoftFloat = regexp.MustCompile(`built-in function '__(?:float\w*|fix\w*|\w
 // not a small constant becomes.
 var reMemCall = regexp.MustCompile(`built-in function 'mem(?:move|cpy|set)'`)
 
-// finalize assembles the object from the codegen object, with kfunc BTF, and without its DWARF, which loaders ignore:
-// the BTF holds what they use of it. It writes the object to the work directory, validates it, naming each variable at
+// finalize assembles the object from the codegen object, without its DWARF, which loaders ignore: the BTF holds what
+// they use of it. It writes the object to the work directory, validates it, naming each variable at
 // its Go line from the DWARF it dropped, and only then installs it at the output path, so a failed build leaves the
 // output path as it was.
 func (rc *runContext) finalize() error {
@@ -350,15 +342,7 @@ func (rc *runContext) finalize() error {
 	if err != nil {
 		return fail.Wrap(diag.StageFinalize, err, "")
 	}
-	kfuncBTF, err := rc.kfuncBTF(f)
-	if err != nil {
-		return err
-	}
-	var replace map[string][]byte
-	if kfuncBTF != nil {
-		replace = map[string][]byte{".BTF": kfuncBTF}
-	}
-	final, err := f.Rewrite(object.IsDWARF, replace)
+	final, err := f.Rewrite(object.IsDWARF)
 	if err != nil {
 		return fail.Wrap(diag.StageFinalize, fmt.Errorf("assembling the object: %w", err), "")
 	}

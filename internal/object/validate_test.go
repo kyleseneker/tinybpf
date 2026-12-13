@@ -198,7 +198,7 @@ func TestValidate(t *testing.T) {
 			}
 			f := debug
 			if tt.stripDWARF {
-				if f, err = debug.Rewrite(IsDWARF, nil); err != nil {
+				if f, err = debug.Rewrite(IsDWARF); err != nil {
 					t.Fatal(err)
 				}
 			}

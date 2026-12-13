@@ -10,15 +10,16 @@ import (
 
 	"github.com/kyleseneker/tinybpf"
 	"github.com/kyleseneker/tinybpf/internal/testutil"
+	"github.com/kyleseneker/tinybpf/internal/transform/transformtest"
 )
 
-// KitchenSink builds the kitchen-sink fixture, with testutil.KitchenSinkSections, into an object in a temporary
-// directory of t, and returns its path.
+// KitchenSink builds the kitchen-sink fixture, as transformtest.KitchenSink describes it, with
+// testutil.KitchenSinkSections, into an object in a temporary directory of t, and returns its path.
 func KitchenSink(t *testing.T) string {
 	t.Helper()
 	output := filepath.Join(t.TempDir(), "kitchensink.bpf.o")
 	_, err := tinybpf.Build(context.Background(), tinybpf.Config{
-		Inputs:   []string{testutil.Fixture("tinygo_kitchensink.ll")},
+		Inputs:   []string{transformtest.KitchenSink(t)},
 		Output:   output,
 		Programs: testutil.KitchenSinkSections,
 		Cache:    new(false),
