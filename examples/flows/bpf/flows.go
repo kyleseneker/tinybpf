@@ -153,12 +153,23 @@ var connInitiators = bpf.Map[connInitiatorKey, uint8]{
 	MaxEntries: cacheMaxFlows,
 }
 
-// Set by userspace before load.
-var (
-	sampling      uint32 // when not 0, monitor 1 in sampling packets
-	traceMessages uint8  // when not 0, print failed insertions to the trace pipe
-	portGuessing  uint8  // portGuessingOrdinal to guess the direction of a flow without TCP flags
-)
+// sampling, traceMessages, and portGuessing are set by userspace before load, read-only once loaded, as C's volatile
+// const options, so the verifier knows their values.
+//
+// sampling, when not 0, has the programs monitor 1 in sampling packets.
+//
+//go:section .rodata
+var sampling uint32
+
+// traceMessages, when not 0, prints failed insertions to the trace pipe.
+//
+//go:section .rodata
+var traceMessages uint8
+
+// portGuessing is portGuessingOrdinal to guess the direction of a flow without TCP flags.
+//
+//go:section .rodata
+var portGuessing uint8
 
 // bpfCore__SkBuff names the fields of struct __sk_buff, the context of a TC program, this program reads.
 type bpfCore__SkBuff struct { //nolint:revive // kernel type name

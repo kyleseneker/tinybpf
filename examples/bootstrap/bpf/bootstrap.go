@@ -31,6 +31,9 @@ var rb = bpf.MapDef{
 }
 
 // minDurationNs is set by the loader; when non-zero, only exits of processes that lived at least this long are reported.
+// It is read-only once loaded, as C's const volatile min_duration_ns, so the verifier knows its value.
+//
+//go:section .rodata
 var minDurationNs uint64
 
 // bpfCoreTaskStruct names the task_struct fields this program reads.

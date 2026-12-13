@@ -53,14 +53,21 @@ var events = bpf.MapDef{
 	ValueSize: 4,
 }
 
-// Filters the loader can set before load.
-var (
-	targUID      uint32 = invalidUID
-	ignoreFailed uint32 = 1
-	maxArgs      uint32 = defaultMaxArgs
-)
+// targUID, ignoreFailed, and maxArgs are filters the loader sets before load, read-only once loaded, as C's const
+// volatile options, so the verifier knows their values.
+//
+//go:section .rodata
+var targUID uint32 = invalidUID
 
-// emptyEvent is the zero value used to create each map entry.
+//go:section .rodata
+var ignoreFailed uint32 = 1
+
+//go:section .rodata
+var maxArgs uint32 = defaultMaxArgs
+
+// emptyEvent is the zero value used to create each map entry, read-only, as C's static const empty_event.
+//
+//go:section .rodata
 var emptyEvent event
 
 // bpfCoreTaskStruct names the task_struct fields this program reads.

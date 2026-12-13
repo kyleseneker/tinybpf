@@ -173,16 +173,28 @@ type bpfCoreKernfsNode struct {
 var enabled int32
 
 // hasCPU, hasTask, hasCgroup, usesTgid, hasPrevState, needsCgroup, and usesCgroupV1 are set by the loader before
-// load.
-var (
-	hasCPU       int32
-	hasTask      int32
-	hasCgroup    int32
-	usesTgid     int32
-	hasPrevState bool
-	needsCgroup  bool
-	usesCgroupV1 bool
-)
+// load, read-only once loaded, as C's const volatile options, so the verifier knows their values.
+//
+//go:section .rodata
+var hasCPU int32
+
+//go:section .rodata
+var hasTask int32
+
+//go:section .rodata
+var hasCgroup int32
+
+//go:section .rodata
+var usesTgid int32
+
+//go:section .rodata
+var hasPrevState bool
+
+//go:section .rodata
+var needsCgroup bool
+
+//go:section .rodata
+var usesCgroupV1 bool
 
 // perfSubsysID is the perf_event controller's index in css_set's subsys, found on first use.
 var perfSubsysID int32 = -1

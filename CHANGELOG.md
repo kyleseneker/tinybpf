@@ -30,6 +30,7 @@ All notable changes to tinybpf are documented in this file. Format follows [Keep
 - Examples build with `make build`, as `tinybpf init` projects do, not `make example` or their `scripts/build.sh`
 - off_cpu reports each wait's cgroup with `-cgroup`, in cgroup v1 too, as perf does
 - A kfunc's BTF comes from its Go declaration, not the build host's kernel, so declare struct pointers as `*bpfCoreX`
+- Examples' load-time filters are read-only `.rodata`, as their C's `const volatile` are
 
 ### Removed
 - `diag.Wrap`, `diag.WrapCmd`, `diag.WrapErrors`, and `diag.Errors.PassName`, which only tinybpf used
