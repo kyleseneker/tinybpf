@@ -130,6 +130,31 @@ entry:
 !35 = !DILocation(line: 25, column: 34, scope: !10)
 `
 
+// heldCoreIR reads a field of a bpfCore struct the program holds, %t, through p, a pointer variable to it.
+const heldCoreIR = `%main.bpfCoreTaskStruct = type { i32, i32 }
+
+define i32 @prog(ptr %ctx) !dbg !10 {
+entry:
+  %t = alloca %main.bpfCoreTaskStruct, align 8
+    #dbg_value(ptr %t, !11, !DIExpression(), !20)
+  %0 = getelementptr inbounds %main.bpfCoreTaskStruct, ptr %t, i32 0, i32 1, !dbg !21
+  %1 = load i32, ptr %0, align 4
+  ret i32 %1
+}
+
+!10 = distinct !DISubprogram(name: "prog", spFlags: DISPFlagDefinition)
+!11 = !DILocalVariable(name: "p", scope: !10, type: !12)
+!12 = !DIDerivedType(tag: DW_TAG_pointer_type, baseType: !13, size: 64)
+!13 = !DIDerivedType(tag: DW_TAG_typedef, name: "main.bpfCoreTaskStruct", baseType: !14)
+!14 = !DICompositeType(tag: DW_TAG_structure_type, size: 64, elements: !15)
+!15 = !{!16, !17}
+!16 = !DIDerivedType(tag: DW_TAG_member, name: "Pid", baseType: !18, size: 32)
+!17 = !DIDerivedType(tag: DW_TAG_member, name: "Tgid", baseType: !18, size: 32, offset: 32)
+!18 = !DIBasicType(name: "int32", size: 32, encoding: DW_ATE_signed)
+!20 = !DILocation(line: 1, column: 5, scope: !10)
+!21 = !DILocation(line: 1, column: 7, scope: !10)
+`
+
 func TestRewriteCoreAccessModule(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -285,6 +310,16 @@ entry:
 			name:    "access through a conversion to one of two flavors of one layout",
 			src:     strings.Replace(flavorCoreIR, "    #dbg_value(ptr %t, !13, !DIExpression(), !33)\n", "", 1),
 			wantErr: "field access reads a kernel struct through neither a variable nor a struct field of its type",
+		},
+		{
+			name:    "a field of a bpfCore struct the program holds, through a pointer variable to it",
+			src:     heldCoreIR,
+			wantErr: "a field access reads a bpfCoreTaskStruct the program holds, whose layout is Go's",
+		},
+		{
+			name:    "a field of a bpfCore struct the program holds, as a variable or composite literal",
+			src:     strings.Replace(heldCoreIR, "    #dbg_value(ptr %t, !11, !DIExpression(), !20)\n", "", 1),
+			wantErr: "a field access reads a bpfCoreTaskStruct the program holds, whose layout is Go's",
 		},
 		{
 			name: "pointer arithmetic on a bpfCore struct",

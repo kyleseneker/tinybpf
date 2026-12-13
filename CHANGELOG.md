@@ -60,6 +60,7 @@ All notable changes to tinybpf are documented in this file. Format follows [Keep
 - A tail-call or struct_ops program, or a kfunc, whose name another symbol has fails with an error naming both
 - Errors name a source file whose name has a non-ASCII letter as it is, not as LLVM escapes it
 - A bool variable without a value goes in `.bss`, as other such variables do, not `.data`
+- A field of a `bpfCore` struct the program holds fails the build, not read at the kernel's offset through a pointer
 - IR that tinybpf cannot read fails with its line number instead of passing through unread
 - Kfuncs and helpers declared in a package the program imports build, as those in package main do
 - An unknown helper's suggestion ignores case, as helper names do

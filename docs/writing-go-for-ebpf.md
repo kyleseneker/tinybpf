@@ -445,6 +445,8 @@ var ppid int32
 bpf.ProbeReadKernel(unsafe.Pointer(&ppid), 4, unsafe.Pointer(&parent.Tgid))
 ```
 
+A `bpfCore` struct is kernel memory: the program reads it only through a pointer. A `bpfCore` struct the program holds, a variable or a composite literal, has the Go struct's layout, not the kernel's, so reading its fields fails the build; a struct the program lays out itself, such as the options a kfunc takes, has no `bpfCore` prefix.
+
 A struct the kernel embeds by value, such as `struct sock`'s `__sk_common`, is a field of struct type, declared as a `bpfCore` struct or an anonymous one; read through it as in C (`&sk.__skCommon.SkcDport`).
 
 A bit field, such as `struct sock_common`'s `skc_reuse:4`, is a field of any integer type. Read it with `bpf.CoreReadBitfield`, as C reads one with `BPF_CORE_READ_BITFIELD_PROBED`: it reads the bytes that hold the field at the kernel's offset and returns the field's bits, sign-extended if the kernel's field is signed:

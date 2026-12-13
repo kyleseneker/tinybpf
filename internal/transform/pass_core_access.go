@@ -80,6 +80,7 @@ type corePointers struct {
 	selected map[selectorUse]*ir.MetadataNode // the pointee of the variable a field selector reads through
 	derived  map[string]*ir.MetadataNode      // the pointee of a field or element address, or of a pointer loaded from one
 	core     map[string]bool                  // SSA pointers a variable of a bpfCore pointer type holds
+	held     map[string]bool                  // SSA pointers to memory the program holds: its allocas, of Go's layout
 }
 
 // newCorePointers types fn's SSA pointers. TinyGo records the variable a field selector reads through just before the
@@ -91,9 +92,13 @@ func newCorePointers(fn *ir.Function, ctx *coreAccessContext) *corePointers {
 		selected: make(map[selectorUse]*ir.MetadataNode),
 		derived:  make(map[string]*ir.MetadataNode),
 		core:     make(map[string]bool),
+		held:     make(map[string]bool),
 	}
 	for _, block := range fn.Blocks {
 		for _, inst := range block.Instructions {
+			if inst.Op == "alloca" && inst.SSAName != "" {
+				p.held[inst.SSAName] = true
+			}
 			value, name, t, loc := pointerRecord(ctx.m, inst)
 			if t == nil {
 				continue
@@ -265,22 +270,33 @@ func coreAccessMeta(inst *ir.Instruction, accesses map[string]*ir.MetadataNode, 
 // variable, field, or element the source reads through gives it. A GEP the source reads through none of these is an
 // error if it may read a bpfCore struct: on a bpfCore IR type, or of a bpfCore struct's layout through a pointer a
 // variable types as a bpfCore struct's. Its IR type cannot tell, since TinyGo gives structs of one layout one IR type,
-// and a struct the program holds in no variable has no debug type to compare against.
+// and a struct the program holds in no variable has no debug type to compare against. A bpfCore struct the program
+// holds, a variable or a composite literal, is an error too: it has the Go struct's layout, which a relocation to the
+// kernel's offset would read past.
 func coreStructAccess(inst *ir.Instruction, fields []*ir.Type, pointee *ir.MetadataNode, ptrs *corePointers,
 	ctx *coreAccessContext) (*ir.MetadataNode, bool, error) {
-	irType := inst.Type
-	comp := resolveTypedefs(ctx.m, pointee)
-	if comp != nil && comp.Kind == "DICompositeType" {
-		if (ctx.coreTypes[irType] && ctx.typeMeta[irType] == comp) || sameCoreLayout(ctx.m, ctx.layout, fields, comp) {
-			return comp, isCoreTypeName(comp.Fields["name"]), nil
-		}
-	}
-	if !ctx.coreTypes[irType] && (!ptrs.core[inst.Operands[0].Value] || !hasCoreLayout(fields, ctx)) {
-		return nil, false, nil
-	}
+	irType, base := inst.Type, inst.Operands[0].Value
 	example := "bpfCoreTaskStruct"
 	if ctx.coreTypes[irType] {
 		example = goName(ir.LocalName(irType))
+	}
+	heldErr := fmt.Errorf("a field access reads a %s the program holds, whose layout is Go's, not the kernel's, so it "+
+		"cannot be relocated%s; a bpfCore struct is kernel memory, read through a pointer, and a struct the program "+
+		"lays out itself takes no bpfCore prefix", example, goLine(sourceLoc(ctx.m, inst)))
+	comp := resolveTypedefs(ctx.m, pointee)
+	if comp != nil && comp.Kind == "DICompositeType" {
+		if (ctx.coreTypes[irType] && ctx.typeMeta[irType] == comp) || sameCoreLayout(ctx.m, ctx.layout, fields, comp) {
+			if isCoreTypeName(comp.Fields["name"]) && ptrs.held[base] {
+				return nil, true, heldErr
+			}
+			return comp, isCoreTypeName(comp.Fields["name"]), nil
+		}
+	}
+	if !ctx.coreTypes[irType] && (!ptrs.core[base] || !hasCoreLayout(fields, ctx)) {
+		return nil, false, nil
+	}
+	if ptrs.held[base] {
+		return nil, true, heldErr
 	}
 	return nil, true, fmt.Errorf("a field access reads a kernel struct through neither a variable nor a struct field "+
 		"of its type, so its type is unknown%s; hold the pointer in a typed variable, as in t := (*%s)(ptr) then "+
