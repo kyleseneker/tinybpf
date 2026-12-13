@@ -3,11 +3,13 @@ package object
 import (
 	"bytes"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/cilium/ebpf/btf"
+	"github.com/kyleseneker/tinybpf/internal/llvm/llvmtest"
 	"github.com/kyleseneker/tinybpf/internal/testutil"
 )
 
@@ -15,15 +17,37 @@ import (
 var progFunc = &btf.Func{Name: "main_prog", Linkage: btf.GlobalFunc,
 	Type: &btf.FuncProto{Return: &btf.Int{Name: "int", Size: 4, Encoding: btf.Signed}}}
 
+// progKsyms is a program's .ksyms DATASEC, as llc emits it for bpf_prog_active, a //go:extern kernel symbol.
+var progKsyms = &btf.Datasec{Name: ".ksyms", Vars: []btf.VarSecinfo{{Size: 1, Type: &btf.Var{Name: "bpf_prog_active",
+	Type: &btf.Void{}, Linkage: btf.ExternVar}}}}
+
+// ksymObject returns the path of an object whose program passes bpf_prog_active, a //go:extern kernel symbol, to the
+// kfunc bpf_task_release, as llc compiles them.
+func ksymObject(t *testing.T) string {
+	t.Helper()
+	ir := strings.Replace(testutil.KfuncIR(t.TempDir()), "ptr null", "ptr @bpf_prog_active", 1)
+	return llvmtest.Object(t, `@bpf_prog_active = external global i8, section ".ksyms", !dbg !12
+`+ir+`!12 = !DIGlobalVariableExpression(var: !13, expr: !DIExpression())
+!13 = distinct !DIGlobalVariable(name: "bpf_prog_active", scope: !0, file: !1, isLocal: false, isDefinition: false)
+`)
+}
+
 func TestFileKfuncBTF(t *testing.T) {
 	tests := []struct {
-		name    string
-		object  func(t *testing.T) []byte
-		wantErr string
+		name      string
+		object    func(t *testing.T) []byte
+		wantKsyms []string
+		wantErr   string
 	}{
 		{
-			name:   "llc's BTF, with the kfunc appended",
-			object: func(t *testing.T) []byte { t.Helper(); return readFile(t, debugObject(t)) },
+			name:      "llc's BTF, with the kfunc appended",
+			object:    func(t *testing.T) []byte { t.Helper(); return readFile(t, debugObject(t)) },
+			wantKsyms: []string{"bpf_task_release"},
+		},
+		{
+			name:      "llc's BTF, with the kfunc listed after a //go:extern kernel symbol",
+			object:    func(t *testing.T) []byte { t.Helper(); return readFile(t, ksymObject(t)) },
+			wantKsyms: []string{"bpf_prog_active", "bpf_task_release"},
 		},
 		{
 			name:    "no BTF",
@@ -51,8 +75,8 @@ func TestFileKfuncBTF(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			requireAppendedTo(t, orig, got)
-			requireExternKsyms(t, got, []string{"bpf_task_release"})
+			requireKeptIDs(t, orig, got)
+			requireExternKsyms(t, got, tt.wantKsyms)
 		})
 	}
 }
@@ -111,10 +135,18 @@ func TestAppendKfuncBTF(t *testing.T) {
 			kfuncs: []string{"bpf_task_release"},
 		},
 		{
-			name:    ".ksyms without a kfunc",
-			prog:    testutil.BTF(t, release, &btf.Datasec{Name: ".ksyms", Vars: []btf.VarSecinfo{{Type: release}}}),
-			kfuncs:  []string{"bpf_task_release", "bpf_task_from_pid"},
-			wantErr: "has a .ksyms section that does not list all its kfuncs",
+			name:      "lists a kfunc in a .ksyms DATASEC without it",
+			prog:      testutil.BTF(t, release, &btf.Datasec{Name: ".ksyms", Vars: []btf.VarSecinfo{{Type: release}}}),
+			kfuncs:    []string{"bpf_task_release", "bpf_task_from_pid"},
+			wantAdded: 1,
+			wantKsyms: []string{"bpf_task_release", "bpf_task_from_pid"},
+		},
+		{
+			name:      "lists kfuncs after a //go:extern kernel symbol, in a .ksyms DATASEC before other types",
+			prog:      testutil.BTF(t, progKsyms, progFunc),
+			kfuncs:    []string{"bpf_task_release"},
+			wantAdded: 1,
+			wantKsyms: []string{"bpf_prog_active", "bpf_task_release"},
 		},
 		{
 			name:    "kfunc the kernel lacks",
@@ -144,7 +176,7 @@ func TestAppendKfuncBTF(t *testing.T) {
 				}
 				return
 			}
-			requireAppendedTo(t, tt.prog, got)
+			requireKeptIDs(t, tt.prog, got)
 			requireExternKsyms(t, got, tt.wantKsyms)
 			if tt.wantComposites != nil {
 				if got := composites(t, got); !slices.Equal(got, tt.wantComposites) {
@@ -224,6 +256,130 @@ func describeShape(typ btf.Type) string {
 		return "void"
 	}
 	return typ.TypeName()
+}
+
+func TestKsymsDatasec(t *testing.T) {
+	release := &btf.Func{Name: "bpf_task_release", Linkage: btf.ExternFunc, Type: &btf.FuncProto{Return: &btf.Void{}}}
+	tests := []struct {
+		name      string
+		types     []btf.Type
+		wantNames []string
+		wantErr   string
+	}{
+		{
+			name:      "llc's, for a //go:extern kernel symbol",
+			types:     []btf.Type{progFunc, progKsyms},
+			wantNames: []string{"bpf_prog_active"},
+		},
+		{
+			name:      "listing a kfunc",
+			types:     []btf.Type{release, &btf.Datasec{Name: ".ksyms", Vars: []btf.VarSecinfo{{Type: release}}}},
+			wantNames: []string{"bpf_task_release"},
+		},
+		{
+			name:  "none",
+			types: []btf.Type{progFunc},
+		},
+		{
+			name:    "two",
+			types:   []btf.Type{progKsyms, &btf.Datasec{Name: ".ksyms"}},
+			wantErr: "reading the object's .ksyms section",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			spec := testutil.BTFSpec(t, tt.types...)
+			id, names, err := ksymsDatasec(spec)
+			if tt.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+					t.Fatalf("ksymsDatasec error = %v, want one containing %q", err, tt.wantErr)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := slices.Sorted(maps.Keys(names)); !slices.Equal(got, tt.wantNames) {
+				t.Errorf("names = %q, want %q", got, tt.wantNames)
+			}
+			if tt.wantNames == nil {
+				if id != 0 || names != nil {
+					t.Errorf("ksymsDatasec = %d, %v; want 0, nil", id, names)
+				}
+				return
+			}
+			if typ, err := spec.TypeByID(id); err != nil || typ.TypeName() != ".ksyms" {
+				t.Errorf("type %d = %v, %v; want the .ksyms DATASEC", id, typ, err)
+			}
+		})
+	}
+}
+
+func TestListKsyms(t *testing.T) {
+	tests := []struct {
+		name  string
+		types []btf.Type
+		want  []string
+	}{
+		{
+			name:  "a new .ksyms DATASEC, after the types",
+			types: []btf.Type{progFunc},
+			want:  []string{"main_prog"},
+		},
+		{
+			name:  "llc's .ksyms DATASEC, before other types",
+			types: []btf.Type{progKsyms, progFunc},
+			want:  []string{"bpf_prog_active", "main_prog"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			raw := testutil.BTF(t, tt.types...)
+			spec := testutil.BTFSpec(t, tt.types...)
+			ksyms, _, err := ksymsDatasec(spec)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var fn *btf.Func
+			if err := spec.TypeByName("main_prog", &fn); err != nil {
+				t.Fatal(err)
+			}
+			id, err := spec.TypeID(fn)
+			if err != nil {
+				t.Fatal(err)
+			}
+			out, err := parseRawBTF(raw)
+			if err != nil {
+				t.Fatal(err)
+			}
+			out.types, out.strings = bytes.Clone(out.types), bytes.Clone(out.strings)
+			records, err := btfRecords(out.types, out.order)
+			if err != nil {
+				t.Fatal(err)
+			}
+			listKsyms(out, records, ksyms, []btf.TypeID{id})
+			got, err := out.encode()
+			if err != nil {
+				t.Fatal(err)
+			}
+			requireKeptIDs(t, raw, got)
+			gotSpec, err := btf.LoadSpecFromReader(bytes.NewReader(got))
+			if err != nil {
+				t.Fatalf("BTF does not parse: %v", err)
+			}
+			var ds *btf.Datasec
+			if err := gotSpec.TypeByName(".ksyms", &ds); err != nil {
+				t.Fatal(err)
+			}
+			var names []string
+			for _, v := range ds.Vars {
+				names = append(names, v.Type.TypeName())
+			}
+			if !slices.Equal(names, tt.want) {
+				t.Errorf(".ksyms = %q, want %q", names, tt.want)
+			}
+		})
+	}
 }
 
 func TestShapeKfuncs(t *testing.T) {
@@ -332,8 +488,8 @@ func TestProgTypeID(t *testing.T) {
 	}
 }
 
-// requireExternKsyms fails unless raw's .ksyms DATASEC lists exactly the extern FUNCs named want, each the only FUNC
-// of its name.
+// requireExternKsyms fails unless raw's .ksyms DATASEC lists exactly the externs named want, each an extern VAR or
+// an extern FUNC that is the only FUNC of its name.
 func requireExternKsyms(t *testing.T, raw []byte, want []string) {
 	t.Helper()
 	spec, err := btf.LoadSpecFromReader(bytes.NewReader(raw))
@@ -344,10 +500,20 @@ func requireExternKsyms(t *testing.T, raw []byte, want []string) {
 	if err := spec.TypeByName(".ksyms", &ds); err != nil {
 		t.Fatalf("no .ksyms DATASEC: %v", err)
 	}
-	var names []string
+	var names, kfuncs []string
 	for _, v := range ds.Vars {
-		if fn, ok := v.Type.(*btf.Func); !ok || fn.Linkage != btf.ExternFunc {
-			t.Errorf(".ksyms entry %v is not an extern FUNC", v.Type)
+		switch typ := v.Type.(type) {
+		case *btf.Func:
+			if typ.Linkage != btf.ExternFunc {
+				t.Errorf(".ksyms entry %v is not extern", typ)
+			}
+			kfuncs = append(kfuncs, typ.Name)
+		case *btf.Var:
+			if typ.Linkage != btf.ExternVar {
+				t.Errorf(".ksyms entry %v is not extern", typ)
+			}
+		default:
+			t.Errorf(".ksyms entry %v is neither a FUNC nor a VAR", typ)
 		}
 		names = append(names, v.Type.TypeName())
 	}
@@ -360,16 +526,16 @@ func requireExternKsyms(t *testing.T, raw []byte, want []string) {
 			funcs[fn.Name]++
 		}
 	}
-	for _, name := range want {
+	for _, name := range kfuncs {
 		if funcs[name] != 1 {
 			t.Errorf("%d FUNCs named %s, want 1", funcs[name], name)
 		}
 	}
 }
 
-// requireAppendedTo fails unless got's type and string sections start with those of orig, so that every type keeps
-// its ID and every string its offset.
-func requireAppendedTo(t *testing.T, orig, got []byte) {
+// requireKeptIDs fails unless got keeps orig's types and strings, each type at its ID and each string at its offset,
+// as .BTF.ext refers to them, unchanged but for the entries a DATASEC gains.
+func requireKeptIDs(t *testing.T, orig, got []byte) {
 	t.Helper()
 	o, err := parseRawBTF(orig)
 	if err != nil {
@@ -379,10 +545,27 @@ func requireAppendedTo(t *testing.T, orig, got []byte) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !bytes.HasPrefix(g.types, o.types) {
-		t.Error("the original types are not a prefix of the new ones")
-	}
 	if !bytes.HasPrefix(g.strings, o.strings) {
 		t.Error("the original strings are not a prefix of the new ones")
+	}
+	oRecords, err := btfRecords(o.types, o.order)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gRecords, err := btfRecords(g.types, g.order)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(gRecords) < len(oRecords) {
+		t.Fatalf("%d types, want at least the original %d", len(gRecords), len(oRecords))
+	}
+	for i, or := range oRecords {
+		gr := gRecords[i]
+		ob, gb := o.types[or.off:or.off+12+or.extra], g.types[gr.off:gr.off+12+gr.extra]
+		grown := gr.kind == btfKindDatasec && gr.vlen >= or.vlen
+		if gr.kind != or.kind || (gr.vlen != or.vlen && !grown) ||
+			!bytes.Equal(ob[:4], gb[:4]) || !bytes.Equal(ob[8:], gb[8:len(ob)]) {
+			t.Errorf("type %d changed", i+1)
+		}
 	}
 }

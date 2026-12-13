@@ -28,6 +28,9 @@ A BPF program in Go is a `main` package that `tinybpf build` compiles to a BPF o
 | `struct task_struct___old` | `bpfCoreTaskStruct___old` | [Flavors](#fields-that-differ-between-kernels) |
 | `SEC(".struct_ops.link") struct sched_ext_ops ops` | `bpf.StructOps(unsafe.Pointer(&ops))` in `main` | [struct_ops](#struct_ops) |
 | `extern struct task_struct *bpf_task_from_pid(s32) __ksym;` | `func bpfKfuncBpfTaskFromPid(pid int32) unsafe.Pointer` | [kfuncs](#kfuncs) |
+| `extern u32 LINUX_KERNEL_VERSION __kconfig;` | `//go:extern LINUX_KERNEL_VERSION` on `var kernelVersion uint32` | [Kernel configuration and symbols](#kernel-configuration-and-symbols) |
+| `extern const void bpf_prog_active __ksym;` | `//go:extern bpf_prog_active` on `var progActive byte` | [Kernel configuration and symbols](#kernel-configuration-and-symbols) |
+| `bpf_ksym_exists(bpf_task_from_pid)` | `bpf.KsymExists(bpfKfuncBpfTaskFromPid)` | [Checking for a symbol](#checking-for-a-symbol) |
 | `char LICENSE[] SEC("license") = "GPL";` | Nothing: `tinybpf` adds it | |
 
 ## Programs
@@ -545,10 +548,43 @@ A package the program imports can declare kfuncs too, as a C header does. Go kee
 
 Build on Linux: `tinybpf` copies each kfunc's prototype from `/sys/kernel/btf/vmlinux` into the object, as clang does, and libbpf refuses an object without it. On a host without that file the build skips this and warns that the object won't load. See [`examples/kfunc-task`](../examples/kfunc-task/).
 
+## Kernel configuration and symbols
+
+C's `__kconfig` and `__ksym` variables are Go variables declared with `//go:extern` and the kernel's name. The loader sets them when it loads the object:
+
+```go
+//go:extern LINUX_KERNEL_VERSION
+var kernelVersion uint32 // as KERNEL_VERSION(6, 1, 0) gives it: 6<<16 + 1<<8 + 0
+
+//go:extern CONFIG_HZ
+var hz uint32
+
+//go:extern bpf_prog_active
+var progActive byte
+```
+
+A variable named `CONFIG_` or `LINUX_` is a kconfig variable, which libbpf and cilium/ebpf set from the kernel's version and its configuration, in `/boot/config-$(uname -r)` or `/proc/config.gz`. A `CONFIG_` variable is a `bool` for an option set to `y`, an integer for a number, and a `[N]byte` for a string. The option must be set, or the load fails, as it does in C. Any other type fails the build.
+
+Any other variable is a kernel symbol, which C declares as `extern const void name __ksym`: the loader finds its address in `/proc/kallsyms`. The variable's address is the symbol's, which the program reads with a helper, such as `bpf.ProbeReadKernel(unsafe.Pointer(&v), 4, unsafe.Pointer(&progActive))`.
+
+### Checking for a symbol
+
+`bpf.KsymExists` reports whether the kernel has a kernel symbol or a kfunc, as libbpf's `bpf_ksym_exists` does. Give it the symbol's address or the kfunc:
+
+```go
+if bpf.KsymExists(bpfKfuncBpfTaskFromPid) {
+    task := bpfKfuncBpfTaskFromPid(pid)
+    // ...
+}
+```
+
+The build makes the symbol weak, as C's `__weak` does, so the program loads on a kernel without it, and the verifier drops the code that uses it. A kfunc check needs Linux 6.4 or later, as in C, and the building machine's kernel must have the kfunc, for its prototype.
+
 ## Not supported
 
 - Iterator programs (`iter/`, `iter.s/`): an iterator section fails the build.
 - Sleepable struct_ops programs (`struct_ops.s/`).
-- Extern variables (`//go:extern`), such as `__kconfig` and `__ksym` variables.
+- kconfig options that can be `m`, which C reads into libbpf's `enum libbpf_tristate`.
+- Typed `__ksym` variables, such as `runqueues` for `bpf_per_cpu_ptr`: a `//go:extern` kernel symbol has no type.
 
 Loading needs Linux; macOS builds objects only. See the [Support matrix](support-matrix.md) for toolchain versions.

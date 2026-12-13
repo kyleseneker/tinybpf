@@ -88,17 +88,22 @@ func (f *File) Bitcode() ([]byte, error) {
 	return bc, nil
 }
 
-// Kfuncs returns the names of the functions f calls without defining them, in the order of its symbol table. Helpers
-// are calls to their numbers, not symbols, so in an object tinybpf builds these are kfuncs.
+// Kfuncs returns the names of the functions f calls without defining them, in the order of its symbol table: its
+// undefined symbols but the variables its BTF declares, a //go:extern kernel symbol or kconfig variable. Helpers are
+// calls to their numbers, not symbols, so in an object tinybpf builds these are kfuncs.
 func (f *File) Kfuncs() ([]string, error) {
 	syms, err := f.symbols()
+	if err != nil {
+		return nil, err
+	}
+	vars, err := f.btfVars()
 	if err != nil {
 		return nil, err
 	}
 	var out []string
 	seen := map[string]bool{}
 	for _, s := range syms {
-		if s.Section != elf.SHN_UNDEF || s.Name == "" || seen[s.Name] {
+		if s.Section != elf.SHN_UNDEF || s.Name == "" || seen[s.Name] || vars[s.Name] {
 			continue
 		}
 		if typ := elf.ST_TYPE(s.Info); typ != elf.STT_NOTYPE && typ != elf.STT_FUNC {
@@ -108,6 +113,28 @@ func (f *File) Kfuncs() ([]string, error) {
 		out = append(out, s.Name)
 	}
 	return out, nil
+}
+
+// btfVars returns the names of the variables f's BTF declares, or none if f has no .BTF section.
+func (f *File) btfVars() (map[string]bool, error) {
+	raw, err := f.section(".BTF")
+	if err != nil || raw == nil {
+		return nil, err
+	}
+	spec, err := btf.LoadSpecFromReader(bytes.NewReader(raw))
+	if err != nil {
+		return nil, fmt.Errorf("reading the .BTF section: %w", err)
+	}
+	vars := make(map[string]bool)
+	for typ, err := range spec.All() {
+		if err != nil {
+			return nil, fmt.Errorf("reading the .BTF section: %w", err)
+		}
+		if v, ok := typ.(*btf.Var); ok {
+			vars[v.Name] = true
+		}
+	}
+	return vars, nil
 }
 
 // relocation is an entry of a REL or RELA section: the offset it applies at, the index of its symbol, and its type.

@@ -1203,6 +1203,8 @@ func TestConsumeLinkage(t *testing.T) {
 		{"external global", "external global i32 0", "external global", "i32 0"},
 		{"external constant", "external constant i32 0", "external constant", "i32 0"},
 		{"local_unnamed_addr global", "local_unnamed_addr global i32 0", "local_unnamed_addr global", "i32 0"},
+		{"extern_weak global", "extern_weak global i8, section \".ksyms\"", "extern_weak global", "i8, section \".ksyms\""},
+		{"weak dso_local hidden global", "weak dso_local hidden global i32 0", "weak dso_local hidden global", "i32 0"},
 		{"no match", "something else", "", "something else"},
 		{"empty", "", "", ""},
 	}

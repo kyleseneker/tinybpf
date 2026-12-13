@@ -9,6 +9,7 @@ import (
 
 	"github.com/cilium/ebpf"
 	"github.com/cilium/ebpf/asm"
+	"github.com/cilium/ebpf/btf"
 )
 
 // recorder is a testing.TB that records what Golden reports, without failing the test.
@@ -87,6 +88,26 @@ func TestManifest(t *testing.T) {
 				"map m\n\ttype Hash\n\tkey 4\n\tvalue 8\n\tmax entries 1\n",
 		},
 		{
+			name: "a program that reads a kconfig variable and a kernel symbol's address",
+			spec: &ebpf.CollectionSpec{
+				Programs: map[string]*ebpf.ProgramSpec{"p": {SectionName: "kprobe/f", Type: ebpf.Kprobe, Instructions: asm.Instructions{
+					asm.LoadMapValue(asm.R1, 0, 0),
+					asm.LoadImm(asm.R2, 0, asm.DWord).WithReference("bpf_prog_active"),
+					asm.Return(),
+				}}},
+				Types: BTFSpec(t,
+					&btf.Datasec{Name: ".kconfig", Vars: []btf.VarSecinfo{{Size: 4, Type: &btf.Var{
+						Name: "LINUX_KERNEL_VERSION", Type: &btf.Int{Name: "uint32", Size: 4}, Linkage: btf.ExternVar}}}},
+					&btf.Datasec{Name: ".ksyms", Vars: []btf.VarSecinfo{
+						{Type: &btf.Var{Name: "bpf_prog_active", Type: &btf.Void{}, Linkage: btf.ExternVar}},
+						{Type: &btf.Func{Name: "bpf_kfunc", Type: &btf.FuncProto{Return: &btf.Void{}}, Linkage: btf.ExternFunc}},
+					}}),
+			},
+			want: "program p\n\tsection kprobe/f\n\ttype Kprobe\n\tmaps .kconfig\n\tksyms bpf_prog_active\n" +
+				"extern LINUX_KERNEL_VERSION\n\tsection .kconfig\n\ttype Int:\"uint32\"[unsigned size=4]\n" +
+				"extern bpf_prog_active\n\tsection .ksyms\n\ttype Void\n",
+		},
+		{
 			name: "a map of maps, pinned",
 			spec: &ebpf.CollectionSpec{Maps: map[string]*ebpf.MapSpec{"outer": {Type: ebpf.HashOfMaps, KeySize: 4,
 				ValueSize: 4, MaxEntries: 2, Pinning: ebpf.PinByName, InnerMap: hash}}},
@@ -98,6 +119,33 @@ func TestManifest(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			if got := Manifest(tt.spec); got != tt.want {
 				t.Errorf("Manifest =\n%s\nwant\n%s", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestInstructionUse(t *testing.T) {
+	tests := []struct {
+		name               string
+		ins                asm.Instruction
+		wantKind, wantWhat string
+	}{
+		{"a helper", asm.FnMapLookupElem.Call(), "helpers", "FnMapLookupElem"},
+		{"a kfunc", asm.Call.Label("bpf_kfunc"), "kfuncs", "bpf_kfunc"},
+		{"a function the program defines", asm.Call.Label("double"), "calls", "double"},
+		{"a map", asm.LoadMapValue(asm.R1, 0, 0).WithReference(".bss"), "maps", ".bss"},
+		{"a kconfig variable", asm.LoadMapValue(asm.R1, 0, 0), "maps", ".kconfig"},
+		{"a kernel symbol's address", asm.LoadImm(asm.R1, 0, asm.DWord).WithReference("bpf_prog_active"), "ksyms",
+			"bpf_prog_active"},
+		{"a function's address", asm.Instruction{OpCode: asm.LoadImmOp(asm.DWord), Src: asm.PseudoFunc}.WithReference("cb"),
+			"", ""},
+		{"a constant", asm.LoadImm(asm.R1, 1, asm.DWord), "", ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			kind, what := instructionUse(tt.ins, map[string]bool{"double": true})
+			if kind != tt.wantKind || what != tt.wantWhat {
+				t.Errorf("instructionUse(%v) = %q, %q; want %q, %q", tt.ins, kind, what, tt.wantKind, tt.wantWhat)
 			}
 		})
 	}

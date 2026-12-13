@@ -10,8 +10,9 @@ import (
 	"github.com/kyleseneker/tinybpf/internal/object"
 )
 
-// assignDataSectionsModule places each variable without a section in .data, .bss, or .rodata, and returns an error for
-// each variable in a section loaders do not read variables from, and for each extern variable a program uses.
+// assignDataSectionsModule places each variable without a section in .data, .bss, or .rodata, and each extern variable
+// a program uses where loaders resolve it, and returns an error for each variable in a section loaders do not read
+// variables from.
 func assignDataSectionsModule(m *ir.Module) error {
 	refs := buildModuleIdentRefs(m)
 	var errs []error
@@ -24,9 +25,10 @@ func assignDataSectionsModule(m *ir.Module) error {
 		}
 		switch {
 		case g.Initializer == "":
-			// A declaration: the loader would have to provide the value, from BTF that tinybpf does not emit.
 			if identReferencedElsewhere(refs, g.Name, i) {
-				errs = append(errs, fmt.Errorf("variable %s is extern (//go:extern), which is not supported", g.Name))
+				if err := placeExtern(m, g); err != nil {
+					errs = append(errs, err)
+				}
 			}
 		case g.Section == "":
 			if section := dataSection(g); section != "" {
@@ -40,7 +42,59 @@ func assignDataSectionsModule(m *ir.Module) error {
 	}
 	return fail.WrapErrors(diag.StageTransform, errs,
 		"a variable's section, from //go:section, must be one that loaders read variables from: .data, .bss, "+
-			".rodata, .data.<name>, or .rodata.<name>; extern variables, from //go:extern, are not supported")
+			".rodata, .data.<name>, or .rodata.<name>; a kconfig variable, from //go:extern, must be a bool, an "+
+			"integer, or a byte array")
+}
+
+// placeExtern places g, a //go:extern variable of m, where libbpf and cilium/ebpf resolve it, as C's __kconfig and
+// __ksym do, and gives it the debug type llc writes its BTF from: a kconfig variable, named CONFIG_ or LINUX_ as libbpf
+// requires, goes in .kconfig, typed by its value, and any other variable in .ksyms, as a typeless kernel symbol, of
+// type void as cilium/ebpf requires, whose address loaders find in kallsyms.
+func placeExtern(m *ir.Module, g *ir.Global) error {
+	section, fields := ".ksyms", ""
+	if cu := compileUnit(m); cu != nil {
+		fields = fmt.Sprintf("scope: %s, file: %s, ", cu.Ref(), cu.Fields["file"])
+	}
+	if isKconfigName(g.Name) {
+		typ, ok := kconfigType(m, g.Type)
+		if !ok {
+			return fmt.Errorf("kconfig variable %s is a %s, which loaders do not set", g.Name, g.Type)
+		}
+		section = ".kconfig"
+		fields += fmt.Sprintf("type: %s, ", m.AddMetadata(typ))
+	}
+	g.Section = section
+	gv := m.AddMetadata(fmt.Sprintf(`distinct !DIGlobalVariable(name: "%s", %sisLocal: false, isDefinition: false)`,
+		g.Name, fields))
+	g.Metadata = append(g.Metadata, ir.MetaAttach{Key: "dbg",
+		Value: m.AddMetadata(fmt.Sprintf("!DIGlobalVariableExpression(var: %s, expr: !DIExpression())", gv))})
+	return nil
+}
+
+// isKconfigName reports whether name is a kconfig variable's, which libbpf and cilium/ebpf set from the kernel's
+// configuration and version: CONFIG_ and LINUX_ names.
+func isKconfigName(name string) bool {
+	return strings.HasPrefix(name, "CONFIG_") || strings.HasPrefix(name, "LINUX_")
+}
+
+// kconfigType returns a debug type of m for a kconfig variable whose IR type is typ, as loaders set one: a bool, an
+// integer, which tinybpf takes as unsigned, or an array of bytes, for a string; and whether typ is one of those.
+func kconfigType(m *ir.Module, typ string) (string, bool) {
+	switch typ {
+	case "i1":
+		return `!DIBasicType(name: "bool", size: 8, encoding: DW_ATE_boolean)`, true
+	case "i8", "i16", "i32", "i64":
+		bits := typ[1:]
+		return fmt.Sprintf(`!DIBasicType(name: "uint%s", size: %s, encoding: DW_ATE_unsigned)`, bits, bits), true
+	}
+	var n int
+	if _, err := fmt.Sscanf(typ, "[%d x i8]", &n); err != nil || n <= 0 || typ != fmt.Sprintf("[%d x i8]", n) {
+		return "", false
+	}
+	elem := m.AddMetadata(`!DIBasicType(name: "uint8", size: 8, encoding: DW_ATE_unsigned)`)
+	count := m.AddMetadata("!{" + m.AddMetadata(fmt.Sprintf("!DISubrange(count: %d)", n)) + "}")
+	return fmt.Sprintf("!DICompositeType(tag: DW_TAG_array_type, baseType: %s, size: %d, elements: %s)", elem, n*8,
+		count), true
 }
 
 // checkVariableSection returns an error unless g, a global of m, is in a data section, the license section, or a

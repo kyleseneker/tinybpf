@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 
 	"github.com/cilium/ebpf/btf"
 
@@ -27,7 +28,7 @@ func (f *File) KfuncBTF(kernelSpec *btf.Spec, kfuncs []string) ([]byte, int, err
 }
 
 // appendKfuncBTF returns raw, a program's .BTF section, with an extern FUNC for each of kfuncs that it does not
-// declare, copied from the kernel's BTF, and a .ksyms DATASEC that lists them, or nil if raw needs no change. It
+// declare, copied from the kernel's BTF, and its .ksyms DATASEC listing them, or nil if raw needs no change. It
 // appends them after the section's types and strings, which keeps the IDs and offsets that .BTF.ext, the program's
 // function and line information, refers to; re-encoding the whole section would move them. It also returns how many
 // FUNCs it added.
@@ -44,7 +45,7 @@ func appendKfuncBTF(raw []byte, kernelSpec *btf.Spec, kfuncs []string) ([]byte, 
 	if err != nil {
 		return nil, 0, fail.Wrap(diag.StageBTF, fmt.Errorf("reading the object's .BTF section: %w", err), "")
 	}
-	listed, err := ksymsFuncNames(progSpec)
+	ksyms, listed, err := ksymsDatasec(progSpec)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -56,10 +57,6 @@ func appendKfuncBTF(raw []byte, kernelSpec *btf.Spec, kfuncs []string) ([]byte, 
 	if len(declared) == 0 && len(added) == 0 {
 		return nil, 0, nil
 	}
-	if listed != nil {
-		return nil, 0, fail.Wrap(diag.StageBTF, errors.New("the object's BTF has a .ksyms section that does not list all its kfuncs"),
-			fail.BugHint)
-	}
 
 	out := &rawBTF{order: orig.order, header: orig.header, types: bytes.Clone(orig.types), strings: bytes.Clone(orig.strings)}
 	entries := declared
@@ -70,7 +67,7 @@ func appendKfuncBTF(raw []byte, kernelSpec *btf.Spec, kfuncs []string) ([]byte, 
 		}
 		entries = append(entries, ids...)
 	}
-	appendKsymsDatasec(out, entries)
+	listKsyms(out, records, ksyms, entries)
 	encoded, err := out.encode()
 	if err != nil {
 		return nil, 0, fail.Wrap(diag.StageBTF, fmt.Errorf("encoding the object's BTF with its kfuncs: %w", err), "")
@@ -120,19 +117,24 @@ func externKfunc(kernelSpec *btf.Spec, name string) (*btf.Func, error) {
 	}, nil
 }
 
-// ksymsFuncNames returns the names of the FUNCs that the program's .ksyms DATASEC lists, or nil if it has none.
-func ksymsFuncNames(progSpec *btf.Spec) (map[string]bool, error) {
+// ksymsDatasec returns the ID of the program's .ksyms DATASEC, which llc emits for its //go:extern kernel symbols,
+// and the names of what it lists, or 0 and none if it has none.
+func ksymsDatasec(progSpec *btf.Spec) (btf.TypeID, map[string]bool, error) {
 	var ds *btf.Datasec
 	if err := progSpec.TypeByName(".ksyms", &ds); errors.Is(err, btf.ErrNotFound) {
-		return nil, nil
+		return 0, nil, nil
 	} else if err != nil {
-		return nil, fail.Wrap(diag.StageBTF, fmt.Errorf("reading the object's .ksyms section: %w", err), "")
+		return 0, nil, fail.Wrap(diag.StageBTF, fmt.Errorf("reading the object's .ksyms section: %w", err), "")
+	}
+	id, err := progSpec.TypeID(ds)
+	if err != nil {
+		return 0, nil, fail.Wrap(diag.StageBTF, fmt.Errorf("reading the object's .ksyms section: %w", err), "")
 	}
 	names := make(map[string]bool, len(ds.Vars))
 	for _, v := range ds.Vars {
 		names[v.Type.TypeName()] = true
 	}
-	return names, nil
+	return id, names, nil
 }
 
 // appendTypes appends the BTF records of fns, shaped by shapeKfuncs, and the types they refer to after out's count
@@ -284,15 +286,23 @@ func progTypeID(prog *btf.Spec, t btf.Type) (btf.TypeID, bool) {
 	return id, err == nil
 }
 
-// appendKsymsDatasec appends to out a .ksyms DATASEC listing the types with ids, as libbpf and cilium/ebpf find the
-// kfuncs a program calls.
-func appendKsymsDatasec(out *rawBTF, ids []btf.TypeID) {
-	rec := make([]byte, 12+12*len(ids))
-	out.order.PutUint32(rec, btfLen(len(out.strings)))
-	out.order.PutUint32(rec[4:], btfKindDatasec<<24|btfLen(len(ids)))
+// listKsyms lists the types with ids in out's .ksyms DATASEC, as libbpf and cilium/ebpf find the kfuncs a program
+// calls: the one with ID ksyms, whose record is among records, out's first types, or, if ksyms is 0, a new one.
+func listKsyms(out *rawBTF, records []btfRecord, ksyms btf.TypeID, ids []btf.TypeID) {
+	entries := make([]byte, 12*len(ids))
 	for i, id := range ids {
-		out.order.PutUint32(rec[12+12*i:], uint32(id))
+		out.order.PutUint32(entries[12*i:], uint32(id))
 	}
-	out.types = append(out.types, rec...)
-	out.strings = append(out.strings, ".ksyms\x00"...)
+	if ksyms == 0 {
+		rec := make([]byte, 12)
+		out.order.PutUint32(rec, btfLen(len(out.strings)))
+		out.order.PutUint32(rec[4:], btfKindDatasec<<24|btfLen(len(ids)))
+		out.types = slices.Concat(out.types, rec, entries)
+		out.strings = append(out.strings, ".ksyms\x00"...)
+		return
+	}
+	rec := records[ksyms-1]
+	out.order.PutUint32(out.types[rec.off+4:], btfKindDatasec<<24|btfLen(rec.vlen+len(ids)))
+	end := rec.off + 12 + rec.extra
+	out.types = slices.Concat(out.types[:end], entries, out.types[end:])
 }

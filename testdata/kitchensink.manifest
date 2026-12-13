@@ -26,7 +26,8 @@ program handle_exec
 program kprobe_open
 	section kprobe/do_sys_openat2
 	type Kprobe
-	maps .bss .data
+	maps .bss .data .kconfig
+	ksyms bpf_prog_active
 program tail_target
 	section tracepoint/sched/sched_process_exec
 	type TracePoint
@@ -117,3 +118,12 @@ variable weights
 	section .data
 	size 20
 	type Array[index=Int:"__ARRAY_SIZE_TYPE__" type=Int:"uint32" n=5]
+extern CONFIG_BPF_JIT
+	section .kconfig
+	type Int:"bool"[bool size=1]
+extern LINUX_KERNEL_VERSION
+	section .kconfig
+	type Int:"uint32"[unsigned size=4]
+extern bpf_prog_active
+	section .ksyms
+	type Void

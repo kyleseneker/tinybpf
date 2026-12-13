@@ -31,6 +31,7 @@ bpf/                       For BPF programs: helpers, map definitions, register 
   endian*.go               Htons, Ntohs, Htonl, and Ntohl (bpf_endian.h)
   structops.go             StructOps, which declares a struct_ops map (C's SEC(".struct_ops.link"))
   core.go                  CoreFieldExists, CoreTypeExists[T], CoreEnumValue[T], ...: libbpf's bpf_core_* checks, and CoreReadBitfield
+  ksym.go                  KsymExists, libbpf's bpf_ksym_exists
   spinlock.go              BpfSpinLock, struct bpf_spin_lock, with Lock and Unlock
   *_stub.go                Panicking bodies for standard Go builds (vet, gopls, and tests)
 

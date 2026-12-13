@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"debug/elf"
 	"encoding/binary"
+	"maps"
 	"os"
 	"slices"
 	"strings"
@@ -161,9 +162,10 @@ func TestFileBitcode(t *testing.T) {
 
 func TestFileKfuncs(t *testing.T) {
 	tests := []struct {
-		name   string
-		object func(t *testing.T) []byte
-		want   []string
+		name    string
+		object  func(t *testing.T) []byte
+		want    []string
+		wantErr string
 	}{
 		{
 			name:   "a call to a kfunc",
@@ -171,8 +173,18 @@ func TestFileKfuncs(t *testing.T) {
 			want:   []string{"bpf_task_release"},
 		},
 		{
+			name:   "a //go:extern kernel symbol, which is no kfunc",
+			object: func(t *testing.T) []byte { t.Helper(); return readFile(t, ksymObject(t)) },
+			want:   []string{"bpf_task_release"},
+		},
+		{
 			name:   "testutil's object",
 			object: func(*testing.T) []byte { return testutil.ELF{}.Bytes() },
+		},
+		{
+			name:    "a .BTF section cilium/ebpf cannot read",
+			object:  func(*testing.T) []byte { return testutil.ELF{BTF: []byte("no BTF")}.Bytes() },
+			wantErr: "reading the .BTF section",
 		},
 	}
 	for _, tt := range tests {
@@ -182,8 +194,61 @@ func TestFileKfuncs(t *testing.T) {
 				t.Fatal(err)
 			}
 			got, err := f.Kfuncs()
+			if tt.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+					t.Fatalf("Kfuncs error = %v, want one containing %q", err, tt.wantErr)
+				}
+				return
+			}
 			if err != nil || !slices.Equal(got, tt.want) {
 				t.Errorf("Kfuncs() = %q, %v; want %q", got, err, tt.want)
+			}
+		})
+	}
+}
+
+func TestFileBTFVars(t *testing.T) {
+	tests := []struct {
+		name    string
+		object  func(t *testing.T) []byte
+		want    []string
+		wantErr string
+	}{
+		{
+			name:   "llc's BTF, with a //go:extern kernel symbol",
+			object: func(t *testing.T) []byte { t.Helper(); return readFile(t, ksymObject(t)) },
+			want:   []string{"bpf_prog_active"},
+		},
+		{
+			name:   "llc's BTF, with no variables",
+			object: func(t *testing.T) []byte { t.Helper(); return readFile(t, debugObject(t)) },
+		},
+		{
+			name:   "no .BTF section",
+			object: func(*testing.T) []byte { return testutil.ELF{}.Bytes() },
+		},
+		{
+			name:    "a .BTF section cilium/ebpf cannot read",
+			object:  func(*testing.T) []byte { return testutil.ELF{BTF: []byte("no BTF")}.Bytes() },
+			wantErr: "reading the .BTF section",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f, err := Parse(tt.object(t))
+			if err != nil {
+				t.Fatal(err)
+			}
+			vars, err := f.btfVars()
+			if tt.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+					t.Fatalf("btfVars error = %v, want one containing %q", err, tt.wantErr)
+				}
+				return
+			}
+			got := slices.Sorted(maps.Keys(vars))
+			if err != nil || !slices.Equal(got, tt.want) {
+				t.Errorf("btfVars() = %q, %v; want %q", got, err, tt.want)
 			}
 		})
 	}

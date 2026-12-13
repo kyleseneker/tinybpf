@@ -279,11 +279,12 @@ func parseGlobalTail(g *Global, tail string) bool {
 	return true
 }
 
-// linkageQualifiers are tokens that may appear before "global" or "constant" in a linkage prefix.
-var linkageQualifiers = map[string]bool{
-	"private": true, "internal": true, "external": true,
-	"linkonce_odr": true, "weak_odr": true, "available_externally": true,
-	"unnamed_addr": true, "local_unnamed_addr": true,
+// globalQualifiers are the words but a linkage, one of linkages, that LLVM's grammar has before a global's "global"
+// or "constant": preemption, visibility, DLL storage, unnamed_addr, and externally_initialized.
+var globalQualifiers = map[string]bool{
+	"dso_local": true, "dso_preemptable": true, "default": true, "hidden": true, "protected": true,
+	"dllimport": true, "dllexport": true, "unnamed_addr": true, "local_unnamed_addr": true,
+	"externally_initialized": true,
 }
 
 // consumeLinkage strips a recognized linkage prefix from s, returning the linkage and the remainder.
@@ -301,7 +302,7 @@ func consumeLinkage(s string) (string, string) {
 			rest = rest[spaceIdx+1:]
 			return strings.Join(consumed, " "), rest
 		}
-		if !linkageQualifiers[token] {
+		if !linkages[token] && !globalQualifiers[token] {
 			break
 		}
 		consumed = append(consumed, token)
@@ -393,7 +394,7 @@ func parseDefine(trimmed string) (*Function, error) {
 	return fn, nil
 }
 
-// linkages are the linkage types an LLVM function definition can have.
+// linkages are the linkage types an LLVM function or global can have.
 var linkages = map[string]bool{
 	"private": true, "internal": true, "available_externally": true, "linkonce": true, "weak": true, "common": true,
 	"appending": true, "extern_weak": true, "linkonce_odr": true, "weak_odr": true, "external": true,

@@ -22,6 +22,7 @@ func preOptStages(opts Options) []moduleStage {
 		{"prog-arrays", func(m *ir.Module) error { return progArraysModule(m, programs) }},
 		{"initializers", initializersModule},
 		{"core-enum-value", rewriteCoreEnumValueModule},
+		{"ksym-exists", rewriteKsymExistsModule},
 		{"extract-programs", func(m *ir.Module) error {
 			return extractProgramsModule(m, opts, programs)
 		}},

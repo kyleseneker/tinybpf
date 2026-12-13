@@ -1,7 +1,8 @@
 // The source of tinygo_kitchensink.ll, real TinyGo output that uses every feature of the bpf package and the shapes
 // that have broken builds: a panic path the transform keeps, a kfunc of five parameters, a program array, a map of
-// maps, a map and a kfunc in another package, CO-RE checks and a bit field read, a spin lock, struct_ops, packet
-// bounds checks, an allocation of size zero, and an exported function a program calls, which is no program. make
+// maps, a map and a kfunc in another package, CO-RE checks and a bit field read, kconfig variables, a kernel symbol
+// checked with KsymExists, a spin lock, struct_ops, packet bounds checks, an allocation of size zero, and an exported
+// function a program calls, which is no program. make
 // fixtures regenerates it, for linux/amd64 with a pinned TinyGo image, and the pipeline tests build it into an object
 // and compare it with kitchensink.manifest.
 
@@ -84,6 +85,21 @@ var marker unsafe.Pointer
 // weights are what an event's weight is looked up in, by a bounds-checked index whose panic path the transform keeps.
 var weights = [5]uint32{1, 2, 3, 5, 8}
 
+// kernelVersion is the kernel's version, which loaders set, as C's extern LINUX_KERNEL_VERSION __kconfig.
+//
+//go:extern LINUX_KERNEL_VERSION
+var kernelVersion uint32
+
+// hasJIT is whether the kernel has the BPF JIT, from its CONFIG_BPF_JIT option, which loaders set.
+//
+//go:extern CONFIG_BPF_JIT
+var hasJIT bool
+
+// progActive is a kernel variable, whose address loaders find, as C's extern bpf_prog_active __ksym.
+//
+//go:extern bpf_prog_active
+var progActive byte
+
 func bpfGetCurrentPidTgid() uint64
 
 func bpfKfuncBpfTaskFromPid(pid int32) *bpfCoreTaskStruct
@@ -157,6 +173,9 @@ func kprobe_open(ctx unsafe.Pointer) int32 {
 		lastPid = uint32(regs.Parm1())
 	}
 	marker = unsafe.Pointer(new(struct{}))
+	if kernelVersion >= 6<<16 && hasJIT && bpf.KsymExists(&progActive) {
+		lastPid++
+	}
 	return 0
 }
 

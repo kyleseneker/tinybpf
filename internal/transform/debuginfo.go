@@ -7,6 +7,16 @@ import (
 	"github.com/kyleseneker/tinybpf/internal/ir"
 )
 
+// compileUnit returns m's DICompileUnit, or nil without debug info.
+func compileUnit(m *ir.Module) *ir.MetadataNode {
+	for _, nm := range m.NamedMetadata {
+		if nm.Name == "llvm.dbg.cu" && len(nm.Refs) > 0 {
+			return m.Meta(nm.Refs[0])
+		}
+	}
+	return nil
+}
+
 // subprogram returns the DISubprogram of fn, a function of m, or nil without debug info.
 func subprogram(m *ir.Module, fn *ir.Function) *ir.MetadataNode {
 	if sp := m.Meta(fn.Metadata.Get("dbg")); sp != nil && sp.Kind == "DISubprogram" {

@@ -9,6 +9,35 @@ import (
 	"github.com/kyleseneker/tinybpf/internal/ir"
 )
 
+func TestCompileUnit(t *testing.T) {
+	tests := []struct {
+		name string
+		src  string
+		want string // the unit's reference; "" for none
+	}{
+		{"a unit", "!llvm.dbg.cu = !{!0}\n!0 = distinct !DICompileUnit(language: DW_LANG_Go, file: !1)\n!1 = !DIFile(filename: \"a.go\", directory: \"/\")", "!0"},
+		{"no debug info", "@x = global i32 0", ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m, err := ir.Parse(tt.src)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := compileUnit(m)
+			if tt.want == "" {
+				if got != nil {
+					t.Errorf("compileUnit() = %s, want nil", got.Ref())
+				}
+				return
+			}
+			if got == nil || got.Ref() != tt.want || got.Kind != "DICompileUnit" {
+				t.Errorf("compileUnit() = %v, want %s", got, tt.want)
+			}
+		})
+	}
+}
+
 func TestSubprogram(t *testing.T) {
 	src := `define i32 @prog(ptr %ctx) !dbg !1 {
   ret i32 0

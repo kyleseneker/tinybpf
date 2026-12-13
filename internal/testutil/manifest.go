@@ -37,9 +37,9 @@ func Golden(tb testing.TB, golden, got string) {
 var reLocalID = regexp.MustCompile(`, local_id=\d+`)
 
 // Manifest describes what spec holds, as testdata records it for each example and the kitchen sink: each program's
-// section and type, the helpers, kfuncs, and functions it calls, the maps it uses, and its CO-RE relocations; each
-// map's type, key and value with their BTF types, maximum entries, flags, pinning, inner map, and contents; and each
-// variable's section, size, and type.
+// section and type, the helpers, kfuncs, and functions it calls, the maps and kernel symbols it uses, and its CO-RE
+// relocations; each map's type, key and value with their BTF types, maximum entries, flags, pinning, inner map, and
+// contents; each variable's section, size, and type; and each extern's section and type.
 func Manifest(spec *ebpf.CollectionSpec) string {
 	var b strings.Builder
 	for _, name := range slices.Sorted(maps.Keys(spec.Programs)) {
@@ -53,7 +53,32 @@ func Manifest(spec *ebpf.CollectionSpec) string {
 		v := spec.Variables[name]
 		fmt.Fprintf(&b, "variable %s\n\tsection %s\n\tsize %d\n\ttype %v\n", name, v.SectionName, v.Size(), v.Type.Type)
 	}
+	writeExterns(&b, spec.Types)
 	return b.String()
+}
+
+// writeExterns writes to b the manifest lines of each variable that types, an object's BTF, declares in .kconfig or
+// .ksyms, which loaders resolve, sorted by name. A kfunc .ksyms lists is left out: its BTF is the building machine's.
+func writeExterns(b *strings.Builder, types *btf.Spec) {
+	if types == nil {
+		return
+	}
+	var lines []string
+	for _, section := range []string{".kconfig", ".ksyms"} {
+		var ds *btf.Datasec
+		if types.TypeByName(section, &ds) != nil {
+			continue
+		}
+		for _, vs := range ds.Vars {
+			if v, ok := vs.Type.(*btf.Var); ok {
+				lines = append(lines, fmt.Sprintf("extern %s\n\tsection %s\n\ttype %v\n", v.Name, section, v.Type))
+			}
+		}
+	}
+	slices.Sort(lines)
+	for _, l := range lines {
+		b.WriteString(l)
+	}
 }
 
 // writeProgramSpec writes the lines of the manifest of p, the program name, to b.
@@ -73,23 +98,14 @@ func writeProgramSpec(b *strings.Builder, name string, p *ebpf.ProgramSpec) {
 		}
 	}
 	for _, ins := range p.Instructions {
-		switch {
-		case ins.IsBuiltinCall():
-			add("helpers", asm.BuiltinFunc(ins.Constant).String()) //nolint:gosec // a helper call's constant is its ID
-		case ins.IsKfuncCall(), ins.IsFunctionCall() && !defined[ins.Reference()]:
-			// A kfunc is a function the object calls but doesn't define; a loader finds it by the BTF finalize adds
-			// from the building machine's kernel, which a macOS build has none of.
-			add("kfuncs", ins.Reference())
-		case ins.IsFunctionCall():
-			add("calls", ins.Reference())
-		case ins.IsLoadFromMap():
-			add("maps", ins.Reference())
+		if kind, what := instructionUse(ins, defined); kind != "" {
+			add(kind, what)
 		}
 		if cr := btf.CORERelocationMetadata(&ins); cr != nil {
 			add("core", reLocalID.ReplaceAllString(cr.String(), ""))
 		}
 	}
-	for _, kind := range []string{"helpers", "kfuncs", "calls", "maps"} {
+	for _, kind := range []string{"helpers", "kfuncs", "calls", "maps", "ksyms"} {
 		if len(uses[kind]) > 0 {
 			fmt.Fprintf(b, "\t%s %s\n", kind, strings.Join(slices.Sorted(maps.Keys(uses[kind])), " "))
 		}
@@ -97,6 +113,32 @@ func writeProgramSpec(b *strings.Builder, name string, p *ebpf.ProgramSpec) {
 	for _, cr := range slices.Sorted(maps.Keys(uses["core"])) {
 		fmt.Fprintf(b, "\tcore %s\n", cr)
 	}
+}
+
+// instructionUse returns what ins, an instruction of a program that defines the functions defined, uses, and the
+// manifest's kind of it: a helper, kfunc, or function it calls, a map it loads from, or a kernel symbol whose address
+// it loads; or "" if it uses none.
+func instructionUse(ins asm.Instruction, defined map[string]bool) (kind, what string) {
+	switch {
+	case ins.IsBuiltinCall():
+		return "helpers", asm.BuiltinFunc(ins.Constant).String() //nolint:gosec // a helper call's constant is its ID
+	case ins.IsKfuncCall(), ins.IsFunctionCall() && !defined[ins.Reference()]:
+		// A kfunc is a function the object calls but doesn't define; a loader finds it by the BTF finalize adds from
+		// the building machine's kernel, which a macOS build has none of.
+		return "kfuncs", ins.Reference()
+	case ins.IsFunctionCall():
+		return "calls", ins.Reference()
+	case ins.IsLoadFromMap() && ins.Reference() == "":
+		// cilium/ebpf names no map for a kconfig variable's load: it makes .kconfig, and points the load at it, when
+		// it loads the program.
+		return "maps", ".kconfig"
+	case ins.IsLoadFromMap():
+		return "maps", ins.Reference()
+	case ins.OpCode.IsDWordLoad() && ins.Reference() != "" && !ins.IsLoadOfFunctionPointer():
+		// The address of a kernel symbol, which a loader finds in kallsyms, or of a kfunc.
+		return "ksyms", ins.Reference()
+	}
+	return "", ""
 }
 
 // writeMapSpec writes the lines of m's manifest to b, each after indent.
