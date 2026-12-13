@@ -46,7 +46,7 @@ record() {
   # The workload stops itself until off_cpu is recording it.
   start workload sh -c 'kill -STOP $$; sleep 1; for i in 1 2 3 4 5; do sleep 0.05; done'
   WORKLOAD=${PID}
-  ready "${WORKLOAD}" stopped
+  ready "${WORKLOAD}" stopped "${WORKLOAD}"
   echo "${WORKLOAD}" >"$1/cgroup.procs"
   start off_cpu "${BUILD_DIR}/off_cpu" --object "${OBJ}" -p "${WORKLOAD}" -t 300 -cgroup
   ready "${PID}" grep -q "^TIME" "${LOG}"
@@ -58,7 +58,6 @@ record() {
   SAMPLES="$(awk '$1 ~ /^[0-9]+:[0-9]+:[0-9]+$/' "${LOG}")"
   TOTALS="$(awk '$1 ~ /^[0-9]+$/ && NF == 6' "${LOG}")"
 }
-stopped() { [[ "$(ps -o stat= -p "${WORKLOAD}")" == T* ]]; }
 
 # in_cgroup WHAT checks that every sample and total, the workload's and its children's, reports their cgroup, WHAT.
 in_cgroup() {

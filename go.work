@@ -3,6 +3,7 @@ go 1.26.0
 use (
 	.
 	./examples/attach-types
+	./examples/bindsnoop
 	./examples/bootstrap
 	./examples/cgroup_skb
 	./examples/execsnoop

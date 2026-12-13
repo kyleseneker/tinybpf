@@ -141,6 +141,7 @@ examples/
   attach-types/            Port of learning-ebpf's chapter 7 hello: one exec through ksyscall, kprobe, fentry, tp, tp_btf, raw_tp
   bootstrap/               Port of libbpf-bootstrap's bootstrap: sched tracepoints + ring buffer + CO-RE
   execsnoop/               Port of libbpf-tools execsnoop: tracepoint pair + per-pid hash map + perf output
+  bindsnoop/               Port of libbpf-tools bindsnoop: kprobe/kretprobe pairs + CO-RE bit fields and flavors + perf output
   sched_ext/               Port of cilium/ebpf's sched_ext: struct_ops map with the kernel's default operations
   sched_ext_counter/       sched_ext scheduler with a Go running operation: struct_ops program + CO-RE + atomic counts
   lsm/                     Port of libbpf-bootstrap's lsm: deny bpf() + per-kernel program selection with LoadWith

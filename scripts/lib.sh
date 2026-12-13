@@ -102,6 +102,14 @@ eventually() {
   return 1
 }
 
+# stopped PID succeeds if the process PID is stopped, as one that sent itself SIGSTOP is: if its state, the field
+# after its name in /proc/PID/stat, is T.
+stopped() {
+  local stat
+  stat="$(<"/proc/$1/stat")" || return 1
+  [[ "${stat##*) }" == T* ]]
+}
+
 # stop PID [SIGNAL] sends the process PID SIGNAL, TERM by default, waits for it, and fails unless it exits 0.
 stop() {
   local status=0

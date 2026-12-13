@@ -1,0 +1,11 @@
+{
+  "build": {
+    "output": "build/bindsnoop.bpf.o",
+    "programs": {
+      "ipv4_bind_entry": "kprobe/inet_bind",
+      "ipv4_bind_exit": "kretprobe/inet_bind",
+      "ipv6_bind_entry": "kprobe/inet6_bind",
+      "ipv6_bind_exit": "kretprobe/inet6_bind"
+    }
+  }
+}

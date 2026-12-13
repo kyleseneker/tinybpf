@@ -11,6 +11,7 @@ All notable changes to tinybpf are documented in this file. Format follows [Keep
 - `//go:extern` kconfig variables and kernel symbols, C's `__kconfig` and `__ksym`, and `bpf.KsymExists`
 - `build.program_type`, `build.pass_pipeline`, `--custom-pass`, and `--llvm-dir`
 - `generate -o`, as `build` and `link` take it
+- The `bindsnoop` example, a port of libbpf-tools bindsnoop
 
 ### Changed
 - `bpf.CoreFieldExists` replaces a program's own `bpfCoreFieldExists`

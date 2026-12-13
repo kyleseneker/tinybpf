@@ -1,0 +1,145 @@
+program ipv4_bind_entry
+	section kprobe/inet_bind
+	type Kprobe
+	helpers FnCurrentTaskUnderCgroup FnGetCurrentPidTgid FnMapUpdateElem
+	maps .rodata cgroupMap sockets
+program ipv4_bind_exit
+	section kretprobe/inet_bind
+	type Kprobe
+	helpers FnCurrentTaskUnderCgroup FnGetCurrentComm FnGetCurrentPidTgid FnKtimeGetNs FnMapDeleteElem FnMapLookupElem FnPerfEventOutput FnProbeReadKernel
+	calls main.probeExit
+	maps .rodata cgroupMap events ports sockets
+	core CORERelocation(byte_off, Struct:"inet_sock"[0:0])
+	core CORERelocation(byte_off, Struct:"inet_sock"[0:1])
+	core CORERelocation(byte_off, Struct:"inet_sock___o"[0:0])
+	core CORERelocation(byte_off, Struct:"inet_sock___o"[0:1])
+	core CORERelocation(byte_off, Struct:"inet_sock___o"[0:2])
+	core CORERelocation(byte_off, Struct:"inet_sock___x"[0:0])
+	core CORERelocation(byte_off, Struct:"sock"[0:0:0])
+	core CORERelocation(byte_off, Struct:"sock"[0:0:1])
+	core CORERelocation(byte_off, Struct:"sock"[0:0:2])
+	core CORERelocation(byte_off, Struct:"sock"[0:0:3])
+	core CORERelocation(byte_off, Struct:"sock"[0:1])
+	core CORERelocation(byte_off, Struct:"socket"[0:0])
+	core CORERelocation(byte_sz, Struct:"inet_sock___o"[0:0])
+	core CORERelocation(byte_sz, Struct:"inet_sock___o"[0:1])
+	core CORERelocation(byte_sz, Struct:"inet_sock___o"[0:2])
+	core CORERelocation(byte_sz, Struct:"sock"[0:0:0])
+	core CORERelocation(byte_sz, Struct:"sock"[0:0:1])
+	core CORERelocation(byte_sz, Struct:"sock"[0:1])
+	core CORERelocation(field_exists, Struct:"inet_sock___o"[0:0])
+	core CORERelocation(field_exists, Struct:"inet_sock___o"[0:1])
+	core CORERelocation(field_exists, Struct:"inet_sock___o"[0:2])
+	core CORERelocation(field_exists, Struct:"inet_sock___x"[0:0])
+	core CORERelocation(lshift_u64, Struct:"inet_sock___o"[0:0])
+	core CORERelocation(lshift_u64, Struct:"inet_sock___o"[0:1])
+	core CORERelocation(lshift_u64, Struct:"inet_sock___o"[0:2])
+	core CORERelocation(lshift_u64, Struct:"sock"[0:0:0])
+	core CORERelocation(lshift_u64, Struct:"sock"[0:0:1])
+	core CORERelocation(lshift_u64, Struct:"sock"[0:1])
+	core CORERelocation(rshift_u64, Struct:"inet_sock___o"[0:0])
+	core CORERelocation(rshift_u64, Struct:"inet_sock___o"[0:1])
+	core CORERelocation(rshift_u64, Struct:"inet_sock___o"[0:2])
+	core CORERelocation(rshift_u64, Struct:"sock"[0:0:0])
+	core CORERelocation(rshift_u64, Struct:"sock"[0:0:1])
+	core CORERelocation(rshift_u64, Struct:"sock"[0:1])
+	core CORERelocation(signed, Struct:"inet_sock___o"[0:0])
+	core CORERelocation(signed, Struct:"inet_sock___o"[0:1])
+	core CORERelocation(signed, Struct:"inet_sock___o"[0:2])
+	core CORERelocation(signed, Struct:"sock"[0:0:0])
+	core CORERelocation(signed, Struct:"sock"[0:0:1])
+	core CORERelocation(signed, Struct:"sock"[0:1])
+program ipv6_bind_entry
+	section kprobe/inet6_bind
+	type Kprobe
+	helpers FnCurrentTaskUnderCgroup FnGetCurrentPidTgid FnMapUpdateElem
+	maps .rodata cgroupMap sockets
+program ipv6_bind_exit
+	section kretprobe/inet6_bind
+	type Kprobe
+	helpers FnCurrentTaskUnderCgroup FnGetCurrentComm FnGetCurrentPidTgid FnKtimeGetNs FnMapDeleteElem FnMapLookupElem FnPerfEventOutput FnProbeReadKernel
+	calls main.probeExit
+	maps .rodata cgroupMap events ports sockets
+	core CORERelocation(byte_off, Struct:"inet_sock"[0:0])
+	core CORERelocation(byte_off, Struct:"inet_sock"[0:1])
+	core CORERelocation(byte_off, Struct:"inet_sock___o"[0:0])
+	core CORERelocation(byte_off, Struct:"inet_sock___o"[0:1])
+	core CORERelocation(byte_off, Struct:"inet_sock___o"[0:2])
+	core CORERelocation(byte_off, Struct:"inet_sock___x"[0:0])
+	core CORERelocation(byte_off, Struct:"sock"[0:0:0])
+	core CORERelocation(byte_off, Struct:"sock"[0:0:1])
+	core CORERelocation(byte_off, Struct:"sock"[0:0:2])
+	core CORERelocation(byte_off, Struct:"sock"[0:0:3])
+	core CORERelocation(byte_off, Struct:"sock"[0:1])
+	core CORERelocation(byte_off, Struct:"socket"[0:0])
+	core CORERelocation(byte_sz, Struct:"inet_sock___o"[0:0])
+	core CORERelocation(byte_sz, Struct:"inet_sock___o"[0:1])
+	core CORERelocation(byte_sz, Struct:"inet_sock___o"[0:2])
+	core CORERelocation(byte_sz, Struct:"sock"[0:0:0])
+	core CORERelocation(byte_sz, Struct:"sock"[0:0:1])
+	core CORERelocation(byte_sz, Struct:"sock"[0:1])
+	core CORERelocation(field_exists, Struct:"inet_sock___o"[0:0])
+	core CORERelocation(field_exists, Struct:"inet_sock___o"[0:1])
+	core CORERelocation(field_exists, Struct:"inet_sock___o"[0:2])
+	core CORERelocation(field_exists, Struct:"inet_sock___x"[0:0])
+	core CORERelocation(lshift_u64, Struct:"inet_sock___o"[0:0])
+	core CORERelocation(lshift_u64, Struct:"inet_sock___o"[0:1])
+	core CORERelocation(lshift_u64, Struct:"inet_sock___o"[0:2])
+	core CORERelocation(lshift_u64, Struct:"sock"[0:0:0])
+	core CORERelocation(lshift_u64, Struct:"sock"[0:0:1])
+	core CORERelocation(lshift_u64, Struct:"sock"[0:1])
+	core CORERelocation(rshift_u64, Struct:"inet_sock___o"[0:0])
+	core CORERelocation(rshift_u64, Struct:"inet_sock___o"[0:1])
+	core CORERelocation(rshift_u64, Struct:"inet_sock___o"[0:2])
+	core CORERelocation(rshift_u64, Struct:"sock"[0:0:0])
+	core CORERelocation(rshift_u64, Struct:"sock"[0:0:1])
+	core CORERelocation(rshift_u64, Struct:"sock"[0:1])
+	core CORERelocation(signed, Struct:"inet_sock___o"[0:0])
+	core CORERelocation(signed, Struct:"inet_sock___o"[0:1])
+	core CORERelocation(signed, Struct:"inet_sock___o"[0:2])
+	core CORERelocation(signed, Struct:"sock"[0:0:0])
+	core CORERelocation(signed, Struct:"sock"[0:0:1])
+	core CORERelocation(signed, Struct:"sock"[0:1])
+map .rodata
+	type Array
+	key 4 Void
+	value 9 Datasec:".rodata"
+	max entries 1
+	flags 0x80
+	contents 0 "\x01\x00\x00\x00\x00\x00\x00\x00\x00"
+map cgroupMap
+	type CGroupArray
+	key 4 Int:"uint32"[unsigned size=4]
+	value 4 Int:"uint32"[unsigned size=4]
+	max entries 1
+map events
+	type PerfEventArray
+	key 4
+	value 4
+	max entries 0
+map ports
+	type Hash
+	key 2 Int:"uint16"[unsigned size=2]
+	value 2 Int:"uint16"[unsigned size=2]
+	max entries 1024
+map sockets
+	type Hash
+	key 4 Int:"uint32"[unsigned size=4]
+	value 8 Pointer[target=Typedef:"bpfCoreSocket"]
+	max entries 10240
+variable filterByPort
+	section .rodata
+	size 1
+	type Int:"bool"[bool size=1]
+variable filterCg
+	section .rodata
+	size 1
+	type Int:"bool"[bool size=1]
+variable ignoreErrors
+	section .rodata
+	size 1
+	type Int:"bool"[bool size=1]
+variable targetPid
+	section .rodata
+	size 4
+	type Int:"int32"[signed size=4]

@@ -457,6 +457,8 @@ A bit field, such as `struct sock_common`'s `skc_reuse:4`, is a field of any int
 reuse := bpf.CoreReadBitfield(unsafe.Pointer(&sk.__skCommon.SkcReuse))
 ```
 
+It reads a field that is a bit field on some kernels and not on others, such as `sk_protocol`, either way. See [`examples/bindsnoop`](../examples/bindsnoop/).
+
 Don't copy a whole struct with one read (`bpf.ProbeReadKernel(&local, size, task)`): the Go struct's layout isn't the kernel's. The build fails on a field read it has no type to relocate against.
 
 ### Kernel checks
