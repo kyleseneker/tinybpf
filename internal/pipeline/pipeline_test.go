@@ -46,6 +46,21 @@ func newPipelineEnv(t *testing.T) *pipelineEnv {
 	}
 }
 
+// packageBuild makes cfg a build of package ./bpf, whose main.go is source, in a module of its own in e's directory,
+// the working directory, for arm64, with a TinyGo that compiles it to e's input and gives the host Go's GOROOT as its
+// own.
+func (e *pipelineEnv) packageBuild(t *testing.T, cfg *Config, source string) {
+	t.Helper()
+	testutil.WriteFile(t, e.Dir, "go.mod", "module m\n\ngo 1.26\n")
+	testutil.WriteFile(t, filepath.Join(e.Dir, "bpf"), "main.go", source)
+	t.Chdir(e.Dir)
+	t.Setenv("GOWORK", "off")
+	cfg.Tools.TinyGo = testutil.MakeFakeTool(t, e.ToolDir, "tinygo", fmt.Sprintf(`
+[ "$1" = info ] && { printf '{"goroot": "%%s", "build_tags": []}' "$(go env GOROOT)"; exit; }
+for a in "$@"; do [ "$p" = -o ] && out="$a"; p="$a"; done; cat %q > "$out"`, e.Input))
+	cfg.Package, cfg.Arch, cfg.Inputs = "./bpf", "arm64", nil
+}
+
 func (e *pipelineEnv) cfg() Config {
 	cfg := testConfig(e.Output, e.Input)
 	cfg.Programs = map[string]string{"handle_connect": "kprobe/sys_connect"}
@@ -96,6 +111,7 @@ func TestRunErrors(t *testing.T) {
 		name      string
 		setup     func(t *testing.T, env *pipelineEnv, cfg *Config)
 		wantStage diag.Stage
+		wantErr   string // a part of the error; any error if ""
 	}{
 		{
 			name: "transform error",
@@ -170,6 +186,25 @@ echo "not-an-elf" > "$out"; exit 0`)
 			},
 			wantStage: diag.StageDiscover,
 		},
+		{
+			name: "a package with a directive TinyGo ignored",
+			setup: func(t *testing.T, env *pipelineEnv, cfg *Config) {
+				t.Helper()
+				env.packageBuild(t, cfg, "package main\n\nvar (\n\t//go:section .rodata\n\tx uint32\n)\n\nfunc main() {}\n")
+			},
+			wantStage: diag.StageCompile,
+			wantErr: "//go:section .rodata on var x is ignored, as TinyGo reads it only above a var declaration of its " +
+				"own",
+		},
+		{
+			name: "a package that does not type-check",
+			setup: func(t *testing.T, env *pipelineEnv, cfg *Config) {
+				t.Helper()
+				env.packageBuild(t, cfg, "package main\n\nvar x int = \"s\"\n\nfunc main() {}\n")
+			},
+			wantStage: diag.StageCompile,
+			wantErr:   "reading the program's declarations: type-checking ./bpf",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -184,6 +219,9 @@ echo "not-an-elf" > "$out"; exit 0`)
 			}
 			if tt.wantStage != "" && !diag.IsStage(err, tt.wantStage) {
 				t.Fatalf("expected stage %v, got: %v", tt.wantStage, err)
+			}
+			if !strings.Contains(err.Error(), tt.wantErr) {
+				t.Fatalf("error = %v, want one containing %q", err, tt.wantErr)
 			}
 		})
 	}
@@ -212,9 +250,7 @@ func TestRunSuccess(t *testing.T) {
 			name: "a package TinyGo compiles for Linux in the work dir, which the build keeps",
 			setup: func(t *testing.T, env *pipelineEnv, cfg *Config) {
 				t.Helper()
-				cfg.Tools.TinyGo = testutil.MakeFakeTool(t, env.ToolDir, "tinygo",
-					fmt.Sprintf(`for a in "$@"; do [ "$p" = -o ] && out="$a"; p="$a"; done; cat %q > "$out"`, env.Input))
-				cfg.Package, cfg.Arch, cfg.Inputs = "./bpf", "arm64", nil
+				env.packageBuild(t, cfg, "package main\n\nfunc main() {}\n")
 				cfg.TempDir, cfg.Verbose = filepath.Join(env.Dir, "work"), true
 			},
 			check: func(t *testing.T, _ *pipelineEnv, a *Artifacts, stdout string) {

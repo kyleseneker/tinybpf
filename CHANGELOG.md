@@ -62,6 +62,7 @@ All notable changes to tinybpf are documented in this file. Format follows [Keep
 - Errors name a source file whose name has a non-ASCII letter as it is, not as LLVM escapes it
 - A bool variable without a value goes in `.bss`, as other such variables do, not `.data`
 - A field of a `bpfCore` struct the program holds fails the build, not read at the kernel's offset through a pointer
+- A `//go:section` or `//go:extern` in a `var` block, which TinyGo ignores, fails the build
 - IR that tinybpf cannot read fails with its line number instead of passing through unread
 - Kfuncs and helpers declared in a package the program imports build, as those in package main do
 - An unknown helper's suggestion ignores case, as helper names do

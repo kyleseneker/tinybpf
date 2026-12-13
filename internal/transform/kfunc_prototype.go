@@ -20,9 +20,9 @@ const kfuncTypesHint = "declare a kfunc with the kernel's types: an integer of i
 
 // DescribeKfuncs gives each kfunc that the IR at path declares the debug info of its Go declaration, which TinyGo
 // gives no function it only declares, as clang gives a kfunc its C prototype's: a DISubprogram, from whose type llc
-// writes the kfunc's BTF, by which loaders match it to the kernel's. load type-checks the program for arch, the GOARCH
-// TinyGo compiled it for, if the IR declares a kfunc.
-func DescribeKfuncs(path, arch string, load func() (*gosrc.Program, error)) error {
+// writes the kfunc's BTF, by which loaders match it to the kernel's. prog is the program, type-checked for arch, the
+// GOARCH TinyGo compiled it for.
+func DescribeKfuncs(path, arch string, prog *gosrc.Program) error {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return fail.Wrap(diag.StageCompile, err, "")
@@ -42,10 +42,6 @@ func DescribeKfuncs(path, arch string, load func() (*gosrc.Program, error)) erro
 	}
 	if len(kfuncs) == 0 {
 		return nil
-	}
-	prog, err := load()
-	if err != nil {
-		return fail.Wrap(diag.StageCompile, fmt.Errorf("reading the program's kfunc declarations: %w", err), "")
 	}
 	d := &kfuncDescriber{m: m, prog: prog, sizes: types.SizesFor("gc", arch), typedefs: goTypedefs(m)}
 	var errs []error

@@ -2,7 +2,6 @@ package transform
 
 import (
 	"context"
-	"errors"
 	"go/token"
 	"go/types"
 	"os"
@@ -56,18 +55,16 @@ declare void @main.bpfKfuncBpfObjDropImpl(ptr, ptr, ptr)
 
 func TestDescribeKfuncs(t *testing.T) {
 	tests := []struct {
-		name     string
-		ir       string
-		source   string // the program's Go, which load type-checks; load fails if empty
-		want     []string
-		wantLoad bool
-		wantErr  string
+		name    string
+		ir      string
+		source  string // the program's Go; none if empty
+		want    []string
+		wantErr string
 	}{
 		{
-			name:     "kfuncs, by their Go declarations",
-			ir:       kfuncIR,
-			source:   kfuncSource,
-			wantLoad: true,
+			name:   "kfuncs, by their Go declarations",
+			ir:     kfuncIR,
+			source: kfuncSource,
 			want: []string{
 				`declare !dbg !`,
 				`name: "bpf_task_from_pid"`, `name: "bpf_task_release"`, `name: "bpf_obj_drop_impl"`,
@@ -78,7 +75,7 @@ func TestDescribeKfuncs(t *testing.T) {
 			},
 		},
 		{
-			name: "no kfuncs, without loading the program",
+			name: "no kfuncs",
 			ir:   "declare ptr @main.bpfMapLookupElem(ptr, ptr)\n",
 			want: []string{"declare ptr @main.bpfMapLookupElem(ptr, ptr)"},
 		},
@@ -88,17 +85,10 @@ func TestDescribeKfuncs(t *testing.T) {
 			want: []string{"declare !dbg !0 ptr @main.bpfKfuncBpfTaskFromPid(i32, ptr)"},
 		},
 		{
-			name:     "a program that does not type-check",
-			ir:       kfuncIR,
-			wantLoad: true,
-			wantErr:  "reading the program's kfunc declarations: no program",
-		},
-		{
-			name:     "a kfunc of a type with no C type",
-			ir:       "declare void @main.bpfKfuncBpfName(ptr, i64, ptr)\n",
-			source:   kfuncSource,
-			wantLoad: true,
-			wantErr:  "kfunc bpfKfuncBpfName's parameter s is a string, which has no C type a loader can match (",
+			name:    "a kfunc of a type with no C type",
+			ir:      "declare void @main.bpfKfuncBpfName(ptr, i64, ptr)\n",
+			source:  kfuncSource,
+			wantErr: "kfunc bpfKfuncBpfName's parameter s is a string, which has no C type a loader can match (",
 		},
 		{
 			name:    "IR that does not parse",
@@ -110,17 +100,11 @@ func TestDescribeKfuncs(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "prog.ll")
 			testutil.WriteFile(t, filepath.Dir(path), "prog.ll", tt.ir)
-			loaded := false
-			err := DescribeKfuncs(path, "amd64", func() (*gosrc.Program, error) {
-				loaded = true
-				if tt.source == "" {
-					return nil, errors.New("no program")
-				}
-				return loadProgram(t, tt.source), nil
-			})
-			if loaded != tt.wantLoad {
-				t.Errorf("loaded the program: %v, want %v", loaded, tt.wantLoad)
+			var prog *gosrc.Program
+			if tt.source != "" {
+				prog = loadProgram(t, tt.source)
 			}
+			err := DescribeKfuncs(path, "amd64", prog)
 			if tt.wantErr != "" {
 				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
 					t.Fatalf("DescribeKfuncs error = %v, want one containing %q", err, tt.wantErr)

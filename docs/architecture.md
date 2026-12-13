@@ -7,7 +7,7 @@
 ```mermaid
 graph TD
     P["Go package"] --> Q["tinygo build<br>compile for Linux to LLVM IR"]
-    Q --> R["kfunc prototypes<br>from the Go declarations"]
+    Q --> R["Go declarations<br>directives, kfunc prototypes"]
     R --> C
     A[".ll / .bc / .o / .a"] --> B["Normalize<br>expand archives, extract bitcode"]
     B --> C["llvm-link<br>merge into single IR module"]
@@ -48,7 +48,9 @@ carries, as for clang's. TinyGo gives a function it only declares no debug info,
 so after TinyGo compiles a package, the compile step type-checks it with
 `golang.org/x/tools/go/packages`, from TinyGo's GOROOT and with its build tags,
 and gives each kfunc declaration in `00-compiled.ll` a `DISubprogram` of its Go
-signature (`internal/transform/kfunc_prototype.go`, `internal/gosrc`). The
+signature (`internal/transform/kfunc_prototype.go`, `internal/gosrc`). It first
+fails on a directive TinyGo ignored, such as `//go:section` in a `var` block,
+which would leave the variable as if it had none. The
 loader matches the prototype to the kernel's, so the object depends on no
 machine's kernel. IR given as input must describe its kfuncs itself, as clang's
 does; the kfuncs stage fails for one without a prototype.

@@ -302,6 +302,8 @@ These variables stay writable, so unlike libbpf's `const volatile` options the v
 var targUID uint32 = invalidUID
 ```
 
+A directive goes in the comment above a `var` declaration of its own, as here: TinyGo ignores `//go:section` and `//go:extern` in a `var ( ... )` block, so the build fails on one there.
+
 ## Helpers
 
 The `bpf` package declares every helper of kernel v6.18, 211 of them, as a Go function named after it in camel case: `bpf.MapLookupElem` for `bpf_map_lookup_elem`, `bpf.GetCurrentUIDGID` for `bpf_get_current_uid_gid`. Each has the C prototype's types, with every pointer an `unsafe.Pointer`. The helper list is frozen; newer kernel features are [kfuncs](#kfuncs).

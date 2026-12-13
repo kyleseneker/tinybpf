@@ -4,6 +4,7 @@ import (
 	"context"
 	"go/types"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -76,6 +77,64 @@ func TestProgramFunc(t *testing.T) {
 			}
 			if got != tt.want {
 				t.Errorf("Func(%q, %q) = %q, want %q", tt.pkg, tt.name, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestProgramIgnoredDirectives(t *testing.T) {
+	tests := []struct {
+		name   string
+		source string // the declarations of package main
+		want   []string
+	}{
+		{
+			name: "directives above var declarations of their own, which TinyGo reads",
+			source: "//go:section .rodata\nvar a uint32\n\n//go:section .rodata\nvar b, c uint32\n\n" +
+				"//go:extern CONFIG_HZ\nvar (\n\thz uint64\n)\n",
+		},
+		{
+			name:   "a directive above a var block of more than one",
+			source: "//go:section .rodata\nvar (\n\ta uint32\n\tb, c uint32\n)\n",
+			want: []string{"//go:section .rodata on var a, b, c is ignored, as TinyGo reads it only above a var " +
+				"declaration of its own (main.go:3)"},
+		},
+		{
+			name:   "a directive on a var in a block",
+			source: "var (\n\t//go:section .rodata\n\ta uint32\n\n\t//go:extern CONFIG_HZ\n\thz uint64\n)\n",
+			want: []string{
+				"//go:section .rodata on var a is ignored, as TinyGo reads it only above a var declaration of its " +
+					"own (main.go:4)",
+				"//go:extern CONFIG_HZ on var hz is ignored, as TinyGo reads it only above a var declaration of its " +
+					"own (main.go:7)",
+			},
+		},
+		{
+			name:   "a directive on the only var in a block",
+			source: "var (\n\t//go:align 8\n\ta uint32\n)\n",
+			want: []string{"//go:align 8 on var a is ignored, as TinyGo reads it only above a var declaration of its " +
+				"own (main.go:4)"},
+		},
+		{
+			name:   "comments that are not directives TinyGo reads on a var",
+			source: "var (\n\t// a is set by the loader.\n\ta uint32\n\n\t//go:noinline\n\tb uint32\n)\n",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			testutil.WriteFile(t, dir, "go.mod", "module m\n\ngo 1.26\n")
+			testutil.WriteFile(t, dir, "main.go", "package main\n\n"+tt.source)
+			p, err := Load(context.Background(), dir, ".", []string{"GOOS=linux", "GOARCH=amd64", "GOWORK=off"}, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got []string
+			for _, err := range p.IgnoredDirectives() {
+				got = append(got, strings.ReplaceAll(err.Error(), dir+string(filepath.Separator), ""))
+			}
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("IgnoredDirectives =\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(tt.want, "\n"))
 			}
 		})
 	}

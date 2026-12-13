@@ -51,11 +51,12 @@ var describedKitchenSink = sync.OnceValues(func() ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	err = transform.DescribeKfuncs(path, arch, func() (*gosrc.Program, error) {
-		return gosrc.Load(context.Background(), testutil.Root, "./testdata/kitchensink",
-			[]string{"GOOS=linux", "GOARCH=" + arch, "GOWORK=off"}, []string{"tinygo"})
-	})
+	prog, err := gosrc.Load(context.Background(), testutil.Root, "./testdata/kitchensink",
+		[]string{"GOOS=linux", "GOARCH=" + arch, "GOWORK=off"}, []string{"tinygo"})
 	if err != nil {
+		return nil, err
+	}
+	if err := transform.DescribeKfuncs(path, arch, prog); err != nil {
 		return nil, err
 	}
 	return os.ReadFile(path)
