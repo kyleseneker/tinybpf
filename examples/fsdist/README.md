@@ -59,7 +59,7 @@ operation = 'fsync'
 
 ## How it works
 
-The object has two pairs of programs for each operation: an fentry and fexit pair and a kprobe and kretprobe pair, all on placeholder functions. The loader checks, as the C version does, whether the kernel can attach an fentry program to each of the file system's functions, by loading and attaching an empty one. If it can, the loader sets each fentry and fexit program's `AttachTo` to its function and drops the kprobes, setting their specs to nil in the generated `LoadWith`, as libbpf's `bpf_program__set_autoload(false)` does; if not, it drops the fentry and fexit programs and attaches the kprobes by name. A file system without a function for an operation, such as xfs's getattr, gets neither of its pairs.
+The object has two pairs of programs for each operation: an fentry and fexit pair and a kprobe and kretprobe pair, all on the VFS function the operation goes through, such as `vfs_read`, so the object loads as it is, with bpftool too. The loader checks, as the C version does, whether the kernel can attach an fentry program to each of the file system's functions, by loading and attaching an empty one. If it can, the loader sets each fentry and fexit program's `AttachTo` to its function and drops the kprobes, setting their specs to nil in the generated `LoadWith`, as libbpf's `bpf_program__set_autoload(false)` does; if not, it drops the fentry and fexit programs and attaches the kprobes by name. A file system without a function for an operation, such as xfs's getattr, gets neither of its pairs.
 
 The entry programs keep the time each thread entered its operation in the `starts` map. The return programs take the latency from it in microseconds, or milliseconds, and add one to its power-of-two bucket of the operation's histogram with `atomic.AddUint32`. The histograms are `hists`, a global array of structs in `.bss`, which the command reads and clears every interval through its `ebpf.Variable`, as the C version does through its skeleton's `bss`.
 
@@ -67,6 +67,7 @@ The options (`targetPid`, `inMs`) are `//go:section .rodata` variables, set befo
 
 ## Differences from the C version
 
+- The programs' sections name the VFS functions, not placeholders such as `dummy_file_read`, which no loader can load fentry programs on before setting their targets.
 - There is no `--verbose` flag for libbpf's debug output.
 
 See [Troubleshooting](../../docs/troubleshooting.md) for general guidance.

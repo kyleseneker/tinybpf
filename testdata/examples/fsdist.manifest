@@ -1,100 +1,100 @@
 program file_open_entry
-	section kprobe/dummy_file_open
+	section kprobe/vfs_open
 	type Kprobe
 	helpers FnGetCurrentPidTgid FnKtimeGetNs FnMapUpdateElem
 	maps .rodata starts
 program file_open_exit
-	section kretprobe/dummy_file_open
+	section kretprobe/vfs_open
 	type Kprobe
 	helpers FnGetCurrentPidTgid FnKtimeGetNs FnMapDeleteElem FnMapLookupElem
 	maps .bss .rodata starts
 program file_open_fentry
-	section fentry/dummy_file_open
+	section fentry/vfs_open
 	type Tracing
 	helpers FnGetCurrentPidTgid FnKtimeGetNs FnMapUpdateElem
 	maps .rodata starts
 program file_open_fexit
-	section fexit/dummy_file_open
+	section fexit/vfs_open
 	type Tracing
 	helpers FnGetCurrentPidTgid FnKtimeGetNs FnMapDeleteElem FnMapLookupElem
 	maps .bss .rodata starts
 program file_read_entry
-	section kprobe/dummy_file_read
+	section kprobe/vfs_read
 	type Kprobe
 	helpers FnGetCurrentPidTgid FnKtimeGetNs FnMapUpdateElem
 	maps .rodata starts
 program file_read_exit
-	section kretprobe/dummy_file_read
+	section kretprobe/vfs_read
 	type Kprobe
 	helpers FnGetCurrentPidTgid FnKtimeGetNs FnMapDeleteElem FnMapLookupElem
 	maps .bss .rodata starts
 program file_read_fentry
-	section fentry/dummy_file_read
+	section fentry/vfs_read
 	type Tracing
 	helpers FnGetCurrentPidTgid FnKtimeGetNs FnMapUpdateElem
 	maps .rodata starts
 program file_read_fexit
-	section fexit/dummy_file_read
+	section fexit/vfs_read
 	type Tracing
 	helpers FnGetCurrentPidTgid FnKtimeGetNs FnMapDeleteElem FnMapLookupElem
 	maps .bss .rodata starts
 program file_sync_entry
-	section kprobe/dummy_file_sync
+	section kprobe/vfs_fsync
 	type Kprobe
 	helpers FnGetCurrentPidTgid FnKtimeGetNs FnMapUpdateElem
 	maps .rodata starts
 program file_sync_exit
-	section kretprobe/dummy_file_sync
+	section kretprobe/vfs_fsync
 	type Kprobe
 	helpers FnGetCurrentPidTgid FnKtimeGetNs FnMapDeleteElem FnMapLookupElem
 	maps .bss .rodata starts
 program file_sync_fentry
-	section fentry/dummy_file_sync
+	section fentry/vfs_fsync
 	type Tracing
 	helpers FnGetCurrentPidTgid FnKtimeGetNs FnMapUpdateElem
 	maps .rodata starts
 program file_sync_fexit
-	section fexit/dummy_file_sync
+	section fexit/vfs_fsync
 	type Tracing
 	helpers FnGetCurrentPidTgid FnKtimeGetNs FnMapDeleteElem FnMapLookupElem
 	maps .bss .rodata starts
 program file_write_entry
-	section kprobe/dummy_file_write
+	section kprobe/vfs_write
 	type Kprobe
 	helpers FnGetCurrentPidTgid FnKtimeGetNs FnMapUpdateElem
 	maps .rodata starts
 program file_write_exit
-	section kretprobe/dummy_file_write
+	section kretprobe/vfs_write
 	type Kprobe
 	helpers FnGetCurrentPidTgid FnKtimeGetNs FnMapDeleteElem FnMapLookupElem
 	maps .bss .rodata starts
 program file_write_fentry
-	section fentry/dummy_file_write
+	section fentry/vfs_write
 	type Tracing
 	helpers FnGetCurrentPidTgid FnKtimeGetNs FnMapUpdateElem
 	maps .rodata starts
 program file_write_fexit
-	section fexit/dummy_file_write
+	section fexit/vfs_write
 	type Tracing
 	helpers FnGetCurrentPidTgid FnKtimeGetNs FnMapDeleteElem FnMapLookupElem
 	maps .bss .rodata starts
 program getattr_entry
-	section kprobe/dummy_getattr
+	section kprobe/vfs_getattr
 	type Kprobe
 	helpers FnGetCurrentPidTgid FnKtimeGetNs FnMapUpdateElem
 	maps .rodata starts
 program getattr_exit
-	section kretprobe/dummy_getattr
+	section kretprobe/vfs_getattr
 	type Kprobe
 	helpers FnGetCurrentPidTgid FnKtimeGetNs FnMapDeleteElem FnMapLookupElem
 	maps .bss .rodata starts
 program getattr_fentry
-	section fentry/dummy_getattr
+	section fentry/vfs_getattr
 	type Tracing
 	helpers FnGetCurrentPidTgid FnKtimeGetNs FnMapUpdateElem
 	maps .rodata starts
 program getattr_fexit
-	section fexit/dummy_getattr
+	section fexit/vfs_getattr
 	type Tracing
 	helpers FnGetCurrentPidTgid FnKtimeGetNs FnMapDeleteElem FnMapLookupElem
 	maps .bss .rodata starts

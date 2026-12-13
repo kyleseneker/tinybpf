@@ -7,8 +7,9 @@
 // A port of fsdist from BCC's libbpf-tools (see LICENSE in this directory): a
 // pair of programs for each file system operation times it, from entry to
 // return, into a log2 histogram per operation. Each pair is there twice, as
-// fentry and fexit and as kprobe and kretprobe, and the loader keeps the pairs
-// the kernel can attach, retargeted at the file system's functions.
+// fentry and fexit and as kprobe and kretprobe, on the VFS function the
+// operation goes through, and the loader keeps the pairs the kernel can attach,
+// retargeted at the file system's functions.
 
 //go:build tinygo
 
