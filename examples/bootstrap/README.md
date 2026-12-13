@@ -46,7 +46,7 @@ TIME     EVENT COMM             PID     PPID    FILENAME/EXIT CODE
 
 `bootstrap.Event` is declared once, in `internal/bootstrap`, which the BPF program and the event decoder both import, as the C version's BPF program and user space both include `bootstrap.h`. The compiler lays it out the same for both, so the decoder copies a record into it instead of decoding fields at offsets written by hand.
 
-`minDurationNs` is a global variable in the BPF program. The loader sets it before load with the generated `LoadWith`, as the C version does with a `const volatile` global; when it is non-zero, exec events are skipped and short-lived processes are filtered in the kernel.
+`minDurationNs` is a `//go:section .rodata` variable in the BPF program. The loader sets it before load with the generated `LoadWith`, as the C version does with a `const volatile` global; when it is non-zero, exec events are skipped and short-lived processes are filtered in the kernel. `.rodata` is frozen once loaded, so the verifier knows its value.
 
 ## Differences from the C version
 

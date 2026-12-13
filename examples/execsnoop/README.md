@@ -44,12 +44,11 @@ TIME     PCOMM            PID     PPID    RET ARGS
 
 `execve_enter` creates an entry in the `execs` map for the calling pid, then copies the filename and up to `--max-args` `argv` strings into it with `bpf_probe_read_user_str`. The event is about 7.7 KB, so it lives in the map rather than on the 512-byte BPF stack. `execve_exit` looks the entry up, adds the return value and `comm`, sends the used part of the event to userspace, and deletes the entry. The parent pid comes from `task->real_parent->tgid`, read through a `bpfCoreTaskStruct` pointer so the offsets are relocated for the running kernel.
 
-The filters (`targUID`, `ignoreFailed`, `maxArgs`) are global variables in the BPF program. The loader sets them before load with the generated `LoadWith`, as the C version does with `const volatile` globals, so filtering happens in the kernel.
+The filters (`targUID`, `ignoreFailed`, `maxArgs`) are `//go:section .rodata` variables in the BPF program. The loader sets them before load with the generated `LoadWith`, as the C version does with `const volatile` globals, so filtering happens in the kernel; `.rodata` is frozen once loaded, so the verifier knows their values and skips the branches of unused filters.
 
 ## Differences from the C version
 
 - No cgroup, time, name, or quote filters.
-- The filters are writable `.data` globals rather than read-only `.rodata`, so the verifier does not prune the branches for unused filters.
 
 ## Known issue
 
