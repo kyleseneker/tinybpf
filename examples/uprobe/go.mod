@@ -5,7 +5,7 @@ go 1.26.0
 require (
 	github.com/cilium/ebpf v0.22.0
 	github.com/kyleseneker/tinybpf v0.8.1
-	golang.org/x/arch v0.33.0
+	golang.org/x/arch v0.34.0
 )
 
 require (
