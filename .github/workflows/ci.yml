@@ -108,6 +108,8 @@ jobs:
 
       # make generate writes the helper tables and the examples' loaders, so a diff means the committed ones are stale.
       - name: Check the generated files are current
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
           make generate
           git diff --exit-code --stat || {

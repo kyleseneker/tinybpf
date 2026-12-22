@@ -25,7 +25,7 @@ import (
 	"time"
 )
 
-const headerURLTemplate = "https://raw.githubusercontent.com/torvalds/linux/%s/include/uapi/linux/bpf.h"
+const headerURLTemplate = "https://api.github.com/repos/torvalds/linux/contents/include/uapi/linux/bpf.h?ref=%s"
 
 var reFuncEntry = regexp.MustCompile(`FN\((\w+),\s*(\d+)`)
 
@@ -64,7 +64,8 @@ func main() {
 	fmt.Fprintf(os.Stderr, "generated bpfhelpers_gen.go and %s: %d helpers from kernel %s\n", bpfPackageDir, len(helpers), *version)
 }
 
-// readHeader fetches bpf.h from GitHub for the given kernel tag, or reads a local file.
+// readHeader fetches bpf.h from GitHub for the given kernel tag, or reads a local file. With GITHUB_TOKEN set, as CI
+// sets it, GitHub counts the request against the token's rate limit, not that of the address it comes from.
 func readHeader(version, filePath string) (string, error) {
 	if filePath != "" {
 		b, err := os.ReadFile(filePath)
@@ -72,8 +73,16 @@ func readHeader(version, filePath string) (string, error) {
 	}
 
 	url := fmt.Sprintf(headerURLTemplate, version)
+	req, err := http.NewRequest(http.MethodGet, url, nil)
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("Accept", "application/vnd.github.raw+json")
+	if token := os.Getenv("GITHUB_TOKEN"); token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
 	client := &http.Client{Timeout: 30 * time.Second}
-	resp, err := client.Get(url)
+	resp, err := client.Do(req)
 	if err != nil {
 		return "", fmt.Errorf("fetching %s: %w", url, err)
 	}
