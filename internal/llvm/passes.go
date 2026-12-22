@@ -14,8 +14,10 @@ const DefaultPassPipeline = "default<O2>"
 // again what it costs clang's for the same C loop, as Go's uintptr packet arithmetic is adds where C's is free GEPs.
 const unrollFlag = "-unroll-threshold=300"
 
-// VerifierSafePipeline includes only passes known to benefit BPF verifier compliance.
-const VerifierSafePipeline = "function(" +
+// VerifierSafePipeline includes only passes known to benefit BPF verifier compliance, after always-inline, which inlines
+// the functions the transform marks alwaysinline because a BPF call cannot call them, and no others.
+const VerifierSafePipeline = "always-inline," +
+	"function(" +
 	"sroa," +
 	"early-cse<memssa>," +
 	"instcombine<no-verify-fixpoint>," +
