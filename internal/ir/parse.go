@@ -342,21 +342,28 @@ func parseDeclare(trimmed string) (*Declare, error) {
 	}
 	nameEnd := identEnd(rest, at+1)
 	d := &Declare{Name: unquoteIdent(rest[at+1 : nameEnd]), Metadata: metadata}
-	end := prefixEnd(rest[:at])
-	d.RetAttrs, d.RetType = strings.TrimSpace(rest[:end]), strings.TrimSpace(rest[end:at])
+	var ok bool
+	d.RetAttrs, d.RetType, ok = parseReturn(rest[:at])
 	paramsEnd := -1
 	if nameEnd < len(rest) && rest[nameEnd] == '(' {
 		paramsEnd = closeBracket(rest, nameEnd)
 	}
-	if d.RetType == "" || paramsEnd < 0 {
+	if !ok || paramsEnd < 0 {
 		return nil, fmt.Errorf("tinybpf does not read this line: %s", trimmed)
 	}
 	d.Params = rest[nameEnd+1 : paramsEnd]
-	var ok bool
 	if d.Attrs, d.Section, ok = parseSectionTail(strings.TrimSpace(rest[paramsEnd+1:])); !ok {
 		return nil, fmt.Errorf("tinybpf does not read this line: %s", trimmed)
 	}
 	return d, nil
+}
+
+// parseReturn splits head, what comes before the function's name in a declare or define line, into the return type and
+// the words before it, such as return attributes. It reports whether head has a type, and nothing after it.
+func parseReturn(head string) (attrs, retType string, ok bool) {
+	start := prefixEnd(head)
+	end := start + typeEnd(head[start:])
+	return strings.TrimSpace(head[:start]), head[start:end], end > start && strings.TrimSpace(head[end:]) == ""
 }
 
 // parseFunction parses a function definition and its body into a Function node.
@@ -388,14 +395,13 @@ func parseDefine(trimmed string) (*Function, error) {
 	if word, after, _ := strings.Cut(head, " "); linkages[word] {
 		fn.Linkage, head = word, after
 	}
-	retStart := prefixEnd(head)
-	retEnd := retStart + typeEnd(head[retStart:])
-	fn.RetAttrs, fn.RetType = strings.TrimSpace(head[:retStart]), head[retStart:retEnd]
+	var ok bool
+	fn.RetAttrs, fn.RetType, ok = parseReturn(head)
 	paramsEnd := -1
 	if nameEnd < len(rest) && rest[nameEnd] == '(' {
 		paramsEnd = closeBracket(rest, nameEnd)
 	}
-	if fn.RetType == "" || strings.TrimSpace(head[retEnd:]) != "" || paramsEnd < 0 {
+	if !ok || paramsEnd < 0 {
 		return nil, fmt.Errorf("tinybpf does not read this line: %s", trimmed)
 	}
 	fn.Params = rest[nameEnd+1 : paramsEnd]
