@@ -167,7 +167,7 @@ func TestRewriteCoreAccessModule(t *testing.T) {
 	tests := []struct {
 		name    string
 		src     string
-		want    []string
+		want    []string // a bpfCore type's struct is a node after src's last, in the order of the typedefs
 		absent  []string
 		wantErr string
 	}{
@@ -201,7 +201,7 @@ entry:
 !22 = !DILocation(line: 2, column: 5, scope: !10)
 !23 = !DILocation(line: 2, column: 7, scope: !10)
 `,
-			want: []string{`%0 = call ptr @llvm.preserve.struct.access.index.p0.p0(ptr elementtype(%"internal/task.pseudoAtomic[uint32]") %ctx, i32 0, i32 0), !dbg !21, !llvm.preserve.access.index !14`},
+			want: []string{`%0 = call ptr @llvm.preserve.struct.access.index.p0.p0(ptr elementtype(%"internal/task.pseudoAtomic[uint32]") %ctx, i32 0, i32 0), !dbg !21, !llvm.preserve.access.index !24`},
 			// %o's debug type names the bpfCore struct, but its IR type has a different layout.
 			absent: []string{`ptr elementtype(%main.other)`},
 		},
@@ -241,7 +241,7 @@ entry:
 !28 = !DILocation(line: 1, column: 10, scope: !10)
 `,
 			want: []string{
-				`%2 = call ptr @llvm.preserve.struct.access.index.p0.p0(ptr elementtype(%"internal/task.Stack") %1, i32 0, i32 0), !dbg !15, !llvm.preserve.access.index !22`,
+				`%2 = call ptr @llvm.preserve.struct.access.index.p0.p0(ptr elementtype(%"internal/task.Stack") %1, i32 0, i32 0), !dbg !15, !llvm.preserve.access.index !29`,
 				// The context struct is not a bpfCore type, so the access to its field stays a GEP.
 				`%0 = getelementptr inbounds %runtime._defer, ptr %ctx, i32 0, i32 1`,
 			},
@@ -250,8 +250,8 @@ entry:
 			name: "field of a named bpfCore struct nested in another",
 			src:  strings.NewReplacer("INNER", "%main.bpfCoreSockCommon", "MEMBER", "!28").Replace(nestedCoreIR),
 			want: []string{
-				`%2 = call ptr @llvm.preserve.struct.access.index.p0.p0(ptr elementtype(%main.bpfCoreSock) %1, i32 0, i32 0), !dbg !41, !llvm.preserve.access.index !14`,
-				`%4 = call ptr @llvm.preserve.struct.access.index.p0.p0(ptr elementtype(%main.bpfCoreSockCommon) %2, i32 1, i32 1), !dbg !15, !llvm.preserve.access.index !21`,
+				`%2 = call ptr @llvm.preserve.struct.access.index.p0.p0(ptr elementtype(%main.bpfCoreSock) %1, i32 0, i32 0), !dbg !41, !llvm.preserve.access.index !42`,
+				`%4 = call ptr @llvm.preserve.struct.access.index.p0.p0(ptr elementtype(%main.bpfCoreSockCommon) %2, i32 1, i32 1), !dbg !15, !llvm.preserve.access.index !43`,
 			},
 			// An array element's offset within a relocated field stays a GEP.
 			absent: []string{"preserve.array"},
@@ -260,7 +260,7 @@ entry:
 			name: "field of an anonymous struct nested in a bpfCore struct",
 			src:  strings.NewReplacer("INNER", "{ i32, i16, [16 x i8] }", "MEMBER", "!21").Replace(nestedCoreIR),
 			want: []string{
-				`%2 = call ptr @llvm.preserve.struct.access.index.p0.p0(ptr elementtype(%main.bpfCoreSock) %1, i32 0, i32 0), !dbg !41, !llvm.preserve.access.index !14`,
+				`%2 = call ptr @llvm.preserve.struct.access.index.p0.p0(ptr elementtype(%main.bpfCoreSock) %1, i32 0, i32 0), !dbg !41, !llvm.preserve.access.index !42`,
 				`%4 = call ptr @llvm.preserve.struct.access.index.p0.p0(ptr elementtype({ i32, i16, [16 x i8] }) %2, i32 1, i32 1), !dbg !15, !llvm.preserve.access.index !21`,
 				`%5 = getelementptr inbounds [16 x i8], ptr %6, i32 0, i64 3`,
 			},
@@ -301,17 +301,17 @@ entry:
 !28 = !DIDerivedType(tag: DW_TAG_member, name: "RlimMax", baseType: !19, size: 64, offset: 64)
 `,
 			want: []string{
-				`%0 = call ptr @llvm.preserve.struct.access.index.p0.p0(ptr elementtype(%main.bpfCoreSignal) %s, i32 1, i32 1), !dbg !21, !llvm.preserve.access.index !14`,
+				`%0 = call ptr @llvm.preserve.struct.access.index.p0.p0(ptr elementtype(%main.bpfCoreSignal) %s, i32 1, i32 1), !dbg !21, !llvm.preserve.access.index !29`,
 				`%1 = getelementptr inbounds [16 x %main.bpfCoreRlimit], ptr %0, i32 0, i64 7`,
-				`%2 = call ptr @llvm.preserve.struct.access.index.p0.p0(ptr elementtype(%main.bpfCoreRlimit) %1, i32 0, i32 0), !dbg !23, !llvm.preserve.access.index !25`,
+				`%2 = call ptr @llvm.preserve.struct.access.index.p0.p0(ptr elementtype(%main.bpfCoreRlimit) %1, i32 0, i32 0), !dbg !23, !llvm.preserve.access.index !30`,
 			},
 		},
 		{
 			name: "accesses through variables of two flavors of one layout",
 			src:  flavorCoreIR,
 			want: []string{
-				`%0 = call ptr @llvm.preserve.struct.access.index.p0.p0(ptr elementtype(%runtime.stringIterator) %t, i32 0, i32 0), !dbg !32, !llvm.preserve.access.index !17`,
-				`%2 = call ptr @llvm.preserve.struct.access.index.p0.p0(ptr elementtype(%runtime.stringIterator) %t, i32 0, i32 0), !dbg !34, !llvm.preserve.access.index !20`,
+				`%0 = call ptr @llvm.preserve.struct.access.index.p0.p0(ptr elementtype(%runtime.stringIterator) %t, i32 0, i32 0), !dbg !32, !llvm.preserve.access.index !36`,
+				`%2 = call ptr @llvm.preserve.struct.access.index.p0.p0(ptr elementtype(%runtime.stringIterator) %t, i32 0, i32 0), !dbg !34, !llvm.preserve.access.index !37`,
 			},
 		},
 		{
@@ -324,7 +324,7 @@ entry:
 			src: strings.NewReplacer("#dbg_value(ptr %t, !13, !DIExpression(), !33)", "#dbg_value(ptr %t, !13, !DIExpression(), !34)",
 				`!DILocalVariable(name: "o", `, "!DILocalVariable(").Replace(flavorCoreIR),
 			want: []string{
-				`%2 = call ptr @llvm.preserve.struct.access.index.p0.p0(ptr elementtype(%runtime.stringIterator) %t, i32 0, i32 0), !dbg !34, !llvm.preserve.access.index !20`,
+				`%2 = call ptr @llvm.preserve.struct.access.index.p0.p0(ptr elementtype(%runtime.stringIterator) %t, i32 0, i32 0), !dbg !34, !llvm.preserve.access.index !37`,
 			},
 		},
 		{
@@ -344,7 +344,7 @@ entry:
 					"  %e = getelementptr inbounds [4 x [2 x %runtime.timespec]], ptr %f, i32 0, i64 3\n"+
 					"  %t = getelementptr inbounds [2 x %runtime.timespec], ptr %e, i32 0, i64 1", 1),
 			want: []string{
-				`%0 = call ptr @llvm.preserve.struct.access.index.p0.p0(ptr elementtype(%runtime.timespec) %t, i32 1, i32 1), !dbg !21, !llvm.preserve.access.index !14`,
+				`%0 = call ptr @llvm.preserve.struct.access.index.p0.p0(ptr elementtype(%runtime.timespec) %t, i32 1, i32 1), !dbg !21, !llvm.preserve.access.index !22`,
 			},
 		},
 		{
@@ -356,7 +356,7 @@ entry:
 			name: "a buffer in a struct the program holds, of a kernel struct's bytes",
 			src:  strings.Replace(elementCoreIR, "ELEMENT", "%main.held, ptr %h, i32 0, i32 1", 1),
 			want: []string{
-				`%0 = call ptr @llvm.preserve.struct.access.index.p0.p0(ptr elementtype(%runtime.timespec) %t, i32 1, i32 1), !dbg !21, !llvm.preserve.access.index !14`,
+				`%0 = call ptr @llvm.preserve.struct.access.index.p0.p0(ptr elementtype(%runtime.timespec) %t, i32 1, i32 1), !dbg !21, !llvm.preserve.access.index !22`,
 			},
 		},
 		{
