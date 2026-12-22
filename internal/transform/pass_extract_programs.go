@@ -18,8 +18,8 @@ import (
 // the exported functions if it names none. Maps and package main's variables are kept whether or not a program uses them,
 // as a loader creates and sets them. A runtime function's body is never kept, so a call to one is
 // left for the stages after to rewrite, as panics does a panic's, or to reject, as unsupported does a Go map's. It
-// places each program in its section, and each other function kept in .text. A program the build names that the
-// package lacks fails it.
+// places each program in its section, and each other function kept in .text, where one the package exports is global, as
+// isGlobalFunc says. A program the build names that the package lacks fails it.
 func extractProgramsModule(m *ir.Module, opts Options, programs programSet) error {
 	if err := addPrograms(m, slices.Sorted(maps.Keys(opts.Programs)), programs); err != nil {
 		return err
@@ -29,6 +29,7 @@ func extractProgramsModule(m *ir.Module, opts Options, programs programSet) erro
 			fn.Linkage = "available_externally" // elim-avail-extern makes it a declaration
 		}
 	}
+	exported := exportedFuncs(m)
 	kept, internal := exportKeptGlobals(m)
 	keep := append(slices.Sorted(maps.Keys(programs)), kept...)
 	if err := optModule(m, opts.Opt, "-passes=elim-avail-extern,internalize,globaldce,strip-dead-prototypes",
@@ -36,6 +37,11 @@ func extractProgramsModule(m *ir.Module, opts Options, programs programSet) erro
 		return err
 	}
 	internalizeGlobals(m, internal)
+	for _, fn := range m.Functions {
+		if !programs[fn.Name] && slices.Contains(exported, fn.Name) {
+			fn.Linkage = "weak" // a global function
+		}
+	}
 	subprograms, err := placeFunctions(m, programs, opts.Programs)
 	if err != nil {
 		return err

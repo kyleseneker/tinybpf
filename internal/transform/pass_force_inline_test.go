@@ -70,6 +70,11 @@ func TestForceInlineModule(t *testing.T) {
 			wantInline: true,
 		},
 		{
+			name:   "global function that can panic, which unreachable rejects",
+			define: `define weak i32 @helper(i32 %i) #0 section ".text" {`,
+			body:   panics,
+		},
+		{
 			name:   "program that can panic, where the panic returns",
 			define: `define i32 @prog(ptr %ctx) #0 section "xdp" {`,
 			body:   panics,

@@ -29,8 +29,8 @@ func rewriteUnreachableModule(m *ir.Module, w io.Writer) error {
 	}
 	if len(errs) > 0 {
 		return fail.WrapErrors(diag.StageOpt, errs,
-			"a helper's callback is not inlined, so check in it for what panics and return instead, as "+
-				"if i >= uint64(len(a)) { return 1 } does before a[i]")
+			"a helper's callback and a function marked //export are not inlined, so check in them for what panics and "+
+				"return instead, as if i >= uint64(len(a)) { return 1 } does before a[i]")
 	}
 	if panics > 0 && w != nil {
 		fmt.Fprintf(w, "[opt-scrub] %d panic path(s) end their program with a return of 0\n", panics)

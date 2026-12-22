@@ -1,0 +1,144 @@
+package progtype
+
+import (
+	"fmt"
+	"maps"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/cilium/ebpf"
+	"github.com/kyleseneker/tinybpf/internal/llvm/llvmtest"
+)
+
+// kernelContexts maps each of the kernel's program types to the name of its context's struct in Linux's
+// include/linux/bpf_types.h, or to "" for one whose context is no struct there.
+var kernelContexts = map[ebpf.ProgramType]string{
+	ebpf.SocketFilter:          "__sk_buff",
+	ebpf.SchedCLS:              "__sk_buff",
+	ebpf.SchedACT:              "__sk_buff",
+	ebpf.XDP:                   "xdp_md",
+	ebpf.CGroupSKB:             "__sk_buff",
+	ebpf.CGroupSock:            "bpf_sock",
+	ebpf.CGroupSockAddr:        "bpf_sock_addr",
+	ebpf.LWTIn:                 "__sk_buff",
+	ebpf.LWTOut:                "__sk_buff",
+	ebpf.LWTXmit:               "__sk_buff",
+	ebpf.LWTSeg6Local:          "__sk_buff",
+	ebpf.SockOps:               "bpf_sock_ops",
+	ebpf.SkSKB:                 "__sk_buff",
+	ebpf.SkMsg:                 "sk_msg_md",
+	ebpf.FlowDissector:         "__sk_buff",
+	ebpf.Kprobe:                "bpf_user_pt_regs_t",
+	ebpf.TracePoint:            "",
+	ebpf.PerfEvent:             "bpf_perf_event_data",
+	ebpf.RawTracepoint:         "bpf_raw_tracepoint_args",
+	ebpf.RawTracepointWritable: "bpf_raw_tracepoint_args",
+	ebpf.Tracing:               "",
+	ebpf.CGroupDevice:          "bpf_cgroup_dev_ctx",
+	ebpf.CGroupSysctl:          "bpf_sysctl",
+	ebpf.CGroupSockopt:         "bpf_sockopt",
+	ebpf.LircMode2:             "",
+	ebpf.SkReuseport:           "sk_reuseport_md",
+	ebpf.SkLookup:              "bpf_sk_lookup",
+	ebpf.Extension:             "",
+	ebpf.LSM:                   "",
+	ebpf.Syscall:               "",
+	ebpf.Netfilter:             "bpf_nf_ctx",
+}
+
+// TestContexts checks each program type tinybpf builds against cilium/ebpf, which generated loaders load objects with
+// and which skips a program whose section names no type it knows: a program in the type's section, or in a section
+// below it for a type that takes a target, as kprobe/<function> does, must get a type, whose context is the kernel's.
+func TestContexts(t *testing.T) {
+	names := slices.Sorted(maps.Keys(Contexts))
+	var ir strings.Builder
+	for i, name := range names {
+		fmt.Fprintf(&ir, "define i32 @p%d(ptr %%ctx) section %q {\n  ret i32 0\n}\n", 2*i, name)
+		fmt.Fprintf(&ir, "define i32 @p%d(ptr %%ctx) section %q {\n  ret i32 0\n}\n", 2*i+1, name+"/x")
+	}
+	spec, err := ebpf.LoadCollectionSpec(llvmtest.Object(t, ir.String()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, name := range names {
+		t.Run(name, func(t *testing.T) {
+			typ := spec.Programs[fmt.Sprintf("p%d", 2*i)].Type
+			if typ == ebpf.UnspecifiedProgram {
+				typ = spec.Programs[fmt.Sprintf("p%d", 2*i+1)].Type
+			}
+			want, ok := kernelContexts[typ]
+			if !ok {
+				t.Fatalf("cilium/ebpf gives sections %s and %s/x program type %s", name, name, typ)
+			}
+			if Contexts[name] != want {
+				t.Errorf("Contexts[%q] = %q, want %q, that of %s programs", name, Contexts[name], want, typ)
+			}
+		})
+	}
+}
+
+func TestOf(t *testing.T) {
+	tests := []struct {
+		section string
+		want    string
+	}{
+		{"kprobe/do_sys_openat2", "kprobe"},
+		{"kretprobe/do_sys_openat2", "kretprobe"},
+		{"uprobe", "uprobe"},
+		{"uretprobe//proc/self/exe:uprobed_sub", "uretprobe"},
+		{"tracepoint/syscalls/sys_enter_connect", "tracepoint"},
+		{"xdp", "xdp"},
+		{"tc", "tc"},
+		{"lsm/bprm_check_security", "lsm"},
+		{"lsm.s/bprm_check_security", "lsm.s"},
+		{"fentry/do_sys_openat2", "fentry"},
+		{"cgroup/connect4", "cgroup/connect4"},
+		{"classifier/ingress", "classifier"},
+		{"cgroup_skb/egress", "cgroup_skb/egress"},
+		{"netkit/primary", "netkit/primary"},
+		{"tp.s/sched/sched_switch", ""},
+		{"fentry.multi/do_*", ""},
+		{"cgroup/sock_create", "cgroup/sock_create"},
+		{"tp_btf/sched_switch", "tp_btf"},
+		{"raw_tp/sched_switch", "raw_tp"},
+		{"tp/syscalls/sys_enter_execve", "tp"},
+		{"kprobe.multi/do_*", "kprobe.multi"},
+		{"fentry.s/do_sys_openat2", "fentry.s"},
+		{"tcx/ingress", "tcx"},
+		{"xdp.frags/devmap", "xdp.frags"},
+		{"sk_skb/stream_parser", "sk_skb/stream_parser"},
+		{"sk_skb", "sk_skb"},
+		{"unknown_thing", ""},
+		{"", ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.section, func(t *testing.T) {
+			if got := Of(tt.section); got != tt.want {
+				t.Errorf("Of(%q) = %q, want %q", tt.section, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestMatches(t *testing.T) {
+	tests := []struct {
+		section     string
+		programType string
+		want        bool
+	}{
+		{"xdp", "xdp", true},
+		{"kprobe/do_unlinkat", "kprobe", true},
+		{"cgroup/connect4", "cgroup/connect4", true},
+		{"kprobe.multi/do_*", "kprobe", false},
+		{"kprobe", "kprobe/do_unlinkat", false},
+		{"tc", "xdp", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.section+" of "+tt.programType, func(t *testing.T) {
+			if got := Matches(tt.section, tt.programType); got != tt.want {
+				t.Errorf("Matches(%q, %q) = %v, want %v", tt.section, tt.programType, got, tt.want)
+			}
+		})
+	}
+}

@@ -85,8 +85,8 @@ func ReadFixture(tb testing.TB, name string) string {
 }
 
 // KitchenSinkSections are the sections of the programs of the kitchen-sink fixture, tinygo_kitchensink.ll, real
-// TinyGo output that uses every feature of the bpf package. Its other functions aren't programs: struct_ops gives
-// countRunning its section, and double, which handle_exec calls, is exported without being one.
+// TinyGo output that uses every feature of the bpf package. struct_ops gives countRunning its section, and the other
+// functions it exports, weigh and packet_len, are global functions, not programs.
 var KitchenSinkSections = map[string]string{
 	"handle_exec":  "tracepoint/sched/sched_process_exec",
 	"tail_target":  "tracepoint/sched/sched_process_exec",

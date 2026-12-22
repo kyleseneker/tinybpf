@@ -76,6 +76,7 @@ func TestExtractProgramsModule(t *testing.T) {
 		name         string
 		programs     map[string]string
 		placed       map[string]string // the sections the IR places functions in
+		exported     string            // a function //export marks, beside the programs
 		verbose      bool
 		wantLog      string
 		wantPrograms []string
@@ -100,6 +101,20 @@ func TestExtractProgramsModule(t *testing.T) {
 				"[transform] keeping program: entry\n[transform] keeping program: other_prog\n",
 			wantPrograms: []string{"entry", "other_prog"},
 			wantRemoved:  []string{"main.unusedFunc", "timer_fn"},
+		},
+		{
+			name:         "exported function that is no program is global",
+			programs:     map[string]string{"entry": "xdp"},
+			exported:     "dead_fn",
+			wantPrograms: []string{"entry"},
+			wantRemoved:  []string{"main.unusedFunc", "other_prog", "timer_fn"},
+		},
+		{
+			name:         "exported function nothing calls is removed",
+			programs:     map[string]string{"entry": "xdp"},
+			exported:     "timer_fn",
+			wantPrograms: []string{"entry"},
+			wantRemoved:  []string{"main.unusedFunc", "other_prog", "timer_fn"},
 		},
 		{
 			name:         "quiet without verbose",
@@ -133,6 +148,9 @@ func TestExtractProgramsModule(t *testing.T) {
 			}
 			for name, fn := range m.FunctionsByName() {
 				fn.Section = tt.placed[name]
+				if name == tt.exported {
+					fn.Linkage = ""
+				}
 			}
 			var log bytes.Buffer
 			opts := Options{Programs: tt.programs, Verbose: tt.verbose, Stdout: &log, Opt: testOpt(t)}
@@ -147,6 +165,7 @@ func TestExtractProgramsModule(t *testing.T) {
 				t.Errorf("log = %q, want it to start with %q", log.String(), tt.wantLog)
 			}
 			requireFunctions(t, m, tt.wantPrograms, subprograms, tt.wantRemoved)
+			requireGlobal(t, m, tt.exported)
 			// The runtime function's call stays, for panics to rewrite, and its body and what only it used go. The
 			// variables of package main stay, with the linkage they had; another package's, which nothing uses, goes.
 			requireText(t, ir.Serialize(m), []string{
@@ -175,6 +194,16 @@ func requireFunctions(t *testing.T, m *ir.Module, programs, subprograms, removed
 	for _, name := range removed {
 		if defined[name] != nil {
 			t.Errorf("%s: want removed", name)
+		}
+	}
+}
+
+// requireGlobal fails t unless exported is the only function of m that is global, with weak linkage, if m defines it.
+func requireGlobal(t *testing.T, m *ir.Module, exported string) {
+	t.Helper()
+	for _, fn := range m.Functions {
+		if global := isGlobalFunc(fn); global != (fn.Name == exported) || global && fn.Linkage != "weak" {
+			t.Errorf("%s has linkage %q, and is global: %v", fn.Name, fn.Linkage, global)
 		}
 	}
 }

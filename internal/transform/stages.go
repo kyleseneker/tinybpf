@@ -26,6 +26,7 @@ func preOptStages(opts Options) []moduleStage {
 		{"extract-programs", func(m *ir.Module) error {
 			return extractProgramsModule(m, opts, programs)
 		}},
+		{"global-functions", globalFunctionsModule},
 		{"unsupported", unsupportedModule},
 		{"panics", infallible(panicsModule)},
 		{"force-inline", forceInlineModule},

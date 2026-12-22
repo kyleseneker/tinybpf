@@ -2,9 +2,9 @@
 // that have broken builds: a panic path the transform keeps, a kfunc of five parameters, a program array, a map of
 // maps, a map and a kfunc in another package, CO-RE checks and a bit field read, kconfig variables, a kernel symbol
 // and a kfunc checked with KsymExists, a spin lock, a timer, a work queue, callbacks that capture variables,
-// struct_ops, packet bounds checks, an allocation of size zero, and an exported function a program calls, which is no
-// program. make fixtures regenerates it, for linux/amd64 with a pinned TinyGo image, and the pipeline tests build it
-// into an object and compare it with kitchensink.manifest.
+// struct_ops, packet bounds checks, an allocation of size zero, and global functions, which are no programs. make
+// fixtures regenerates it, for linux/amd64 with a pinned TinyGo image, and the pipeline tests build it into an object
+// and compare it with kitchensink.manifest.
 
 //go:build tinygo
 
@@ -186,7 +186,8 @@ func handle_exec(ctx unsafe.Pointer) int32 {
 	e := (*event)(bpf.RingbufReserve(unsafe.Pointer(&events), uint64(unsafe.Sizeof(event{})), 0))
 	if e != nil {
 		e.Pid = uint32(task.Pid)
-		e.Weight = double(weights[pid%8])
+		w := weights[pid%8]
+		e.Weight = weigh((*[2]uint64)(ctx), task, &w, 2)
 		if bpf.CoreTypeExists[bpfCoreTaskStruct]() != 0 && bpf.CoreFieldExists(unsafe.Pointer(&task.Tgid)) != 0 {
 			e.ParentTgid = uint32(task.RealParent.Tgid)
 			e.HasTgid = 1
@@ -205,12 +206,23 @@ func handle_exec(ctx unsafe.Pointer) int32 {
 	return 0
 }
 
-// double is a function the programs call, global as //export makes it and as C's functions are without static: it is
-// in .text, and is no program.
+// weigh is a global function, which //export makes it, as C's functions are without static. It takes each kind of
+// parameter one can: a context whose program type names no struct for it, a pointer to kernel memory, one to its
+// caller's, and an integer.
 //
-//export double
-func double(v uint32) uint32 {
-	return v * 2
+//export weigh
+func weigh(ctx *[2]uint64, task *bpfCoreTaskStruct, w *uint32, n uint32) uint32 {
+	if w == nil {
+		return uint32(ctx[1])
+	}
+	return *w*n + uint32(task.Pid)
+}
+
+// packet_len is a global function that takes a context the kernel finds by its struct's name.
+//
+//export packet_len
+func packet_len(md *bpfCoreXdpMd) uint32 {
+	return md.DataEnd - md.Data
 }
 
 // tail_target is the program jumps holds.
@@ -240,7 +252,7 @@ func xdp_count(ctx unsafe.Pointer) int32 {
 		return bpf.XDPPass
 	}
 	eth := (*ethHdr)(unsafe.Pointer(data))
-	key := uint32(bpf.Ntohs(eth.Proto) & 1)
+	key := (uint32(bpf.Ntohs(eth.Proto)) + packet_len(md)) & 1
 	if v := perCPU.Lookup(&key); v != nil {
 		*v++
 	}

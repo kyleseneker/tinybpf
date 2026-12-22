@@ -10,12 +10,15 @@ All notable changes to tinybpf are documented in this file. Format follows [Keep
 - `bpf.BpfTimer`, for timers in map values, with `Map.TimerInit` and `Map.TimerSetCallback`
 - kfuncs that take a function, such as `bpf_wq_set_callback`, declared with a Go `func` parameter
 - `bpf.BpfWq` and `bpf.BpfTaskWork`, for work queues and task work in map values
+- Global functions: `//export` on a function programs call, with C's `__arg_ctx` and `__arg_trusted` where its parameters need them
 - The `traceparent` example, a port of OpenTelemetry eBPF Instrumentation's HTTP/1 `traceparent` scan
 
 ### Changed
 - Helpers take a callback as a Go function, without its `callback_ctx`, not as an `unsafe.Pointer`
+- A function marked `//export` that a program calls is never inlined
 
 ### Fixed
+- A program's BTF function is global, as clang's is, without which the kernel rejects an `freplace` program
 - A method value's BTF names its parameters, without which the kernel rejects the object
 - The `verifier-safe` profile inlines functions and rotates loops, as the others do
 - `generate` declares a type that holds a kernel pointer, as a `uint64`

@@ -13,6 +13,7 @@ A BPF program in Go is a `main` package that `tinybpf build` compiles to a BPF o
 | `struct bpf_spin_lock lock;`, `bpf_spin_lock(&v->lock)` | `Lock bpf.BpfSpinLock`, `v.Lock.Lock()` | [Spin locks](#spin-locks) |
 | `bpf_loop(n, callback, &ctx, 0)` with a struct of what the callback uses | `bpf.Loop(n, func(i uint64) int64 { sum += i; return 0 }, 0)` | [Callbacks](#callbacks) |
 | `bpf_for_each_map_elem(&counts, callback, &ctx, 0)` | `counts.ForEach(func(m *bpf.Map[K, V], key *K, value *V) int64 { ... })` | [Callbacks](#callbacks) |
+| `__weak int parse(struct xdp_md *ctx, struct stats *s)`, `__arg_ctx`, `__arg_trusted` | `//export parse` on a function your programs call | [Global functions](#global-functions) |
 | `struct bpf_timer timer;`, `bpf_timer_set_callback(&v->timer, callback)` | `Timer bpf.BpfTimer`, `timers.TimerSetCallback(&v.Timer, callback)` | [Timers](#timers) |
 | `struct bpf_wq work;`, `bpf_wq_set_callback(&v->work, callback, 0)` | `Work bpf.BpfWq`, `bpfKfuncBpfWqSetCallback(&v.Work, callback, 0)` | [kfuncs that take a function](#kfuncs-that-take-a-function) |
 | A `BPF_MAP_TYPE_PROG_ARRAY` with `__array(values, int(void *))`, `bpf_tail_call` | `bpf.ProgArray`, `jumpTable.TailCall(ctx, i)` | [Tail calls](#tail-calls) |
@@ -122,7 +123,7 @@ What 0 means depends on the program type: `XDP_ABORTED` for XDP, `TC_ACT_OK` for
 
 Go's nil checks are dropped, as C has none. The verifier still rejects a dereference of a pointer that may be nil, such as a lookup's result, so check those as in C.
 
-A function that can panic is inlined into the programs that call it, so marking one `//go:noinline` fails the build. A helper's [callback](#callbacks) can't be inlined, so one that can panic fails the build too: check an index yourself first, as C does.
+A function that can panic is inlined into the programs that call it, so marking one `//go:noinline` fails the build. A helper's [callback](#callbacks) and a [global function](#global-functions) can't be inlined, so one that can panic fails the build too: check an index yourself first, as C does.
 
 ## Maps
 
@@ -327,6 +328,48 @@ counts.ForEach(func(_ *bpf.Map[uint32, uint64], pid *uint32, n *uint64) int64 {
 - The kernel takes only a pointer to the stack as a callback's context, so a method of a package-level variable or a map's value fails the build. Call it from a function literal: `func(i uint64) int64 { return v.step(i) }`.
 
 See [`examples/traceparent`](../examples/traceparent/).
+
+## Global functions
+
+The verifier checks an ordinary function again at each call, on every path that reaches it. It checks a global function once, by itself, so moving work into one can bring a large program back under the verifier's limits. A function your programs call is global when it's marked `//export`, as a C function is without `static`:
+
+```go
+//export count_packet
+func count_packet(ctx *xdpMd, c *counters) int32 {
+    if c == nil {
+        return -1
+    }
+    c.Packets++
+    c.Bytes += uint64(ctx.DataEnd - ctx.Data)
+    return 0
+}
+
+//export xdp_main
+func xdp_main(ctx unsafe.Pointer) int32 {
+    key := uint32(0)
+    if count_packet((*xdpMd)(ctx), stats.Lookup(&key)) != 0 {
+        return bpf.XDPAborted
+    }
+    return bpf.XDPPass
+}
+```
+
+Name the programs in `build.programs` or `--section`, since a build that names none takes every `//export` function to be a program.
+
+The verifier knows nothing of a global function's callers, only the types of its parameters:
+
+| Parameter | What the verifier takes it to be |
+|-----------|----------------------------------|
+| An integer or a `bool` | Any value of its type |
+| The program's context, as an `unsafe.Pointer` or a pointer to your struct for it | The context. Needs Linux 6.8 if programs with different contexts call the function, or if the kernel has no struct for theirs, as for tracepoints, fentry, fexit, `tp_btf`, LSM, and struct_ops |
+| A pointer to a `bpfCore` struct | A kernel pointer the verifier trusts, such as a `tp_btf` program's argument, and never nil. Needs Linux 6.9 |
+| Any other pointer | Nil, or memory of the size of what it points to, so check it for nil first, whatever the callers pass |
+
+- It takes at most five parameters and returns an integer or a `bool`, which its callers take to be any value. A struct, slice, string, function, or map parameter fails the build. Use a map variable directly instead.
+- It's never inlined, so one that can panic fails the build.
+- A kprobe's arguments aren't pointers the verifier trusts. Pass one as a `uint64` and convert it in the function.
+
+An `freplace` program can replace a global function while the programs that call it run. Written in Go, it takes the context as a pointer to a `bpfCore` struct named for the kernel's, such as `*bpfCoreXdpMd` or, for `struct __sk_buff`, `*bpfCore__skBuff`. Its section is `freplace/<function>`, and its loader sets the spec's `AttachTarget` to the program that calls the function. Use the result of a function you mean to be replaced, as in `return hook(ctx)`: TinyGo drops a call to a function that does nothing if nothing uses its result.
 
 ## Global variables
 

@@ -54,8 +54,12 @@ func markAlwaysInline(fn *ir.Function) {
 }
 
 // mustInline returns why fn, a function of m, must be inlined into its callers, or "" if it need not be, and the Go
-// line of the reason: fn's, or that of a panic in it.
+// line of the reason: fn's, or that of a panic in it. A global function is never inlined: global-functions fails for one
+// a BPF call cannot call, and unreachable for one that can panic.
 func mustInline(m *ir.Module, fn *ir.Function) (reason, loc string) {
+	if isGlobalFunc(fn) {
+		return "", ""
+	}
 	if reason := bpfCallUnsupported(fn); reason != "" {
 		return reason + ", which a BPF call cannot do,", funcLoc(m, fn)
 	}

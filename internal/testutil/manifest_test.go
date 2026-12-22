@@ -68,6 +68,7 @@ func TestGolden(t *testing.T) {
 
 func TestManifest(t *testing.T) {
 	hash := &ebpf.MapSpec{Type: ebpf.Hash, KeySize: 4, ValueSize: 8, MaxEntries: 1}
+	u32 := &btf.Int{Name: "uint32", Size: 4}
 	tests := []struct {
 		name string
 		spec *ebpf.CollectionSpec
@@ -107,6 +108,18 @@ func TestManifest(t *testing.T) {
 				"extern LINUX_KERNEL_VERSION\n\tsection .kconfig\n\ttype Int:\"uint32\"[unsigned size=4]\n" +
 				"extern bpf_kfunc\n\tsection .ksyms\n\ttype void (void)\n" +
 				"extern bpf_prog_active\n\tsection .ksyms\n\ttype Void\n",
+		},
+		{
+			name: "a global function, beside a program and a function that is not",
+			spec: &ebpf.CollectionSpec{
+				Programs: map[string]*ebpf.ProgramSpec{"p": {SectionName: "xdp", Type: ebpf.XDP}},
+				Types: BTFSpec(t,
+					&btf.Func{Name: "p", Type: &btf.FuncProto{Return: u32}, Linkage: btf.GlobalFunc},
+					&btf.Func{Name: "main.f", Type: &btf.FuncProto{Return: u32}, Linkage: btf.StaticFunc},
+					&btf.Func{Name: "g", Linkage: btf.GlobalFunc, ParamTags: [][]string{nil, {"arg:ctx"}}, Type: &btf.FuncProto{
+						Return: u32, Params: []btf.FuncParam{{Name: "n", Type: u32}, {Name: "ctx", Type: &btf.Pointer{Target: &btf.Void{}}}}}}),
+			},
+			want: "program p\n\tsection xdp\n\ttype XDP\nfunction g\n\ttype uint32 (uint32, void *)\n\tparameter 2 arg:ctx\n",
 		},
 		{
 			name: "a map of maps, pinned",
