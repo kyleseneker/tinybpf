@@ -95,16 +95,18 @@ To replace the entire pipeline, use `pass_pipeline` instead.
 | `conservative` | `default<O1>` | Minimal optimization; preserves IR structure |
 | `default` | `default<O2>` with `-unroll-threshold=300` | What clang -O2 does for C BPF programs, including fully unrolling the bounded loops that C programs rely on it to unroll to pass the verifier. TinyGo's loops cost LLVM more than C's, so the threshold is O3's |
 | `aggressive` | `default<O3>` | Maximum optimization |
-| `verifier-safe` | (see below) | Excludes loop unrolling and vectorization, and inlines only what a BPF call can't call |
+| `verifier-safe` | (see below) | Excludes loop unrolling and vectorization, and inlines only functions a BPF call can't call and those that can panic |
 
 The `verifier-safe` pipeline is defined in `internal/llvm/passes.go` as:
 
 ```
-always-inline,
+default<O0>,
 function(sroa, early-cse<memssa>, instcombine<no-verify-fixpoint>,
          simplifycfg<bonus-inst-threshold=4>, gvn, dse, mem2reg, adce,
          sccp, instcombine<no-verify-fixpoint>, simplifycfg<bonus-inst-threshold=4>, adce)
 ```
+
+`default<O0>` optimizes nothing: it lowers CO-RE accesses, which LLVM does only in a `default<...>` pipeline, and inlines the functions that must be. `opt` runs the pipeline with `-passes-ep-pipeline-start=always-inline`, which lets inlined functions share stack, and with `-bpf-disable-serialize-icmp` and `-bpf-disable-avoid-speculation`, which let it remove a bounds check that the program's own makes redundant. A `pass_pipeline` without a `default<...>` runs after a `default<O0>` with these flags.
 
 ## Toolchain fields
 

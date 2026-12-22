@@ -139,7 +139,10 @@ func TestAllOptProfilesProduceValidBPF(t *testing.T) {
 	}
 	for _, name := range llvm.Profiles() {
 		t.Run(name, func(t *testing.T) {
-			optimized := llvmtest.Opt(t, string(transformed), llvm.OptArgs("", name, nil)...)
+			optimized := string(transformed)
+			for _, args := range llvm.OptRuns("", name, nil) {
+				optimized = llvmtest.Opt(t, optimized, args...)
+			}
 			if info, err := os.Stat(llvmtest.Object(t, optimized)); err != nil || info.Size() == 0 {
 				t.Fatalf("llc wrote no object: %v", err)
 			}

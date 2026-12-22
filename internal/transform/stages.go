@@ -55,6 +55,9 @@ func preOptStages(opts Options) []moduleStage {
 // stage is the file pass_<name>.go.
 func postOptStages(opts Options) []moduleStage {
 	return []moduleStage{
+		{"inline-remaining", func(m *ir.Module) error {
+			return inlineRemainingModule(m, opts.Opt, opts.OptRuns)
+		}},
 		{"map-arguments", mapArgumentsModule},
 		{"callbacks", callbacksModule},
 		{"relax-atomics", infallible(relaxUnusedAtomicAddsModule)},

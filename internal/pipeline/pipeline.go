@@ -224,20 +224,36 @@ func (rc *runContext) checkPasses() error {
 	return fail.WrapErrors(diag.StageConfig, errs, "")
 }
 
+// optRuns returns the arguments of each run of opt that optimizes the module, as llvm.OptRuns does.
+func (rc *runContext) optRuns() [][]string {
+	return llvm.OptRuns(rc.cfg.PassPipeline, rc.cfg.OptProfile, rc.cfg.CustomPasses)
+}
+
 // optimize runs opt's pass pipeline, with the custom passes, on the transformed module.
 func (rc *runContext) optimize() error {
-	in, out := rc.artifacts.TransformedLL, rc.artifacts.OptimizedLL
-	args := append(llvm.OptArgs(rc.cfg.PassPipeline, rc.cfg.OptProfile, rc.cfg.CustomPasses), "-S", in, "-o", out)
-	return rc.runToolStage(toolStage{
-		stage: diag.StageOpt, bin: rc.cfg.Tools.Opt, args: args, inputs: []string{in}, output: out,
-		hint: fixedHint("try another Config.OptProfile or Config.PassPipeline, or inspect the transformed IR"),
-	})
+	in, runs := rc.artifacts.TransformedLL, rc.optRuns()
+	for i, passes := range runs {
+		out := rc.artifacts.OptimizedLL
+		if i < len(runs)-1 {
+			out = filepath.Join(rc.workDir, fmt.Sprintf("opt-run-%d.ll", i+1))
+		}
+		if err := rc.runToolStage(toolStage{
+			stage: diag.StageOpt, bin: rc.cfg.Tools.Opt, args: slices.Concat(passes, []string{"-S", in, "-o", out}),
+			inputs: []string{in}, output: out,
+			hint: fixedHint("try another Config.OptProfile or Config.PassPipeline, or inspect the transformed IR"),
+		}); err != nil {
+			return err
+		}
+		in = out
+	}
+	return nil
 }
 
 // postOptimize runs the transform's post-opt stages on opt's output, in place. The cache holds opt's output from
 // before them, so a cached entry stays valid when they change.
 func (rc *runContext) postOptimize() error {
-	opts := transform.Options{Verbose: rc.cfg.Verbose, Stdout: rc.cfg.Stdout, DumpDir: rc.artifacts.DumpIRDir}
+	opts := transform.Options{Verbose: rc.cfg.Verbose, Stdout: rc.cfg.Stdout, DumpDir: rc.artifacts.DumpIRDir,
+		Opt: rc.transformOpt, OptRuns: rc.optRuns()}
 	return transform.RunPostOpt(rc.ctx, rc.artifacts.OptimizedLL, rc.artifacts.OptimizedLL, opts)
 }
 
