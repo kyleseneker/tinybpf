@@ -58,3 +58,11 @@ func isCIdentifier(name string) bool {
 func isProgram(fn *ir.Function) bool {
 	return fn.Section != "" && fn.Section != ".text"
 }
+
+// isGlobalFunc reports whether fn, a function of a module extract-programs has run on, is a global function: one the
+// package exports that is no program, but that a program calls. The kernel verifies it once, by itself, and an freplace
+// program can replace it, as it can a C function that is not static. extract-programs gives it weak linkage, as C's
+// __weak does, so that opt neither inlines it nor assumes what it returns.
+func isGlobalFunc(fn *ir.Function) bool {
+	return fn.Section == ".text" && !hasLocalLinkage(fn)
+}

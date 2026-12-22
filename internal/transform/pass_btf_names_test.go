@@ -101,28 +101,34 @@ func TestSanitizeBTFNamesModule(t *testing.T) {
 	}
 }
 
-func TestNameProgramSubprograms(t *testing.T) {
+func TestDescribeSymbols(t *testing.T) {
+	const local, global = "DISPFlagLocalToUnit | DISPFlagDefinition", "DISPFlagDefinition"
 	tests := []struct {
-		name     string
-		define   string // a function's definition, up to the !dbg !5 attachment, of a subprogram named main.f
-		wantName string
+		name      string
+		define    string // a function's definition, up to the !dbg !5 attachment, of a subprogram named main.f
+		flags     string // the subprogram's
+		wantName  string
+		wantFlags string
 	}{
-		{"program", `define i32 @prog(ptr %ctx) section "xdp"`, "prog"},
-		{"struct_ops program", `define i32 @countRunning(ptr %ctx) section "struct_ops/countRunning"`, "countRunning"},
-		{"function in .text", `define internal i32 @main.helper() section ".text"`, "main.f"},
-		{"function without a section", `define internal i32 @main.helper()`, "main.f"},
+		{"program", `define i32 @prog(ptr %ctx) section "xdp"`, local, "prog", global},
+		{"struct_ops program", `define i32 @countRunning(ptr %ctx) section "struct_ops/countRunning"`, local, "countRunning", global},
+		{"program not described as local", `define i32 @prog(ptr %ctx) section "xdp"`, global, "prog", global},
+		{"global function", `define weak i32 @hook() section ".text"`, local, "hook", global},
+		{"function in .text", `define internal i32 @main.helper() section ".text"`, local, "main.f", local},
+		{"function without a section", `define internal i32 @main.helper()`, local, "main.f", local},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			m, err := ir.Parse(tt.define + " !dbg !5 {\nentry:\n  ret i32 0\n}\n\n" +
-				`!5 = distinct !DISubprogram(name: "main.f", linkageName: "main.f", spFlags: DISPFlagDefinition)` + "\n")
+				`!5 = distinct !DISubprogram(name: "main.f", linkageName: "main.f", spFlags: ` + tt.flags + ")\n")
 			if err != nil {
 				t.Fatal(err)
 			}
-			nameProgramSubprograms(m)
-			if sp := m.MetadataNodes[0]; sp.Fields["name"] != tt.wantName || sp.Fields["linkageName"] != tt.wantName {
-				t.Errorf("subprogram named %q, linkage name %q, want %q", sp.Fields["name"], sp.Fields["linkageName"],
-					tt.wantName)
+			describeSymbols(m)
+			got := m.MetadataNodes[0].Fields
+			if got["name"] != tt.wantName || got["linkageName"] != tt.wantName || got["spFlags"] != tt.wantFlags {
+				t.Errorf("subprogram named %q, linkage name %q, flags %q, want %q, flags %q", got["name"], got["linkageName"],
+					got["spFlags"], tt.wantName, tt.wantFlags)
 			}
 		})
 	}

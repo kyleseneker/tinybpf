@@ -117,6 +117,7 @@ internal/
   files/                   Writing a file whole, which every file tinybpf writes is written by
   gosrc/                   The type-checked Go source of a program, for the kfunc declarations and pointers TinyGo gives no debug info and the directives it ignores
   object/                  BPF ELF objects, each read once: what they hold for a loader, validation, section rewriting, and their BTF
+  progtype/                The program types, which sections name, and the kernel's structs for their contexts
   scaffold/                Project scaffolding (tinybpf init)
   suggest/                 Edit distance, for "did you mean" suggestions of helpers and sections
   testutil/                Test helpers: fake tools, files, ELF objects, BTF, the fixtures, and golden manifests

@@ -159,3 +159,22 @@ func TestIsProgram(t *testing.T) {
 		})
 	}
 }
+
+func TestIsGlobalFunc(t *testing.T) {
+	tests := []struct {
+		name string
+		fn   ir.Function
+		want bool
+	}{
+		{"exported function a program calls", ir.Function{Section: ".text", Linkage: "weak"}, true},
+		{"function of the package's own", ir.Function{Section: ".text", Linkage: "internal"}, false},
+		{"program", ir.Function{Section: "xdp"}, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := isGlobalFunc(&tt.fn); got != tt.want {
+				t.Errorf("isGlobalFunc(section %q, linkage %q) = %v, want %v", tt.fn.Section, tt.fn.Linkage, got, tt.want)
+			}
+		})
+	}
+}

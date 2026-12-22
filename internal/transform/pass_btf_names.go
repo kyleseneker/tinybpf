@@ -7,11 +7,11 @@ import (
 	"github.com/kyleseneker/tinybpf/internal/ir"
 )
 
-// sanitizeBTFNamesModule names each program's DISubprogram after the program, makes DI metadata names valid BTF
-// identifiers, and strips pointer names. It names a type as package main's source does, as C names a struct: stat for
-// main.stat, and shared_Event for example.com/shared.Event.
+// sanitizeBTFNamesModule makes the DISubprogram of each program and global function describe its symbol, makes DI
+// metadata names valid BTF identifiers, and strips pointer names. It names a type as package main's source does, as C
+// names a struct: stat for main.stat, and shared_Event for example.com/shared.Event.
 func sanitizeBTFNamesModule(m *ir.Module) {
-	nameProgramSubprograms(m)
+	describeSymbols(m)
 	for _, mn := range m.MetadataNodes {
 		isType := false
 		switch mn.Kind {
@@ -39,16 +39,24 @@ func sanitizeBTFNamesModule(m *ir.Module) {
 	}
 }
 
-// nameProgramSubprograms names each program's DISubprogram after the program, as clang does, so that the BTF
-// function matches the program's symbol, by which freplace programs and fentry programs on BPF programs find it.
-func nameProgramSubprograms(m *ir.Module) {
+// describeSymbols makes the DISubprogram of each program and global function describe its symbol, as clang's does: it
+// has the symbol's name, by which freplace programs and fentry programs on BPF programs find its BTF function, and is
+// not local to the unit, as TinyGo describes every function, so that its BTF function is global.
+func describeSymbols(m *ir.Module) {
 	for _, fn := range m.Functions {
-		if !isProgram(fn) {
+		if !isProgram(fn) && !isGlobalFunc(fn) {
 			continue
 		}
-		if sp := subprogram(m, fn); sp != nil && sp.Fields["name"] != fn.Name {
+		sp := subprogram(m, fn)
+		if sp == nil {
+			continue
+		}
+		if sp.Fields["name"] != fn.Name {
 			sp.SetString("name", fn.Name)
 			sp.SetString("linkageName", fn.Name)
+		}
+		if flags, ok := strings.CutPrefix(sp.Fields["spFlags"], "DISPFlagLocalToUnit | "); ok {
+			sp.SetValue("spFlags", flags)
 		}
 	}
 }

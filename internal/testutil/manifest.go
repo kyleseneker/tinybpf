@@ -39,13 +39,14 @@ var reLocalID = regexp.MustCompile(`, local_id=\d+`)
 
 // Manifest describes what spec holds, as testdata records it for each example and the kitchen sink: each program's
 // section and type, the helpers, kfuncs, and functions it calls, the maps and kernel symbols it uses, and its CO-RE
-// relocations; each map's type, key and value with their BTF types, maximum entries, flags, pinning, inner map, and
+// relocations; each global function's prototype and its parameters' tags; each map's type, key and value with their BTF types, maximum entries, flags, pinning, inner map, and
 // contents; each variable's section, size, and type; and each extern's section and type.
 func Manifest(spec *ebpf.CollectionSpec) string {
 	var b strings.Builder
 	for _, name := range slices.Sorted(maps.Keys(spec.Programs)) {
 		writeProgramSpec(&b, name, spec.Programs[name])
 	}
+	writeGlobalFuncs(&b, spec)
 	for _, name := range slices.Sorted(maps.Keys(spec.Maps)) {
 		fmt.Fprintf(&b, "map %s\n", name)
 		writeMapSpec(&b, spec.Maps[name], "\t")
@@ -56,6 +57,32 @@ func Manifest(spec *ebpf.CollectionSpec) string {
 	}
 	writeExterns(&b, spec.Types)
 	return b.String()
+}
+
+// writeGlobalFuncs writes to b the manifest lines of each function of spec that its BTF says is global and that is no
+// program, sorted by name: what the kernel verifies it by, its prototype, as C writes it, and its parameters' tags.
+func writeGlobalFuncs(b *strings.Builder, spec *ebpf.CollectionSpec) {
+	if spec.Types == nil {
+		return
+	}
+	var lines []string
+	for typ, err := range spec.Types.All() {
+		fn, ok := typ.(*btf.Func)
+		if err != nil || !ok || fn.Linkage != btf.GlobalFunc || spec.Programs[fn.Name] != nil {
+			continue
+		}
+		line := fmt.Sprintf("function %s\n\ttype %s\n", fn.Name, cType(fn.Type))
+		for i, tags := range fn.ParamTags {
+			if len(tags) > 0 {
+				line += fmt.Sprintf("\tparameter %d %s\n", i+1, strings.Join(tags, " "))
+			}
+		}
+		lines = append(lines, line)
+	}
+	slices.Sort(lines)
+	for _, l := range lines {
+		b.WriteString(l)
+	}
 }
 
 // writeExterns writes to b the manifest lines of each variable and kfunc that types, an object's BTF, declares in
