@@ -19,6 +19,10 @@ All notable changes to tinybpf are documented in this file. Format follows [Keep
 - A method value's BTF names its parameters, without which the kernel rejects the object
 - The `verifier-safe` profile inlines functions and rotates loops, as the others do
 - `generate` declares a type that holds a kernel pointer, as a `uint64`
+- A `bpfCore` struct's field read through a conversion, a call's result, or a dereference is relocated
+- A field of an element of a Go slice or array of `bpfCore` structs fails the build
+- A plain struct's field read through a conversion is not taken for a `bpfCore` struct's
+- `build` reports ignored directives in a package named by its files
 - The `verifier-safe` profile and custom pass pipelines build programs that use CO-RE, or functions that call ones that can panic
 
 ## [0.12.0] - 2026-12-13

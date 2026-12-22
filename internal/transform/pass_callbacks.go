@@ -52,7 +52,7 @@ func callbacksModule(m *ir.Module) error {
 }
 
 // kfuncCallbacks returns the callback of each kfunc of m that takes one, by the kfunc's name: the parameter that is a
-// function in the prototype DescribeKfuncs gave it. It takes the callback's Go context out of the kfunc's declared
+// function in the prototype Describe gave it. It takes the callback's Go context out of the kfunc's declared
 // parameters.
 func kfuncCallbacks(m *ir.Module) map[string]helperCallback {
 	callbacks := map[string]helperCallback{}

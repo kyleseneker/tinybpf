@@ -26,6 +26,12 @@ type bpfCoreTaskStruct struct {
 	InIowait   uint32 // a bit field, unsigned in_iowait:1
 }
 
+// bpfCoreTaskStruct___start names a struct task_struct field a program reads through a conversion, in a struct of the
+// layout of one of the runtime's, whose name LLVM gives both.
+type bpfCoreTaskStruct___start struct { //nolint:revive // CO-RE flavor name
+	StartTime uint64
+}
+
 // bpfCoreCgroupSubsysID is enum cgroup_subsys_id, whose values the kernel's configuration sets.
 type bpfCoreCgroupSubsysID int32
 
@@ -191,6 +197,7 @@ func handle_exec(ctx unsafe.Pointer) int32 {
 			e.Layout += uint32(bpf.CoreEnumValue[bpfCoreCgroupSubsysID]("memory_cgrp_id"))
 		}
 		e.Layout += uint32(bpf.CoreReadBitfield(unsafe.Pointer(&task.InIowait)))
+		e.Layout += uint32((*bpfCoreTaskStruct___start)(unsafe.Pointer(task)).StartTime)
 		bpf.RingbufSubmit(unsafe.Pointer(e), 0)
 	}
 	shared.TaskRelease(unsafe.Pointer(task))

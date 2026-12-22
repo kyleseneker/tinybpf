@@ -516,7 +516,7 @@ var ppid int32
 bpf.ProbeReadKernel(unsafe.Pointer(&ppid), 4, unsafe.Pointer(&parent.Tgid))
 ```
 
-A `bpfCore` struct is kernel memory: the program reads it only through a pointer. A `bpfCore` struct the program holds, a variable or a composite literal, has the Go struct's layout, not the kernel's, so reading its fields fails the build; a struct the program lays out itself, such as the options a kfunc takes, has no `bpfCore` prefix.
+A `bpfCore` struct is kernel memory: the program reads it only through a pointer. A `bpfCore` struct the program holds, a variable or a composite literal, has the Go struct's layout, not the kernel's, so reading its fields fails the build, as does reading those of an element of a Go slice or array of them; a struct the program lays out itself, such as the options a kfunc takes, has no `bpfCore` prefix.
 
 A struct the kernel embeds by value, such as `struct sock`'s `__sk_common`, is a field of struct type, declared as a `bpfCore` struct or an anonymous one; read through it as in C (`&sk.__skCommon.SkcDport`).
 
@@ -561,7 +561,7 @@ memory := bpf.CoreEnumValue[bpfCoreCgroupSubsysID]("memory_cgrp_id") // an index
 
 ### Fields that differ between kernels
 
-When a kernel renames a field, declare a struct for each version with a `___` suffix, as C does with flavors such as `task_struct___old`; the loader ignores the suffix. Check which field the kernel has, and read each version through a variable of its own type:
+When a kernel renames a field, declare a struct for each version with a `___` suffix, as C does with flavors such as `task_struct___old`; the loader ignores the suffix. Check which field the kernel has, and read each version through a pointer of its own type:
 
 ```go
 type bpfCoreTaskStruct___new struct {
@@ -581,7 +581,7 @@ if bpf.CoreFieldExists(unsafe.Pointer(&n.__state)) != 0 {
 }
 ```
 
-TinyGo gives structs of one layout one type, so the variable's type is what tells the versions apart, and the build fails on a field read through an inline conversion such as `(*bpfCoreTaskStruct___old)(task).State`. See [`examples/off_cpu`](../examples/off_cpu/).
+An inline conversion, such as `(*bpfCoreTaskStruct___old)(task).State`, reads the field as a variable does. See [`examples/off_cpu`](../examples/off_cpu/).
 
 ## struct_ops
 

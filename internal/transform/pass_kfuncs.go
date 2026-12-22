@@ -19,7 +19,7 @@ func kernelKfuncName(goName string) string {
 // of the program, and its calls, to the kernel function's name: bpfKfuncBpfTaskFromPid to bpf_task_from_pid. It strips
 // the context pointer TinyGo appends to a Go function's parameters from each declaration and its calls' arguments
 // (ptr undef), which the kfunc does not take and a kfunc of five parameters has no register for. It puts each in
-// .ksyms, as C's __ksym does, where llc lists its prototype, which DescribeKfuncs gave it, in the object's BTF.
+// .ksyms, as C's __ksym does, where llc lists its prototype, which Describe gave it, in the object's BTF.
 func stripKfuncPrefixModule(m *ir.Module) error {
 	var renames []symbolRename
 	var errs []error

@@ -58,7 +58,7 @@ Everything below `internal/` is hidden from external consumers.
 internal/
   pipeline/                Orchestration: compile or normalize -> link -> transform -> opt -> codegen -> finalize
     pipeline.go            Stage sequencing, caching, the tool runner and its verbose log
-    tinygo.go              Compiling the package with TinyGo, its ignored directives, and its kfuncs' prototypes, the first stage of a package build
+    tinygo.go              Compiling the package with TinyGo, its ignored directives, and the types its IR lacks, the first stage of a package build
     normalize.go           Input normalization (.a expansion, .o bitcode extraction)
     pipelinetest/          The kitchen sink built into an object, for the tests of packages that read objects
 ```
@@ -89,8 +89,10 @@ internal/
     irutil.go              IR utility functions shared across stages
     values.go              Where a value of a function comes from, for the checks of helpers' arguments
     irlayout.go            Sizes, alignments, and field offsets of IR types under the BPF datalayout
-    kfunc_prototype.go     DescribeKfuncs, which gives each kfunc the debug info of its Go declaration
-    transformtest/         The kitchen-sink fixture with its kfuncs described, as a package build compiles it
+    describe.go            Describe, which gives TinyGo's IR the debug info it lacks, from the program's Go source
+    field_reads.go         The types of the structs a program reads through pointers, which core-access tells bpfCore structs by
+    kfunc_prototype.go     The prototype of each kfunc, from its Go declaration
+    transformtest/         The kitchen-sink fixture described by its Go source, as a package build compiles it
 ```
 
 ### LLVM tooling
@@ -113,7 +115,7 @@ internal/
   doctor/                  Toolchain diagnostic subcommand (tool discovery, version checks)
   fail/                    Constructors of the diag errors tinybpf's packages return, and the tinybpf-bug hint
   files/                   Writing a file whole, which every file tinybpf writes is written by
-  gosrc/                   The type-checked Go source of a program, for the kfunc declarations TinyGo gives no debug info and the directives it ignores
+  gosrc/                   The type-checked Go source of a program, for the kfunc declarations and pointers TinyGo gives no debug info and the directives it ignores
   object/                  BPF ELF objects, each read once: what they hold for a loader, validation, section rewriting, and their BTF
   scaffold/                Project scaffolding (tinybpf init)
   suggest/                 Edit distance, for "did you mean" suggestions of helpers and sections

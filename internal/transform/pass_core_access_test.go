@@ -155,6 +155,14 @@ entry:
 !21 = !DILocation(line: 1, column: 7, scope: !10)
 `
 
+// elementCoreIR reads a field of a bpfCore struct through p, a pointer variable to ELEMENT, whose IR type has the name
+// of one of the runtime's structs of its layout.
+var elementCoreIR = strings.NewReplacer(
+	"%main.bpfCoreTaskStruct = type { i32, i32 }",
+	"%runtime.timespec = type { i32, i32 }\n%main.held = type { %runtime.timespec, [64 x i8] }",
+	"%t = alloca %main.bpfCoreTaskStruct, align 8", "%h = alloca %main.held, align 8\n  %t = getelementptr inbounds ELEMENT",
+	"%main.bpfCoreTaskStruct, ptr %t", "%runtime.timespec, ptr %t").Replace(heldCoreIR)
+
 func TestRewriteCoreAccessModule(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -310,6 +318,46 @@ entry:
 			name:    "access through a conversion to one of two flavors of one layout",
 			src:     strings.Replace(flavorCoreIR, "    #dbg_value(ptr %t, !13, !DIExpression(), !33)\n", "", 1),
 			wantErr: "field access reads a kernel struct through neither a variable nor a struct field of its type",
+		},
+		{
+			name: "access through a conversion the compile step recorded, at its field's name",
+			src: strings.NewReplacer("#dbg_value(ptr %t, !13, !DIExpression(), !33)", "#dbg_value(ptr %t, !13, !DIExpression(), !34)",
+				`!DILocalVariable(name: "o", `, "!DILocalVariable(").Replace(flavorCoreIR),
+			want: []string{
+				`%2 = call ptr @llvm.preserve.struct.access.index.p0.p0(ptr elementtype(%runtime.stringIterator) %t, i32 0, i32 0), !dbg !34, !llvm.preserve.access.index !20`,
+			},
+		},
+		{
+			name:    "an element of a slice of bpfCore structs, through a pointer variable to it",
+			src:     strings.Replace(elementCoreIR, "ELEMENT", "%runtime.timespec, ptr %ctx, i64 2", 1),
+			wantErr: "a field access reads a bpfCoreTaskStruct the program holds, whose layout is Go's",
+		},
+		{
+			name:    "an element of an array a pointer points to",
+			src:     strings.Replace(elementCoreIR, "ELEMENT", "[4 x %runtime.timespec], ptr %ctx, i32 0, i64 2", 1),
+			wantErr: "a field access reads a bpfCoreTaskStruct the program holds, whose layout is Go's",
+		},
+		{
+			name: "an element of an array of arrays a pointer's field is",
+			src: strings.Replace(elementCoreIR, "%t = getelementptr inbounds ELEMENT",
+				"%f = getelementptr inbounds { i64, [4 x [2 x %runtime.timespec]] }, ptr %ctx, i32 0, i32 1\n"+
+					"  %e = getelementptr inbounds [4 x [2 x %runtime.timespec]], ptr %f, i32 0, i64 3\n"+
+					"  %t = getelementptr inbounds [2 x %runtime.timespec], ptr %e, i32 0, i64 1", 1),
+			want: []string{
+				`%0 = call ptr @llvm.preserve.struct.access.index.p0.p0(ptr elementtype(%runtime.timespec) %t, i32 1, i32 1), !dbg !21, !llvm.preserve.access.index !14`,
+			},
+		},
+		{
+			name:    "a struct in a struct the program holds",
+			src:     strings.Replace(elementCoreIR, "ELEMENT", "%main.held, ptr %h, i32 0, i32 0", 1),
+			wantErr: "a field access reads a bpfCoreTaskStruct the program holds, whose layout is Go's",
+		},
+		{
+			name: "a buffer in a struct the program holds, of a kernel struct's bytes",
+			src:  strings.Replace(elementCoreIR, "ELEMENT", "%main.held, ptr %h, i32 0, i32 1", 1),
+			want: []string{
+				`%0 = call ptr @llvm.preserve.struct.access.index.p0.p0(ptr elementtype(%runtime.timespec) %t, i32 1, i32 1), !dbg !21, !llvm.preserve.access.index !14`,
+			},
 		},
 		{
 			name:    "a field of a bpfCore struct the program holds, through a pointer variable to it",

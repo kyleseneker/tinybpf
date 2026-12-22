@@ -89,7 +89,7 @@ func fieldAddress(m *ir.Module, fn *ir.Function, inst *ir.Instruction, name stri
 	}
 	if def == nil || def.CalleeName() != coreIntrinsicName {
 		return "", nil, fmt.Errorf("bpf.%s needs the address of a field of a bpfCore struct read through a typed "+
-			"pointer variable%s; pass one, such as unsafe.Pointer(&task.Tgid)", name, goLine(sourceLoc(m, inst)))
+			"pointer%s; pass one, such as unsafe.Pointer(&task.Tgid)", name, goLine(sourceLoc(m, inst)))
 	}
 	return ref, def, nil
 }
