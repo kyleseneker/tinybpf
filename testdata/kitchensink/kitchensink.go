@@ -1,10 +1,10 @@
 // The source of tinygo_kitchensink.ll, real TinyGo output that uses every feature of the bpf package and the shapes
 // that have broken builds: a panic path the transform keeps, a kfunc of five parameters, a program array, a map of
 // maps, a map and a kfunc in another package, CO-RE checks and a bit field read, kconfig variables, a kernel symbol
-// and a kfunc checked with KsymExists, a spin lock, a timer, callbacks that capture variables, struct_ops, packet bounds checks, an allocation of size zero, and an exported
-// function a program calls, which is no program. make
-// fixtures regenerates it, for linux/amd64 with a pinned TinyGo image, and the pipeline tests build it into an object
-// and compare it with kitchensink.manifest.
+// and a kfunc checked with KsymExists, a spin lock, a timer, a work queue, callbacks that capture variables,
+// struct_ops, packet bounds checks, an allocation of size zero, and an exported function a program calls, which is no
+// program. make fixtures regenerates it, for linux/amd64 with a pinned TinyGo image, and the pipeline tests build it
+// into an object and compare it with kitchensink.manifest.
 
 //go:build tinygo
 
@@ -79,6 +79,12 @@ type tick struct {
 	Fired uint64
 }
 
+// job is the value in jobs, whose work queue calls onWork.
+type job struct {
+	Work bpf.BpfWq
+	Runs uint64
+}
+
 // event is what the ring buffer carries.
 type event struct {
 	Pid, ParentTgid uint32
@@ -90,6 +96,8 @@ type event struct {
 var stats = bpf.Map[uint32, stat]{Type: bpf.MapTypeHash, MaxEntries: 64}
 
 var ticks = bpf.Map[uint32, tick]{Type: bpf.MapTypeArray, MaxEntries: 1}
+
+var jobs = bpf.Map[uint32, job]{Type: bpf.MapTypeArray, MaxEntries: 1}
 
 var events = bpf.MapDef{Type: bpf.MapTypeRingbuf, MaxEntries: 1 << 16}
 
@@ -135,6 +143,12 @@ func bpfKfuncBpfTaskFromPid(pid int32) *bpfCoreTaskStruct
 func bpfKfuncBpfXdpCtLookup(ctx *bpfCoreXdpMd, tuple *ctTuple, tupleSz uint32, opts *ctOpts, optsSz uint32) *bpfCoreNfConn
 
 func bpfKfuncBpfCtRelease(ct *bpfCoreNfConn)
+
+func bpfKfuncBpfWqInit(wq *bpf.BpfWq, m unsafe.Pointer, flags uint32) int32
+
+func bpfKfuncBpfWqSetCallback(wq *bpf.BpfWq, callback func(m unsafe.Pointer, key *int32, value unsafe.Pointer) int32, flags uint32) int32
+
+func bpfKfuncBpfWqStart(wq *bpf.BpfWq, flags uint32) int32
 
 //export handle_exec
 func handle_exec(ctx unsafe.Pointer) int32 {
@@ -250,7 +264,14 @@ func onTick(_ *bpf.Map[uint32, tick], _ *uint32, v *tick) int32 {
 	return 0
 }
 
-// tc_callbacks gives helpers a function literal, which captures sum, a method value, and, for a timer, a function.
+// onWork is what a job's work queue calls.
+func onWork(_ unsafe.Pointer, _ *int32, value unsafe.Pointer) int32 {
+	(*job)(value).Runs++
+	return 0
+}
+
+// tc_callbacks gives helpers a function literal, which captures sum, a method value, and, for a timer, a function, and
+// gives a kfunc a function.
 //
 //export tc_callbacks
 func tc_callbacks(ctx unsafe.Pointer) int32 {
@@ -265,6 +286,10 @@ func tc_callbacks(ctx unsafe.Pointer) int32 {
 	if v := ticks.Lookup(&key); v != nil && ticks.TimerInit(&v.Timer, bpf.ClockMonotonic) == 0 {
 		ticks.TimerSetCallback(&v.Timer, onTick)
 		v.Timer.Start(sum+t.Sum+t.N, 0)
+	}
+	if v := jobs.Lookup(&key); v != nil && bpfKfuncBpfWqInit(&v.Work, unsafe.Pointer(&jobs), 0) == 0 {
+		bpfKfuncBpfWqSetCallback(&v.Work, onWork, 0)
+		bpfKfuncBpfWqStart(&v.Work, 0)
 	}
 	return bpf.TCActOK
 }

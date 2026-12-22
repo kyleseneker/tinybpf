@@ -42,6 +42,17 @@ func TestKernelStructsModule(t *testing.T) {
 			},
 		},
 		{
+			name: "work queue and task work in map values",
+			src: `!1 = !DIDerivedType(tag: DW_TAG_typedef, name: "github.com/kyleseneker/tinybpf/bpf.BpfWq", baseType: !2)
+!2 = !DICompositeType(tag: DW_TAG_structure_type, size: 128, align: 64, elements: !{})
+!3 = !DIDerivedType(tag: DW_TAG_typedef, name: "github.com/kyleseneker/tinybpf/bpf.BpfTaskWork", baseType: !4)
+!4 = !DICompositeType(tag: DW_TAG_structure_type, size: 64, align: 64, elements: !{})`,
+			want: []string{
+				`!2 = !DICompositeType(tag: DW_TAG_structure_type, size: 128, align: 64, elements: !{}, name: "bpf_wq")`,
+				`!4 = !DICompositeType(tag: DW_TAG_structure_type, size: 64, align: 64, elements: !{}, name: "bpf_task_work")`,
+			},
+		},
+		{
 			name: "other bpf package types keep their names",
 			src: `!1 = !DIDerivedType(tag: DW_TAG_member, name: "Regs", baseType: !2, size: 64)
 !2 = !DIDerivedType(tag: DW_TAG_typedef, name: "github.com/kyleseneker/tinybpf/bpf.PtRegs", baseType: !3)

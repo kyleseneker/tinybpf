@@ -14,6 +14,7 @@ A BPF program in Go is a `main` package that `tinybpf build` compiles to a BPF o
 | `bpf_loop(n, callback, &ctx, 0)` with a struct of what the callback uses | `bpf.Loop(n, func(i uint64) int64 { sum += i; return 0 }, 0)` | [Callbacks](#callbacks) |
 | `bpf_for_each_map_elem(&counts, callback, &ctx, 0)` | `counts.ForEach(func(m *bpf.Map[K, V], key *K, value *V) int64 { ... })` | [Callbacks](#callbacks) |
 | `struct bpf_timer timer;`, `bpf_timer_set_callback(&v->timer, callback)` | `Timer bpf.BpfTimer`, `timers.TimerSetCallback(&v.Timer, callback)` | [Timers](#timers) |
+| `struct bpf_wq work;`, `bpf_wq_set_callback(&v->work, callback, 0)` | `Work bpf.BpfWq`, `bpfKfuncBpfWqSetCallback(&v.Work, callback, 0)` | [kfuncs that take a function](#kfuncs-that-take-a-function) |
 | A `BPF_MAP_TYPE_PROG_ARRAY` with `__array(values, int(void *))`, `bpf_tail_call` | `bpf.ProgArray`, `jumpTable.TailCall(ctx, i)` | [Tail calls](#tail-calls) |
 | A map of maps with `__array(values, struct inner)` | `bpf.MapOfMaps[K, I]` | [Maps of maps](#maps-of-maps) |
 | `const volatile u32 targ_uid;` | `var targUID uint32` | [Global variables](#global-variables) |
@@ -243,7 +244,7 @@ if s := sessions.Lookup(&id); s != nil && sessions.TimerInit(&s.Timer, bpf.Clock
 - The callback gets the map, and the key and value the timer is in, and must return 0. It can start the timer again.
 - It runs after the program returns, so one that captures the program's local variables fails the build. Keep what it needs in the value.
 - The kernel cancels a map's timers when userspace closes the map without pinning it.
-- Kprobe, tracepoint, raw tracepoint, and perf event programs can't use timers on Linux 6.19 and earlier. Linux 7.1 lets them.
+- Kprobe, tracepoint, raw tracepoint, and perf event programs can't use timers before Linux 7.0.
 
 ### Tail calls
 
@@ -630,8 +631,41 @@ The build gives each kfunc its declaration's prototype, as clang gives a kfunc i
 - An integer of the kernel's width, such as `int32` for `s32` and `uint64` for `u64`, and `bool` for `bool`.
 - `*T` for a pointer to a struct, where `T` is a `bpfCore` struct whose fields the program reads, as above, or a Go struct the program lays out itself, such as the options it passes `bpf_xdp_ct_lookup` with their size.
 - `unsafe.Pointer` for `void *`.
+- A `func` of these types for a function; see [kfuncs that take a function](#kfuncs-that-take-a-function).
 
 The loader refuses a declaration that does not match: `unsafe.Pointer` for `struct task_struct *` fails the load with `kfunc "bpf_task_from_pid": type mismatch between Void and Struct:"task_struct"` in cilium/ebpf, and `func_proto [5] incompatible with kernel` in libbpf. A type that has no C equivalent, such as a string, fails the build. See [`examples/kfunc-task`](../examples/kfunc-task/).
+
+### kfuncs that take a function
+
+Declare the parameter as a `func` with the types of the kernel's callback, and pass a Go function. This one runs later, from a work queue in a map value, C's `struct bpf_wq`, where it can use helpers that sleep:
+
+```go
+type job struct {
+    Work bpf.BpfWq
+    Runs uint64
+}
+
+var jobs = bpf.Map[uint32, job]{Type: bpf.MapTypeHash, MaxEntries: 1024}
+
+func bpfKfuncBpfWqInit(wq *bpf.BpfWq, m unsafe.Pointer, flags uint32) int32
+func bpfKfuncBpfWqSetCallback(wq *bpf.BpfWq, callback func(m unsafe.Pointer, key *int32, value unsafe.Pointer) int32, flags uint32) int32
+func bpfKfuncBpfWqStart(wq *bpf.BpfWq, flags uint32) int32
+
+func run(_ unsafe.Pointer, _ *int32, value unsafe.Pointer) int32 {
+    (*job)(value).Runs++
+    return 0
+}
+
+if j := jobs.Lookup(&id); j != nil && bpfKfuncBpfWqInit(&j.Work, unsafe.Pointer(&jobs), 0) == 0 {
+    bpfKfuncBpfWqSetCallback(&j.Work, run, 0)
+    bpfKfuncBpfWqStart(&j.Work, 0)
+}
+```
+
+- A kfunc passes its callback no context, so one that captures the program's local variables fails the build. Keep what it needs in the value.
+- `bpf.BpfTaskWork` is `struct bpf_task_work`, for `bpf_task_work_schedule_signal` and `bpf_task_work_schedule_resume`, whose callback runs in a task. Its callback's first parameter is a `struct bpf_map *`: declare a `bpfCoreBpfMap` struct for it.
+- Both need a `bpf.Map` of type hash, LRU hash, or array, and a value holds at most one of each. Work queues need Linux 6.10, and task work needs 6.18. As with timers, kprobe, tracepoint, raw tracepoint, and perf event programs can't use work queues before Linux 7.0.
+- Before Linux 7.0, `bpf_wq_set_callback` and the `bpf_task_work_schedule` kfuncs have the suffix `_impl` and a last parameter, `aux unsafe.Pointer`, to pass nil. On 7.0 and later, cilium/ebpf refuses a program that calls the `_impl` one, even behind `bpf.KsymExists`. To run on both, write a program for each and load the one the kernel has.
 
 ## Kernel configuration and symbols
 
@@ -671,6 +705,6 @@ The build makes the symbol weak, as C's `__weak` does, so the program loads on a
 - Sleepable struct_ops programs (`struct_ops.s/`).
 - kconfig options that can be `m`, which C reads into libbpf's `enum libbpf_tristate`.
 - Typed `__ksym` variables, such as `runqueues` for `bpf_per_cpu_ptr`: a `//go:extern` kernel symbol has no type.
-- kfuncs that take a function, such as `bpf_rbtree_add_impl`'s `less`: no Go type is a C function pointer.
+- Objects a program allocates and the lists and trees that hold them, such as `bpf_obj_new` and `bpf_rbtree_add`: Go has no `__contains` tag.
 
 Loading needs Linux; macOS builds objects only. See the [Support matrix](support-matrix.md) for toolchain versions.

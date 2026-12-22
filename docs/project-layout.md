@@ -34,6 +34,7 @@ bpf/                       For BPF programs: helpers, map definitions, register 
   ksym.go                  KsymExists, libbpf's bpf_ksym_exists
   spinlock.go              BpfSpinLock, struct bpf_spin_lock, with Lock and Unlock
   timer.go                 BpfTimer, struct bpf_timer, with Start and Cancel, and the clocks
+  work.go                  BpfWq and BpfTaskWork, struct bpf_wq and struct bpf_task_work
   *_stub.go                Panicking bodies for standard Go builds (vet, gopls, and tests)
 
 diag/                      Structured error types with stage context, hints, and snippets
