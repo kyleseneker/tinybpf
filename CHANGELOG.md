@@ -27,6 +27,7 @@ All notable changes to tinybpf are documented in this file. Format follows [Keep
 - A plain struct's field read through a conversion is not taken for a `bpfCore` struct's
 - `build` reports ignored directives in a package named by its files
 - Structs with the same fields, such as two `bpfCore` ones, are not relocated or named in BTF as one
+- A program with several struct_ops variables of one type, or of types with the same fields, builds
 - The `verifier-safe` profile and custom pass pipelines build programs that use CO-RE, or functions that call ones that can panic
 
 ## [0.12.0] - 2026-12-13

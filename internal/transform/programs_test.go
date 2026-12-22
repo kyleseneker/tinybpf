@@ -39,6 +39,7 @@ func TestProgramSetAdd(t *testing.T) {
 		linkage  string
 		params   string
 		dbg      string
+		held     bool // whether another variable holds the function, so that the set has it
 		wantName string
 		want     []string
 		wantErr  string
@@ -72,6 +73,14 @@ func TestProgramSetAdd(t *testing.T) {
 			want: []string{`define i32 @parse(ptr %ctx) unnamed_addr #0 !dbg !20 {`},
 		},
 		{
+			name: "function that another variable holds too", fn: "@main.parse", linkage: "internal",
+			params: "ptr %ctx, ptr %context", dbg: "!dbg !20", held: true, wantName: "parse",
+			want: []string{
+				`define i32 @main.parse(ptr %ctx) unnamed_addr #0 !dbg !20 {`,
+				`call void @main.helper(ptr undef)`,
+			},
+		},
+		{
 			name: "function with more than its context", fn: "@main.parse", linkage: "internal",
 			params: "ptr %ctx, i64 %x, ptr %context", dbg: "!dbg !20",
 			wantErr: "program parse takes 2 arguments, not only its context",
@@ -97,6 +106,11 @@ func TestProgramSetAdd(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			m := parseProgram(t, tt.fn, tt.linkage, tt.params, tt.dbg)
 			programs := make(programSet)
+			if tt.held {
+				if _, err := programs.add(m.Functions[0]); err != nil {
+					t.Fatal(err)
+				}
+			}
 			got, err := programs.add(m.Functions[0])
 			if tt.wantErr != "" {
 				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
