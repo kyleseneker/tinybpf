@@ -325,6 +325,8 @@ counts.ForEach(func(_ *bpf.Map[uint32, uint64], pid *uint32, n *uint64) int64 {
 - The verifier doesn't take `bpf.Loop`'s index to be below the count, so check it before you index with it, as above. A callback that can panic fails the build.
 - The kernel takes only a pointer to the stack as a callback's context, so a method of a package-level variable or a map's value fails the build. Call it from a function literal: `func(i uint64) int64 { return v.step(i) }`.
 
+See [`examples/traceparent`](../examples/traceparent/).
+
 ## Global variables
 
 Package-level variables are global variables the loader can set, as C programs use `const volatile` options. They go in `.data`, or `.bss` when zero, and every read is a real load, so the program sees the value the loader set:
