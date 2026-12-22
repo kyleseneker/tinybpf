@@ -41,13 +41,13 @@ func TestStructOpsModule(t *testing.T) {
 		wantErr     string
 	}{
 		{
-			// The struct takes the typedef's name, which the variable no longer reaches it through.
+			// The variable's struct has the typedef's name, which the variable no longer reaches it through.
 			name:        "typedef of a struct",
 			arg:         "ptr @main.minimalSched",
 			typ:         "!2",
 			wantSection: structOpsSection,
-			wantVarType: "!3",
-			wantStruct: `!3 = !DICompositeType(tag: DW_TAG_structure_type, size: 1024, elements: !{}, ` +
+			wantVarType: "!10",
+			wantStruct: `!10 = !DICompositeType(tag: DW_TAG_structure_type, size: 1024, elements: !{}, ` +
 				`name: "main.bpfCoreSchedExtOps")`,
 		},
 		{

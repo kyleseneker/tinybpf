@@ -1,6 +1,7 @@
 package transform
 
 import (
+	"maps"
 	"strings"
 	"testing"
 
@@ -8,16 +9,77 @@ import (
 )
 
 func TestCoreTypeMeta(t *testing.T) {
-	m, err := ir.Parse(coreTypedefIR)
-	if err != nil {
-		t.Fatal(err)
+	// The typedefs of FIRST and SECOND, structs with the same fields, name one node, as LLVM makes of the two.
+	const sharedIR = `!1 = !DIDerivedType(tag: DW_TAG_typedef, name: "FIRST", baseType: !3)
+!2 = !DIDerivedType(tag: DW_TAG_typedef, name: "SECOND", baseType: !3)
+!3 = !DICompositeType(tag: DW_TAG_structure_type, size: 64, elements: !{})
+`
+	tests := []struct {
+		name    string
+		src     string
+		want    map[string]string // each type's struct
+		wantOut []string
+	}{
+		{
+			name: "a typedef's struct",
+			src:  coreTypedefIR,
+			want: map[string]string{"%main.bpfCoreTaskStruct": `!10 = !DICompositeType(tag: DW_TAG_structure_type, ` +
+				`size: 128, align: 64, elements: !3, name: "main.bpfCoreTaskStruct")`},
+			wantOut: []string{`!1 = !DIDerivedType(tag: DW_TAG_typedef, name: "main.bpfCoreTaskStruct", baseType: !10)`},
+		},
+		{
+			name: "a struct with a name of its own",
+			src:  `!1 = !DICompositeType(tag: DW_TAG_structure_type, name: "main.bpfCoreRq", elements: !{})`,
+			want: map[string]string{
+				"%main.bpfCoreRq": `!1 = !DICompositeType(tag: DW_TAG_structure_type, name: "main.bpfCoreRq", elements: !{})`,
+			},
+		},
+		{
+			name: "two bpfCore structs with the same fields",
+			src:  strings.NewReplacer("FIRST", "main.bpfCoreRq", "SECOND", "main.bpfCoreOther").Replace(sharedIR),
+			want: map[string]string{
+				"%main.bpfCoreRq":    `!4 = !DICompositeType(tag: DW_TAG_structure_type, size: 64, elements: !{}, name: "main.bpfCoreRq")`,
+				"%main.bpfCoreOther": `!5 = !DICompositeType(tag: DW_TAG_structure_type, size: 64, elements: !{}, name: "main.bpfCoreOther")`,
+			},
+			wantOut: []string{
+				`!1 = !DIDerivedType(tag: DW_TAG_typedef, name: "main.bpfCoreRq", baseType: !4)`,
+				`!2 = !DIDerivedType(tag: DW_TAG_typedef, name: "main.bpfCoreOther", baseType: !5)`,
+			},
+		},
+		{
+			name: "a bpfCore struct with the same fields as another struct",
+			src:  strings.NewReplacer("FIRST", "main.event", "SECOND", "main.bpfCoreRq").Replace(sharedIR),
+			want: map[string]string{
+				"%main.bpfCoreRq": `!4 = !DICompositeType(tag: DW_TAG_structure_type, size: 64, elements: !{}, name: "main.bpfCoreRq")`,
+			},
+			wantOut: []string{
+				`!1 = !DIDerivedType(tag: DW_TAG_typedef, name: "main.event", baseType: !3)`,
+				"!3 = !DICompositeType(tag: DW_TAG_structure_type, size: 64, elements: !{})\n",
+			},
+		},
 	}
-	meta := coreTypeMeta(m)
-	if got := meta["%main.bpfCoreTaskStruct"]; got == nil || got.ID != 2 {
-		t.Fatalf("struct DI for bpfCoreTaskStruct = %v, want !2 (the typedef's base)", got)
-	}
-	if !strings.Contains(ir.Serialize(m), `!2 = !DICompositeType(tag: DW_TAG_structure_type, size: 128, align: 64, elements: !3, name: "main.bpfCoreTaskStruct")`) {
-		t.Errorf("anonymous struct not named from its typedef:\n%s", ir.Serialize(m))
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m, err := ir.Parse(tt.src)
+			if err != nil {
+				t.Fatal(err)
+			}
+			meta := coreTypeMeta(m)
+			out := ir.Serialize(m)
+			if len(meta) != len(tt.want) {
+				t.Errorf("%d types, want %d", len(meta), len(tt.want))
+			}
+			for name, want := range tt.want {
+				if comp := meta[name]; comp == nil || !strings.HasPrefix(want, comp.Ref()+" = ") {
+					t.Errorf("struct of %s = %v, want %s", name, comp, want)
+				}
+				requireText(t, out, []string{want}, nil)
+			}
+			requireText(t, out, tt.wantOut, nil)
+			if again := coreTypeMeta(m); !maps.Equal(again, meta) {
+				t.Errorf("a second call's types = %v, want the first's, %v", again, meta)
+			}
+		})
 	}
 }
 

@@ -43,7 +43,7 @@ func TestRewriteCoreTypeInfoModule(t *testing.T) {
 			typeArg: "named:main.bpfCoreTaskStruct",
 			arg:     "i64 0",
 			want: []string{
-				`%0 = call i32 @llvm.bpf.preserve.type.info(i32 0, i64 0), !dbg !15, !llvm.preserve.access.index !14`,
+				`%0 = call i32 @llvm.bpf.preserve.type.info(i32 0, i64 0), !dbg !15, !llvm.preserve.access.index !17`,
 				typeInfoIntrinsicDecl,
 			},
 		},
@@ -51,7 +51,7 @@ func TestRewriteCoreTypeInfoModule(t *testing.T) {
 			name:    "type size",
 			typeArg: "named:main.bpfCoreTaskStruct",
 			arg:     "i64 1",
-			want:    []string{`%0 = call i32 @llvm.bpf.preserve.type.info(i32 0, i64 1), !dbg !15, !llvm.preserve.access.index !14`},
+			want:    []string{`%0 = call i32 @llvm.bpf.preserve.type.info(i32 0, i64 1), !dbg !15, !llvm.preserve.access.index !17`},
 		},
 		{
 			name:    "not a bpfCore struct",
@@ -114,7 +114,7 @@ func TestCoreTypeInfoTarget(t *testing.T) {
 		name, fn, wantErr string
 		wantID            int
 	}{
-		{"instance", "github.com/kyleseneker/tinybpf/bpf.CoreTypeExists[named:main.bpfCoreTaskStruct]", "", 14},
+		{"instance", "github.com/kyleseneker/tinybpf/bpf.CoreTypeExists[named:main.bpfCoreTaskStruct]", "", 17},
 		{"not an instance", "github.com/kyleseneker/tinybpf/bpf.CoreTypeExists", "is not an instance of a generic function", 0},
 		{"unterminated type argument", "github.com/kyleseneker/tinybpf/bpf.CoreTypeExists[named:main.bpfCoreTaskStruct", "is not an instance", 0},
 		{"a basic type", "github.com/kyleseneker/tinybpf/bpf.CoreTypeExists[basic:uint32]", "is not a bpfCore struct", 0},

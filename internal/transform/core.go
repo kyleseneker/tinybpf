@@ -36,8 +36,7 @@ func coreTypeArg(fn string) (typeName, arg string, ok bool) {
 	return typeName, arg, named && isCoreTypeName(typeName)
 }
 
-// coreTypeMeta maps bpfCore type names ("%main.bpfCoreX") to their struct DI nodes, naming anonymous
-// structs from their typedef.
+// coreTypeMeta maps bpfCore type names ("%main.bpfCoreX") to their struct DI nodes, which typedefStruct names.
 func coreTypeMeta(m *ir.Module) map[string]*ir.MetadataNode {
 	meta := make(map[string]*ir.MetadataNode)
 	for _, mn := range m.MetadataNodes {
@@ -62,15 +61,18 @@ func coreTypeMeta(m *ir.Module) map[string]*ir.MetadataNode {
 }
 
 // typedefStruct returns the struct or union that typedef, a DIDerivedType typedef of m, names, through any typedefs it
-// names, or nil if it names none. TinyGo describes a named Go struct as a typedef of an unnamed struct, so it gives an
-// unnamed struct typedef's name, by which CO-RE, struct_ops, and the verifier find the kernel's struct.
+// names, or nil if it names none. TinyGo describes a named Go struct as a typedef of an unnamed struct, and LLVM makes
+// one node of the unnamed structs with the same fields, so it points typedef at a copy of its own with typedef's name,
+// by which CO-RE, struct_ops, and the verifier find the kernel's struct.
 func typedefStruct(m *ir.Module, typedef *ir.MetadataNode) *ir.MetadataNode {
 	comp := resolveTypedefs(m, m.Meta(typedef.Fields["baseType"]))
 	if comp == nil || comp.Kind != "DICompositeType" {
 		return nil
 	}
 	if comp.Fields["name"] == "" {
+		comp = m.CopyMetadata(comp)
 		comp.SetString("name", typedef.Fields["name"])
+		typedef.SetValue("baseType", comp.Ref())
 	}
 	return comp
 }

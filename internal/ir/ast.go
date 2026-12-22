@@ -3,6 +3,7 @@ package ir
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -70,10 +71,26 @@ func (m *Module) AddMetadata(node string) string {
 	if err != nil {
 		panic("ir: AddMetadata: " + err.Error())
 	}
+	m.appendMetadata(mn)
+	return mn.Ref()
+}
+
+// CopyMetadata adds a copy of mn, a node of m, after m's others and returns it, for its caller to change without
+// changing what else refers to mn. Until then the two are one node to LLVM, unless mn is distinct.
+func (m *Module) CopyMetadata(mn *MetadataNode) *MetadataNode {
+	c := *mn
+	c.ID = m.metaIndex().next
+	c.Fields, c.quoted = maps.Clone(mn.Fields), maps.Clone(mn.quoted)
+	c.Tuple, c.order = slices.Clone(mn.Tuple), slices.Clone(mn.order)
+	m.appendMetadata(&c)
+	return &c
+}
+
+// appendMetadata adds mn, whose number is the next free one, after m's other nodes.
+func (m *Module) appendMetadata(mn *MetadataNode) {
 	m.MetadataNodes = append(m.MetadataNodes, mn)
 	m.Entries = append(m.Entries, TopLevelEntry{Kind: TopMetadata, Metadata: mn})
-	x.add(mn)
-	return mn.Ref()
+	m.metaIndex().add(mn)
 }
 
 // metaIndex returns m's metadata index, building it from m's nodes on first use.

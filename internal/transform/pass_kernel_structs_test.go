@@ -24,9 +24,9 @@ func TestKernelStructsModule(t *testing.T) {
 !6 = !DIBasicType(name: "uint32", size: 32, encoding: DW_ATE_unsigned)
 !7 = !DIDerivedType(tag: DW_TAG_pointer_type, baseType: !2, size: 64)`,
 			want: []string{
-				`!1 = !DIDerivedType(tag: DW_TAG_member, name: "Lock", baseType: !3, size: 32, align: 32)`,
-				`!2 = !DIDerivedType(tag: DW_TAG_typedef, name: "bpf_spin_lock", baseType: !3)`,
-				`!3 = !DICompositeType(tag: DW_TAG_structure_type, size: 32, align: 32, elements: !4, name: "bpf_spin_lock")`,
+				`!1 = !DIDerivedType(tag: DW_TAG_member, name: "Lock", baseType: !8, size: 32, align: 32)`,
+				`!2 = !DIDerivedType(tag: DW_TAG_typedef, name: "bpf_spin_lock", baseType: !8)`,
+				`!8 = !DICompositeType(tag: DW_TAG_structure_type, size: 32, align: 32, elements: !4, name: "bpf_spin_lock")`,
 				// A pointer to the type, such as a method's receiver, keeps the typedef.
 				`!7 = !DIDerivedType(tag: DW_TAG_pointer_type, baseType: !2, size: 64)`,
 			},
@@ -37,8 +37,8 @@ func TestKernelStructsModule(t *testing.T) {
 !2 = !DIDerivedType(tag: DW_TAG_typedef, name: "github.com/kyleseneker/tinybpf/bpf.BpfTimer", baseType: !3)
 !3 = !DICompositeType(tag: DW_TAG_structure_type, size: 128, align: 64, elements: !{})`,
 			want: []string{
-				`!1 = !DIDerivedType(tag: DW_TAG_member, name: "Timer", baseType: !3, size: 128, align: 64)`,
-				`!3 = !DICompositeType(tag: DW_TAG_structure_type, size: 128, align: 64, elements: !{}, name: "bpf_timer")`,
+				`!1 = !DIDerivedType(tag: DW_TAG_member, name: "Timer", baseType: !4, size: 128, align: 64)`,
+				`!4 = !DICompositeType(tag: DW_TAG_structure_type, size: 128, align: 64, elements: !{}, name: "bpf_timer")`,
 			},
 		},
 		{
@@ -48,8 +48,21 @@ func TestKernelStructsModule(t *testing.T) {
 !3 = !DIDerivedType(tag: DW_TAG_typedef, name: "github.com/kyleseneker/tinybpf/bpf.BpfTaskWork", baseType: !4)
 !4 = !DICompositeType(tag: DW_TAG_structure_type, size: 64, align: 64, elements: !{})`,
 			want: []string{
-				`!2 = !DICompositeType(tag: DW_TAG_structure_type, size: 128, align: 64, elements: !{}, name: "bpf_wq")`,
-				`!4 = !DICompositeType(tag: DW_TAG_structure_type, size: 64, align: 64, elements: !{}, name: "bpf_task_work")`,
+				`!5 = !DICompositeType(tag: DW_TAG_structure_type, size: 128, align: 64, elements: !{}, name: "bpf_wq")`,
+				`!6 = !DICompositeType(tag: DW_TAG_structure_type, size: 64, align: 64, elements: !{}, name: "bpf_task_work")`,
+			},
+		},
+		{
+			name: "a program's struct with a spin lock's fields is not one",
+			src: `!1 = !DIDerivedType(tag: DW_TAG_member, name: "Lock", baseType: !2, size: 32, align: 32)
+!2 = !DIDerivedType(tag: DW_TAG_typedef, name: "github.com/kyleseneker/tinybpf/bpf.BpfSpinLock", baseType: !4)
+!3 = !DIDerivedType(tag: DW_TAG_typedef, name: "main.mark", baseType: !4)
+!4 = !DICompositeType(tag: DW_TAG_structure_type, size: 32, align: 32, elements: !{})`,
+			want: []string{
+				`!1 = !DIDerivedType(tag: DW_TAG_member, name: "Lock", baseType: !5, size: 32, align: 32)`,
+				`!3 = !DIDerivedType(tag: DW_TAG_typedef, name: "main.mark", baseType: !4)`,
+				`!4 = !DICompositeType(tag: DW_TAG_structure_type, size: 32, align: 32, elements: !{})`,
+				`!5 = !DICompositeType(tag: DW_TAG_structure_type, size: 32, align: 32, elements: !{}, name: "bpf_spin_lock")`,
 			},
 		},
 		{

@@ -588,6 +588,41 @@ func TestAddMetadata(t *testing.T) {
 	}
 }
 
+func TestCopyMetadata(t *testing.T) {
+	tests := []struct {
+		name string
+		node string
+		edit func(mn *MetadataNode)
+		want string // the copy, changed
+	}{
+		{"a specialized node", `!DICompositeType(tag: DW_TAG_structure_type, name: "a", size: 32, align: 32)`,
+			func(mn *MetadataNode) {
+				mn.SetString("name", "b")
+				mn.SetValue("elements", "!3")
+				mn.DeleteField("size")
+			}, `!DICompositeType(tag: DW_TAG_structure_type, name: "b", align: 32, elements: !3)`},
+		{"a distinct node", `distinct !DISubprogram(name: "f")`,
+			func(mn *MetadataNode) { mn.SetString("name", "g") }, `distinct !DISubprogram(name: "g")`},
+		{"a tuple", `!{!3, null}`, func(mn *MetadataNode) { mn.Tuple[1] = "!4" }, `!{!3, !4}`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m := mustParse(t, "!7 = "+tt.node+"\n")
+			c := m.CopyMetadata(m.Meta("!7"))
+			if c.Ref() != "!8" || m.Meta("!8") != c {
+				t.Errorf("the copy is %s and Meta(!8) = %v, want the copy to be !8", c.Ref(), m.Meta("!8"))
+			}
+			tt.edit(c)
+			if got, want := m.Meta("!7").body(), tt.node; got != want {
+				t.Errorf("the node copied = %s, want %s", got, want)
+			}
+			if out := strings.TrimSpace(Serialize(m)); !strings.HasSuffix(out, "!8 = "+tt.want) {
+				t.Errorf("output does not end with the copy, %s:\n%s", tt.want, out)
+			}
+		})
+	}
+}
+
 func TestAttachmentsGet(t *testing.T) {
 	a := Attachments{{Key: "dbg", Value: "!5"}, {Key: "llvm.preserve.access.index", Value: "!7"}}
 	tests := []struct {
