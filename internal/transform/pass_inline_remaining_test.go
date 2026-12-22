@@ -101,7 +101,8 @@ func TestInlineRemainingModule(t *testing.T) {
 				}
 				return run(text, args...)
 			}
-			if err := inlineRemainingModule(m, opt, llvm.OptRuns("", "verifier-safe", nil)); !errors.Is(err, tt.wantErr) {
+			// default<O0> inlines only what is marked alwaysinline, so each run shows what inlineRemainingModule marked.
+			if err := inlineRemainingModule(m, opt, llvm.OptRuns("default<O0>", "", nil)); !errors.Is(err, tt.wantErr) {
 				t.Fatalf("err = %v, want %v", err, tt.wantErr)
 			}
 			if runs != tt.wantRuns {

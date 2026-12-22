@@ -55,7 +55,7 @@ var rdnsXdpProgs = bpf.ProgArray{
 rdnsXdpProgs.TailCall(ctx, tailParseDNSResponse)
 ```
 
-`parse_dns_response` checks that the datagram looks like a DNS response, walks the labels of up to 4 question sections, and copies the message a byte at a time into a 256-byte ring buffer record. The verifier only accepts the label walk unrolled, as clang -O2 unrolls it in C, which tinybpf's default profile does too. `rdns` parses each record with OBI's DNS parser and prints the A records.
+`parse_dns_response` checks that the datagram looks like a DNS response, walks the labels of up to 4 question sections, and copies the message a byte at a time into a 256-byte ring buffer record. The verifier only accepts the label walk unrolled, as clang -O2 unrolls it in C, which tinybpf's `default` and `aggressive` profiles do too. `rdns` parses each record with OBI's DNS parser and prints the A records.
 
 `rdns -debug` sets `bpfDebug` before load. The variable is in `.rodata`, which is frozen once loaded, so with it at 0 the verifier knows the printing never runs, as with C's `volatile const`.
 

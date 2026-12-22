@@ -29,14 +29,18 @@ var targetFlags = []string{
 	"-bpf-disable-avoid-speculation",
 }
 
-// VerifierSafePipeline includes only passes known to benefit BPF verifier compliance, after targetPipeline, and inlines
-// only the functions the transform marks alwaysinline.
+// VerifierSafePipeline includes only passes known to benefit BPF verifier compliance, after targetPipeline. inline
+// inlines by cost, as the default pipelines do, since the verifier restricts what a function called by a BPF call can
+// do: it can't return a pointer to its caller's stack or, on older kernels, leave a spin lock held. loop-rotate moves a
+// loop's condition to its end, as Linux 6.1 and older reject a loop whose body falls through to a condition at its start.
 const VerifierSafePipeline = targetPipeline + "," +
+	"cgscc(inline)," +
 	"function(" +
 	"sroa," +
 	"early-cse<memssa>," +
 	"instcombine<no-verify-fixpoint>," +
 	"simplifycfg<bonus-inst-threshold=4>," +
+	"loop(loop-rotate)," +
 	"gvn," +
 	"dse," +
 	"mem2reg," +
