@@ -7,7 +7,8 @@ import (
 	"github.com/kyleseneker/tinybpf/internal/ir"
 )
 
-// funcBTFIR has programs and subprograms with TinyGo's debug types, which list parameter types only.
+// funcBTFIR has programs and subprograms with TinyGo's debug types, which list parameter types only, and variables,
+// which name the parameters.
 const funcBTFIR = `define i32 @prog(ptr %ctx) section "xdp" !dbg !10 {
 entry:
   ret i32 0
@@ -47,17 +48,24 @@ entry:
 !2 = !DIBasicType(name: "int32", size: 32, encoding: DW_ATE_signed)
 !3 = !DIDerivedType(tag: DW_TAG_pointer_type, name: "unsafe.Pointer", baseType: null, size: 64)
 !4 = !DIBasicType(name: "uint64", size: 64, encoding: DW_ATE_unsigned)
-!10 = distinct !DISubprogram(name: "main.prog", linkageName: "main.prog", scope: !1, file: !1, type: !11, spFlags: DISPFlagDefinition)
+!10 = distinct !DISubprogram(name: "main.prog", linkageName: "main.prog", scope: !1, file: !1, type: !11, spFlags: DISPFlagDefinition, retainedNodes: !13)
 !11 = !DISubroutineType(types: !12)
 !12 = !{!3}
-!20 = distinct !DISubprogram(name: "main.helper", linkageName: "main.helper", scope: !1, file: !1, type: !21, spFlags: DISPFlagDefinition)
+!13 = !{!14}
+!14 = !DILocalVariable(name: "ctx", arg: 1, scope: !10, file: !1, type: !3)
+!20 = distinct !DISubprogram(name: "main.helper", linkageName: "main.helper", scope: !1, file: !1, type: !21, spFlags: DISPFlagDefinition, retainedNodes: !23)
 !21 = !DISubroutineType(types: !22)
 !22 = !{!4, !4}
+!23 = !{!24, !25}
+!24 = !DILocalVariable(name: "a", arg: 1, scope: !20, file: !1, type: !4)
+!25 = !DILocalVariable(name: "b", arg: 2, scope: !20, file: !1, type: !4)
 !30 = distinct !DISubprogram(name: "main.noop", linkageName: "main.noop", scope: !1, file: !1, type: !31, spFlags: DISPFlagDefinition)
 !31 = !DISubroutineType(types: !32)
 !32 = !{}
 !40 = distinct !DISubprogram(name: "main.pair", linkageName: "main.pair", scope: !1, file: !1, type: !31, spFlags: DISPFlagDefinition)
-!50 = distinct !DISubprogram(name: "main.prog2", linkageName: "main.prog2", scope: !1, file: !1, type: !11, spFlags: DISPFlagDefinition)
+!50 = distinct !DISubprogram(name: "main.prog2", linkageName: "main.prog2", scope: !1, file: !1, type: !11, spFlags: DISPFlagDefinition, retainedNodes: !51)
+!51 = !{!52}
+!52 = !DILocalVariable(name: "ctx", arg: 1, scope: !50, file: !1, type: !3)
 !60 = distinct !DISubprogram(name: "main.get", linkageName: "main.get", scope: !1, file: !1, type: !31, spFlags: DISPFlagDefinition)
 `
 
@@ -86,6 +94,58 @@ func TestFuncBTFModule(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			if !strings.Contains(out, tt.want) {
 				t.Errorf("output does not contain %q:\n%s", tt.want, out)
+			}
+		})
+	}
+}
+
+func TestNameParams(t *testing.T) {
+	const variable = `!70 = !DILocalVariable(name: "n", arg: 1, scope: !20, file: !1, type: !4)` + "\n"
+	tests := []struct {
+		name     string
+		define   string
+		retained string // the subprogram's retainedNodes field
+		want     []string
+	}{
+		{
+			name:   "wrapper TinyGo writes, by the IR's names",
+			define: "define internal i64 @main.f(i64 %i, ptr %p, ptr %context) !dbg !20 {",
+			want: []string{
+				`retainedNodes: !{!71, !72})`,
+				`!71 = !DILocalVariable(name: "i", arg: 1, scope: !20, file: !1, type: !4)`,
+				`!72 = !DILocalVariable(name: "p", arg: 2, scope: !20, file: !1, type: !3)`,
+			},
+		},
+		{
+			name:     "one of two described",
+			define:   "define internal i64 @main.f(i64 %n, ptr %p, ptr %context) !dbg !20 {",
+			retained: ", retainedNodes: !{!70}",
+			want:     []string{`retainedNodes: !{!70, !71})`, `!71 = !DILocalVariable(name: "p", arg: 2, scope: !20, file: !1, type: !3)`},
+		},
+		{
+			name:     "no name in the IR",
+			define:   "define internal i64 @main.f(i64 %n, ptr %0, ptr %context) !dbg !20 {",
+			retained: ", retainedNodes: !{!70}",
+			want:     []string{`!71 = !DILocalVariable(name: "arg2", arg: 2, scope: !20, file: !1, type: !3)`},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m, err := ir.Parse(tt.define + "\nentry:\n  ret i64 0\n}\n" + `!1 = !DIFile(filename: "probe.go", directory: "/src")
+!3 = !DIDerivedType(tag: DW_TAG_pointer_type, name: "unsafe.Pointer", baseType: null, size: 64)
+!4 = !DIBasicType(name: "uint64", size: 64, encoding: DW_ATE_unsigned)
+!20 = distinct !DISubprogram(name: "main.f", scope: !1, file: !1, type: !21` + tt.retained + `)
+!21 = !DISubroutineType(types: !{!4, !3})
+` + variable)
+			if err != nil {
+				t.Fatal(err)
+			}
+			nameParams(m, m.Functions[0], m.Meta("!20"), []string{"!4", "!3"})
+			out := ir.Serialize(m)
+			for _, w := range tt.want {
+				if !strings.Contains(out, w) {
+					t.Errorf("missing %q in:\n%s", w, out)
+				}
 			}
 		})
 	}
