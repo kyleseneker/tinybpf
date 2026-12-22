@@ -16,7 +16,7 @@ import (
 
 // kfuncTypesHint says how to declare a kfunc whose Go types have no C type a loader can match the kernel's with.
 const kfuncTypesHint = "declare a kfunc with the kernel's types: an integer of its width, a bool, a pointer such as " +
-	"*bpfCoreTaskStruct for struct task_struct *, or unsafe.Pointer for void *"
+	"*bpfCoreTaskStruct for struct task_struct *, unsafe.Pointer for void *, or a func of these for a function"
 
 // DescribeKfuncs gives each kfunc that the IR at path declares the debug info of its Go declaration, which TinyGo
 // gives no function it only declares, as clang gives a kfunc its C prototype's: a DISubprogram, from whose type llc
@@ -91,38 +91,60 @@ func (d *kfuncDescriber) describe(decl *ir.Declare) error {
 	}
 	pos := d.prog.Position(fn.Pos())
 	at := goLine(fmt.Sprintf("%s:%d", pos.Filename, pos.Line))
-	sig := fn.Type().(*types.Signature)
-	ret := "null"
-	switch sig.Results().Len() {
-	case 0:
-	case 1:
-		t, err := d.debugType(sig.Results().At(0).Type())
-		if err != nil {
-			return fmt.Errorf("kfunc %s returns %w%s", name, err, at)
-		}
-		ret = t
-	default:
-		return fmt.Errorf("kfunc %s returns %d values, and a kfunc returns at most one%s", name, sig.Results().Len(), at)
-	}
-	refs := []string{ret}
-	for p := range sig.Params().Variables() {
-		t, err := d.debugType(p.Type())
-		if err != nil {
-			return fmt.Errorf("kfunc %s's parameter %s is %w%s", name, p.Name(), err, at)
-		}
-		refs = append(refs, t)
+	proto, err := d.subroutineType(fn.Type().(*types.Signature), d.paramType)
+	if err != nil {
+		return fmt.Errorf("kfunc %s: %w%s", name, err, at)
 	}
 	file := d.m.AddMetadata(fmt.Sprintf(`!DIFile(filename: "%s", directory: "%s")`,
 		escapeLLVMString(filepath.Base(pos.Filename)), escapeLLVMString(filepath.Dir(pos.Filename))))
-	proto := d.m.AddMetadata(fmt.Sprintf("!DISubroutineType(types: %s)",
-		d.m.AddMetadata("!{"+strings.Join(refs, ", ")+"}")))
 	decl.Metadata = append(decl.Metadata, ir.MetaAttach{Key: "dbg", Value: d.m.AddMetadata(fmt.Sprintf(
 		`!DISubprogram(name: %q, scope: %s, file: %s, line: %d, type: %s, flags: DIFlagPrototyped, spFlags: 0)`,
 		kernelKfuncName(name), file, file, pos.Line, proto))})
 	return nil
 }
 
-// debugType returns a debug type of d's module for t, a Go type of a kfunc's parameter or result, as clang describes
+// subroutineType returns a debug type of d's module for a function of sig, a C prototype, whose parameters' debug types
+// param returns; or an error that says which parameter or result has no C type.
+func (d *kfuncDescriber) subroutineType(sig *types.Signature, param func(types.Type) (string, error)) (string, error) {
+	ret := "null"
+	switch sig.Results().Len() {
+	case 0:
+	case 1:
+		t, err := d.debugType(sig.Results().At(0).Type())
+		if err != nil {
+			return "", fmt.Errorf("its result is %w", err)
+		}
+		ret = t
+	default:
+		return "", fmt.Errorf("it returns %d values, and a C function returns at most one", sig.Results().Len())
+	}
+	refs := []string{ret}
+	for p := range sig.Params().Variables() {
+		t, err := param(p.Type())
+		if err != nil {
+			return "", fmt.Errorf("its parameter %s is %w", p.Name(), err)
+		}
+		refs = append(refs, t)
+	}
+	return d.m.AddMetadata(fmt.Sprintf("!DISubroutineType(types: %s)",
+		d.m.AddMetadata("!{"+strings.Join(refs, ", ")+"}"))), nil
+}
+
+// paramType returns debugType's type for t, a Go type of a kfunc's parameter, or, if t is a func, a pointer to a function
+// of its prototype, by which callbacksModule finds the kfunc's callback.
+func (d *kfuncDescriber) paramType(t types.Type) (string, error) {
+	sig, ok := t.Underlying().(*types.Signature)
+	if !ok {
+		return d.debugType(t)
+	}
+	proto, err := d.subroutineType(sig, d.debugType)
+	if err != nil {
+		return "", fmt.Errorf("a function, and %w", err)
+	}
+	return d.m.AddMetadata(fmt.Sprintf("!DIDerivedType(tag: DW_TAG_pointer_type, baseType: %s, size: 64)", proto)), nil
+}
+
+// debugType returns a debug type of d's module for t, a Go type of a function's parameter or result, as clang describes
 // the C type a loader matches the kernel's by: an integer of t's width, a bool, void * for unsafe.Pointer, or a pointer
 // to what t points to; or an error that says what t is if it has no such C type.
 func (d *kfuncDescriber) debugType(t types.Type) (string, error) {
@@ -158,7 +180,8 @@ func (d *kfuncDescriber) debugType(t types.Type) (string, error) {
 
 // pointee returns a debug type of d's module for t, what a kfunc's pointer parameter or result points to: TinyGo's
 // typedef of a named struct, or, if TinyGo describes none, a struct of t's size with no members, which a loader matches
-// a kernel struct by, with a bpfCore struct's kernel name; or the debug type of any other type a kfunc takes.
+// a kernel struct by, with the kernel's name of a bpfCore struct or of one of bpfKernelStructs; or the debug type of any
+// other type a kfunc takes.
 func (d *kfuncDescriber) pointee(t types.Type) (string, error) {
 	named, ok := types.Unalias(t).(*types.Named)
 	if !ok {
@@ -171,7 +194,9 @@ func (d *kfuncDescriber) pointee(t types.Type) (string, error) {
 	if ref, ok := d.typedefs[name]; ok {
 		return ref, nil
 	}
-	if isCoreTypeName(name) {
+	if kernelName, ok := bpfKernelStructs[name]; ok {
+		name = kernelName
+	} else if isCoreTypeName(name) {
 		name = kernelTypeName(name)
 	}
 	return d.m.AddMetadata(fmt.Sprintf(`!DICompositeType(tag: DW_TAG_structure_type, name: %q, size: %d, elements: !{})`,

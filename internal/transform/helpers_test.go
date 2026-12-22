@@ -147,6 +147,33 @@ func TestEachHelperCall(t *testing.T) {
 	}
 }
 
+func TestEachCall(t *testing.T) {
+	tests := []struct {
+		name string
+		body string
+		want []string
+	}{
+		{"calls, but no other instructions", "  %k = alloca i32, align 4\n  %0 = call i64 inttoptr (i64 5 to ptr)()\n" +
+			"  %1 = call i64 @main.f(ptr %k)\n  %2 = load i64, ptr %p, align 8", []string{"%0", "%1"}},
+		{"no calls", "  %0 = load i64, ptr %p, align 8", nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m, _ := valuesFunc(t, tt.body)
+			var got []string
+			eachCall(m, func(inst *ir.Instruction, defs map[string]*ir.Instruction) {
+				got = append(got, inst.SSAName)
+				if defs[inst.SSAName] != inst {
+					t.Errorf("defs does not have the call %s", inst.SSAName)
+				}
+			})
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("eachCall() found %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
 func TestBPFPackageMatchesHelperTable(t *testing.T) {
 	declared := bpfPackageHelpers(t)
 	for id, name := range bpfHelperNames {

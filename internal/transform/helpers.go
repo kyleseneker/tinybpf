@@ -67,15 +67,21 @@ func calleeHelperID(callee string) (int64, bool) {
 // eachHelperCall calls f with each call of a helper in m, as rewrite-helpers writes them: the helper's ID, the call,
 // and the definitions of the local values of the function that makes it.
 func eachHelperCall(m *ir.Module, f func(id int64, inst *ir.Instruction, defs map[string]*ir.Instruction)) {
+	eachCall(m, func(inst *ir.Instruction, defs map[string]*ir.Instruction) {
+		if id, ok := calleeHelperID(inst.Call.Callee); ok {
+			f(id, inst, defs)
+		}
+	})
+}
+
+// eachCall calls f with each call in m, and the definitions of the local values of the function that makes it.
+func eachCall(m *ir.Module, f func(inst *ir.Instruction, defs map[string]*ir.Instruction)) {
 	for _, fn := range m.Functions {
 		defs := ssaDefs(fn)
 		for _, block := range fn.Blocks {
 			for _, inst := range block.Instructions {
-				if inst.Call == nil {
-					continue
-				}
-				if id, ok := calleeHelperID(inst.Call.Callee); ok {
-					f(id, inst, defs)
+				if inst.Call != nil {
+					f(inst, defs)
 				}
 			}
 		}

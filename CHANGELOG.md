@@ -8,6 +8,8 @@ All notable changes to tinybpf are documented in this file. Format follows [Keep
 - Go functions, closures, and method values as the callbacks of `bpf.Loop`, `ForEachMapElem`, `FindVma`, and `UserRingbufDrain`
 - `Map.ForEach`, `bpf_for_each_map_elem` with typed keys and values
 - `bpf.BpfTimer`, for timers in map values, with `Map.TimerInit` and `Map.TimerSetCallback`
+- kfuncs that take a function, such as `bpf_wq_set_callback`, declared with a Go `func` parameter
+- `bpf.BpfWq` and `bpf.BpfTaskWork`, for work queues and task work in map values
 - The `traceparent` example, a port of OpenTelemetry eBPF Instrumentation's HTTP/1 `traceparent` scan
 
 ### Changed

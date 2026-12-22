@@ -2,6 +2,7 @@ package transform
 
 import (
 	"errors"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -9,6 +10,28 @@ import (
 	"github.com/kyleseneker/tinybpf/diag"
 	"github.com/kyleseneker/tinybpf/internal/ir"
 )
+
+// kfuncCallbacksIR declares kfuncs as the kfuncs stage leaves them, one with a callback and one without, and a function
+// that is no kfunc.
+const kfuncCallbacksIR = `
+declare !dbg !40 i32 @bpf_wq_set_callback(ptr, ptr, ptr, i32) section ".ksyms"
+
+declare !dbg !47 i32 @bpf_wq_start(ptr, i32) section ".ksyms"
+
+declare !dbg !40 i32 @other(ptr, ptr, ptr, i32)
+
+!40 = !DISubprogram(name: "bpf_wq_set_callback", type: !41)
+!41 = !DISubroutineType(types: !42)
+!42 = !{!43, !44, !45, !43}
+!43 = !DIBasicType(name: "int32", size: 32, encoding: DW_ATE_signed)
+!44 = !DIDerivedType(tag: DW_TAG_pointer_type, baseType: null, size: 64)
+!45 = !DIDerivedType(tag: DW_TAG_pointer_type, baseType: !46, size: 64)
+!46 = !DISubroutineType(types: !48)
+!47 = !DISubprogram(name: "bpf_wq_start", type: !49)
+!48 = !{!43, !44}
+!49 = !DISubroutineType(types: !50)
+!50 = !{!43, !44, !43}
+`
 
 func TestCallbacksModule(t *testing.T) {
 	const locals = "  %a = alloca [16 x i8], align 8\n"
@@ -45,6 +68,16 @@ func TestCallbacksModule(t *testing.T) {
 			want: "%0 = call i64 inttoptr (i64 181 to ptr)(i32 10, ptr %f, ptr null, i64 0)",
 		},
 		{
+			name: "kfunc's callback, which has no context",
+			body: "  %0 = call i32 @bpf_wq_set_callback(ptr %p, ptr undef, ptr @main.step, i32 0)",
+			want: "%0 = call i32 @bpf_wq_set_callback(ptr %p, ptr @main.step, i32 0)",
+		},
+		{
+			name: "kfunc without a callback",
+			body: "  %0 = call i32 @bpf_wq_start(ptr %p, i32 0)",
+			want: "%0 = call i32 @bpf_wq_start(ptr %p, i32 0)",
+		},
+		{
 			name: "helper without a callback",
 			body: "  %0 = call i64 inttoptr (i64 5 to ptr)()",
 			want: "%0 = call i64 inttoptr (i64 5 to ptr)()",
@@ -52,7 +85,12 @@ func TestCallbacksModule(t *testing.T) {
 		{
 			name:    "timer's callback that captures local variables",
 			body:    locals + "  %0 = call i64 inttoptr (i64 170 to ptr)(ptr %p, ptr %a, ptr @main.step), !dbg !11",
-			wantErr: "bpf_timer_set_callback is given a callback that uses the program's local variables, which are gone when it runs (probe.go:7)",
+			wantErr: "bpf_timer_set_callback is given a callback that uses the program's local variables, which the kernel does not pass it (probe.go:7)",
+		},
+		{
+			name:    "kfunc's callback that captures local variables",
+			body:    locals + "  %0 = call i32 @bpf_wq_set_callback(ptr %p, ptr %a, ptr @main.step, i32 0), !dbg !11",
+			wantErr: "bpf_wq_set_callback is given a callback that uses the program's local variables, which the kernel does not pass it (probe.go:7)",
 		},
 		{
 			name:    "nil",
@@ -78,7 +116,7 @@ func TestCallbacksModule(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			m, err := ir.Parse(mapArgumentsGlobals + "define i32 @prog(ptr %p, i1 %c) !dbg !10 {\nentry:\n" + tt.body +
-				"\n  ret i32 0\n}\n" + panicsMetaOnly())
+				"\n  ret i32 0\n}\n" + panicsMetaOnly() + kfuncCallbacksIR)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -102,6 +140,49 @@ func TestCallbacksModule(t *testing.T) {
 			}
 			if errs.Stage != diag.StageOpt || !strings.Contains(errs.Hint, "function literal") {
 				t.Errorf("stage, hint = %v, %q", errs.Stage, errs.Hint)
+			}
+		})
+	}
+}
+
+func TestKfuncCallbacks(t *testing.T) {
+	m, err := ir.Parse(kfuncCallbacksIR)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := kfuncCallbacks(m)
+	if want := (map[string]helperCallback{"bpf_wq_set_callback": {arg: 1}}); !maps.Equal(got, want) {
+		t.Errorf("kfuncCallbacks() = %v, want %v", got, want)
+	}
+	out := ir.Serialize(m)
+	for _, want := range []string{
+		"@bpf_wq_set_callback(ptr, ptr, i32) section", "@bpf_wq_start(ptr, i32) section", "@other(ptr, ptr, ptr, i32)",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("IR lacks %q:\n%s", want, out)
+		}
+	}
+}
+
+func TestFunctionParam(t *testing.T) {
+	m, err := ir.Parse(kfuncCallbacksIR)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tests := []struct {
+		name string
+		sp   string
+		want int
+	}{
+		{"a function after a pointer", "!40", 1},
+		{"no function", "!47", -1},
+		{"no debug info", "", -1},
+		{"not a subprogram", "!43", -1},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := functionParam(m, tt.sp); got != tt.want {
+				t.Errorf("functionParam(%q) = %d, want %d", tt.sp, got, tt.want)
 			}
 		})
 	}

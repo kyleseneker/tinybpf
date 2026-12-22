@@ -38,7 +38,8 @@ program tc_callbacks
 	section tc
 	type SchedCLS
 	helpers FnForEachMapElem FnLoop FnMapLookupElem FnTimerInit FnTimerSetCallback FnTimerStart
-	maps perCPU ticks
+	kfuncs bpf_wq_init bpf_wq_set_callback bpf_wq_start
+	maps jobs perCPU ticks
 program xdp_count
 	section xdp
 	type XDP
@@ -86,6 +87,11 @@ map events
 	key 0
 	value 0
 	max entries 65536
+map jobs
+	type Array
+	key 4 Int:"uint32"[unsigned size=4]
+	value 24 Typedef:"job"[Struct]
+	max entries 1
 map jumps
 	type ProgramArray
 	key 4
@@ -148,6 +154,15 @@ extern bpf_task_from_pid
 extern bpf_task_release
 	section .ksyms
 	type void (struct task_struct *)
+extern bpf_wq_init
+	section .ksyms
+	type int32 (struct bpf_wq *, void *, uint32)
+extern bpf_wq_set_callback
+	section .ksyms
+	type int32 (struct bpf_wq *, int32 (void *, int32 *, void *) *, uint32)
+extern bpf_wq_start
+	section .ksyms
+	type int32 (struct bpf_wq *, uint32)
 extern bpf_xdp_ct_lookup
 	section .ksyms
 	type struct nf_conn *(struct xdp_md *, struct {...} *, uint32, struct {...} *, uint32)

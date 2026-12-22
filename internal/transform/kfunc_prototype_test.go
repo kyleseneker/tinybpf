@@ -6,6 +6,7 @@ import (
 	"go/types"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -38,6 +39,7 @@ func bpfKfuncBpfTaskFromPid(pid int32) *bpfCoreTaskStruct
 func bpfKfuncBpfTaskRelease(task *bpfCoreTaskStruct)
 func bpfKfuncBpfObjDropImpl(p, meta unsafe.Pointer)
 func bpfKfuncBpfName(s string)
+func bpfKfuncBpfWqSetCallback(wq unsafe.Pointer, callback func(value unsafe.Pointer) int32, flags uint32) int32
 
 func main() {}
 `
@@ -88,7 +90,7 @@ func TestDescribeKfuncs(t *testing.T) {
 			name:    "a kfunc of a type with no C type",
 			ir:      "declare void @main.bpfKfuncBpfName(ptr, i64, ptr)\n",
 			source:  kfuncSource,
-			wantErr: "kfunc bpfKfuncBpfName's parameter s is a string, which has no C type a loader can match (",
+			wantErr: "kfunc bpfKfuncBpfName: its parameter s is a string, which has no C type a loader can match (",
 		},
 		{
 			name:    "IR that does not parse",
@@ -149,10 +151,12 @@ func TestKfuncDescriberDescribe(t *testing.T) {
 		{name: "a result and a parameter", decl: "declare ptr @main.bpfKfuncBpfTaskFromPid(i32, ptr)",
 			want: `name: "bpf_task_from_pid"`},
 		{name: "no result", decl: "declare void @main.bpfKfuncBpfTaskRelease(ptr, ptr)", want: "!{null, "},
+		{name: "a function", decl: "declare i32 @main.bpfKfuncBpfWqSetCallback(ptr, ptr, ptr, i32, ptr)",
+			want: `name: "bpf_wq_set_callback"`},
 		{name: "no Go declaration", decl: "declare void @main.bpfKfuncBpfNoSuchKfunc(ptr)",
 			wantErr: "kfunc bpfKfuncBpfNoSuchKfunc has no Go declaration in package main"},
 		{name: "a parameter of no C type", decl: "declare void @main.bpfKfuncBpfName(ptr, i64, ptr)",
-			wantErr: "parameter s is a string"},
+			wantErr: "kfunc bpfKfuncBpfName: its parameter s is a string"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -174,6 +178,112 @@ func TestKfuncDescriberDescribe(t *testing.T) {
 			sp := m.Meta(m.Entries[0].Declare.Metadata.Get("dbg"))
 			if sp == nil || sp.Kind != "DISubprogram" || !strings.Contains(ir.Serialize(m), tt.want) {
 				t.Errorf("prototype %v, want a DISubprogram with %q:\n%s", sp, tt.want, ir.Serialize(m))
+			}
+		})
+	}
+}
+
+func TestKfuncDescriberSubroutineType(t *testing.T) {
+	param := func(name string, typ types.Type) *types.Var { return types.NewParam(token.NoPos, nil, name, typ) }
+	i32, str := types.Typ[types.Int32], types.Typ[types.String]
+	tests := []struct {
+		name    string
+		params  []*types.Var
+		results []*types.Var
+		want    []string // the names, or for a pointer the tags, of the result's type and the parameters'
+		wantErr string
+	}{
+		{"a result and parameters", []*types.Var{param("p", types.Typ[types.UnsafePointer]), param("n", types.Typ[types.Uint32])},
+			[]*types.Var{param("", i32)}, []string{"int32", "DW_TAG_pointer_type", "uint32"}, ""},
+		{"neither", nil, nil, []string{""}, ""},
+		{"a parameter of no C type", []*types.Var{param("s", str)}, nil, nil, "its parameter s is a string"},
+		{"a result of no C type", nil, []*types.Var{param("", str)}, nil, "its result is a string"},
+		{"two results", nil, []*types.Var{param("", i32), param("", i32)}, nil,
+			"it returns 2 values, and a C function returns at most one"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m, err := ir.Parse("")
+			if err != nil {
+				t.Fatal(err)
+			}
+			d := &kfuncDescriber{m: m, sizes: types.SizesFor("gc", "amd64"), typedefs: map[string]string{}}
+			ref, err := d.subroutineType(types.NewSignatureType(nil, nil, nil, types.NewTuple(tt.params...),
+				types.NewTuple(tt.results...), false), d.debugType)
+			if tt.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+					t.Fatalf("subroutineType error = %v, want one containing %q", err, tt.wantErr)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			refs, _ := m.Tuple(m.Meta(ref).Fields["types"])
+			var got []string
+			for _, r := range refs {
+				mn := m.Meta(r)
+				switch {
+				case mn == nil: // null, for no result
+					got = append(got, "")
+				case mn.Kind == "DIBasicType":
+					got = append(got, mn.Fields["name"])
+				default:
+					got = append(got, mn.Fields["tag"])
+				}
+			}
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("types = %q, want %q:\n%s", got, tt.want, ir.Serialize(m))
+			}
+		})
+	}
+}
+
+func TestKfuncDescriberParamType(t *testing.T) {
+	fn := func(params ...types.Type) types.Type {
+		var vars []*types.Var
+		for _, p := range params {
+			vars = append(vars, types.NewParam(token.NoPos, nil, "x", p))
+		}
+		return types.NewSignatureType(nil, nil, nil, types.NewTuple(vars...), nil, false)
+	}
+	named := types.NewNamed(types.NewTypeName(token.NoPos, types.NewPackage("main", "main"), "workFunc", nil), fn(), nil)
+	tests := []struct {
+		name    string
+		typ     types.Type
+		want    string // the kind of what the parameter points to, or "" if it is no pointer
+		wantErr string
+	}{
+		{"an integer", types.Typ[types.Int32], "", ""},
+		{"a function", fn(types.Typ[types.UnsafePointer]), "DISubroutineType", ""},
+		{"a named function type", named, "DISubroutineType", ""},
+		{"a function of a parameter with no C type", fn(types.Typ[types.String]), "",
+			"a function, and its parameter x is a string"},
+		{"a function that takes a function", fn(fn()), "", "a function, and its parameter x is a func()"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m, err := ir.Parse("")
+			if err != nil {
+				t.Fatal(err)
+			}
+			d := &kfuncDescriber{m: m, sizes: types.SizesFor("gc", "amd64"), typedefs: map[string]string{}}
+			ref, err := d.paramType(tt.typ)
+			if tt.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+					t.Fatalf("paramType error = %v, want one containing %q", err, tt.wantErr)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := ""
+			if target := m.Meta(m.Meta(ref).Fields["baseType"]); target != nil {
+				got = target.Kind
+			}
+			if got != tt.want {
+				t.Errorf("paramType points to %q, want %q:\n%s", got, tt.want, ir.Serialize(m))
 			}
 		})
 	}
@@ -228,6 +338,7 @@ func TestKfuncDescriberDebugType(t *testing.T) {
 func TestKfuncDescriberPointee(t *testing.T) {
 	main := types.NewPackage("main", "main")
 	other := types.NewPackage("example.com/p", "p")
+	bpf := types.NewPackage(bpfPackage, "bpf")
 	named := func(pkg *types.Package, name string, u types.Type) *types.Named {
 		return types.NewNamed(types.NewTypeName(token.NoPos, pkg, name, nil), u, nil)
 	}
@@ -241,6 +352,7 @@ func TestKfuncDescriberPointee(t *testing.T) {
 			map[string]string{"main.bpfCoreTaskStruct": "!7"}, "!7"},
 		{"a bpfCore struct TinyGo does not describe", named(main, "bpfCoreTaskStruct", types.NewStruct(nil, nil)), nil,
 			`name: "task_struct"`},
+		{"a kernel struct of the bpf package", named(bpf, "BpfWq", types.NewStruct(nil, nil)), nil, `name: "bpf_wq"`},
 		{"another package's struct", named(other, "event", types.NewStruct(nil, nil)), nil,
 			`name: "example.com/p.event"`},
 		{"an integer", types.Typ[types.Uint32], nil, `name: "uint32"`},

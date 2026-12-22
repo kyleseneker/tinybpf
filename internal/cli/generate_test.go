@@ -90,7 +90,7 @@ func TestRunGenerate(t *testing.T) {
 				return []string{"generate", "--package", "loader", "--output", outPath, elfPath}
 			},
 			wantCode: 0,
-			wantOut:  "6 programs, 8 maps, 4 variables, 2 types",
+			wantOut:  "6 programs, 9 maps, 4 variables, 3 types",
 		},
 		{
 			name: "--type declares a type besides those of the maps and variables",
@@ -101,7 +101,7 @@ func TestRunGenerate(t *testing.T) {
 					pipelinetest.KitchenSink(t)}
 			},
 			wantCode: 0,
-			wantOut:  "3 types",
+			wantOut:  "4 types",
 		},
 		{
 			name: "--type of a type the object lacks",
