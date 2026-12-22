@@ -1315,6 +1315,16 @@ func TestParseDeclare(t *testing.T) {
 			wantErr: true,
 		},
 		{
+			name:    "metadata and no return type",
+			trimmed: "declare !A !0@0()",
+			wantErr: true,
+		},
+		{
+			name:    "text between the type and the name",
+			trimmed: "declare i32 x @f()",
+			wantErr: true,
+		},
+		{
 			name:    "no parameter list",
 			trimmed: "declare void @f",
 			wantErr: true,
