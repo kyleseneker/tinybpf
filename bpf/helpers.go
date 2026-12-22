@@ -823,8 +823,10 @@ func CheckMtu(ctx unsafe.Pointer, ifindex uint32, mtuLen unsafe.Pointer, lenDiff
 
 // ForEachMapElem is the bpf_for_each_map_elem helper.
 //
-// For each element in map, call callback_fn function with map, callback_ctx and other map-specific parameters.
-func ForEachMapElem(m unsafe.Pointer, callbackFn unsafe.Pointer, callbackCtx unsafe.Pointer, flags uint64) int64
+// For each element in map, call callback function with map, callback_ctx and other map-specific parameters.
+//
+// callback can use the program's local variables: those it captures are its callback_ctx.
+func ForEachMapElem(m unsafe.Pointer, callback func(m unsafe.Pointer, key unsafe.Pointer, value unsafe.Pointer) int64, flags uint64) int64
 
 // Snprintf is the bpf_snprintf helper.
 //
@@ -853,8 +855,10 @@ func TimerInit(timer unsafe.Pointer, m unsafe.Pointer, flags uint64) int64
 
 // TimerSetCallback is the bpf_timer_set_callback helper.
 //
-// Configure the timer to call callback_fn static function.
-func TimerSetCallback(timer unsafe.Pointer, callbackFn unsafe.Pointer) int64
+// Configure the timer to call callback static function.
+//
+// callback cannot use the program's local variables, since it has no callback_ctx.
+func TimerSetCallback(timer unsafe.Pointer, callback func(m unsafe.Pointer, key unsafe.Pointer, value unsafe.Pointer) int32) int64
 
 // TimerStart is the bpf_timer_start helper.
 //
@@ -863,7 +867,7 @@ func TimerStart(timer unsafe.Pointer, nsecs uint64, flags uint64) int64
 
 // TimerCancel is the bpf_timer_cancel helper.
 //
-// Cancel the timer and wait for callback_fn to finish if it was running.
+// Cancel the timer and wait for callback to finish if it was running.
 func TimerCancel(timer unsafe.Pointer) int64
 
 // GetFuncIP is the bpf_get_func_ip helper.
@@ -903,13 +907,17 @@ func KallsymsLookupName(name unsafe.Pointer, nameSz int32, flags int32, res unsa
 
 // FindVma is the bpf_find_vma helper.
 //
-// Find vma of task that contains addr, call callback_fn function with task, vma, and callback_ctx.
-func FindVma(task unsafe.Pointer, addr uint64, callbackFn unsafe.Pointer, callbackCtx unsafe.Pointer, flags uint64) int64
+// Find vma of task that contains addr, call callback function with task, vma, and callback_ctx.
+//
+// callback can use the program's local variables: those it captures are its callback_ctx.
+func FindVma(task unsafe.Pointer, addr uint64, callback func(task unsafe.Pointer, vma unsafe.Pointer) int64, flags uint64) int64
 
 // Loop is the bpf_loop helper.
 //
-// For nr_loops, call callback_fn function with callback_ctx as the context parameter.
-func Loop(nrLoops uint32, callbackFn unsafe.Pointer, callbackCtx unsafe.Pointer, flags uint64) int64
+// For nr_loops, call callback function with callback_ctx as the context parameter.
+//
+// callback can use the program's local variables: those it captures are its callback_ctx.
+func Loop(nrLoops uint32, callback func(index uint64) int64, flags uint64) int64
 
 // Strncmp is the bpf_strncmp helper.
 //
@@ -1049,7 +1057,9 @@ func KtimeGetTaiNs() uint64
 // UserRingbufDrain is the bpf_user_ringbuf_drain helper.
 //
 // Drain samples from the specified user ring buffer, and invoke the provided callback for each such sample:
-func UserRingbufDrain(m unsafe.Pointer, callbackFn unsafe.Pointer, ctx unsafe.Pointer, flags uint64) int64
+//
+// callback can use the program's local variables: those it captures are its callback_ctx.
+func UserRingbufDrain(m unsafe.Pointer, callback func(dynptr unsafe.Pointer) int64, flags uint64) int64
 
 // CgrpStorageGet is the bpf_cgrp_storage_get helper.
 //

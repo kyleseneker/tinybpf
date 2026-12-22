@@ -4,6 +4,14 @@ All notable changes to tinybpf are documented in this file. Format follows [Keep
 
 ## [Unreleased]
 
+### Added
+- Go functions, closures, and method values as the callbacks of `bpf.Loop`, `ForEachMapElem`, `FindVma`, and `UserRingbufDrain`
+- `Map.ForEach`, `bpf_for_each_map_elem` with typed keys and values
+- `bpf.BpfTimer`, for timers in map values, with `Map.TimerInit` and `Map.TimerSetCallback`
+
+### Changed
+- Helpers take a callback as a Go function, without its `callback_ctx`, not as an `unsafe.Pointer`
+
 ### Fixed
 - A method value's BTF names its parameters, without which the kernel rejects the object
 - The `verifier-safe` profile inlines the functions a BPF call can't call, as the others do

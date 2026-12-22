@@ -32,6 +32,16 @@ func TestKernelStructsModule(t *testing.T) {
 			},
 		},
 		{
+			name: "timer in a map value",
+			src: `!1 = !DIDerivedType(tag: DW_TAG_member, name: "Timer", baseType: !2, size: 128, align: 64)
+!2 = !DIDerivedType(tag: DW_TAG_typedef, name: "github.com/kyleseneker/tinybpf/bpf.BpfTimer", baseType: !3)
+!3 = !DICompositeType(tag: DW_TAG_structure_type, size: 128, align: 64, elements: !{})`,
+			want: []string{
+				`!1 = !DIDerivedType(tag: DW_TAG_member, name: "Timer", baseType: !3, size: 128, align: 64)`,
+				`!3 = !DICompositeType(tag: DW_TAG_structure_type, size: 128, align: 64, elements: !{}, name: "bpf_timer")`,
+			},
+		},
+		{
 			name: "other bpf package types keep their names",
 			src: `!1 = !DIDerivedType(tag: DW_TAG_member, name: "Regs", baseType: !2, size: 64)
 !2 = !DIDerivedType(tag: DW_TAG_typedef, name: "github.com/kyleseneker/tinybpf/bpf.PtRegs", baseType: !3)

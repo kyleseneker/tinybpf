@@ -88,10 +88,11 @@ func ReadFixture(tb testing.TB, name string) string {
 // TinyGo output that uses every feature of the bpf package. Its other functions aren't programs: struct_ops gives
 // countRunning its section, and double, which handle_exec calls, is exported without being one.
 var KitchenSinkSections = map[string]string{
-	"handle_exec": "tracepoint/sched/sched_process_exec",
-	"tail_target": "tracepoint/sched/sched_process_exec",
-	"kprobe_open": "kprobe/do_sys_openat2",
-	"xdp_count":   "xdp",
+	"handle_exec":  "tracepoint/sched/sched_process_exec",
+	"tail_target":  "tracepoint/sched/sched_process_exec",
+	"kprobe_open":  "kprobe/do_sys_openat2",
+	"tc_callbacks": "tc",
+	"xdp_count":    "xdp",
 }
 
 // WriteFile writes data to the file name in dir, making the directories name needs, and returns its path.

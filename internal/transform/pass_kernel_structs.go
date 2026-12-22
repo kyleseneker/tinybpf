@@ -5,6 +5,7 @@ import "github.com/kyleseneker/tinybpf/internal/ir"
 // bpfKernelStructs maps each bpf package type that is a kernel struct the verifier finds by name to the struct's name.
 var bpfKernelStructs = map[string]string{
 	bpfPackage + ".BpfSpinLock": "bpf_spin_lock",
+	bpfPackage + ".BpfTimer":    "bpf_timer",
 }
 
 // kernelStructsModule gives each bpf package type that is a kernel struct, such as BpfSpinLock, its kernel name in

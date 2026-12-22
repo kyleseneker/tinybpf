@@ -34,6 +34,11 @@ program tail_target
 	type TracePoint
 	helpers FnTracePrintk
 	maps .bss .rodata.str1.1
+program tc_callbacks
+	section tc
+	type SchedCLS
+	helpers FnForEachMapElem FnLoop FnMapLookupElem FnTimerInit FnTimerSetCallback FnTimerStart
+	maps perCPU ticks
 program xdp_count
 	section xdp
 	type XDP
@@ -104,6 +109,11 @@ map stats
 	key 4 Int:"uint32"[unsigned size=4]
 	value 16 Typedef:"stat"[Struct]
 	max entries 64
+map ticks
+	type Array
+	key 4 Int:"uint32"[unsigned size=4]
+	value 24 Typedef:"tick"[Struct]
+	max entries 1
 variable lastPid
 	section .bss
 	size 4

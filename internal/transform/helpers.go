@@ -5,6 +5,8 @@ package transform
 import (
 	"strconv"
 	"strings"
+
+	"github.com/kyleseneker/tinybpf/internal/ir"
 )
 
 // helperIDs maps the helperKey of each helper's Go name, such as bpfMapLookupElem, to its kernel ID.
@@ -60,4 +62,22 @@ func calleeHelperID(callee string) (int64, bool) {
 	s, closed := strings.CutSuffix(s, " to ptr)")
 	id, err := strconv.ParseUint(s, 10, 63)
 	return int64(id), ok && closed && err == nil
+}
+
+// eachHelperCall calls f with each call of a helper in m, as rewrite-helpers writes them: the helper's ID, the call,
+// and the definitions of the local values of the function that makes it.
+func eachHelperCall(m *ir.Module, f func(id int64, inst *ir.Instruction, defs map[string]*ir.Instruction)) {
+	for _, fn := range m.Functions {
+		defs := ssaDefs(fn)
+		for _, block := range fn.Blocks {
+			for _, inst := range block.Instructions {
+				if inst.Call == nil {
+					continue
+				}
+				if id, ok := calleeHelperID(inst.Call.Callee); ok {
+					f(id, inst, defs)
+				}
+			}
+		}
+	}
 }

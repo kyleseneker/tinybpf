@@ -11,6 +11,9 @@ A BPF program in Go is a `main` package that `tinybpf build` compiles to a BPF o
 | `bpf_map_lookup_elem(&counts, &key)` | `counts.Lookup(&key)` | [Maps](#maps) |
 | `__sync_fetch_and_add(&v->count, 1)` | `atomic.AddUint64(&v.Count, 1)` | [Atomics](#atomics) |
 | `struct bpf_spin_lock lock;`, `bpf_spin_lock(&v->lock)` | `Lock bpf.BpfSpinLock`, `v.Lock.Lock()` | [Spin locks](#spin-locks) |
+| `bpf_loop(n, callback, &ctx, 0)` with a struct of what the callback uses | `bpf.Loop(n, func(i uint64) int64 { sum += i; return 0 }, 0)` | [Callbacks](#callbacks) |
+| `bpf_for_each_map_elem(&counts, callback, &ctx, 0)` | `counts.ForEach(func(m *bpf.Map[K, V], key *K, value *V) int64 { ... })` | [Callbacks](#callbacks) |
+| `struct bpf_timer timer;`, `bpf_timer_set_callback(&v->timer, callback)` | `Timer bpf.BpfTimer`, `timers.TimerSetCallback(&v.Timer, callback)` | [Timers](#timers) |
 | A `BPF_MAP_TYPE_PROG_ARRAY` with `__array(values, int(void *))`, `bpf_tail_call` | `bpf.ProgArray`, `jumpTable.TailCall(ctx, i)` | [Tail calls](#tail-calls) |
 | A map of maps with `__array(values, struct inner)` | `bpf.MapOfMaps[K, I]` | [Maps of maps](#maps-of-maps) |
 | `const volatile u32 targ_uid;` | `var targUID uint32` | [Global variables](#global-variables) |
@@ -75,7 +78,7 @@ A BPF program has no Go runtime and runs under the verifier, which proves every 
 - Integers, `bool`, fixed-size arrays, structs, pointers, and `unsafe.Pointer`, `unsafe.Add`, `unsafe.Sizeof`, and `unsafe.Offsetof`
 - `new(T)`, `&T{...}`, and `make([]T, n)` with a constant `n`, which go on the stack
 - `if`, `switch`, and `for`, with loop bounds the verifier can prove, and `range` over arrays and integers
-- Functions and methods with any number of results, generics, and closures and method values called directly
+- Functions and methods with any number of results, generics, and closures and method values called directly or given to a helper as its [callback](#callbacks)
 - `copy` of a constant length, and assignment of structs and arrays
 - String constants, read by index and `len` (`comm[i] != want[i]`) or copied into a byte array (`copy(buf[:], "tinybpf")`)
 - Unsigned division and remainder, and signed with `--cpu v4`
@@ -118,7 +121,7 @@ What 0 means depends on the program type: `XDP_ABORTED` for XDP, `TC_ACT_OK` for
 
 Go's nil checks are dropped, as C has none. The verifier still rejects a dereference of a pointer that may be nil, such as a lookup's result, so check those as in C.
 
-A function that can panic is inlined into the programs that call it, so marking one `//go:noinline`, or taking its address, fails the build.
+A function that can panic is inlined into the programs that call it, so marking one `//go:noinline` fails the build. A helper's [callback](#callbacks) can't be inlined, so one that can panic fails the build too: check an index yourself first, as C does.
 
 ## Maps
 
@@ -213,6 +216,35 @@ if f := flows.Lookup(&id); f != nil {
 - XDP, TC, cgroup, LSM, struct_ops, and fentry and fexit programs can use spin locks; kprobe, tracepoint, perf event, and socket filter programs can't.
 - Userspace reads a value under its lock with cilium/ebpf's `ebpf.LookupLock` flag. See [`examples/flows`](../examples/flows/).
 
+### Timers
+
+A `bpf.BpfTimer` in a map value calls a function of the program later, as C's `struct bpf_timer` does. Set it up with the map's `TimerInit` and `TimerSetCallback`, then `Start` it:
+
+```go
+type session struct {
+    Timer bpf.BpfTimer
+    Bytes uint64
+}
+
+var sessions = bpf.Map[uint32, session]{Type: bpf.MapTypeHash, MaxEntries: 1024}
+
+func expire(m *bpf.Map[uint32, session], key *uint32, _ *session) int32 {
+    m.Delete(key)
+    return 0
+}
+
+if s := sessions.Lookup(&id); s != nil && sessions.TimerInit(&s.Timer, bpf.ClockMonotonic) == 0 {
+    sessions.TimerSetCallback(&s.Timer, expire)
+    s.Timer.Start(30_000_000_000, 0) // 30 seconds from now
+}
+```
+
+- The map must be a `bpf.Map` of type hash, LRU hash, or array, and a value holds at most one timer. It needs Linux 5.15.
+- The callback gets the map, and the key and value the timer is in, and must return 0. It can start the timer again.
+- It runs after the program returns, so one that captures the program's local variables fails the build. Keep what it needs in the value.
+- The kernel cancels a map's timers when userspace closes the map without pinning it.
+- Kprobe, tracepoint, raw tracepoint, and perf event programs can't use timers on Linux 6.19 and earlier. Linux 7.1 lets them.
+
 ### Tail calls
 
 A `bpf.ProgArray` is a program array. Give it its programs in `Programs`, by index, as C initializes `values`, and jump to one with `TailCall`:
@@ -260,6 +292,38 @@ if m := counters.Lookup(&index); m != nil {
 - `Type` is `bpf.MapTypeArrayOfMaps` or `bpf.MapTypeHashOfMaps`. A hash of maps with `Values` needs a 4-byte key, as loaders put each map at its index.
 - The kernel creates it with a template of the maps it holds: `Inner`, or the definition of the first map in `Values`. Userspace can put in any map with the same type, key and value sizes, and flags.
 - A program can only look maps up; userspace adds and deletes them.
+
+## Callbacks
+
+A helper that calls a function of the program takes a Go function: a function, a function literal, or a method of a local variable. The local variables a function literal uses are what a C program would pass in a struct as `callback_ctx`:
+
+```go
+var sum uint64
+bpf.Loop(uint32(len(weights)), func(i uint64) int64 {
+    if i >= uint64(len(weights)) {
+        return 1
+    }
+    sum += weights[i]
+    return 0
+}, 0)
+
+counts.ForEach(func(_ *bpf.Map[uint32, uint64], pid *uint32, n *uint64) int64 {
+    sum += *n
+    return 0
+})
+```
+
+| Helper | Callback | Linux |
+|--------|----------|-------|
+| `Map.ForEach`, or `bpf.ForEachMapElem` for a `bpf.MapDef` | `func(m *bpf.Map[K, V], key *K, value *V) int64` | 5.13 |
+| `Map.TimerSetCallback`; see [Timers](#timers) | `func(m *bpf.Map[K, V], key *K, value *V) int32` | 5.15 |
+| `bpf.Loop` | `func(index uint64) int64` | 5.17 |
+| `bpf.FindVma` | `func(task, vma unsafe.Pointer) int64` | 5.17 |
+| `bpf.UserRingbufDrain` | `func(dynptr unsafe.Pointer) int64` | 6.1 |
+
+- All but a timer's return 0 to go on, or 1 to stop. The verifier rejects any other value.
+- The verifier doesn't take `bpf.Loop`'s index to be below the count, so check it before you index with it, as above. A callback that can panic fails the build.
+- The kernel takes only a pointer to the stack as a callback's context, so a method of a package-level variable or a map's value fails the build. Call it from a function literal: `func(i uint64) int64 { return v.step(i) }`.
 
 ## Global variables
 

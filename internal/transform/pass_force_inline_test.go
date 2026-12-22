@@ -45,6 +45,11 @@ func TestForceInlineModule(t *testing.T) {
 			wantInline: true,
 		},
 		{
+			name:       "takes a function",
+			define:     "define internal i64 @main.each(i32 %n, ptr %f.context, ptr %f.funcptr, ptr %context) #0 {",
+			wantInline: true,
+		},
+		{
 			name:   "five parameters with the context",
 			define: "define internal i64 @main.f(i64 %a, i64 %b, i64 %c, i64 %d, ptr %context) #0 {",
 		},

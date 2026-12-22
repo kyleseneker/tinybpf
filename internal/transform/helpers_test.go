@@ -4,7 +4,10 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"slices"
 	"testing"
+
+	"github.com/kyleseneker/tinybpf/internal/ir"
 )
 
 func TestSnakeToCamel(t *testing.T) {
@@ -115,6 +118,33 @@ func bpfPackageHelpers(t *testing.T) map[string]string {
 		helpers[helperKey("bpf"+fn.Name.Name)] = result
 	}
 	return helpers
+}
+
+func TestEachHelperCall(t *testing.T) {
+	tests := []struct {
+		name string
+		body string
+		want []int64
+	}{
+		{"helpers", "  %k = alloca i32, align 4\n  %0 = call i64 inttoptr (i64 5 to ptr)()\n" +
+			"  %1 = call ptr inttoptr (i64 1 to ptr)(ptr @counts, ptr %k)", []int64{5, 1}},
+		{"other calls and instructions", "  %0 = call i64 @main.f(ptr @counts)\n  %1 = load i64, ptr %p, align 8", nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m, _ := valuesFunc(t, tt.body)
+			var got []int64
+			eachHelperCall(m, func(id int64, inst *ir.Instruction, defs map[string]*ir.Instruction) {
+				got = append(got, id)
+				if defs[inst.SSAName] != inst {
+					t.Errorf("helper %d: defs does not have its call, %s", id, inst.SSAName)
+				}
+			})
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("eachHelperCall() found %v, want %v", got, tt.want)
+			}
+		})
+	}
 }
 
 func TestBPFPackageMatchesHelperTable(t *testing.T) {

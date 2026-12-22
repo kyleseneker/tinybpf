@@ -43,3 +43,27 @@ func (m *Map[K, V]) Delete(key *K) int64 {
 func (m *Map[K, V]) TaskStorageGet(task unsafe.Pointer, init *V, flags uint64) *V {
 	return (*V)(TaskStorageGet(unsafe.Pointer(m), task, unsafe.Pointer(init), flags)) //nolint:gosec // as Lookup
 }
+
+// ForEach calls callback with each key and value of m, as bpf_for_each_map_elem does, until it returns 1 rather than
+// 0. For a per-CPU map, the values are the current CPU's. callback can be a function literal that uses the program's
+// local variables. It returns how many elements it called callback with, or a negative error.
+func (m *Map[K, V]) ForEach(callback func(m *Map[K, V], key *K, value *V) int64) int64 {
+	//nolint:gosec // as Lookup, and the kernel calls callback with pointers to m and its key and value
+	return ForEachMapElem(unsafe.Pointer(m),
+		*(*func(m, key, value unsafe.Pointer) int64)(unsafe.Pointer(&callback)), 0)
+}
+
+// TimerInit initializes timer, which is in a value of m, to run on clock, such as ClockMonotonic, as bpf_timer_init
+// does. It returns 0, or a negative error, such as -EBUSY for a timer that is initialized already.
+func (m *Map[K, V]) TimerInit(timer *BpfTimer, clock uint64) int64 {
+	return TimerInit(unsafe.Pointer(timer), unsafe.Pointer(m), clock) //nolint:gosec // as Lookup
+}
+
+// TimerSetCallback makes callback what timer, which is in a value of m, calls, with the key and value the timer is in,
+// as bpf_timer_set_callback does. callback must return 0. It runs after the program returns, so it cannot use the
+// program's local variables. TimerSetCallback returns 0, or a negative error.
+func (m *Map[K, V]) TimerSetCallback(timer *BpfTimer, callback func(m *Map[K, V], key *K, value *V) int32) int64 {
+	//nolint:gosec // as ForEach
+	return TimerSetCallback(unsafe.Pointer(timer),
+		*(*func(m, key, value unsafe.Pointer) int32)(unsafe.Pointer(&callback)))
+}
