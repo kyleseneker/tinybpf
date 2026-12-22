@@ -21,6 +21,7 @@ use (
 	./examples/sched_ext_counter
 	./examples/sockfilter
 	./examples/tc
+	./examples/traceparent
 	./examples/uprobe
 	./examples/xdp
 )

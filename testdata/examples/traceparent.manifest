@@ -1,0 +1,82 @@
+program obi_kprobe_tcp_close
+	section kprobe/tcp_close
+	type Kprobe
+	helpers FnGetCurrentPidTgid FnMapDeleteElem FnProbeReadKernel
+	calls main.parseSockInfo
+	maps http1HeaderScans
+	core CORERelocation(byte_off, Struct:"inet_sock"[0:0])
+	core CORERelocation(byte_off, Struct:"sock"[0:0:0])
+	core CORERelocation(byte_off, Struct:"sock"[0:0:1])
+	core CORERelocation(byte_off, Struct:"sock"[0:0:2])
+	core CORERelocation(byte_off, Struct:"sock"[0:0:3])
+	core CORERelocation(byte_off, Struct:"sock"[0:0:4])
+	core CORERelocation(byte_off, Struct:"sock"[0:0:5])
+	core CORERelocation(byte_off, Struct:"sock"[0:0:6])
+program obi_kprobe_tcp_recvmsg
+	section kprobe/tcp_recvmsg
+	type Kprobe
+	helpers FnGetCurrentPidTgid FnMapUpdateElem FnProbeReadKernel
+	maps activeRecvArgs
+	core CORERelocation(byte_off, Struct:"iov_iter"[0:0])
+	core CORERelocation(byte_off, Struct:"iov_iter"[0:1])
+	core CORERelocation(byte_off, Struct:"iov_iter"[0:2])
+	core CORERelocation(byte_off, Struct:"iov_iter"[0:3])
+	core CORERelocation(byte_off, Struct:"iov_iter"[0:4])
+	core CORERelocation(byte_off, Struct:"msghdr"[0:0])
+	core CORERelocation(field_exists, Struct:"iov_iter"[0:1])
+	core CORERelocation(field_exists, Struct:"iov_iter"[0:2])
+	core CORERelocation(field_exists, Struct:"iov_iter"[0:3])
+program obi_kretprobe_tcp_recvmsg
+	section kretprobe/tcp_recvmsg
+	type Kprobe
+	helpers FnGetCurrentComm FnGetCurrentPidTgid FnLoop FnMapDeleteElem FnMapLookupElem FnMapUpdateElem FnProbeRead FnProbeReadKernel FnRingbufReserve FnRingbufSubmit
+	calls main.parseSockInfo main.report main.scanReceived
+	maps .rodata activeRecvArgs headerBufMem headerScanMem http1HeaderScans iovecMem requests
+	core CORERelocation(byte_off, Struct:"inet_sock"[0:0])
+	core CORERelocation(byte_off, Struct:"sock"[0:0:0])
+	core CORERelocation(byte_off, Struct:"sock"[0:0:1])
+	core CORERelocation(byte_off, Struct:"sock"[0:0:2])
+	core CORERelocation(byte_off, Struct:"sock"[0:0:3])
+	core CORERelocation(byte_off, Struct:"sock"[0:0:4])
+	core CORERelocation(byte_off, Struct:"sock"[0:0:5])
+	core CORERelocation(byte_off, Struct:"sock"[0:0:6])
+	core CORERelocation(enumval_exists, Enum:"iter_type"[0])
+	core CORERelocation(enumval_value, Enum:"iter_type"[0])
+	core CORERelocation(enumval_value, Enum:"iter_type"[1])
+map .rodata
+	type Array
+	key 4
+	value 11
+	max entries 1
+	flags 0x80
+	contents 0 "traceparent"
+map activeRecvArgs
+	type LRUHash
+	key 8 Int:"uint64"[unsigned size=8]
+	value 40 Typedef:"recvArgs"[Struct]
+	max entries 10000
+map headerBufMem
+	type PerCPUArray
+	key 4 Int:"uint32"[unsigned size=4]
+	value 1024 Array[index=Int:"__ARRAY_SIZE_TYPE__" type=Int:"byte" n=1024]
+	max entries 1
+map headerScanMem
+	type PerCPUArray
+	key 4 Int:"uint32"[unsigned size=4]
+	value 72 Typedef:"headerScan"[Struct]
+	max entries 1
+map http1HeaderScans
+	type LRUHash
+	key 40 Typedef:"pidConnectionInfo"[Struct]
+	value 72 Typedef:"headerScan"[Struct]
+	max entries 30000
+map iovecMem
+	type PerCPUArray
+	key 4 Int:"uint32"[unsigned size=4]
+	value 16384 Array[index=Int:"__ARRAY_SIZE_TYPE__" type=Int:"byte" n=16384]
+	max entries 1
+map requests
+	type RingBuf
+	key 0
+	value 0
+	max entries 262144

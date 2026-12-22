@@ -1,0 +1,10 @@
+{
+  "build": {
+    "output": "build/traceparent.bpf.o",
+    "programs": {
+      "obi_kprobe_tcp_recvmsg": "kprobe/tcp_recvmsg",
+      "obi_kretprobe_tcp_recvmsg": "kretprobe/tcp_recvmsg",
+      "obi_kprobe_tcp_close": "kprobe/tcp_close"
+    }
+  }
+}
