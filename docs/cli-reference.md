@@ -122,7 +122,7 @@ It reads the object with cilium/ebpf's `LoadCollectionSpec`, as the loader it ge
 
 Generates a Go source file containing:
 
-- The Go declaration of each struct, union, and enum type of a map's key or value or of a global variable, with the object's layout, as bpf2go declares them: `stat` in package `main` gives `Stat`, and a type nested in one of them is declared inline
+- The Go declaration of each struct, union, and enum type of a map's key or value or of a global variable, with the object's layout, as bpf2go declares them: `stat` in package `main` gives `Stat`, a type nested in one of them is declared inline, and a pointer is a `uint64`
 - `Objects` struct with embedded `Programs`, `Maps`, and `Variables` sub-structs
 - Each BPF program as `*ebpf.Program` with `ebpf:"symbol_name"` tag
 - Each BPF map as `*ebpf.Map` with `ebpf:"symbol_name"` tag

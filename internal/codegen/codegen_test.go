@@ -703,6 +703,19 @@ func TestTypeDeclarations(t *testing.T) {
 			wantNeedsStructs: true,
 		},
 		{
+			name: "a struct with kernel pointers, in an array, a struct, and a union of it too",
+			types: []btf.Type{&btf.Struct{Name: "args", Size: 40, Members: []btf.Member{
+				{Name: "sk", Type: &btf.Typedef{Name: "sock_t", Type: &btf.Pointer{Target: eventType}}},
+				{Name: "bufs", Type: &btf.Array{Type: &btf.Pointer{Target: &btf.Void{}}, Nelems: 2}, Offset: 64},
+				{Name: "vec", Type: &btf.Struct{Size: 8, Members: []btf.Member{{Name: "base", Type: &btf.Pointer{}}}}, Offset: 192},
+				{Name: "u", Type: &btf.Union{Size: 8, Members: []btf.Member{{Name: "p", Type: &btf.Pointer{}}}}, Offset: 256},
+			}}},
+			want: []string{"type Args struct {\n\t_    structs.HostLayout\n\tSk   uint64\n\tBufs [2]uint64\n" +
+				"\tVec  struct {\n\t\t_    structs.HostLayout\n\t\tBase uint64\n\t}\n" +
+				"\tU struct {\n\t\t_ structs.HostLayout\n\t\tP uint64\n\t}\n}"},
+			wantNeedsStructs: true,
+		},
+		{
 			name:    "a name the loader has",
 			types:   []btf.Type{&btf.Struct{Name: "objects", Size: 4}},
 			wantErr: "type objects would be named Objects, as the loader's Objects is",
@@ -713,9 +726,11 @@ func TestTypeDeclarations(t *testing.T) {
 			wantErr: "type event_ would be named Event, as type event is",
 		},
 		{
-			name:    "a type Go can't declare",
-			types:   []btf.Type{opsType},
-			wantErr: "declare type sched_ext_ops in Go",
+			name: "a type Go can't declare",
+			types: []btf.Type{&btf.Struct{Name: "event", Size: 4, Members: []btf.Member{
+				{Type: &btf.Struct{Size: 4, Members: []btf.Member{{Name: "pid", Type: u32}}}},
+			}}},
+			wantErr: "declare type event in Go",
 		},
 	}
 	for _, tt := range tests {

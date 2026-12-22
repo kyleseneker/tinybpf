@@ -23,7 +23,7 @@ import (
 func Types(c *object.Contents, names []string) ([]btf.Type, error) {
 	var types []btf.Type
 	for _, name := range c.Maps {
-		// A struct_ops map's value is the kernel's struct of operations, whose function pointers Go can't declare.
+		// A struct_ops map's value is the kernel's struct of operations, which is the kernel's alone to read.
 		if m := c.Spec.Maps[name]; m.Type != ebpf.StructOpsMap {
 			types = addType(addType(types, m.Key), m.Value)
 		}
@@ -168,8 +168,8 @@ func Generate(c *object.Contents, opts Options) ([]byte, error) {
 }
 
 // typeDeclarations returns the Go declarations of types, each named for its BTF name after the stem of n, as bpf2go
-// names them: Stat for stat, and ProbeStat with the stem Probe. It reports whether one declares a struct, and fails for
-// a type whose name another type or the loader has.
+// names them: Stat for stat, and ProbeStat with the stem Probe. A pointer, which holds an address of the kernel's, is a
+// uint64. It reports whether one declares a struct, and fails for a type whose name another type or the loader has.
 func typeDeclarations(types []btf.Type, n names, embedded bool) ([]string, bool, error) {
 	taken := map[string]string{}
 	for _, name := range n.all(embedded) {
@@ -183,6 +183,7 @@ func typeDeclarations(types []btf.Type, n names, embedded bool) ([]string, bool,
 		}
 		taken[name] = "type " + typ.TypeName()
 		typeNames[typ] = name
+		namePointers(typeNames, typ)
 	}
 	gf := &btf.GoFormatter{Names: typeNames, Identifier: ExportedName}
 	decls := make([]string, 0, len(types))
@@ -197,6 +198,24 @@ func typeDeclarations(types []btf.Type, n names, embedded bool) ([]string, bool,
 		needsStructs = needsStructs || isStruct
 	}
 	return decls, needsStructs, nil
+}
+
+// namePointers names uint64 in typeNames each pointer that t holds.
+func namePointers(typeNames map[btf.Type]string, t btf.Type) {
+	switch u := btf.UnderlyingType(t).(type) {
+	case *btf.Pointer:
+		typeNames[u] = "uint64"
+	case *btf.Array:
+		namePointers(typeNames, u.Type)
+	case *btf.Struct:
+		for _, m := range u.Members {
+			namePointers(typeNames, m.Type)
+		}
+	case *btf.Union:
+		for _, m := range u.Members {
+			namePointers(typeNames, m.Type)
+		}
+	}
 }
 
 // names are the loader's top-level identifiers, which stem prefixes as Options.Ident describes.
