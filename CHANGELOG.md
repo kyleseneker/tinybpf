@@ -4,6 +4,9 @@ All notable changes to tinybpf are documented in this file. Format follows [Keep
 
 ## [Unreleased]
 
+### Fixed
+- A method value's BTF names its parameters, without which the kernel rejects the object
+
 ## [0.12.0] - 2026-12-13
 
 ### Added
