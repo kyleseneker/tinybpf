@@ -17,8 +17,7 @@ import (
 // compile compiles the package, if the build is of one, with TinyGo, for Linux on the architecture to build for, as the
 // object's kernels run, to the IR the pipeline links, which the LLVM tools must be new enough to read. The target sets
 // the layout of bpf.PtRegs and the values of the syscall package's constants. It then reads the package's Go: it fails
-// on a directive TinyGo ignored, and gives each kfunc the IR declares the prototype of its Go declaration, which
-// TinyGo does not.
+// on a directive TinyGo ignored, and gives the IR the types TinyGo leaves out of it, as transform.Describe does.
 func (rc *runContext) compile() error {
 	if rc.cfg.Package == "" {
 		return nil
@@ -45,7 +44,7 @@ func (rc *runContext) compile() error {
 		"declare the variable with a var of its own, the directive in the comment above it"); err != nil {
 		return err
 	}
-	return transform.DescribeKfuncs(rc.artifacts.CompiledLL, rc.cfg.Arch, prog)
+	return transform.Describe(rc.artifacts.CompiledLL, rc.cfg.Arch, prog)
 }
 
 // loadPackage type-checks the package as TinyGo compiled it: from TinyGo's GOROOT, which holds its versions of the

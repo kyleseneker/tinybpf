@@ -1,6 +1,6 @@
-// Package gosrc reads the Go declarations of a program TinyGo compiles, for what its IR does not describe: the types of
-// a function the program only declares, such as a kfunc, whose IR declaration TinyGo gives no debug info, and the
-// directives TinyGo ignores.
+// Package gosrc reads the Go source of a program TinyGo compiles, for what its IR does not describe: the types of a
+// function the program only declares, such as a kfunc, whose IR declaration TinyGo gives no debug info, the types of the
+// pointers it reads fields through, which TinyGo describes only for variables, and the directives TinyGo ignores.
 package gosrc
 
 import (
@@ -22,7 +22,14 @@ type Program struct {
 	fset  *token.FileSet
 	root  *types.Package
 	pkgs  map[string]*types.Package // by import path
-	files []*ast.File               // of the packages of modules, not the standard library's
+	files []*ast.File               // of the program's own package and those of modules, not the standard library's
+	reads map[position][]types.Type // Pointees of each field selector in files, by its field name's position
+}
+
+// position is a position in a source file, as debug info gives one.
+type position struct {
+	file         string
+	line, column int
 }
 
 // Load type-checks the package that pattern names, from dir, and the packages it imports, as TinyGo builds them:
@@ -46,7 +53,8 @@ func Load(ctx context.Context, dir, pattern string, env, tags []string) (*Progra
 	if len(roots) != 1 {
 		return nil, fmt.Errorf("loading %s: %d packages, want 1", pattern, len(roots))
 	}
-	p := &Program{fset: cfg.Fset, root: roots[0].Types, pkgs: map[string]*types.Package{}}
+	p := &Program{fset: cfg.Fset, root: roots[0].Types, pkgs: map[string]*types.Package{},
+		reads: map[position][]types.Type{}}
 	var errs []error
 	packages.Visit(roots, nil, func(pkg *packages.Package) {
 		for _, e := range pkg.Errors {
@@ -55,8 +63,10 @@ func Load(ctx context.Context, dir, pattern string, env, tags []string) (*Progra
 		if pkg.Types != nil {
 			p.pkgs[pkg.PkgPath] = pkg.Types
 		}
-		if pkg.Module != nil {
+		// The package of files a build names, rather than a package's path, is in no module.
+		if pkg.Module != nil || pkg == roots[0] {
 			p.files = append(p.files, pkg.Syntax...)
+			p.addReads(pkg.TypesInfo)
 		}
 	})
 	if err := errors.Join(errs...); err != nil {
@@ -82,6 +92,60 @@ func (p *Program) Func(pkg, name string) *types.Func {
 // Position returns the source position of pos, a position in one of p's packages.
 func (p *Program) Position(pos token.Pos) token.Position {
 	return p.fset.Position(pos)
+}
+
+// Pointees returns what the pointer that each field access of a field selector, as in task.Tgid, goes through points to,
+// by the position of the field's name: one type, or, for a field promoted from embedded structs, one for each of them
+// and the field, outermost first. A type is nil if the access goes through no pointer, but to a field of a variable or
+// of the access before it. Pointees returns nil if p has no field selector there.
+func (p *Program) Pointees(file string, line, column int) []types.Type {
+	return p.reads[position{file, line, column}]
+}
+
+// addReads adds the Pointees of each field selector info describes.
+func (p *Program) addReads(info *types.Info) {
+	for sel, s := range info.Selections {
+		if s.Kind() != types.FieldVal {
+			continue
+		}
+		pointee := pointeeOf(s.Recv())
+		if pointee == nil && isIndirect(info, sel.X) {
+			pointee = s.Recv()
+		}
+		pointees := []types.Type{pointee}
+		t := s.Recv()
+		for _, i := range s.Index()[:len(s.Index())-1] {
+			if elem := pointeeOf(t); elem != nil {
+				t = elem
+			}
+			t = t.Underlying().(*types.Struct).Field(i).Type()
+			pointees = append(pointees, pointeeOf(t))
+		}
+		pos := p.fset.Position(sel.Sel.Pos())
+		p.reads[position{pos.Filename, pos.Line, pos.Column}] = pointees
+	}
+}
+
+// pointeeOf returns what t points to, or nil if t is not a pointer type.
+func pointeeOf(t types.Type) types.Type {
+	if ptr, ok := t.Underlying().(*types.Pointer); ok {
+		return ptr.Elem()
+	}
+	return nil
+}
+
+// isIndirect reports whether e, a struct, is what a pointer points to: *p, or an element of a slice or of the array a
+// pointer points to.
+func isIndirect(info *types.Info, e ast.Expr) bool {
+	switch e := ast.Unparen(e).(type) {
+	case *ast.StarExpr:
+		return true
+	case *ast.IndexExpr:
+		x := info.TypeOf(e.X)
+		_, slice := x.Underlying().(*types.Slice)
+		return slice || pointeeOf(x) != nil
+	}
+	return false
 }
 
 // varDirectives are the directives TinyGo reads on a variable, and only in the comment above a var declaration of one

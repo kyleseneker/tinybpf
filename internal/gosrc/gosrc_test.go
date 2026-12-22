@@ -82,6 +82,78 @@ func TestProgramFunc(t *testing.T) {
 	}
 }
 
+func TestProgramPointees(t *testing.T) {
+	const decls = `package main
+
+type inner struct{ F int }
+
+type outer struct {
+	inner
+	*other
+	In inner
+	Arr [2]inner
+}
+
+type other struct{ G int }
+
+func (outer) method() {}
+
+func get() *outer
+
+func main() {
+	var v outer
+	p, pp, s, a := &v, new(*outer), []outer{v}, &[2]outer{}
+	_, _, _, _ = p, pp, s, a
+	_ = EXPR
+}
+`
+	tests := []struct {
+		expr string
+		want []string // "" for a nil type; none if EXPR ends in no field selector
+	}{
+		{"p.In", []string{"main.outer"}},
+		{"get().In", []string{"main.outer"}},
+		{"(*outer)(nil).In", []string{"main.outer"}},
+		{"(**pp).In", []string{"main.outer"}},
+		{"s[0].In", []string{"main.outer"}},
+		{"a[1].In", []string{"main.outer"}},
+		{"v.In", []string{""}},
+		{"p.In.F", []string{""}},
+		{"p.Arr[1].F", []string{""}},
+		{"p.F", []string{"main.outer", ""}},
+		{"p.G", []string{"main.outer", "main.other"}},
+		{"v.G", []string{"", "main.other"}},
+		{"p.method", nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.expr, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			testutil.WriteFile(t, dir, "go.mod", "module m\n\ngo 1.26\n")
+			source := strings.Replace(decls, "EXPR", tt.expr, 1)
+			testutil.WriteFile(t, dir, "main.go", source)
+			// A build can name files, which are in no module, rather than their package.
+			p, err := Load(context.Background(), dir, "main.go", []string{"GOOS=linux", "GOARCH=amd64", "GOWORK=off"}, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			before, _, _ := strings.Cut(source, tt.expr)
+			line, column := strings.Count(before, "\n")+1, len("\t_ = ")+strings.LastIndex(tt.expr, ".")+2
+			var got []string
+			for _, typ := range p.Pointees(filepath.Join(dir, "main.go"), line, column) {
+				name := ""
+				if typ != nil {
+					name = types.TypeString(typ, func(pkg *types.Package) string { return pkg.Name() })
+				}
+				got = append(got, name)
+			}
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("Pointees = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
 func TestProgramIgnoredDirectives(t *testing.T) {
 	tests := []struct {
 		name   string

@@ -6,7 +6,7 @@ import "unsafe"
 
 // CoreFieldExists returns 1 if the kernel the program is loaded on has the field field addresses, or 0 if it does not,
 // as libbpf's bpf_core_field_exists does. field must be the address of a field of a bpfCore struct read through a
-// typed pointer variable, such as unsafe.Pointer(&task.Tgid); the loader resolves the result from the kernel's BTF.
+// typed pointer, such as unsafe.Pointer(&task.Tgid); the loader resolves the result from the kernel's BTF.
 func CoreFieldExists(field unsafe.Pointer) int32
 
 // CoreFieldSize returns the size in bytes of the field field addresses in the kernel the program is loaded on, as

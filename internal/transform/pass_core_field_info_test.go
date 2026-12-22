@@ -203,7 +203,7 @@ func TestFieldAddress(t *testing.T) {
 			}
 			if tt.wantErr {
 				if want := "bpf.CoreFieldOffset needs the address of a field of a bpfCore struct read through a typed " +
-					"pointer variable"; !strings.Contains(err.Error(), want) {
+					"pointer"; !strings.Contains(err.Error(), want) {
 					t.Errorf("error = %v, want one with %q", err, want)
 				}
 				return

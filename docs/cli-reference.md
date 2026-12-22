@@ -60,6 +60,8 @@ tinybpf link --input <file> [flags]
 
 At least one `--input` is required. When multiple inputs are provided, they are normalized and linked together.
 
+`link` has only the IR, where `build` also reads the Go source. In TinyGo's IR, read each [`bpfCore` struct](writing-go-for-ebpf.md#co-re) through a typed variable, as in `t := (*bpfCoreTaskStruct)(p)` then `t.Tgid`: the IR does not say what `(*bpfCoreTaskStruct)(p).Tgid` reads, so `link` may leave it unrelocated.
+
 Also accepts all [shared pipeline flags](#shared-pipeline-flags) and [tool path overrides](#tool-path-overrides).
 
 ---

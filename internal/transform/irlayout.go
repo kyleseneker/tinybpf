@@ -49,6 +49,15 @@ func (l irLayout) structFields(t string) ([]*ir.Type, bool) {
 	return nil, false
 }
 
+// holdsStruct reports whether t is a struct type, or an array of them.
+func (l irLayout) holdsStruct(t *ir.Type) bool {
+	r, ok := l.resolve(t)
+	for ok && r.Kind == ir.ArrayType {
+		r, ok = l.resolve(r.Elem)
+	}
+	return ok && r.Kind == ir.StructType
+}
+
 // size returns the size in bytes of t.
 func (l irLayout) size(t *ir.Type) (int, error) {
 	r, ok := l.resolve(t)

@@ -250,3 +250,25 @@ func TestIRLayoutStructFields(t *testing.T) {
 		})
 	}
 }
+
+func TestIRLayoutHoldsStruct(t *testing.T) {
+	layout := irLayout{named: map[string]*ir.Type{"%main.inner": mustParseType(t, "{ i32, ptr }")}}
+	tests := []struct {
+		typ  string
+		want bool
+	}{
+		{"{ i8, i64 }", true},
+		{"%main.inner", true},
+		{"[4 x [2 x %main.inner]]", true},
+		{"[64 x i8]", false},
+		{"ptr", false},
+		{"%main.missing", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.typ, func(t *testing.T) {
+			if got := layout.holdsStruct(mustParseType(t, tt.typ)); got != tt.want {
+				t.Errorf("holdsStruct(%s) = %v, want %v", tt.typ, got, tt.want)
+			}
+		})
+	}
+}

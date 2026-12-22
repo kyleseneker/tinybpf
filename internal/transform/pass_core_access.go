@@ -80,13 +80,14 @@ type corePointers struct {
 	selected map[selectorUse]*ir.MetadataNode // the pointee of the variable a field selector reads through
 	derived  map[string]*ir.MetadataNode      // the pointee of a field or element address, or of a pointer loaded from one
 	core     map[string]bool                  // SSA pointers a variable of a bpfCore pointer type holds
-	held     map[string]bool                  // SSA pointers to memory the program holds: its allocas, of Go's layout
+	held     map[string]bool                  // SSA pointers to memory of Go's layout: allocas, and what holds reports
 }
 
 // newCorePointers types fn's SSA pointers. TinyGo records the variable a field selector reads through just before the
 // field's address, at the variable's position, so the record whose variable name ends just before a field name gives
-// the type that access reads. A value is not typed by its records alone: several variables of different types can
-// hold it, as a task pointer read through both task_struct___new and task_struct___old is.
+// the type that access reads. Describe records what every other access reads through, as a variable with no name at the
+// field's. A value is not typed by its records alone: several variables of different types can hold it, as a task
+// pointer read through both task_struct___new and task_struct___old is.
 func newCorePointers(fn *ir.Function, ctx *coreAccessContext) *corePointers {
 	p := &corePointers{
 		selected: make(map[selectorUse]*ir.MetadataNode),
@@ -99,16 +100,7 @@ func newCorePointers(fn *ir.Function, ctx *coreAccessContext) *corePointers {
 			if inst.Op == "alloca" && inst.SSAName != "" {
 				p.held[inst.SSAName] = true
 			}
-			value, name, t, loc := pointerRecord(ctx.m, inst)
-			if t == nil {
-				continue
-			}
-			if line, col := lineColumn(loc); col > 0 {
-				p.selected[selectorUse{value, line, col + len(name) + 1}] = t
-			}
-			if c := resolveTypedefs(ctx.m, t); c != nil && isCoreTypeName(c.Fields["name"]) {
-				p.core[value] = true
-			}
+			p.addRecord(ctx.m, inst)
 		}
 	}
 	for grew := true; grew; {
@@ -119,10 +111,33 @@ func newCorePointers(fn *ir.Function, ctx *coreAccessContext) *corePointers {
 					p.derived[value] = t
 					grew = true
 				}
+				if !p.held[inst.SSAName] && p.holds(fn, inst, ctx.layout) {
+					p.held[inst.SSAName] = true
+					grew = true
+				}
 			}
 		}
 	}
 	return p
+}
+
+// addRecord adds the type that inst, if it is a debug record in m of a pointer variable, gives the pointer.
+func (p *corePointers) addRecord(m *ir.Module, inst *ir.Instruction) {
+	value, name, t, loc := pointerRecord(m, inst)
+	if t == nil {
+		return
+	}
+	line, col := lineColumn(loc)
+	if name == "" {
+		p.selected[selectorUse{value, line, col}] = t
+		return
+	}
+	if col > 0 {
+		p.selected[selectorUse{value, line, col + len(name) + 1}] = t
+	}
+	if c := resolveTypedefs(m, t); c != nil && isCoreTypeName(c.Fields["name"]) {
+		p.core[value] = true
+	}
 }
 
 // pointerRecord returns the SSA value that inst, a debug record in m, describes, the name of its variable, the debug
@@ -160,6 +175,33 @@ func (p *corePointers) derive(inst *ir.Instruction, ctx *coreAccessContext) (str
 		return inst.SSAName, pointerBase(ctx.m, p.derived[ptr.Value])
 	}
 	return "", nil
+}
+
+// holds reports whether inst, an instruction of fn, is the address of a struct, or an array of them, that Go lays out:
+// one in memory p holds, or an element of a slice, or of an array in no struct's field, whose elements are the Go
+// struct's size apart. A buffer in memory p holds, such as an array of bytes, can hold a copy of a kernel struct.
+func (p *corePointers) holds(fn *ir.Function, inst *ir.Instruction, layout irLayout) bool {
+	if inst.Op != "getelementptr" {
+		return false
+	}
+	base := inst.Operands[0].Value
+	if isFieldGEP(inst) {
+		fields, _ := layout.structFields(inst.Type)
+		i, err := strconv.Atoi(inst.Operands[2].Value)
+		return err == nil && i < len(fields) && p.held[base] && layout.holdsStruct(fields[i])
+	}
+	t, err := ir.ParseType(inst.Type)
+	return err == nil && layout.holdsStruct(t) && (p.held[base] || !inField(fn, base))
+}
+
+// inField reports whether value, an SSA pointer of fn, is the address of a struct's field, or of an element of the
+// array a field is.
+func inField(fn *ir.Function, value string) bool {
+	def := findSSADef(fn.Blocks, value)
+	for def != nil && def.Op == "getelementptr" && strings.HasPrefix(def.Type, "[") {
+		def = findSSADef(fn.Blocks, def.Operands[0].Value)
+	}
+	return def != nil && isFieldGEP(def)
 }
 
 // baseOf returns the debug type in m that the base of inst, a GEP, points to as the source reads it, or nil if the
@@ -276,20 +318,25 @@ func coreAccessMeta(inst *ir.Instruction, accesses map[string]*ir.MetadataNode, 
 func coreStructAccess(inst *ir.Instruction, fields []*ir.Type, pointee *ir.MetadataNode, ptrs *corePointers,
 	ctx *coreAccessContext) (*ir.MetadataNode, bool, error) {
 	irType, base := inst.Type, inst.Operands[0].Value
+	comp := resolveTypedefs(ctx.m, pointee)
+	isCore := comp != nil && isCoreTypeName(comp.Fields["name"])
 	example := "bpfCoreTaskStruct"
-	if ctx.coreTypes[irType] {
+	switch {
+	case isCore:
+		example = goName(comp.Fields["name"])
+	case ctx.coreTypes[irType]:
 		example = goName(ir.LocalName(irType))
 	}
 	heldErr := fmt.Errorf("a field access reads a %s the program holds, whose layout is Go's, not the kernel's, so it "+
-		"cannot be relocated%s; a bpfCore struct is kernel memory, read through a pointer, and a struct the program "+
-		"lays out itself takes no bpfCore prefix", example, goLine(sourceLoc(ctx.m, inst)))
-	comp := resolveTypedefs(ctx.m, pointee)
+		"cannot be relocated%s; a bpfCore struct is kernel memory, read through a pointer to it, not as an element of a "+
+		"Go slice or array, and a struct the program lays out itself takes no bpfCore prefix", example,
+		goLine(sourceLoc(ctx.m, inst)))
 	if comp != nil && comp.Kind == "DICompositeType" {
 		if (ctx.coreTypes[irType] && ctx.typeMeta[irType] == comp) || sameCoreLayout(ctx.m, ctx.layout, fields, comp) {
-			if isCoreTypeName(comp.Fields["name"]) && ptrs.held[base] {
+			if isCore && ptrs.held[base] {
 				return nil, true, heldErr
 			}
-			return comp, isCoreTypeName(comp.Fields["name"]), nil
+			return comp, isCore, nil
 		}
 	}
 	if !ctx.coreTypes[irType] && (!ptrs.core[base] || !hasCoreLayout(fields, ctx)) {

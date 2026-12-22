@@ -1,8 +1,9 @@
 // Package transformtest gives tests the kitchen-sink fixture, TinyGo's IR, as tinybpf build's compile step makes it:
-// with each kfunc described by its Go declaration.
+// described by its Go source.
 package transformtest
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"os"
@@ -16,8 +17,8 @@ import (
 	"github.com/kyleseneker/tinybpf/internal/transform"
 )
 
-// KitchenSink returns the path, in a temporary directory of tb, of the kitchen-sink fixture with its kfuncs described
-// as transform.DescribeKfuncs describes them from the kitchen sink's source.
+// KitchenSink returns the path, in a temporary directory of tb, of the kitchen-sink fixture as transform.Describe
+// describes it from the kitchen sink's source.
 func KitchenSink(tb testing.TB) string {
 	tb.Helper()
 	ir, err := describedKitchenSink()
@@ -31,8 +32,8 @@ func KitchenSink(tb testing.TB) string {
 	return path
 }
 
-// describedKitchenSink describes the kitchen-sink fixture's kfuncs once a test binary, as type-checking its source
-// takes a second.
+// describedKitchenSink describes the kitchen-sink fixture once a test binary, as type-checking its source takes a
+// second.
 var describedKitchenSink = sync.OnceValues(func() ([]byte, error) {
 	dir, err := os.MkdirTemp("", "transformtest-")
 	if err != nil {
@@ -43,6 +44,8 @@ var describedKitchenSink = sync.OnceValues(func() ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+	// make fixtures compiles the source at /src, where its container mounts the repository.
+	fixture = bytes.ReplaceAll(fixture, []byte(`directory: "/src/`), []byte(`directory: "`+testutil.Root+`/`))
 	path := filepath.Join(dir, "tinygo_kitchensink.ll")
 	if err := os.WriteFile(path, fixture, 0o600); err != nil {
 		return nil, err
@@ -56,7 +59,7 @@ var describedKitchenSink = sync.OnceValues(func() ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := transform.DescribeKfuncs(path, arch, prog); err != nil {
+	if err := transform.Describe(path, arch, prog); err != nil {
 		return nil, err
 	}
 	return os.ReadFile(path)
