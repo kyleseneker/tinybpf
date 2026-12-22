@@ -78,7 +78,7 @@ func TestVerifierSafePipeline(t *testing.T) {
 		{"excludes loop-vectorize", "loop-vectorize", false},
 		{"excludes slp-vectorize", "slp-vectorize", false},
 		{"excludes loop-idiom", "loop-idiom", false},
-		{"inlines what the transform marks", "always-inline", true},
+		{"lowers CO-RE and inlines what the transform marks", "default<O0>", true},
 		{"includes sroa", "sroa", true},
 		{"includes instcombine", "instcombine", true},
 		{"includes simplifycfg", "simplifycfg", true},
@@ -103,27 +103,27 @@ func TestVerifierSafePipeline(t *testing.T) {
 
 func TestResolvePassPipeline(t *testing.T) {
 	tests := []struct {
-		name       string
-		pipeline   string
-		profile    string
-		want       string
-		wantUnroll bool
+		name      string
+		pipeline  string
+		profile   string
+		want      string
+		wantFlags []string
 	}{
-		{"explicit pipeline wins", "function(dce)", "aggressive", "function(dce)", false},
-		{"explicit default<O2> keeps its unroll threshold", "default<O2>", "", "default<O2>", false},
-		{"conservative profile", "", "conservative", "default<O1>", false},
-		{"default profile", "", "default", DefaultPassPipeline, true},
-		{"aggressive profile", "", "aggressive", "default<O3>", false},
-		{"verifier-safe profile", "", "verifier-safe", VerifierSafePipeline, false},
-		{"case insensitive profile", "", "AGGRESSIVE", "default<O3>", false},
-		{"whitespace trimmed from pipeline", "  function(dce)  ", "", "function(dce)", false},
+		{"explicit pipeline wins", "function(dce)", "aggressive", "function(dce)", nil},
+		{"explicit default<O2> keeps its unroll threshold", "default<O2>", "", "default<O2>", nil},
+		{"conservative profile", "", "conservative", "default<O1>", nil},
+		{"default profile", "", "default", DefaultPassPipeline, []string{unrollFlag}},
+		{"aggressive profile", "", "aggressive", "default<O3>", nil},
+		{"verifier-safe profile", "", "verifier-safe", VerifierSafePipeline, targetFlags},
+		{"case insensitive profile", "", "AGGRESSIVE", "default<O3>", nil},
+		{"whitespace trimmed from pipeline", "  function(dce)  ", "", "function(dce)", nil},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, unroll := resolvePassPipeline(tt.pipeline, tt.profile)
-			if got != tt.want || unroll != tt.wantUnroll {
-				t.Errorf("resolvePassPipeline(%q, %q) = %q, %v; want %q, %v",
-					tt.pipeline, tt.profile, got, unroll, tt.want, tt.wantUnroll)
+			got, flags := resolvePassPipeline(tt.pipeline, tt.profile)
+			if got != tt.want || !slices.Equal(flags, tt.wantFlags) {
+				t.Errorf("resolvePassPipeline(%q, %q) = %q, %q; want %q, %q",
+					tt.pipeline, tt.profile, got, flags, tt.want, tt.wantFlags)
 			}
 		})
 	}
@@ -149,29 +149,36 @@ func TestFunctionPasses(t *testing.T) {
 	}
 }
 
-func TestOptArgs(t *testing.T) {
+func TestOptRuns(t *testing.T) {
+	targetRun := []string{"-passes=default<O0>", "-passes-ep-pipeline-start=always-inline", "-bpf-disable-serialize-icmp",
+		"-bpf-disable-avoid-speculation"}
 	tests := []struct {
 		name     string
 		pipeline string
 		profile  string
 		custom   []string
-		want     []string
+		want     [][]string
 	}{
-		{name: "default profile", profile: "default", want: []string{"-passes=default<O2>", unrollFlag}},
-		{name: "conservative profile", profile: "conservative", want: []string{"-passes=default<O1>"}},
-		{name: "aggressive profile", profile: "aggressive", want: []string{"-passes=default<O3>"}},
-		{name: "verifier-safe profile", profile: "verifier-safe", want: []string{"-passes=" + VerifierSafePipeline}},
-		{name: "explicit pipeline overrides profile", pipeline: "function(dce)", profile: "aggressive",
-			want: []string{"-passes=function(dce)"}},
+		{name: "default profile", profile: "default", want: [][]string{{"-passes=default<O2>", unrollFlag}}},
+		{name: "conservative profile", profile: "conservative", want: [][]string{{"-passes=default<O1>"}}},
+		{name: "aggressive profile", profile: "aggressive", want: [][]string{{"-passes=default<O3>"}}},
+		{name: "verifier-safe profile", profile: "verifier-safe",
+			want: [][]string{slices.Concat([]string{"-passes=" + VerifierSafePipeline}, targetFlags)}},
+		{name: "explicit pipeline overrides profile", pipeline: "default<O1>", profile: "aggressive",
+			want: [][]string{{"-passes=default<O1>"}}},
+		{name: "explicit pipeline that runs before LTO", pipeline: "thinlto-pre-link<O2>",
+			want: [][]string{{"-passes=thinlto-pre-link<O2>"}}},
+		{name: "explicit pipeline without a default one, after the passes a build needs", pipeline: "sroa,loop(loop-rotate)",
+			want: [][]string{targetRun, {"-passes=sroa,loop(loop-rotate)"}}},
 		{name: "custom passes after the profile's", profile: "default", custom: []string{"-inline", " instcombine "},
-			want: []string{"-passes=default<O2>,function(inline,instcombine)", unrollFlag}},
+			want: [][]string{{"-passes=default<O2>,function(inline,instcombine)", unrollFlag}}},
 		{name: "custom passes after the pipeline", pipeline: "function(dce)", profile: "default", custom: []string{"dse"},
-			want: []string{"-passes=function(dce),function(dse)"}},
+			want: [][]string{targetRun, {"-passes=function(dce),function(dse)"}}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := OptArgs(tt.pipeline, tt.profile, tt.custom); !slices.Equal(got, tt.want) {
-				t.Errorf("OptArgs(%q, %q, %q) = %q, want %q", tt.pipeline, tt.profile, tt.custom, got, tt.want)
+			if got := OptRuns(tt.pipeline, tt.profile, tt.custom); !slices.EqualFunc(got, tt.want, slices.Equal) {
+				t.Errorf("OptRuns(%q, %q, %q) = %q, want %q", tt.pipeline, tt.profile, tt.custom, got, tt.want)
 			}
 		})
 	}

@@ -701,6 +701,16 @@ func TestRunPostOpt(t *testing.T) {
 			wantErr: "bpf_map_lookup_elem is given variable total, not a map",
 		},
 		{
+			name: "subprogram that can panic, as one it calls did before opt inlined it",
+			ir: panicDeclare + "\n\ndefine i32 @prog(ptr %ctx) section \"xdp\" {\nentry:\n" +
+				"  %0 = call i32 @main.canRecord(ptr %ctx)\n  ret i32 %0\n}\n\n" +
+				"define internal i32 @main.canRecord(ptr %ctx) section \".text\" {\nentry:\n" +
+				"  %0 = load i32, ptr %ctx, align 4\n  %1 = icmp ult i32 %0, 4\n" +
+				"  br i1 %1, label %ok, label %panic\n\nok:\n  ret i32 %0\n\n" +
+				"panic:\n  call void @tinybpf.panic()\n  unreachable\n}\n",
+			want: "ret i32 zeroinitializer",
+		},
+		{
 			name: "source file named by its directory's absolute path",
 			ir: "define i32 @prog() section \"xdp\" !dbg !2 {\nentry:\n  ret i32 0\n}\n\n" +
 				"!0 = distinct !DICompileUnit(language: DW_LANG_C99, file: !1, emissionKind: FullDebug)\n" +
@@ -713,7 +723,7 @@ func TestRunPostOpt(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			dir := t.TempDir()
 			path := testutil.WriteFile(t, dir, "optimized.ll", tt.ir)
-			var opts Options
+			opts := Options{Opt: testOpt(t), OptRuns: llvm.OptRuns("", "verifier-safe", nil)}
 			if tt.dump {
 				opts.DumpDir = filepath.Join(dir, "dump-ir")
 				if err := os.Mkdir(opts.DumpDir, 0o700); err != nil {
@@ -738,7 +748,7 @@ func TestRunPostOpt(t *testing.T) {
 				t.Errorf("RunPostOpt() output lacks %q:\n%s", tt.want, out)
 			}
 			if tt.dump {
-				first := fmt.Sprintf("%02d-map-arguments.ll", len(preOptStages(opts))+1)
+				first := fmt.Sprintf("%02d-inline-remaining.ll", len(preOptStages(opts))+1)
 				snapshots, err := os.ReadDir(opts.DumpDir)
 				if err != nil || len(snapshots) != len(postOptStages(opts)) || snapshots[0].Name() != first {
 					t.Errorf("snapshots = %v, %v, want %d starting with %s", snapshots, err, len(postOptStages(opts)), first)

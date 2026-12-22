@@ -23,8 +23,11 @@ type Options struct {
 	Stdout   io.Writer
 	DumpDir  string
 	// Opt runs LLVM's opt with args, which name no files, on the module text ir, and returns the text of the module
-	// it writes. extract-programs and cleanup run fixed pipelines of LLVM's dead-code passes with it.
+	// it writes. extract-programs and cleanup run fixed pipelines of LLVM's dead-code passes with it, and
+	// inline-remaining runs OptRuns.
 	Opt func(ir string, args ...string) (string, error)
+	// OptRuns holds the arguments of each run of opt that optimizes the module Run writes.
+	OptRuns [][]string
 }
 
 // TinyGoFlags are the TinyGo build flags of the IR the transform reads: -gc=none and -scheduler=none leave out the

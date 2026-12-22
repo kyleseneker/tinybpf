@@ -48,7 +48,7 @@ macOS installs via Homebrew. Linux installs via apt (requires `sudo`).
 
 ```bash
 make test           # unit tests
-make test-examples  # build every example twice per arch and check it against its manifest
+make test-examples  # build every example twice per arch, check it against its manifest, and build it verifier-safe
 make check          # lint + tests
 make cover          # tests with coverage
 make bench          # transform benchmarks
@@ -61,7 +61,7 @@ package, and fails if its object differs from `testdata/kitchensink.manifest`: i
 and maps they use and their CO-RE relocations, its maps with their types, sizes, flags, pinning, inner maps, and
 contents, and its variables. `make test-examples` also needs TinyGo. It builds each example for amd64 and arm64, twice
 each without the cache, and fails if two builds differ by a byte or an object differs from the example's manifest in
-`testdata/examples`. When an object changes on purpose, `UPDATE=1` given to either target rewrites the manifests;
+`testdata/examples`; it also builds each once with the `verifier-safe` profile. When an object changes on purpose, `UPDATE=1` given to either target rewrites the manifests;
 commit them with the change, whose effect their diff shows.
 
 ## VM workflow

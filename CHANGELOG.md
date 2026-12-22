@@ -19,6 +19,7 @@ All notable changes to tinybpf are documented in this file. Format follows [Keep
 - A method value's BTF names its parameters, without which the kernel rejects the object
 - The `verifier-safe` profile inlines the functions a BPF call can't call, as the others do
 - `generate` declares a type that holds a kernel pointer, as a `uint64`
+- The `verifier-safe` profile and custom pass pipelines build programs that use CO-RE, or functions that call ones that can panic
 
 ## [0.12.0] - 2026-12-13
 

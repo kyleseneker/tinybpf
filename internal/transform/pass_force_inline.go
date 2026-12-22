@@ -28,18 +28,29 @@ func forceInlineModule(m *ir.Module) error {
 		if reason == "" {
 			continue
 		}
-		if noInline[fn.AttrRef()] || hasAttr(fn.Attrs, "noinline") {
+		if isNoInline(fn, noInline) {
 			errs = append(errs, fmt.Errorf("function %s %s and is marked noinline%s", fn.Name, reason, goLine(loc)))
 			continue
 		}
-		if !hasAttr(fn.Attrs, "alwaysinline") {
-			fn.Attrs = strings.TrimSpace(fn.Attrs + " alwaysinline")
-		}
+		markAlwaysInline(fn)
 	}
 	return fail.WrapErrors(diag.StageTransform, errs,
 		"remove //go:noinline from the function: one that can panic is inlined into the programs that call it, "+
 			"since a panic ends the program, and one that takes a function, returns or takes a struct by value, or has "+
 			"more than five parameters, since a BPF call cannot, unless it takes and returns pointers instead")
+}
+
+// isNoInline reports whether fn is marked noinline, itself or by its attribute group, which refs, noInlineAttrRefs',
+// holds.
+func isNoInline(fn *ir.Function, refs map[string]bool) bool {
+	return refs[fn.AttrRef()] || hasAttr(fn.Attrs, "noinline")
+}
+
+// markAlwaysInline marks fn alwaysinline.
+func markAlwaysInline(fn *ir.Function) {
+	if !hasAttr(fn.Attrs, "alwaysinline") {
+		fn.Attrs = strings.TrimSpace(fn.Attrs + " alwaysinline")
+	}
 }
 
 // mustInline returns why fn, a function of m, must be inlined into its callers, or "" if it need not be, and the Go

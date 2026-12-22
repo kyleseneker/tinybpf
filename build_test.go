@@ -213,8 +213,9 @@ func TestBuildTinyGoFailureHint(t *testing.T) {
 
 // TestBuildExamples builds every example with its tinybpf.json, as `tinybpf build` does in its directory, for amd64
 // and for arm64, each twice and without the cache, and checks that both builds write the same bytes and that each
-// object holds what the example's manifest in testdata/examples records. It needs TinyGo and LLVM, so it runs only
-// with TINYBPF_EXAMPLES=1; UPDATE=1 rewrites the manifests.
+// object holds what the example's manifest in testdata/examples records. It also builds each with the verifier-safe
+// profile, the only one whose pipeline is tinybpf's own, not LLVM's. It needs TinyGo and LLVM, so it runs only with
+// TINYBPF_EXAMPLES=1; UPDATE=1 rewrites the manifests.
 func TestBuildExamples(t *testing.T) {
 	if os.Getenv("TINYBPF_EXAMPLES") == "" {
 		t.Skip("set TINYBPF_EXAMPLES=1 to build every example; it needs TinyGo and LLVM")
@@ -235,6 +236,7 @@ func TestBuildExamples(t *testing.T) {
 		found[name+".manifest"] = true
 		t.Run(name, func(t *testing.T) {
 			testutil.Golden(t, filepath.Join(manifests, name+".manifest"), exampleManifest(t, dir))
+			buildExample(t, dir, "amd64", "verifier-safe")
 		})
 	}
 	entries, err := os.ReadDir(manifests)
@@ -254,8 +256,8 @@ func exampleManifest(t *testing.T, dir string) string {
 	t.Helper()
 	var got string
 	for _, arch := range []string{"amd64", "arm64"} {
-		obj := buildExample(t, dir, arch)
-		if again := buildExample(t, dir, arch); !bytes.Equal(obj, again) {
+		obj := buildExample(t, dir, arch, "")
+		if again := buildExample(t, dir, arch, ""); !bytes.Equal(obj, again) {
 			t.Errorf("two %s builds wrote different objects, of %d and %d bytes", arch, len(obj), len(again))
 		}
 		spec, err := ebpf.LoadCollectionSpecFromReader(bytes.NewReader(obj))
@@ -271,8 +273,9 @@ func exampleManifest(t *testing.T, dir string) string {
 	return got
 }
 
-// buildExample builds the example in dir from its tinybpf.json for arch, without the cache, and returns its object.
-func buildExample(t *testing.T, dir, arch string) []byte {
+// buildExample builds the example in dir from its tinybpf.json for arch, with the optimization profile, or the
+// default one if "", and without the cache, and returns its object.
+func buildExample(t *testing.T, dir, arch, profile string) []byte {
 	t.Helper()
 	t.Chdir(dir)
 	cfg, err := tinybpf.LoadConfig(tinybpf.ConfigFile)
@@ -282,7 +285,7 @@ func buildExample(t *testing.T, dir, arch string) []byte {
 	cfg.Package = "./bpf"
 	cfg.Output = filepath.Join(t.TempDir(), "out.o")
 	cfg.Cache = new(false)
-	cfg.Arch = arch
+	cfg.Arch, cfg.OptProfile = arch, profile
 	if _, err := tinybpf.Build(context.Background(), cfg); err != nil {
 		t.Fatal(err)
 	}
