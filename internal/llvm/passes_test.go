@@ -79,6 +79,8 @@ func TestVerifierSafePipeline(t *testing.T) {
 		{"excludes slp-vectorize", "slp-vectorize", false},
 		{"excludes loop-idiom", "loop-idiom", false},
 		{"lowers CO-RE and inlines what the transform marks", "default<O0>", true},
+		{"inlines by cost", "cgscc(inline)", true},
+		{"includes loop-rotate", "loop-rotate", true},
 		{"includes sroa", "sroa", true},
 		{"includes instcombine", "instcombine", true},
 		{"includes simplifycfg", "simplifycfg", true},

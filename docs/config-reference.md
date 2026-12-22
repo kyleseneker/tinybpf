@@ -95,18 +95,21 @@ To replace the entire pipeline, use `pass_pipeline` instead.
 | `conservative` | `default<O1>` | Minimal optimization; preserves IR structure |
 | `default` | `default<O2>` with `-unroll-threshold=300` | What clang -O2 does for C BPF programs, including fully unrolling the bounded loops that C programs rely on it to unroll to pass the verifier. TinyGo's loops cost LLVM more than C's, so the threshold is O3's |
 | `aggressive` | `default<O3>` | Maximum optimization |
-| `verifier-safe` | (see below) | Excludes loop unrolling and vectorization, and inlines only functions a BPF call can't call and those that can panic |
+| `verifier-safe` | (see below) | Inlines functions as the others do, but excludes loop unrolling and vectorization |
+
+A program whose loops the verifier accepts only unrolled, such as [`examples/rdns`](../examples/rdns/), needs `default` or `aggressive`.
 
 The `verifier-safe` pipeline is defined in `internal/llvm/passes.go` as:
 
 ```
 default<O0>,
+cgscc(inline),
 function(sroa, early-cse<memssa>, instcombine<no-verify-fixpoint>,
-         simplifycfg<bonus-inst-threshold=4>, gvn, dse, mem2reg, adce,
+         simplifycfg<bonus-inst-threshold=4>, loop(loop-rotate), gvn, dse, mem2reg, adce,
          sccp, instcombine<no-verify-fixpoint>, simplifycfg<bonus-inst-threshold=4>, adce)
 ```
 
-`default<O0>` optimizes nothing: it lowers CO-RE accesses, which LLVM does only in a `default<...>` pipeline, and inlines the functions that must be. `opt` runs the pipeline with `-passes-ep-pipeline-start=always-inline`, which lets inlined functions share stack, and with `-bpf-disable-serialize-icmp` and `-bpf-disable-avoid-speculation`, which let it remove a bounds check that the program's own makes redundant. A `pass_pipeline` without a `default<...>` runs after a `default<O0>` with these flags.
+`default<O0>` optimizes nothing: it lowers CO-RE accesses, which LLVM does only in a `default<...>` pipeline, and inlines the functions that must be. `inline` inlines small functions, as the verifier restricts what a function called by a BPF call can do: it can't return a pointer to its caller's stack or, on older kernels, leave a spin lock held. `loop-rotate` moves a loop's condition to its end, as Linux 6.1 and older reject a loop whose body falls through to a condition at its start. `opt` runs the pipeline with `-passes-ep-pipeline-start=always-inline`, which lets inlined functions share stack, and with `-bpf-disable-serialize-icmp` and `-bpf-disable-avoid-speculation`, which let it remove a bounds check that the program's own makes redundant. A `pass_pipeline` without a `default<...>` runs after a `default<O0>` with these flags.
 
 ## Toolchain fields
 
