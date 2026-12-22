@@ -95,11 +95,12 @@ To replace the entire pipeline, use `pass_pipeline` instead.
 | `conservative` | `default<O1>` | Minimal optimization; preserves IR structure |
 | `default` | `default<O2>` with `-unroll-threshold=300` | What clang -O2 does for C BPF programs, including fully unrolling the bounded loops that C programs rely on it to unroll to pass the verifier. TinyGo's loops cost LLVM more than C's, so the threshold is O3's |
 | `aggressive` | `default<O3>` | Maximum optimization |
-| `verifier-safe` | (see below) | Excludes loop unrolling and vectorization |
+| `verifier-safe` | (see below) | Excludes loop unrolling and vectorization, and inlines only what a BPF call can't call |
 
 The `verifier-safe` pipeline is defined in `internal/llvm/passes.go` as:
 
 ```
+always-inline,
 function(sroa, early-cse<memssa>, instcombine<no-verify-fixpoint>,
          simplifycfg<bonus-inst-threshold=4>, gvn, dse, mem2reg, adce,
          sccp, instcombine<no-verify-fixpoint>, simplifycfg<bonus-inst-threshold=4>, adce)

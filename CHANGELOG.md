@@ -6,6 +6,7 @@ All notable changes to tinybpf are documented in this file. Format follows [Keep
 
 ### Fixed
 - A method value's BTF names its parameters, without which the kernel rejects the object
+- The `verifier-safe` profile inlines the functions a BPF call can't call, as the others do
 
 ## [0.12.0] - 2026-12-13
 
