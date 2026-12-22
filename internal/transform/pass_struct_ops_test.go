@@ -1,6 +1,7 @@
 package transform
 
 import (
+	"cmp"
 	"strings"
 	"testing"
 
@@ -131,7 +132,8 @@ func TestHasStructOps(t *testing.T) {
 	}
 }
 
-// structOpsFuncsIR is TinyGo's output for a sched_ext_ops variable with function members, one set and one nil.
+// structOpsFuncsIR is TinyGo's output for a sched_ext_ops variable with function members, one set and one nil, and
+// another variable that a test's IR defines.
 const structOpsFuncsIR = `%main.bpfCoreSchedExtOps = type { { ptr, ptr }, { ptr, ptr }, [8 x i8] }
 
 @main.ops = internal global %main.bpfCoreSchedExtOps { { ptr, ptr } { ptr null, ptr FUNC }, { ptr, ptr } zeroinitializer, [8 x i8] c"a,b}\00\00\00\00" }, align 8, !dbg !0
@@ -152,6 +154,7 @@ entry:
 define internal void @main.main(ptr %context) {
 entry:
   call void @"github.com/kyleseneker/tinybpf/bpf.StructOps"(ptr @main.ops, ptr undef)
+  call void @"github.com/kyleseneker/tinybpf/bpf.StructOps"(ptr OTHER, ptr undef)
   ret void
 }
 
@@ -182,6 +185,8 @@ func TestStructOpsModuleFunctions(t *testing.T) {
 		name    string
 		fn      string
 		params  string
+		other   string // the other variable main declares, or "" to declare the same one again
+		ir      string // the other variable's IR
 		want    []string
 		wantErr string
 	}{
@@ -194,12 +199,14 @@ func TestStructOpsModuleFunctions(t *testing.T) {
 				`define i32 @countRunning(ptr %ctx) unnamed_addr #0 section "struct_ops/countRunning" !dbg !20 {`,
 				`call void @main.helper(ptr undef)`,
 				// The members laid out with one pointer each: name moves from bit 256 to 128, the struct to 192 bits.
-				`!3 = !DICompositeType(tag: DW_TAG_structure_type, name: "main.bpfCoreSchedExtOps", size: 192,`,
-				`!6 = !DIDerivedType(tag: DW_TAG_member, name: "Enqueue", baseType: !105, size: 64, align: 64, offset: 64)`,
-				`!7 = !DIDerivedType(tag: DW_TAG_member, name: "Name", baseType: !14, size: 64, align: 8, offset: 128)`,
-				`!103 = !DIDerivedType(tag: DW_TAG_pointer_type, baseType: !21, size: 64, align: 64)`,
-				`!104 = !DISubroutineType(types: !{null})`,
-				`!105 = !DIDerivedType(tag: DW_TAG_pointer_type, baseType: !104, size: 64, align: 64)`,
+				`!3 = !DICompositeType(tag: DW_TAG_structure_type, name: "main.bpfCoreSchedExtOps", size: 192, align: 64, elements: !109)`,
+				`!103 = !DIDerivedType(tag: DW_TAG_member, name: "Running", baseType: !104, size: 64, align: 64)`,
+				`!104 = !DIDerivedType(tag: DW_TAG_pointer_type, baseType: !21, size: 64, align: 64)`,
+				`!105 = !DIDerivedType(tag: DW_TAG_member, name: "Enqueue", baseType: !107, size: 64, align: 64, offset: 64)`,
+				`!106 = !DISubroutineType(types: !{null})`,
+				`!107 = !DIDerivedType(tag: DW_TAG_pointer_type, baseType: !106, size: 64, align: 64)`,
+				`!108 = !DIDerivedType(tag: DW_TAG_member, name: "Name", baseType: !14, size: 64, align: 8, offset: 128)`,
+				`!109 = !{!103, !105, !108}`,
 			},
 		},
 		{
@@ -209,6 +216,78 @@ func TestStructOpsModuleFunctions(t *testing.T) {
 			want: []string{
 				`define i32 @countRunning(ptr %ctx) unnamed_addr #0 section "struct_ops/countRunning" !dbg !20 {`,
 				`call void @main.helper(ptr undef)`,
+			},
+		},
+		{
+			name:   "another variable of the type, with the same function and one the first leaves nil",
+			fn:     "@main.countRunning",
+			params: "ptr %context",
+			other:  "@main.other",
+			ir: `
+@main.other = internal global %main.bpfCoreSchedExtOps { { ptr, ptr } { ptr null, ptr @main.countRunning }, { ptr, ptr } { ptr null, ptr @main.enqueue }, [8 x i8] c"other\00\00\00" }, align 8, !dbg !30
+
+define internal void @main.enqueue(ptr %ctx, ptr %context) unnamed_addr #0 !dbg !32 {
+entry:
+  ret void
+}
+
+!30 = !DIGlobalVariableExpression(var: !31, expr: !DIExpression())
+!31 = distinct !DIGlobalVariable(name: "main.other", linkageName: "main.other", scope: !9, file: !9, type: !2, isLocal: false, isDefinition: true)
+!32 = distinct !DISubprogram(name: "main.enqueue", linkageName: "main.enqueue", scope: !9, file: !9, type: !33, unit: !100, spFlags: DISPFlagDefinition)
+!33 = !DISubroutineType(types: !{null, !15})
+`,
+			want: []string{
+				`@main.ops = internal global { ptr, ptr, [8 x i8] } { ptr @countRunning, ptr null, [8 x i8] c"a,b}\00\00\00\00" }, section ".struct_ops.link"`,
+				`@main.other = internal global { ptr, ptr, [8 x i8] } { ptr @countRunning, ptr @enqueue, [8 x i8] c"other\00\00\00" }, section ".struct_ops.link"`,
+				`define i32 @countRunning(ptr %ctx) unnamed_addr #0 section "struct_ops/countRunning" !dbg !20 {`,
+				`define void @enqueue(ptr %ctx) unnamed_addr #0 section "struct_ops/enqueue" !dbg !32 {`,
+				`linkageName: "main.ops", scope: !9, file: !9, type: !3,`,
+				`linkageName: "main.other", scope: !9, file: !9, type: !3,`,
+				// One type, whose Enqueue has the type of the function only the second variable holds.
+				`!3 = !DICompositeType(tag: DW_TAG_structure_type, name: "main.bpfCoreSchedExtOps", size: 192, align: 64, elements: !108)`,
+				`!105 = !DIDerivedType(tag: DW_TAG_member, name: "Enqueue", baseType: !106, size: 64, align: 64, offset: 64)`,
+				`!106 = !DIDerivedType(tag: DW_TAG_pointer_type, baseType: !33, size: 64, align: 64)`,
+				`!108 = !{!103, !105, !107}`,
+			},
+		},
+		{
+			name:   "variable of another type with the same fields, whose members LLVM makes the same nodes",
+			fn:     "@main.countRunning",
+			params: "ptr %context",
+			other:  "@main.other",
+			ir: `
+%main.bpfCoreOtherOps = type { { ptr, ptr }, { ptr, ptr }, [8 x i8] }
+
+@main.other = internal global %main.bpfCoreOtherOps { { ptr, ptr } zeroinitializer, { ptr, ptr } { ptr null, ptr @main.enqueue }, [8 x i8] c"other\00\00\00" }, align 8, !dbg !30
+
+define internal void @main.enqueue(ptr %ctx, ptr %context) unnamed_addr #0 !dbg !32 {
+entry:
+  ret void
+}
+
+!30 = !DIGlobalVariableExpression(var: !31, expr: !DIExpression())
+!31 = distinct !DIGlobalVariable(name: "main.other", linkageName: "main.other", scope: !9, file: !9, type: !34, isLocal: false, isDefinition: true)
+!32 = distinct !DISubprogram(name: "main.enqueue", linkageName: "main.enqueue", scope: !9, file: !9, type: !33, unit: !100, spFlags: DISPFlagDefinition)
+!33 = !DISubroutineType(types: !{null, !15})
+!34 = !DIDerivedType(tag: DW_TAG_typedef, name: "main.bpfCoreOtherOps", baseType: !35)
+!35 = !DICompositeType(tag: DW_TAG_structure_type, name: "main.bpfCoreOtherOps", size: 320, align: 64, elements: !4)
+`,
+			want: []string{
+				`@main.ops = internal global { ptr, ptr, [8 x i8] } { ptr @countRunning, ptr null, [8 x i8] c"a,b}\00\00\00\00" }, section ".struct_ops.link"`,
+				`@main.other = internal global { ptr, ptr, [8 x i8] } { ptr null, ptr @enqueue, [8 x i8] c"other\00\00\00" }, section ".struct_ops.link"`,
+				`define void @enqueue(ptr %ctx) unnamed_addr #0 section "struct_ops/enqueue" !dbg !32 {`,
+				// The shared members stay as they were, for any other struct that has them.
+				`!4 = !{!5, !6, !7}`,
+				`!6 = !DIDerivedType(tag: DW_TAG_member, name: "Enqueue", baseType: !10, size: 128, align: 64, offset: 128)`,
+				`!7 = !DIDerivedType(tag: DW_TAG_member, name: "Name", baseType: !14, size: 64, align: 8, offset: 256)`,
+				`!3 = !DICompositeType(tag: DW_TAG_structure_type, name: "main.bpfCoreSchedExtOps", size: 192, align: 64, elements: !109)`,
+				`!105 = !DIDerivedType(tag: DW_TAG_member, name: "Enqueue", baseType: !107, size: 64, align: 64, offset: 64)`,
+				`!107 = !DIDerivedType(tag: DW_TAG_pointer_type, baseType: !106, size: 64, align: 64)`,
+				`!109 = !{!103, !105, !108}`,
+				`!35 = !DICompositeType(tag: DW_TAG_structure_type, name: "main.bpfCoreOtherOps", size: 192, align: 64, elements: !114)`,
+				`!111 = !DIDerivedType(tag: DW_TAG_member, name: "Enqueue", baseType: !112, size: 64, align: 64, offset: 64)`,
+				`!112 = !DIDerivedType(tag: DW_TAG_pointer_type, baseType: !33, size: 64, align: 64)`,
+				`!114 = !{!110, !111, !113}`,
 			},
 		},
 		{
@@ -226,8 +305,9 @@ func TestStructOpsModuleFunctions(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			src := strings.NewReplacer("FUNC", tt.fn, "PARAMS", tt.params).Replace(structOpsFuncsIR)
-			m, err := ir.Parse(src)
+			src := strings.NewReplacer("FUNC", tt.fn, "PARAMS", tt.params, "OTHER", cmp.Or(tt.other, "@main.ops")).
+				Replace(structOpsFuncsIR)
+			m, err := ir.Parse(src + tt.ir)
 			if err != nil {
 				t.Fatal(err)
 			}

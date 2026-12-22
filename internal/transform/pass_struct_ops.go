@@ -3,6 +3,7 @@ package transform
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -21,12 +22,13 @@ const structOpsCallee = bpfPackage + ".StructOps"
 // structOpsModule places each variable whose address is passed to bpf.StructOps in the .struct_ops.link section,
 // and removes the calls. TinyGo emits a package-level variable only if code takes its address, which no BPF program
 // does for a struct_ops map, so main, which tinybpf discards, declares it with the call. The variable's debug type
-// is pointed past its typedef to the struct, which libbpf and cilium/ebpf match with the kernel's by name. The
-// functions the variables hold become programs, which it adds to programs.
+// is pointed past its typedef to the struct, which libbpf and cilium/ebpf match with the kernel's by name, and which
+// variables of one type share. The functions the variables hold become programs, which it adds to programs.
 func structOpsModule(m *ir.Module, programs programSet) error {
 	globals := m.GlobalsByName()
 	var errs []error
-	var opsVars []*ir.Global
+	var types []*ir.MetadataNode // the variables' struct types, in order of their first variables
+	varsOf := make(map[*ir.MetadataNode][]*ir.Global)
 	for _, fn := range m.Functions {
 		for _, block := range fn.Blocks {
 			kept := block.Instructions[:0]
@@ -45,26 +47,36 @@ func structOpsModule(m *ir.Module, programs programSet) error {
 					continue
 				}
 				g.Section = structOpsSection
-				if err := pointVarAtStruct(m, g); err != nil {
-					errs = append(errs, fmt.Errorf("struct_ops variable %s: %w%s", g.Name, err, goLine(globalLoc(m, g))))
+				comp, err := pointVarAtStruct(m, g)
+				if err != nil {
+					errs = append(errs, structOpsVarError(m, g, err))
 					continue
 				}
-				opsVars = append(opsVars, g)
+				if comp == nil || slices.Contains(varsOf[comp], g) {
+					continue
+				}
+				if varsOf[comp] == nil {
+					types = append(types, comp)
+				}
+				varsOf[comp] = append(varsOf[comp], g)
 			}
 			block.Instructions = kept
 		}
 	}
 	var renames []symbolRename
-	for _, g := range opsVars {
-		r, err := lowerStructOpsFuncs(m, g, programs)
-		if err != nil {
-			errs = append(errs, fmt.Errorf("struct_ops variable %s: %w%s", g.Name, err, goLine(globalLoc(m, g))))
-		}
+	for _, comp := range types {
+		r, lowerErrs := lowerStructOpsType(m, comp, varsOf[comp], programs)
 		renames = append(renames, r...)
+		errs = append(errs, lowerErrs...)
 	}
 	errs = append(errs, applyRenames(m, renames, "program")...)
 	return fail.WrapErrors(diag.StageTransform, errs,
 		"pass bpf.StructOps the address of a package-level variable of a bpfCore struct type")
+}
+
+// structOpsVarError returns err, about struct_ops variable g of m, with the variable's name and Go line.
+func structOpsVarError(m *ir.Module, g *ir.Global, err error) error {
+	return fmt.Errorf("struct_ops variable %s: %w%s", g.Name, err, goLine(globalLoc(m, g)))
 }
 
 // funcValue returns the function that val, TinyGo's value of a function field, its closure context and its function,
@@ -83,19 +95,38 @@ func funcValue(val string) string {
 	return ir.RefName(fn.Value)
 }
 
-// lowerStructOpsFuncs gives each function member of struct_ops variable g one pointer, to the function, as a C
-// struct_ops variable has, in place of TinyGo's closure context and function, and makes each function a struct_ops
-// program, which it adds to programs. It returns the renames of the functions' symbols, which drop the main. prefix.
-func lowerStructOpsFuncs(m *ir.Module, g *ir.Global, programs programSet) ([]symbolRename, error) {
-	gv, err := globalVar(m, g)
-	if err != nil || gv == nil {
-		return nil, err
-	}
-	comp := m.Meta(gv.Fields["type"])
+// lowerStructOpsType gives each function member of comp, the struct type of struct_ops variables vars, one pointer, to
+// the function, as a C struct_ops type has, in place of TinyGo's closure context and function, in the type and in each
+// variable. It returns the renames of the functions' symbols, and an error for each variable it can't lower.
+func lowerStructOpsType(m *ir.Module, comp *ir.MetadataNode, vars []*ir.Global, programs programSet) ([]symbolRename,
+	[]error) {
 	members := structMembers(m, comp)
 	if isFuncFree(m, members) {
 		return nil, nil
 	}
+	protos := make([]string, len(members))
+	var renames []symbolRename
+	var errs []error
+	for _, g := range vars {
+		r, err := lowerStructOpsVar(m, g, members, protos, programs)
+		if err != nil {
+			errs = append(errs, structOpsVarError(m, g, err))
+		}
+		renames = append(renames, r...)
+	}
+	if err := setStructOpsMembers(m, comp, members, protos); err != nil {
+		errs = append(errs, structOpsVarError(m, vars[0], err))
+	}
+	return renames, errs
+}
+
+// lowerStructOpsVar makes each function that struct_ops variable g holds a struct_ops program, in section
+// struct_ops/<name>, which it adds to programs, and gives the variable a pointer to it in place of TinyGo's value.
+// members are those of the variable's type, as TinyGo describes them, and lowerStructOpsVar sets the element of protos
+// for each that holds a function to the function's debug type. It returns the renames of the functions' symbols, which
+// drop the main. prefix.
+func lowerStructOpsVar(m *ir.Module, g *ir.Global, members []*ir.MetadataNode, protos []string,
+	programs programSet) ([]symbolRename, error) {
 	init := strings.TrimSpace(g.Initializer)
 	if !strings.HasPrefix(init, "{") || !strings.HasSuffix(init, "}") {
 		return nil, errors.New("its initializer is not a struct constant")
@@ -114,19 +145,28 @@ func lowerStructOpsFuncs(m *ir.Module, g *ir.Global, programs programSet) ([]sym
 		if !isFuncMember(m, members[i]) {
 			continue
 		}
-		types[i] = "ptr"
-		lowered, rename, err := lowerFuncMember(m, members[i], op.Value, funcs, programs)
+		types[i], elems[i] = "ptr", "ptr null"
+		fn, err := memberFunc(members[i], op.Value, funcs)
 		if err != nil {
 			return nil, err
 		}
-		elems[i] = lowered
-		if rename != nil {
-			renames = append(renames, *rename)
+		if fn == nil {
+			continue
+		}
+		name, err := programs.add(fn)
+		if err != nil {
+			return nil, err
+		}
+		fn.Section = "struct_ops/" + name
+		renames = append(renames, symbolRename{old: fn.Name, new: name})
+		elems[i] = "ptr " + ir.Ref(name)
+		if sp := subprogram(m, fn); sp != nil {
+			protos[i] = sp.Fields["type"]
 		}
 	}
 	g.Type = "{ " + strings.Join(types, ", ") + " }"
 	g.Initializer = "{ " + strings.Join(elems, ", ") + " }"
-	return renames, layOutMembers(comp, members)
+	return renames, nil
 }
 
 // structMembers returns the members of comp, a struct type of m, in order.
@@ -140,41 +180,20 @@ func structMembers(m *ir.Module, comp *ir.MetadataNode) []*ir.MetadataNode {
 	return members
 }
 
-// lowerFuncMember returns the initializer of function member member, a pointer to the function of TinyGo value val
-// or null, makes the function a struct_ops program, in section struct_ops/<name>, which it adds to programs, and gives
-// the member the debug type of a pointer to the function's prototype. It also returns the rename of the function's
-// symbol.
-func lowerFuncMember(m *ir.Module, member *ir.MetadataNode, val string, funcs map[string]*ir.Function,
-	programs programSet) (string, *symbolRename, error) {
-	elem, subroutine := "ptr null", ""
-	var rename *symbolRename
-	if old := funcValue(val); old != "" {
-		fn := funcs[old]
-		if fn == nil {
-			return "", nil, fmt.Errorf("member %s: %s is not a function defined in the program", member.Fields["name"],
-				old)
-		}
-		name, err := programs.add(fn)
-		if err != nil {
-			return "", nil, err
-		}
-		fn.Section = "struct_ops/" + name
-		rename = &symbolRename{old: old, new: name}
-		elem = "ptr " + ir.Ref(name)
-		if sp := subprogram(m, fn); sp != nil {
-			subroutine = sp.Fields["type"]
-		}
-	} else if val != "zeroinitializer" {
-		return "", nil, fmt.Errorf("member %s does not hold a package-level function", member.Fields["name"])
+// memberFunc returns the function, one of funcs, that val, TinyGo's value of function member member, holds, or nil if
+// it holds none.
+func memberFunc(member *ir.MetadataNode, val string, funcs map[string]*ir.Function) (*ir.Function, error) {
+	if val == "zeroinitializer" {
+		return nil, nil
 	}
-	if subroutine == "" {
-		subroutine = m.AddMetadata("!DISubroutineType(types: !{null})")
+	name := funcValue(val)
+	if name == "" {
+		return nil, fmt.Errorf("member %s does not hold a package-level function", member.Fields["name"])
 	}
-	member.SetValue("baseType", m.AddMetadata(fmt.Sprintf(
-		"!DIDerivedType(tag: DW_TAG_pointer_type, baseType: %s, size: 64, align: 64)", subroutine)))
-	member.SetValue("size", "64")
-	member.SetValue("align", "64")
-	return elem, rename, nil
+	if funcs[name] == nil {
+		return nil, fmt.Errorf("member %s: %s is not a function defined in the program", member.Fields["name"], name)
+	}
+	return funcs[name], nil
 }
 
 // isFuncMember reports whether member, a struct member of m, is a Go function, which TinyGo describes as an unnamed
@@ -201,11 +220,27 @@ func isFuncFree(m *ir.Module, members []*ir.MetadataNode) bool {
 	return true
 }
 
-// layOutMembers sets the offsets of members, and the size of comp, as LLVM lays out the struct: each member at the
-// next multiple of its alignment, and the struct padded to a multiple of its largest.
-func layOutMembers(comp *ir.MetadataNode, members []*ir.MetadataNode) error {
+// setStructOpsMembers gives comp, a struct type of m, its own copies of members, since LLVM makes one node of the
+// members that structs have in common. Each function among them becomes a pointer to its element of protos, a
+// function's debug type, or to a function without a prototype where that is empty. It sets the members' offsets, and
+// the size of comp, as LLVM lays out the struct: each member at the next multiple of its alignment, and the struct
+// padded to a multiple of its largest.
+func setStructOpsMembers(m *ir.Module, comp *ir.MetadataNode, members []*ir.MetadataNode, protos []string) error {
+	refs := make([]string, len(members))
 	off, maxAlign := 0, 8
-	for _, mn := range members {
+	for i, orig := range members {
+		mn := m.CopyMetadata(orig)
+		refs[i] = mn.Ref()
+		if isFuncMember(m, orig) {
+			proto := protos[i]
+			if proto == "" {
+				proto = m.AddMetadata("!DISubroutineType(types: !{null})")
+			}
+			mn.SetValue("baseType", m.AddMetadata(fmt.Sprintf(
+				"!DIDerivedType(tag: DW_TAG_pointer_type, baseType: %s, size: 64, align: 64)", proto)))
+			mn.SetValue("size", "64")
+			mn.SetValue("align", "64")
+		}
 		size, err1 := strconv.Atoi(mn.Fields["size"])
 		align, err2 := strconv.Atoi(mn.Fields["align"])
 		if err1 != nil || err2 != nil || align <= 0 {
@@ -220,16 +255,17 @@ func layOutMembers(comp *ir.MetadataNode, members []*ir.MetadataNode) error {
 		off += size
 		maxAlign = max(maxAlign, align)
 	}
+	comp.SetValue("elements", m.AddMetadata("!{"+strings.Join(refs, ", ")+"}"))
 	comp.SetValue("size", strconv.Itoa((off+maxAlign-1)/maxAlign*maxAlign))
 	return nil
 }
 
 // pointVarAtStruct sets the type of the DIGlobalVariable of g, a global of m, to the struct its typedef names, as a C
-// struct_ops variable has.
-func pointVarAtStruct(m *ir.Module, g *ir.Global) error {
+// struct_ops variable has, and returns the struct, or nil without debug info.
+func pointVarAtStruct(m *ir.Module, g *ir.Global) (*ir.MetadataNode, error) {
 	gv, err := globalVar(m, g)
 	if err != nil || gv == nil {
-		return err
+		return nil, err
 	}
 	typ := m.Meta(gv.Fields["type"])
 	if typ != nil && typ.Kind == "DIDerivedType" && typ.Fields["tag"] == "DW_TAG_typedef" {
@@ -239,9 +275,9 @@ func pointVarAtStruct(m *ir.Module, g *ir.Global) error {
 		}
 	}
 	if typ == nil || typ.Kind != "DICompositeType" || typ.Fields["tag"] != "DW_TAG_structure_type" {
-		return fmt.Errorf("its type is not a struct")
+		return nil, errors.New("its type is not a struct")
 	}
-	return nil
+	return typ, nil
 }
 
 // hasStructOps reports whether m declares a struct_ops map, which an object can hold without any program.

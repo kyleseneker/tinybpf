@@ -623,8 +623,9 @@ declare void @runtime.lookupPanic(ptr)`,
 			},
 		},
 		{
-			name:  "struct_ops member typed as a pointer to its function's prototype, return type included",
-			input: strings.NewReplacer("FUNC", "@main.countRunning", "PARAMS", "ptr %context").Replace(structOpsFuncsIR),
+			name: "struct_ops member typed as a pointer to its function's prototype, return type included",
+			input: strings.NewReplacer("FUNC", "@main.countRunning", "PARAMS", "ptr %context", "OTHER", "@main.ops").
+				Replace(structOpsFuncsIR),
 			contains: []string{
 				`!5 = !DIDerivedType(tag: DW_TAG_member, name: "running", baseType: !6,`,
 				`!6 = !DIDerivedType(tag: DW_TAG_pointer_type, baseType: !7, size: 64, align: 64)`,

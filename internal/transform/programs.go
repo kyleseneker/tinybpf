@@ -19,8 +19,9 @@ type programSet map[string]bool
 // function that takes more than its context.
 func (s programSet) add(fn *ir.Function) (string, error) {
 	name := fn.Name
-	if hasLocalLinkage(fn) {
-		name = strings.TrimPrefix(name, "main.")
+	// A function that s already has, since another variable holds it too, has its old name until the caller's renames.
+	if inMain := strings.TrimPrefix(name, "main."); hasLocalLinkage(fn) || s[inMain] {
+		name = inMain
 	}
 	if !isCIdentifier(name) {
 		return "", fmt.Errorf("%s is not a package-level function of package main named with ASCII letters, digits, "+
