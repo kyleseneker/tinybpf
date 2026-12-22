@@ -577,12 +577,12 @@ func TestTypes(t *testing.T) {
 			contents: synthetic,
 			want:     []string{"event", "kind", "stat"},
 		},
-		{name: "every feature of the bpf package", contents: kitchenSink, want: []string{"stat"}},
+		{name: "every feature of the bpf package", contents: kitchenSink, want: []string{"stat", "tick"}},
 		{
 			name:     "a type asked for, besides those of the maps and variables",
 			contents: kitchenSink,
 			names:    []string{"xdp_md"},
-			want:     []string{"stat", "xdp_md"},
+			want:     []string{"stat", "tick", "xdp_md"},
 		},
 		{name: "a type the object lacks", contents: kitchenSink, names: []string{"nosuch"}, wantErr: "type nosuch"},
 		{

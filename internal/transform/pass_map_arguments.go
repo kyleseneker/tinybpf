@@ -2,7 +2,6 @@ package transform
 
 import (
 	"fmt"
-	"strings"
 
 	"github.com/kyleseneker/tinybpf/diag"
 	"github.com/kyleseneker/tinybpf/internal/fail"
@@ -21,103 +20,40 @@ const mapArgumentHint = "give a helper the map variable itself, as counts.Lookup
 func mapArgumentsModule(m *ir.Module) error {
 	globals := m.GlobalsByName()
 	var errs []error
-	for _, fn := range m.Functions {
-		defs := make(map[string]*ir.Instruction)
-		for _, block := range fn.Blocks {
-			for _, inst := range block.Instructions {
-				if inst.SSAName != "" {
-					defs[inst.SSAName] = inst
-				}
-			}
+	eachHelperCall(m, func(id int64, inst *ir.Instruction, defs map[string]*ir.Instruction) {
+		arg, ok := mapArgument(id, inst.Call)
+		if !ok {
+			return
 		}
-		for _, block := range fn.Blocks {
-			for _, inst := range block.Instructions {
-				id, arg, ok := mapArgument(inst)
-				if !ok {
-					continue
-				}
-				if what := notMap(arg, defs, globals, make(map[string]bool)); what != "" {
-					errs = append(errs, fmt.Errorf("bpf_%s is given %s, not a map%s", bpfHelperNames[id], what,
-						goLine(sourceLoc(m, inst))))
-				}
-			}
+		if what := notMap(arg, defs, globals); what != "" {
+			errs = append(errs, fmt.Errorf("bpf_%s is given %s, not a map%s", bpfHelperNames[id], what,
+				goLine(sourceLoc(m, inst))))
 		}
-	}
+	})
 	return fail.WrapErrors(diag.StageOpt, errs, mapArgumentHint)
 }
 
-// mapArgument returns the helper ID and map argument of inst if it calls a helper that takes a map.
-func mapArgument(inst *ir.Instruction) (int64, string, bool) {
-	if inst.Call == nil {
-		return 0, "", false
-	}
-	id, ok := calleeHelperID(inst.Call.Callee)
-	if !ok {
-		return 0, "", false
-	}
+// mapArgument returns the map argument of call, a call of the helper whose ID is id, if the helper takes a map.
+func mapArgument(id int64, call *ir.CallInst) (string, bool) {
 	i, ok := bpfHelperMapArgs[id]
-	arg := inst.Call.Arg(i)
+	arg := call.Arg(i)
 	if !ok || arg.Value == "" {
-		return 0, "", false
+		return "", false
 	}
-	return id, valueRef(arg.Value), true
+	return arg.Value, true
 }
 
-// valueRef returns v, a value such as @counts or %3, or, if v is a constant expression such as
-// getelementptr (i8, ptr @counts, i64 8), the first global it refers to.
-func valueRef(v string) string {
-	if strings.HasSuffix(v, ")") {
-		if refs := ir.GlobalRefs(v); len(refs) > 0 {
-			return ir.Ref(refs[0])
+// notMap describes v, a value of the function whose local values defs defines, as describeSource does, if one of the
+// values it may be is certainly not a map. It returns "" for a map and for a value it cannot tell about, such as a
+// parameter or a load.
+func notMap(v string, defs map[string]*ir.Instruction, globals map[string]*ir.Global) string {
+	for _, src := range valueSources(v, defs) {
+		if g := globals[ir.RefName(src)]; g != nil && g.Section == ".maps" {
+			continue
 		}
-	}
-	return v
-}
-
-// notMap describes v, a value of the function whose instructions by SSA name are defs, if it is certainly not a map:
-// "variable total" for a variable outside .maps, "a local variable" for one on the stack, and "nil" for a null pointer.
-// It returns "" for a map and for a value it cannot tell about, such as a parameter or a load. It follows phis,
-// selects, and getelementptrs to the values they choose between or offset; seen holds those already followed.
-func notMap(v string, defs map[string]*ir.Instruction, globals map[string]*ir.Global, seen map[string]bool) string {
-	switch {
-	case v == "null":
-		return "nil"
-	case strings.HasPrefix(v, "@"):
-		if g := globals[ir.RefName(v)]; g != nil && g.Section != ".maps" {
-			return "variable " + g.Name
-		}
-		return ""
-	case !ir.IsLocal(v) || seen[v]:
-		return ""
-	}
-	seen[v] = true
-	def := defs[v]
-	switch {
-	case def == nil:
-		return ""
-	case def.Op == "alloca":
-		return "a local variable"
-	case def.Op == "getelementptr":
-		return notMap(def.Operands[0].Value, defs, globals, seen)
-	}
-	for _, chosen := range chosenValues(def) {
-		if what := notMap(chosen, defs, globals, seen); what != "" {
+		if what := describeSource(src, defs, globals); what != "" {
 			return what
 		}
 	}
 	return ""
-}
-
-// chosenValues returns the values inst, a phi or select, chooses between, or nil for another instruction.
-func chosenValues(inst *ir.Instruction) []string {
-	var values []string
-	switch inst.Op {
-	case "phi":
-		for _, op := range inst.Operands {
-			values = append(values, valueRef(op.Value))
-		}
-	case "select":
-		values = []string{valueRef(inst.Operands[1].Value), valueRef(inst.Operands[2].Value)}
-	}
-	return values
 }

@@ -1,7 +1,7 @@
 // The source of tinygo_kitchensink.ll, real TinyGo output that uses every feature of the bpf package and the shapes
 // that have broken builds: a panic path the transform keeps, a kfunc of five parameters, a program array, a map of
 // maps, a map and a kfunc in another package, CO-RE checks and a bit field read, kconfig variables, a kernel symbol
-// and a kfunc checked with KsymExists, a spin lock, struct_ops, packet bounds checks, an allocation of size zero, and an exported
+// and a kfunc checked with KsymExists, a spin lock, a timer, callbacks that capture variables, struct_ops, packet bounds checks, an allocation of size zero, and an exported
 // function a program calls, which is no program. make
 // fixtures regenerates it, for linux/amd64 with a pinned TinyGo image, and the pipeline tests build it into an object
 // and compare it with kitchensink.manifest.
@@ -73,6 +73,12 @@ type stat struct {
 	Count uint64
 }
 
+// tick is the value in ticks, whose timer calls onTick.
+type tick struct {
+	Timer bpf.BpfTimer
+	Fired uint64
+}
+
 // event is what the ring buffer carries.
 type event struct {
 	Pid, ParentTgid uint32
@@ -82,6 +88,8 @@ type event struct {
 }
 
 var stats = bpf.Map[uint32, stat]{Type: bpf.MapTypeHash, MaxEntries: 64}
+
+var ticks = bpf.Map[uint32, tick]{Type: bpf.MapTypeArray, MaxEntries: 1}
 
 var events = bpf.MapDef{Type: bpf.MapTypeRingbuf, MaxEntries: 1 << 16}
 
@@ -222,6 +230,43 @@ func xdp_count(ctx unsafe.Pointer) int32 {
 		bpfKfuncBpfCtRelease(ct)
 	}
 	return bpf.XDPPass
+}
+
+// tally is what tc_callbacks sums in, by a method that is a callback.
+type tally struct {
+	Sum, N uint64
+}
+
+func (t *tally) add(i uint64) int64 {
+	t.Sum += i
+	t.N++
+	return 0
+}
+
+// onTick is what a tick's timer calls, which starts the timer again.
+func onTick(_ *bpf.Map[uint32, tick], _ *uint32, v *tick) int32 {
+	v.Fired++
+	v.Timer.Start(1_000_000, 0)
+	return 0
+}
+
+// tc_callbacks gives helpers a function literal, which captures sum, a method value, and, for a timer, a function.
+//
+//export tc_callbacks
+func tc_callbacks(ctx unsafe.Pointer) int32 {
+	var sum uint64
+	perCPU.ForEach(func(_ *bpf.Map[uint32, uint64], _ *uint32, value *uint64) int64 {
+		sum += *value
+		return 0
+	})
+	var t tally
+	bpf.Loop(8, t.add, 0)
+	key := uint32(0)
+	if v := ticks.Lookup(&key); v != nil && ticks.TimerInit(&v.Timer, bpf.ClockMonotonic) == 0 {
+		ticks.TimerSetCallback(&v.Timer, onTick)
+		v.Timer.Start(sum+t.Sum+t.N, 0)
+	}
+	return bpf.TCActOK
 }
 
 // countRunning is the scheduler's running operation.

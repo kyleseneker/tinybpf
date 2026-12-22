@@ -9,6 +9,7 @@
 package main
 
 import (
+	"errors"
 	"flag"
 	"fmt"
 	"go/format"
@@ -17,6 +18,7 @@ import (
 	"net/http"
 	"os"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -153,9 +155,18 @@ func writeGenerated(helpers []helper, protos map[string]prototype, version strin
 			fmt.Fprintf(&b, "\t%d:%s %d, // %s\n", h.ID, pad, i, h.Name)
 		}
 	}
+	b.WriteString("}\n\n")
+
+	b.WriteString("// bpfHelperCallbacks gives, by ID, the callback of each helper that takes one: a void * named callback_fn in bpf.h.\n")
+	b.WriteString("var bpfHelperCallbacks = map[int64]helperCallback{\n")
+	for _, h := range helpers {
+		if i := callbackParam(protos[h.Name]); i >= 0 {
+			fmt.Fprintf(&b, "\t%d: {arg: %d, context: %t}, // %s\n", h.ID, i, takesContext(protos[h.Name], i), h.Name)
+		}
+	}
 	b.WriteString("}\n")
 
-	return os.WriteFile("bpfhelpers_gen.go", []byte(b.String()), 0o644)
+	return writeGoFile("bpfhelpers_gen.go", b.String())
 }
 
 // mapParam returns the index of p's parameter that takes a map: a struct bpf_map *, or a void * named map or ringbuf.
@@ -168,12 +179,38 @@ func mapParam(p prototype) (int, bool) {
 	return 0, false
 }
 
+// callbackParam returns the index of p's parameter that takes a callback, a void * named callback_fn, or -1.
+func callbackParam(p prototype) int {
+	return slices.IndexFunc(p.params, func(prm param) bool { return prm.cType == "void *" && prm.name == "callback_fn" })
+}
+
+// takesContext reports whether the parameter after p's i-th, its callback, is the context the callback is called with.
+func takesContext(p prototype, i int) bool {
+	return i+1 < len(p.params) && isContextParam(p.params[i+1])
+}
+
+// isContextParam reports whether prm is a callback's context, as the helper that calls it and the callback name it.
+func isContextParam(prm param) bool {
+	return prm.cType == "void *" && (prm.name == "callback_ctx" || prm.name == "ctx")
+}
+
 // bpfPackageDir is the bpf package's directory, relative to this one.
 const bpfPackageDir = "../../bpf"
 
 // reProto matches a helper's prototype in bpf.h's documentation comment, such as
 // " * long bpf_map_update_elem(struct bpf_map *map, const void *key, const void *value, u64 flags)".
 var reProto = regexp.MustCompile(`^ \* (\S.*?)\s*\bbpf_(\w+)\((.*)\)$`)
+
+// reCallback matches the signature a helper's documentation gives its callback, such as
+// " *		long (\*callback_fn)(u64 index, void \*ctx);".
+var reCallback = regexp.MustCompile(`^ \*\s+(\w+) \(\\\*callback_fn\)\((.*)\);$`)
+
+// undocumentedCallbacks gives the callbacks whose signatures bpf.h leaves out, as the kernel calls them.
+var undocumentedCallbacks = map[string]prototype{
+	"timer_set_callback": {ret: "int", params: []param{
+		{name: "map", cType: "struct bpf_map *"}, {name: "key", cType: "void *"}, {name: "value", cType: "void *"},
+	}},
+}
 
 // reMarkup matches the reStructuredText emphasis and escapes in bpf.h's helper descriptions.
 var reMarkup = regexp.MustCompile(`\*\*|\*|\\ ?`)
@@ -183,12 +220,13 @@ type param struct {
 	name, cType string
 }
 
-// prototype is a helper's C prototype and the first sentence of its description.
+// prototype is a helper's C prototype and the first sentence of its description, or a callback's prototype.
 type prototype struct {
 	ret      string
 	params   []param
 	variadic bool
 	summary  string
+	callback *prototype // the callback it takes, if any
 }
 
 // parsePrototypes extracts each helper's prototype and description from bpf.h's documentation comments. A helper
@@ -204,24 +242,58 @@ func parsePrototypes(src string) (map[string]prototype, error) {
 		if _, ok := protos[m[2]]; ok {
 			continue
 		}
-		p := prototype{ret: m[1], summary: summary(lines[i+1:])}
-		for _, arg := range strings.Split(m[3], ",") {
-			arg = strings.TrimSpace(arg)
-			switch {
-			case arg == "void":
-			case arg == "...":
-				p.variadic = true
-			default:
-				cut := strings.LastIndexAny(arg, " *")
-				if cut < 0 {
-					return nil, fmt.Errorf("bpf_%s: cannot split parameter %q", m[2], arg)
-				}
-				p.params = append(p.params, param{name: arg[cut+1:], cType: strings.TrimSpace(arg[:cut+1])})
+		p, err := parsePrototype(m[1], m[3])
+		if err != nil {
+			return nil, fmt.Errorf("bpf_%s: %w", m[2], err)
+		}
+		p.summary = summary(lines[i+1:])
+		if callbackParam(p) >= 0 {
+			cb, err := parseCallback(m[2], lines[i+1:])
+			if err != nil {
+				return nil, fmt.Errorf("bpf_%s: %w", m[2], err)
 			}
+			p.callback = &cb
 		}
 		protos[m[2]] = p
 	}
 	return protos, nil
+}
+
+// parsePrototype returns the prototype of a function that returns ret and takes args, a C parameter list.
+func parsePrototype(ret, args string) (prototype, error) {
+	p := prototype{ret: ret}
+	for _, arg := range strings.Split(args, ",") {
+		arg = strings.TrimSpace(arg)
+		switch {
+		case arg == "void":
+		case arg == "...":
+			p.variadic = true
+		default:
+			cut := strings.LastIndexAny(arg, " *")
+			if cut < 0 {
+				return prototype{}, fmt.Errorf("cannot split parameter %q", arg)
+			}
+			p.params = append(p.params, param{name: arg[cut+1:], cType: strings.TrimSpace(arg[:cut+1])})
+		}
+	}
+	return p, nil
+}
+
+// parseCallback returns the prototype of the callback that the helper named name takes, which the documentation in
+// lines, the ones after the helper's prototype, gives, or undocumentedCallbacks.
+func parseCallback(name string, lines []string) (prototype, error) {
+	for _, line := range lines {
+		if m := reCallback.FindStringSubmatch(line); m != nil {
+			return parsePrototype(m[1], strings.ReplaceAll(m[2], `\`, ""))
+		}
+		if reProto.MatchString(line) {
+			break
+		}
+	}
+	if p, ok := undocumentedCallbacks[name]; ok {
+		return p, nil
+	}
+	return prototype{}, errors.New("its documentation gives no signature for callback_fn")
 }
 
 // summary returns the first sentence of the Description section that follows a prototype.
@@ -319,16 +391,69 @@ func goParamName(c string) string {
 	return strings.ToLower(name[:1]) + name[1:]
 }
 
+// goParam is one parameter of a helper's Go declaration.
+type goParam struct {
+	name, typ string
+}
+
+// goParams returns the parameters of a helper's Go declaration. A callback is a Go function, which carries its own
+// context, the variables it captures, so the declaration has no parameter for one.
+func goParams(p prototype) ([]goParam, error) {
+	var params []goParam
+	callback := callbackParam(p)
+	for i, prm := range p.params {
+		if callback >= 0 && i == callback+1 && takesContext(p, callback) {
+			continue
+		}
+		var t string
+		var err error
+		if i == callback {
+			t, err = callbackType(*p.callback)
+		} else {
+			t, err = goType(prm.cType)
+		}
+		if err != nil {
+			return nil, fmt.Errorf("parameter %s: %w", prm.name, err)
+		}
+		name := goParamName(prm.name)
+		if i == callback {
+			name = "callback"
+		}
+		params = append(params, goParam{name: name, typ: t})
+	}
+	return params, nil
+}
+
+// callbackType returns the Go type of a callback, without its context, which Go passes a closure itself.
+func callbackType(p prototype) (string, error) {
+	var params []string
+	for i, prm := range p.params {
+		if i == len(p.params)-1 && isContextParam(prm) {
+			break
+		}
+		t, err := goType(prm.cType)
+		if err != nil {
+			return "", fmt.Errorf("its parameter %s: %w", prm.name, err)
+		}
+		params = append(params, goParamName(prm.name)+" "+t)
+	}
+	ret, err := goType(p.ret)
+	if err != nil {
+		return "", fmt.Errorf("its result: %w", err)
+	}
+	return fmt.Sprintf("func(%s) %s", strings.Join(params, ", "), ret), nil
+}
+
 // helperSignature returns a helper's Go parameter list and result type. The variadic bpf_trace_printk takes three
 // uint64 arguments, as many as the kernel prints.
 func helperSignature(name string, p prototype) (string, string, error) {
+	goPrms, err := goParams(p)
+	if err != nil {
+		return "", "", fmt.Errorf("bpf_%s %w", name, err)
+	}
 	var params []string
-	for _, prm := range p.params {
-		t, err := goType(prm.cType)
-		if err != nil {
-			return "", "", fmt.Errorf("bpf_%s parameter %s: %w", name, prm.name, err)
-		}
-		params = append(params, goParamName(prm.name)+" "+t)
+	for _, prm := range goPrms {
+		params = append(params, prm.name+" "+prm.typ)
 	}
 	if p.variadic {
 		params = append(params, "arg1, arg2, arg3 uint64")
@@ -360,13 +485,22 @@ func writeBPFPackage(src string, helpers []helper, protos map[string]prototype, 
 		}
 		doc := fmt.Sprintf("\n// %s is the bpf_%s helper.\n", goName(h.Name), h.Name)
 		if p.summary != "" {
-			doc += "//\n// " + p.summary + "\n"
+			doc += "//\n// " + strings.ReplaceAll(p.summary, "callback_fn", "callback") + "\n"
+		}
+		if i := callbackParam(p); i >= 0 && takesContext(p, i) {
+			doc += "//\n// callback can use the program's local variables: those it captures are its callback_ctx.\n"
+		} else if i >= 0 {
+			doc += "//\n// callback cannot use the program's local variables, since it has no callback_ctx.\n"
 		}
 		sig := fmt.Sprintf("func %s(%s) %s", goName(h.Name), params, ret)
 		sig = strings.TrimSuffix(sig, " ")
 		decls.WriteString(doc + sig + "\n")
 		stubs.WriteString(doc + sig + " { panic(errNotBPF) }\n")
-		fmt.Fprintf(&stubTests, "\t\t{%q, func() { %s(%s) }},\n", goName(h.Name), goName(h.Name), zeroArgs(p))
+		args, err := zeroArgs(p)
+		if err != nil {
+			return fmt.Errorf("bpf_%s %w", h.Name, err)
+		}
+		fmt.Fprintf(&stubTests, "\t\t{%q, func() { %s(%s) }},\n", goName(h.Name), goName(h.Name), args)
 	}
 	stubTests.WriteString("\t}\n\tfor _, tt := range tests {\n\t\tt.Run(tt.name, func(t *testing.T) {\n" +
 		"\t\t\tdefer func() {\n\t\t\t\tif err, _ := recover().(error); !errors.Is(err, errNotBPF) {\n" +
@@ -394,10 +528,14 @@ func writeBPFPackage(src string, helpers []helper, protos map[string]prototype, 
 }
 
 // zeroArgs returns zero values for a helper's arguments, to call its stub in tests.
-func zeroArgs(p prototype) string {
+func zeroArgs(p prototype) (string, error) {
+	params, err := goParams(p)
+	if err != nil {
+		return "", err
+	}
 	var args []string
-	for _, prm := range p.params {
-		if t, _ := goType(prm.cType); t == "unsafe.Pointer" {
+	for _, prm := range params {
+		if prm.typ == "unsafe.Pointer" || strings.HasPrefix(prm.typ, "func(") {
 			args = append(args, "nil")
 		} else {
 			args = append(args, "0")
@@ -406,7 +544,7 @@ func zeroArgs(p prototype) string {
 	if p.variadic {
 		args = append(args, "0", "0", "0")
 	}
-	return strings.Join(args, ", ")
+	return strings.Join(args, ", "), nil
 }
 
 // mapType is one entry of enum bpf_map_type.

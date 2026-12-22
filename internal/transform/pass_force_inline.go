@@ -13,6 +13,10 @@ import (
 // maxBPFCallArgs is the number of arguments a BPF call passes, in R1 to R5.
 const maxBPFCallArgs = 5
 
+// funcParamSuffix ends the name TinyGo gives the function of a parameter that is a Go function, such as
+// %callback.funcptr, which follows its closure context, %callback.context.
+const funcParamSuffix = ".funcptr"
+
 // forceInlineModule marks alwaysinline each function that must be inlined into its callers, so that opt inlines it,
 // as C BPF code marks such functions __always_inline: one that a BPF call cannot express, and a subprogram that can
 // panic, since a panic ends the program, which a subprogram cannot do for the program that called it.
@@ -34,8 +38,8 @@ func forceInlineModule(m *ir.Module) error {
 	}
 	return fail.WrapErrors(diag.StageTransform, errs,
 		"remove //go:noinline from the function: one that can panic is inlined into the programs that call it, "+
-			"since a panic ends the program, and one that returns or takes a struct by value, or has more than five "+
-			"parameters, since a BPF call cannot, unless it takes and returns pointers instead")
+			"since a panic ends the program, and one that takes a function, returns or takes a struct by value, or has "+
+			"more than five parameters, since a BPF call cannot, unless it takes and returns pointers instead")
 }
 
 // mustInline returns why fn, a function of m, must be inlined into its callers, or "" if it need not be, and the Go
@@ -60,7 +64,9 @@ func mustInline(m *ir.Module, fn *ir.Function) (reason, loc string) {
 // bpfCallUnsupported returns why a BPF call cannot call fn, or "" if it can. A BPF function returns one register and
 // takes at most five, so a BPF call cannot express a function that returns an aggregate, as a Go function returning a
 // struct or several values does, or that takes one by value, or that has more than five parameters, counting
-// TinyGo's context parameter.
+// TinyGo's context parameter. Nor can it pass a Go function, which the function called could not call, and whose
+// closure context is undefined if it captures nothing; inlined, the function calls the one it is given, or gives it
+// to a helper as its callback.
 func bpfCallUnsupported(fn *ir.Function) string {
 	if isAggregateType(fn.RetType) {
 		return "returns an aggregate"
@@ -70,8 +76,12 @@ func bpfCallUnsupported(fn *ir.Function) string {
 		return fmt.Sprintf("has %d parameters", len(params))
 	}
 	for _, p := range params {
-		if isAggregateType(ir.ParseOperand(p).Type) {
+		param := ir.ParseOperand(p)
+		if isAggregateType(param.Type) {
 			return "takes an aggregate by value"
+		}
+		if strings.HasSuffix(ir.LocalName(param.Value), funcParamSuffix) {
+			return "takes a function"
 		}
 	}
 	return ""

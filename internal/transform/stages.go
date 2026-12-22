@@ -56,6 +56,7 @@ func preOptStages(opts Options) []moduleStage {
 func postOptStages(opts Options) []moduleStage {
 	return []moduleStage{
 		{"map-arguments", mapArgumentsModule},
+		{"callbacks", callbacksModule},
 		{"relax-atomics", infallible(relaxUnusedAtomicAddsModule)},
 		{"unreachable", func(m *ir.Module) error {
 			return rewriteUnreachableModule(m, opts.log())

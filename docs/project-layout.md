@@ -33,6 +33,7 @@ bpf/                       For BPF programs: helpers, map definitions, register 
   core.go                  CoreFieldExists, CoreTypeExists[T], CoreEnumValue[T], ...: libbpf's bpf_core_* checks, and CoreReadBitfield
   ksym.go                  KsymExists, libbpf's bpf_ksym_exists
   spinlock.go              BpfSpinLock, struct bpf_spin_lock, with Lock and Unlock
+  timer.go                 BpfTimer, struct bpf_timer, with Start and Cancel, and the clocks
   *_stub.go                Panicking bodies for standard Go builds (vet, gopls, and tests)
 
 diag/                      Structured error types with stage context, hints, and snippets
@@ -85,6 +86,7 @@ internal/
     gen.go                 Generates bpfhelpers_gen.go and the bpf package's helpers and map types from bpf.h
     suggest.go             Fuzzy-match suggestions for unknown helper names
     irutil.go              IR utility functions shared across stages
+    values.go              Where a value of a function comes from, for the checks of helpers' arguments
     irlayout.go            Sizes, alignments, and field offsets of IR types under the BPF datalayout
     kfunc_prototype.go     DescribeKfuncs, which gives each kfunc the debug info of its Go declaration
     transformtest/         The kitchen-sink fixture with its kfuncs described, as a package build compiles it

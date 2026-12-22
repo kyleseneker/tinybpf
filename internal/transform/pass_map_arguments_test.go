@@ -90,49 +90,25 @@ func panicsMetaOnly() string {
 
 func TestMapArgument(t *testing.T) {
 	tests := []struct {
-		name    string
-		body    string
-		wantID  int64
-		wantArg string
-		wantOK  bool
+		name   string
+		id     int64
+		args   []string
+		want   string
+		wantOK bool
 	}{
-		{"first argument", "  %0 = call ptr inttoptr (i64 1 to ptr)(ptr nonnull @counts, ptr %key)", 1, "@counts", true},
-		{"second argument", "  %0 = call i64 inttoptr (i64 25 to ptr)(ptr %ctx, ptr @events, i64 0, ptr %key, i64 4)", 25, "@events", true},
-		{"helper without a map", "  %0 = call i64 inttoptr (i64 14 to ptr)()", 0, "", false},
-		{"too few arguments", "  %0 = call i64 inttoptr (i64 12 to ptr)(ptr %ctx)", 0, "", false},
-		{"not a helper", "  %0 = call i64 @main.f(ptr @counts)", 0, "", false},
-		{"not a call", "  %0 = load i64, ptr @total, align 8", 0, "", false},
+		{"first argument", 1, []string{"ptr nonnull @counts", "ptr %key"}, "@counts", true},
+		{"second argument", 25, []string{"ptr %ctx", "ptr @events", "i64 0", "ptr %key", "i64 4"}, "@events", true},
+		{"helper without a map", 14, nil, "", false},
+		{"too few arguments", 12, []string{"ptr %ctx"}, "", false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			m, err := ir.Parse("define void @g(ptr %ctx, ptr %key) {\nentry:\n" + tt.body + "\n  ret void\n}\n")
-			if err != nil {
-				t.Fatal(err)
+			call := &ir.CallInst{}
+			for _, arg := range tt.args {
+				call.Args = append(call.Args, ir.ParseOperand(arg))
 			}
-			id, arg, ok := mapArgument(m.Functions[0].Blocks[0].Instructions[0])
-			if id != tt.wantID || arg != tt.wantArg || ok != tt.wantOK {
-				t.Errorf("mapArgument() = %d, %q, %v, want %d, %q, %v", id, arg, ok, tt.wantID, tt.wantArg, tt.wantOK)
-			}
-		})
-	}
-}
-
-func TestValueRef(t *testing.T) {
-	tests := []struct {
-		v    string
-		want string
-	}{
-		{"@counts", "@counts"},
-		{"%2", "%2"},
-		{`@"example.com/pkg.Counts"`, `@"example.com/pkg.Counts"`},
-		{"getelementptr inbounds (i8, ptr @total, i64 8)", "@total"},
-		{"null", "null"},
-		{"", ""},
-	}
-	for _, tt := range tests {
-		t.Run(tt.v, func(t *testing.T) {
-			if got := valueRef(tt.v); got != tt.want {
-				t.Errorf("valueRef(%q) = %q, want %q", tt.v, got, tt.want)
+			if got, ok := mapArgument(tt.id, call); got != tt.want || ok != tt.wantOK {
+				t.Errorf("mapArgument(%d) = %q, %v, want %q, %v", tt.id, got, ok, tt.want, tt.wantOK)
 			}
 		})
 	}
@@ -167,35 +143,8 @@ func TestNotMap(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			globals := m.GlobalsByName()
-			defs := make(map[string]*ir.Instruction)
-			for _, block := range m.Functions[0].Blocks {
-				for _, inst := range block.Instructions {
-					defs[inst.SSAName] = inst
-				}
-			}
-			if got := notMap(tt.v, defs, globals, make(map[string]bool)); got != tt.want {
+			if got := notMap(tt.v, ssaDefs(m.Functions[0]), m.GlobalsByName()); got != tt.want {
 				t.Errorf("notMap(%q) = %q, want %q", tt.v, got, tt.want)
-			}
-		})
-	}
-}
-
-func TestChosenValues(t *testing.T) {
-	tests := []struct {
-		raw  string
-		want []string
-	}{
-		{"  %v = phi ptr [ @a, %entry ], [ %b, %loop ]", []string{"@a", "%b"}},
-		{"  %v = select i1 %c, ptr @a, ptr %b, !dbg !4", []string{"@a", "%b"}},
-		{"  %v = phi ptr [ getelementptr (i8, ptr @a, i64 8), %entry ], [ %b, %loop ]", []string{"@a", "%b"}},
-		{"  %v = load ptr, ptr %p, align 8", nil},
-		{"  call void @f()", nil},
-	}
-	for _, tt := range tests {
-		t.Run(tt.raw, func(t *testing.T) {
-			if got := chosenValues(ir.ParseInstruction(tt.raw)); !slices.Equal(got, tt.want) {
-				t.Errorf("chosenValues(%q) = %q, want %q", tt.raw, got, tt.want)
 			}
 		})
 	}

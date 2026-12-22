@@ -72,3 +72,47 @@ func TestMapTaskStorageGet(t *testing.T) {
 		{"get without init", func() { m.TaskStorageGet(nil, nil, 0) }},
 	})
 }
+
+func TestMapForEach(t *testing.T) {
+	var m Map[uint32, uint64]
+	var sum uint64
+	runNotBPF(t, []struct {
+		name string
+		call func()
+	}{
+		{"function literal", func() {
+			m.ForEach(func(_ *Map[uint32, uint64], _ *uint32, value *uint64) int64 { sum += *value; return 0 })
+		}},
+		{"nil", func() { m.ForEach(nil) }},
+	})
+}
+
+// timedValue is a map value that holds a timer, as a value with a bpf_timer field does.
+type timedValue struct {
+	Timer BpfTimer
+	Count uint64
+}
+
+func TestMapTimerInit(t *testing.T) {
+	var m Map[uint32, timedValue]
+	var v timedValue
+	runNotBPF(t, []struct {
+		name string
+		call func()
+	}{
+		{"monotonic clock", func() { m.TimerInit(&v.Timer, ClockMonotonic) }},
+	})
+}
+
+func TestMapTimerSetCallback(t *testing.T) {
+	var m Map[uint32, timedValue]
+	var v timedValue
+	runNotBPF(t, []struct {
+		name string
+		call func()
+	}{
+		{"function literal", func() {
+			m.TimerSetCallback(&v.Timer, func(_ *Map[uint32, timedValue], _ *uint32, v *timedValue) int32 { v.Count++; return 0 })
+		}},
+	})
+}

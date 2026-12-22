@@ -261,3 +261,12 @@ var bpfHelperMapArgs = map[int64]int{
 	210: 0, // cgrp_storage_get
 	211: 0, // cgrp_storage_delete
 }
+
+// bpfHelperCallbacks gives, by ID, the callback of each helper that takes one: a void * named callback_fn in bpf.h.
+var bpfHelperCallbacks = map[int64]helperCallback{
+	164: {arg: 1, context: true},  // for_each_map_elem
+	170: {arg: 1, context: false}, // timer_set_callback
+	180: {arg: 2, context: true},  // find_vma
+	181: {arg: 1, context: true},  // loop
+	209: {arg: 1, context: true},  // user_ringbuf_drain
+}
