@@ -2,6 +2,7 @@ package transform
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/kyleseneker/tinybpf/diag"
 	"github.com/kyleseneker/tinybpf/internal/fail"
@@ -60,8 +61,16 @@ func rewriteHelperInst(m *ir.Module, inst *ir.Instruction, defined map[string]*i
 	args := stripContextArg(inst.Call.Args)
 	inst.Call.Callee, inst.Call.Indirect = helperCallee(helperID), true
 	inst.Call.Args = args
+	if helperID == tailCallHelper {
+		inst.Call.Attrs = strings.TrimSpace("nomerge " + inst.Call.Attrs)
+	}
 	return helperID, nil
 }
+
+// tailCallHelper is the ID of bpf_tail_call. opt must not merge its calls, such as those of a switch's cases, into one
+// with a variable index or map: the kernel compiles one with constants to a direct jump, as C's bpf_tail_call_static
+// asks for.
+const tailCallHelper = 12
 
 // intResultHelpers are the helpers whose calls kernels before 6.4 replace with direct calls of a map operation that
 // returns an int, which leaves the upper 32 bits of the result zero: an error such as -EEXIST is then a large positive

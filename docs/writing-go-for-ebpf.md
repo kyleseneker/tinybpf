@@ -18,7 +18,7 @@ A BPF program in Go is a `main` package that `tinybpf build` compiles to a BPF o
 | `__weak int parse(struct xdp_md *ctx, struct stats *s)`, `__arg_ctx`, `__arg_trusted` | `//export parse` on a function your programs call | [Global functions](#global-functions) |
 | `struct bpf_timer timer;`, `bpf_timer_set_callback(&v->timer, callback)` | `Timer bpf.BpfTimer`, `timers.TimerSetCallback(&v.Timer, callback)` | [Timers](#timers) |
 | `struct bpf_wq work;`, `bpf_wq_set_callback(&v->work, callback, 0)` | `Work bpf.BpfWq`, `bpfKfuncBpfWqSetCallback(&v.Work, callback, 0)` | [kfuncs that take a function](#kfuncs-that-take-a-function) |
-| A `BPF_MAP_TYPE_PROG_ARRAY` with `__array(values, int(void *))`, `bpf_tail_call` | `bpf.ProgArray`, `jumpTable.TailCall(ctx, i)` | [Tail calls](#tail-calls) |
+| A `BPF_MAP_TYPE_PROG_ARRAY` with `__array(values, int(void *))`, `bpf_tail_call`, `bpf_tail_call_static` | `bpf.ProgArray`, `jumpTable.TailCall(ctx, i)` | [Tail calls](#tail-calls) |
 | A map of maps with `__array(values, struct inner)` | `bpf.MapOfMaps[K, I]` | [Maps of maps](#maps-of-maps) |
 | `const volatile u32 targ_uid;` | `var targUID uint32` | [Global variables](#global-variables) |
 | `bpf_get_current_pid_tgid()` | `bpf.GetCurrentPidTgid()` | [Helpers](#helpers) |
@@ -275,6 +275,7 @@ func parse_dns(ctx unsafe.Pointer) int32 {
 - Each function in `Programs` becomes a program, named after it, with its section in `build.programs` like any other, of the same type as the programs that jump to it.
 - It isn't marked `//export`: Go can't use an exported function as a value.
 - The loader puts each program in the array when it loads the object, as libbpf and cilium/ebpf do for C. Userspace can replace them through the map.
+- A `TailCall` with a constant index keeps it, as `bpf_tail_call_static` does, and the kernel compiles it to a direct jump.
 - `TailCall` returns only when it can't jump, such as to an index without a program. See [`examples/rdns`](../examples/rdns/).
 
 ### Maps of maps

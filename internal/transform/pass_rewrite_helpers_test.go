@@ -60,6 +60,15 @@ func TestRewriteHelpersModule(t *testing.T) {
 			absent: []string{"inttoptr"},
 		},
 		{
+			name: "tail calls are not merged",
+			src: "define i64 @prog() {\nentry:\n  call void " + bpfPkg + "TailCall\"(ptr null, ptr null, i32 1, ptr undef), !dbg !5\n" +
+				"  call void " + bpfPkg + "TailCall\"(ptr null, ptr null, i32 2, ptr undef) #3\n  ret i64 0\n}\n",
+			want: []string{
+				"call void inttoptr (i64 12 to ptr)(ptr null, ptr null, i32 1) nomerge, !dbg !5",
+				"call void inttoptr (i64 12 to ptr)(ptr null, ptr null, i32 2) nomerge #3",
+			},
+		},
+		{
 			name: "map update result is its lower 32 bits sign-extended, as kernels before 6.4 leave the upper ones zero",
 			src: "define i64 @prog() {\nentry:\n  %0 = call i64 @main.bpfMapUpdateElem(ptr null, ptr null, ptr null, i64 1, ptr undef)\n" +
 				"  %1 = icmp eq i64 %0, -17\n  ret i64 %0\n}\n",
