@@ -71,11 +71,12 @@ pass() {
   echo "passed: $1"
 }
 
-# start NAME COMMAND... runs COMMAND in the background, its output in $WORK/NAME.log, and sets PID to its pid.
+# start NAME COMMAND... runs COMMAND in the background, its output in $WORK/NAME.log, and sets PID to its pid. The log is
+# emptied before start returns, so ready never reads what an earlier COMMAND wrote there.
 start() {
   local name="$1"
   shift
-  "$@" >"${WORK}/${name}.log" 2>&1 &
+  { "$@" & } >"${WORK}/${name}.log" 2>&1
   PID=$!
   STARTED="${STARTED} ${PID}"
 }
