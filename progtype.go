@@ -72,7 +72,7 @@ func checkSection(fn, section, programType string) error {
 func suggestSection(section string) string {
 	segments := strings.Split(section, "/")
 	best, bestDist := "", 0
-	for _, name := range slices.Sorted(maps.Keys(progtype.Contexts)) {
+	for _, name := range slices.Sorted(maps.Keys(progtype.Types)) {
 		n := strings.Count(name, "/") + 1
 		if n > len(segments) {
 			continue
@@ -101,11 +101,11 @@ func rejectedSectionReason(s string) (string, bool) {
 
 // isKnownType reports whether pt matches a recognized BPF program type.
 func isKnownType(pt string) bool {
-	_, ok := progtype.Contexts[pt]
+	_, ok := progtype.Types[pt]
 	return ok
 }
 
 // knownTypeList returns a comma-separated list of all recognized program types.
 func knownTypeList() string {
-	return strings.Join(slices.Sorted(maps.Keys(progtype.Contexts)), ", ")
+	return strings.Join(slices.Sorted(maps.Keys(progtype.Types)), ", ")
 }

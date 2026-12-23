@@ -171,13 +171,10 @@ func probeExit(ctx unsafe.Pointer, ver uint8) int32 {
 
 // report emits the bind to socket that process pid returned ret from, unless filterByPort leaves out its port.
 func report(ctx unsafe.Pointer, socket *bpfCoreSocket, pid uint32, ret int32, ver uint8) {
-	var sock *bpfCoreSock
-	bpf.ProbeReadKernel(unsafe.Pointer(&sock), 8, unsafe.Pointer(&socket.Sk))
+	sock := bpf.CoreRead(&socket.Sk)
 	inet := (*bpfCoreInetSock)(unsafe.Pointer(sock))
 
-	var sport uint16
-	bpf.ProbeReadKernel(unsafe.Pointer(&sport), 2, unsafe.Pointer(&inet.InetSport))
-	sport = bpf.Ntohs(sport)
+	sport := bpf.Ntohs(bpf.CoreRead(&inet.InetSport))
 	if filterByPort && ports.Lookup(&sport) == nil {
 		return
 	}
@@ -187,7 +184,7 @@ func report(ctx unsafe.Pointer, socket *bpfCoreSocket, pid uint32, ret int32, ve
 	ev.TsUs = bpf.KtimeGetNs() / 1000
 	ev.Pid = pid
 	ev.Port = sport
-	bpf.ProbeReadKernel(unsafe.Pointer(&ev.BoundDevIf), 4, unsafe.Pointer(&sock.__skCommon.SkcBoundDevIf))
+	ev.BoundDevIf = uint32(bpf.CoreRead(&sock.__skCommon.SkcBoundDevIf))
 	ev.Ret = ret
 	ev.Proto = uint16(bpf.CoreReadBitfield(unsafe.Pointer(&sock.SkProtocol)))
 	bpf.GetCurrentComm(unsafe.Pointer(&ev.Task), taskCommLen)
@@ -207,7 +204,7 @@ func inetSockOpts(sk unsafe.Pointer) uint8 {
 	x := (*bpfCoreInetSock___x)(sk)
 	var flags uint64
 	if bpf.CoreFieldExists(unsafe.Pointer(&x.InetFlags)) != 0 {
-		bpf.ProbeReadKernel(unsafe.Pointer(&flags), 8, unsafe.Pointer(&x.InetFlags))
+		flags = bpf.CoreRead(&x.InetFlags)
 	}
 	var opts uint8
 	if bpf.CoreFieldExists(unsafe.Pointer(&o.Freebind)) != 0 {
@@ -239,11 +236,11 @@ func sockOpts(sock *bpfCoreSock) uint8 {
 // ipv4_bind_entry keeps the socket of each inet_bind.
 //
 //export ipv4_bind_entry
-func ipv4_bind_entry(ctx unsafe.Pointer) int32 { //nolint:revive // C program name
+func ipv4_bind_entry(_ unsafe.Pointer, socket *bpfCoreSocket) int32 { //nolint:revive // C program name
 	if !traced() {
 		return 0
 	}
-	return probeEntry((*bpfCoreSocket)(unsafe.Pointer(uintptr((*bpf.PtRegs)(ctx).Parm1()))))
+	return probeEntry(socket)
 }
 
 // ipv4_bind_exit reports each inet_bind.
@@ -259,11 +256,11 @@ func ipv4_bind_exit(ctx unsafe.Pointer) int32 { //nolint:revive // C program nam
 // ipv6_bind_entry keeps the socket of each inet6_bind.
 //
 //export ipv6_bind_entry
-func ipv6_bind_entry(ctx unsafe.Pointer) int32 { //nolint:revive // C program name
+func ipv6_bind_entry(_ unsafe.Pointer, socket *bpfCoreSocket) int32 { //nolint:revive // C program name
 	if !traced() {
 		return 0
 	}
-	return probeEntry((*bpfCoreSocket)(unsafe.Pointer(uintptr((*bpf.PtRegs)(ctx).Parm1()))))
+	return probeEntry(socket)
 }
 
 // ipv6_bind_exit reports each inet6_bind.

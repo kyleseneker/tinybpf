@@ -2,6 +2,7 @@ package transform
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/kyleseneker/tinybpf/internal/ir"
@@ -181,4 +182,54 @@ func resolveTypedefs(m *ir.Module, n *ir.MetadataNode) *ir.MetadataNode {
 		n = m.Meta(n.Fields["baseType"])
 	}
 	return n
+}
+
+// prototype returns references to the debug types of the function of m whose DISubprogram is sp, as func-btf describes
+// it: its result's, or null, then each parameter's.
+func prototype(m *ir.Module, sp *ir.MetadataNode) []string {
+	types, _ := m.Tuple(m.Meta(sp.Fields["type"]).Fields["types"])
+	return types
+}
+
+// paramVariables returns the variables of m that describe the parameters of the function whose DISubprogram is sp, by
+// their number, from 1. func-btf gives each parameter one.
+func paramVariables(m *ir.Module, sp *ir.MetadataNode) map[int]*ir.MetadataNode {
+	vars := make(map[int]*ir.MetadataNode)
+	retained, _ := m.Tuple(sp.Fields["retainedNodes"])
+	for _, ref := range retained {
+		if v := m.Meta(ref); v != nil && v.Kind == "DILocalVariable" {
+			if arg, err := strconv.Atoi(v.Fields["arg"]); err == nil {
+				vars[arg] = v
+			}
+		}
+	}
+	return vars
+}
+
+// checkScalarParams returns an error if a parameter of the function whose DISubprogram is sp is neither an integer nor a
+// pointer, which are what a register holds.
+func checkScalarParams(m *ir.Module, sp *ir.MetadataNode) error {
+	types := prototype(m, sp)
+	for i := 1; i < len(types); i++ {
+		typ := resolveTypedefs(m, m.Meta(types[i]))
+		isInteger := typ.Kind == "DIBasicType" && !strings.HasSuffix(typ.Fields["encoding"], "_float")
+		if !isInteger && typ.Fields["tag"] != "DW_TAG_pointer_type" {
+			return fmt.Errorf("its parameter %s is %s, not an integer or a pointer",
+				paramVariables(m, sp)[i].Fields["name"], describeType(m, types[i]))
+		}
+	}
+	return nil
+}
+
+// describeType describes the type of m that ref refers to, one that is no integer or pointer, for an error, as "a
+// stat", "an array", or "a function", which TinyGo gives no name.
+func describeType(m *ir.Module, ref string) string {
+	typ := m.Meta(ref)
+	switch {
+	case typ.Fields["name"] != "":
+		return "a " + sourceTypeName(typ.Fields["name"])
+	case typ.Fields["tag"] == "DW_TAG_array_type":
+		return "an array"
+	}
+	return "a function"
 }

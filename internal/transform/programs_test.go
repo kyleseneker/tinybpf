@@ -81,13 +81,14 @@ func TestProgramSetAdd(t *testing.T) {
 			},
 		},
 		{
-			name: "function with more than its context", fn: "@main.parse", linkage: "internal",
-			params: "ptr %ctx, i64 %x, ptr %context", dbg: "!dbg !20",
-			wantErr: "program parse takes 2 arguments, not only its context",
+			name: "function with arguments after its context", fn: "@main.parse", linkage: "internal",
+			params: "ptr %ctx, i64 %x, ptr %context", dbg: "!dbg !20", wantName: "parse",
+			want: []string{`define i32 @main.parse(ptr %ctx, i64 %x) unnamed_addr #0 !dbg !20 {`},
 		},
 		{
-			name: "exported function with more than its context", fn: "@parse", params: "ptr %ctx, i64 %x",
-			wantErr: "program parse takes 2 arguments, not only its context",
+			name: "exported function whose own parameter is named context", fn: "@parse", params: "ptr %context",
+			dbg: "!dbg !20", wantName: "parse",
+			want: []string{`define i32 @parse(ptr %context) unnamed_addr #0 !dbg !20 {`, `call void @main.helper(ptr %context)`},
 		},
 		{
 			name: "closure", fn: `@"main.parse$1"`, linkage: "internal", params: "ptr %ctx, ptr %context",
@@ -188,6 +189,26 @@ func TestIsGlobalFunc(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			if got := isGlobalFunc(&tt.fn); got != tt.want {
 				t.Errorf("isGlobalFunc(section %q, linkage %q) = %v, want %v", tt.fn.Section, tt.fn.Linkage, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestIsReplacement(t *testing.T) {
+	tests := []struct {
+		section string
+		want    bool
+	}{
+		{"freplace/hook", true},
+		{"freplace", true},
+		{"xdp", false},
+		{".text", false},
+		{"", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.section, func(t *testing.T) {
+			if got := isReplacement(&ir.Function{Section: tt.section}); got != tt.want {
+				t.Errorf("isReplacement(%q) = %v, want %v", tt.section, got, tt.want)
 			}
 		})
 	}

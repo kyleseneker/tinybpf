@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/kyleseneker/tinybpf/internal/ir"
+	"github.com/kyleseneker/tinybpf/internal/progtype"
 )
 
 // programSet holds the module's programs by name. struct-ops and prog-arrays add the functions a variable holds, and
@@ -14,9 +15,8 @@ type programSet map[string]bool
 
 // add makes fn a program, adds it to s, and returns its name: an exported function's own, or, for a function a
 // variable holds, its name in package main, which the caller renames it to. A program has the global linkage a loader
-// finds it by, and takes at most its context, so add removes the closure context parameter TinyGo gives a function
-// that is not exported. It fails for a name that is not a C identifier, which BTF and the kernel need, and for a
-// function that takes more than its context.
+// finds it by, and add removes the closure context parameter TinyGo gives a function that is not exported. It fails for
+// a name that is not a C identifier, which BTF and the kernel need.
 func (s programSet) add(fn *ir.Function) (string, error) {
 	name := fn.Name
 	// A function that s already has, since another variable holds it too, has its old name until the caller's renames.
@@ -27,16 +27,13 @@ func (s programSet) add(fn *ir.Function) (string, error) {
 		return "", fmt.Errorf("%s is not a package-level function of package main named with ASCII letters, digits, "+
 			"and underscores, as a program is", fn.Name)
 	}
-	if params, ok := stripContextParam(fn.Params); ok {
+	if params, ok := stripContextParam(fn.Params); ok && hasLocalLinkage(fn) {
 		fn.Params = params
 		for _, block := range fn.Blocks {
 			for _, inst := range block.Instructions {
 				inst.ReplaceValue(contextParam, contextArg.Value)
 			}
 		}
-	}
-	if n := len(fn.ParamList()); n > 1 {
-		return "", fmt.Errorf("program %s takes %d arguments, not only its context", name, n)
 	}
 	fn.Linkage = ""
 	s[name] = true
@@ -66,4 +63,9 @@ func isProgram(fn *ir.Function) bool {
 // __weak does, so that opt neither inlines it nor assumes what it returns.
 func isGlobalFunc(fn *ir.Function) bool {
 	return fn.Section == ".text" && !hasLocalLinkage(fn)
+}
+
+// isReplacement reports whether fn, a function of a module extract-programs has run on, is an freplace program.
+func isReplacement(fn *ir.Function) bool {
+	return isProgram(fn) && progtype.ArgumentsOf(fn.Section) == progtype.Parameters
 }

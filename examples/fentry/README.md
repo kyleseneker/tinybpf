@@ -16,7 +16,7 @@ graph LR
     end
 ```
 
-**Concepts:** an fentry and fexit pair on one function, typed arguments and the return value from the BTF-described context, a direct CO-RE read through a kernel pointer (`name->name`), per-thread state from entry to exit in a hash map, retargeting a program before load, `bpf_printk`-style output
+**Concepts:** an fentry and fexit pair on one function, typed arguments and the return value, a direct CO-RE read through a kernel pointer (`name->name`), per-thread state from entry to exit in a hash map, retargeting a program before load, `bpf_printk`-style output
 
 ## Prerequisites
 
@@ -43,7 +43,7 @@ sudo cat /sys/kernel/tracing/trace_pipe
 
 ## How it works
 
-An fentry or fexit program's context is the traced function's arguments, one 8-byte slot each, followed for fexit by the return value. `unlinkatArgs` and `unlinkatExitArgs` declare those slots with their types, as C's `BPF_PROG(do_unlinkat, int dfd, struct filename *name)` does. The verifier knows the argument types from the kernel's BTF, so `args.Name.Name` reads `name->name` directly, without `bpf_probe_read_kernel`, and tinybpf relocates the field offset for the running kernel.
+An fentry or fexit program's context is the traced function's arguments, one 8-byte slot each, followed for fexit by the return value. The programs declare them as parameters after the context, as C's `BPF_PROG(do_unlinkat, int dfd, struct filename *name)` does. The verifier knows the argument types from the kernel's BTF, so `name.Name` reads `name->name` directly, without `bpf_probe_read_kernel`, and tinybpf relocates the field offset for the running kernel.
 
 Before Linux 7.0 the unlink function releases the `struct filename` before it returns, so fexit cannot read the name through its argument. `do_unlinkat` copies the filename into the `names` hash map under the thread id, and `do_unlinkat_exit` prints it from there and deletes the entry.
 

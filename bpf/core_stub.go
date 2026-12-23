@@ -13,6 +13,9 @@ func CoreFieldSize(unsafe.Pointer) uint32 { panic(errNotBPF) }
 // CoreFieldOffset panics outside a BPF program; see core.go.
 func CoreFieldOffset(unsafe.Pointer) uint32 { panic(errNotBPF) }
 
+// CoreRead panics outside a BPF program; see core.go.
+func CoreRead[T any](*T) T { panic(errNotBPF) }
+
 // CoreReadBitfield panics outside a BPF program; see core.go.
 func CoreReadBitfield(unsafe.Pointer) uint64 { panic(errNotBPF) }
 

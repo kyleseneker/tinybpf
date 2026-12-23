@@ -490,3 +490,123 @@ define i32 @noline(ptr %ctx) !dbg !3 {
 		})
 	}
 }
+
+func TestPrototype(t *testing.T) {
+	m, err := ir.Parse(`!1 = distinct !DISubprogram(name: "main.hook", type: !3)
+!2 = distinct !DISubprogram(name: "main.none", type: !4)
+!3 = !DISubroutineType(types: !{null, !5, !5})
+!4 = !DISubroutineType(types: !{!5})
+!5 = !DIBasicType(name: "int32", size: 32, encoding: DW_ATE_signed)
+`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tests := []struct {
+		name string
+		sp   string
+		want []string
+	}{
+		{"no result, and two parameters", "!1", []string{"null", "!5", "!5"}},
+		{"result, and no parameter", "!2", []string{"!5"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := prototype(m, m.Meta(tt.sp)); !slices.Equal(got, tt.want) {
+				t.Errorf("prototype(%s) = %q, want %q", tt.sp, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestCheckScalarParams(t *testing.T) {
+	tests := []struct {
+		name    string
+		types   string
+		wantErr string
+	}{
+		{"none", "!10", ""},
+		{"integers and pointers", "!10, !10, !11, !12, !17, !30", ""},
+		{"struct", "!10, !10, !13", "its parameter b is a stat, not an integer or a pointer"},
+		{"array", "!10, !22", "its parameter a is an array, not an integer or a pointer"},
+		{"function", "!10, !23", "its parameter a is a function, not an integer or a pointer"},
+		{"float", "!10, !31", "its parameter a is a float64, not an integer or a pointer"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m, err := ir.Parse(`!1 = distinct !DISubprogram(name: "main.f", type: !2, retainedNodes: !{!3, !4})
+!2 = !DISubroutineType(types: !{` + tt.types + `})
+!3 = !DILocalVariable(name: "a", arg: 1, scope: !1)
+!4 = !DILocalVariable(name: "b", arg: 2, scope: !1)
+!30 = !DIBasicType(name: "bool", size: 8, encoding: DW_ATE_boolean)
+!31 = !DIBasicType(name: "float64", size: 64, encoding: DW_ATE_float)
+` + globalFuncTypes)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := ""
+			if err := checkScalarParams(m, m.Meta("!1")); err != nil {
+				got = err.Error()
+			}
+			if got != tt.wantErr {
+				t.Errorf("checkScalarParams error = %q, want %q", got, tt.wantErr)
+			}
+		})
+	}
+}
+
+func TestParamVariables(t *testing.T) {
+	m, err := ir.Parse(`!1 = distinct !DISubprogram(name: "main.hook", retainedNodes: !{!5, !4, !3, !2})
+!2 = !DILocalVariable(name: "ctx", arg: 1, scope: !1)
+!3 = !DILocalVariable(name: "n", arg: 2, scope: !1)
+!4 = !DILocalVariable(name: "sum", scope: !1)
+!5 = !DILabel(scope: !1, name: "retry", line: 9)
+!6 = distinct !DISubprogram(name: "main.none")
+`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tests := []struct {
+		name string
+		sp   string
+		want map[int]string
+	}{
+		{"parameters beside a local variable and a label", "!1", map[int]string{1: "ctx", 2: "n"}},
+		{"no parameter", "!6", nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := paramVariables(m, m.Meta(tt.sp))
+			if len(got) != len(tt.want) {
+				t.Errorf("paramVariables() has %d variables, want %d", len(got), len(tt.want))
+			}
+			for arg, want := range tt.want {
+				if v := got[arg]; v == nil || v.Fields["name"] != want {
+					t.Errorf("paramVariables()[%d] = %v, want %s", arg, v, want)
+				}
+			}
+		})
+	}
+}
+
+func TestDescribeType(t *testing.T) {
+	m, err := ir.Parse(globalFuncTypes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tests := []struct {
+		name string
+		ref  string
+		want string
+	}{
+		{"struct", "!13", "a stat"},
+		{"array", "!22", "an array"},
+		{"function", "!23", "a function"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := describeType(m, tt.ref); got != tt.want {
+				t.Errorf("describeType(%s) = %q, want %q", tt.ref, got, tt.want)
+			}
+		})
+	}
+}

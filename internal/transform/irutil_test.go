@@ -341,3 +341,45 @@ func TestIdentReferencedElsewhere(t *testing.T) {
 		})
 	}
 }
+
+func TestFunctionUsers(t *testing.T) {
+	m, err := ir.Parse(`define i32 @prog(ptr %ctx) {
+entry:
+  %v = call i32 @main.sum(ptr @main.total)
+  %w = call i64 inttoptr (i64 181 to ptr)(i32 3, ptr @main.each, ptr %ctx, i64 0)
+  ret i32 %v
+}
+
+define internal i32 @main.sum(ptr %p) {
+entry:
+  %v = load i32, ptr @main.total, align 4
+  ret i32 %v
+}
+`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	users := functionUsers(m)
+	tests := []struct {
+		name   string
+		symbol string
+		want   []string
+	}{
+		{"function called", "main.sum", []string{"prog"}},
+		{"function given to a helper", "main.each", []string{"prog"}},
+		{"variable", "main.total", []string{"main.sum", "prog"}},
+		{"function none refers to", "prog", nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var got []string
+			for fn := range users[tt.symbol] {
+				got = append(got, fn.Name)
+			}
+			slices.Sort(got)
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("functionUsers()[%s] = %q, want %q", tt.symbol, got, tt.want)
+			}
+		})
+	}
+}

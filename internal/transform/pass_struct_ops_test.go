@@ -291,12 +291,6 @@ entry:
 			},
 		},
 		{
-			name:    "function with more than its context",
-			fn:      "@main.countRunning",
-			params:  "i64 %x, ptr %context",
-			wantErr: "takes 2 arguments",
-		},
-		{
 			name:    "function that is not in the program",
 			fn:      "@main.missing",
 			params:  "ptr %context",

@@ -31,13 +31,9 @@ type bpfCoreFilename struct {
 // do_unlinkat prints the pid and filename of each unlink.
 //
 //export do_unlinkat
-func do_unlinkat(ctx unsafe.Pointer) int32 { //nolint:revive
-	regs := (*bpf.PtRegs)(ctx)
-	name := (*bpfCoreFilename)(unsafe.Pointer(uintptr(regs.Parm2())))
+func do_unlinkat(_ unsafe.Pointer, _ int32, name *bpfCoreFilename) int32 { //nolint:revive
 	pid := bpf.GetCurrentPidTgid() >> 32
-
-	var filename *byte
-	bpf.ProbeReadKernel(unsafe.Pointer(&filename), 8, unsafe.Pointer(&name.Name))
+	filename := bpf.CoreRead(&name.Name)
 	bpf.Printk(entryFormat, pid, uint64(uintptr(unsafe.Pointer(filename))), 0)
 	return 0
 }
@@ -45,11 +41,8 @@ func do_unlinkat(ctx unsafe.Pointer) int32 { //nolint:revive
 // do_unlinkat_exit prints the pid and return value of each unlink.
 //
 //export do_unlinkat_exit
-func do_unlinkat_exit(ctx unsafe.Pointer) int32 { //nolint:revive
-	regs := (*bpf.PtRegs)(ctx)
+func do_unlinkat_exit(_ unsafe.Pointer, ret int32) int32 { //nolint:revive
 	pid := bpf.GetCurrentPidTgid() >> 32
-	// The unlink function returns an int; the upper half of the register is not part of it.
-	ret := int64(int32(regs.Ret()))
 	bpf.Printk(exitFormat, pid, uint64(ret), 0)
 	return 0
 }

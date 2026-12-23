@@ -21,11 +21,11 @@ A BPF program in Go is a `main` package that `tinybpf build` compiles to a BPF o
 | `const volatile u32 targ_uid;` | `var targUID uint32` | [Global variables](#global-variables) |
 | `bpf_get_current_pid_tgid()` | `bpf.GetCurrentPidTgid()` | [Helpers](#helpers) |
 | `bpf_printk("ret = %d", ret)` | `bpf.Printk("ret = %d\x00", ret, 0, 0)` | [Printing](#printing-to-the-trace-pipe) |
-| `BPF_KPROBE(prog, int dfd, struct filename *name)`, `PT_REGS_PARM2(ctx)` | `regs := (*bpf.PtRegs)(ctx)`, `regs.Parm2()` | [Kprobes](#kprobes-and-system-calls) |
-| `BPF_KRETPROBE(prog, long ret)`, `PT_REGS_RC(ctx)` | `(*bpf.PtRegs)(ctx).Ret()` | [Kprobes](#kprobes-and-system-calls) |
-| `BPF_KSYSCALL(prog, const char *pathname)` | `(*bpf.PtRegs)(ctx).SyscallParm1()` | [Kprobes](#kprobes-and-system-calls) |
-| `BPF_PROG(prog, int dfd, struct filename *name)` | A struct of the arguments, one 8-byte field each: `args := (*unlinkatArgs)(ctx)` | [fentry](#fentry-fexit-and-btf-tracepoints) |
-| `vmlinux.h` and `BPF_CORE_READ(task, real_parent, tgid)` | A `bpfCoreTaskStruct` with the fields you read, and `bpf.ProbeReadKernel` | [CO-RE](#co-re) |
+| `BPF_PROG(prog, int dfd, struct filename *name)`, `BPF_KPROBE(prog, int dfd, struct filename *name)` | `func prog(ctx unsafe.Pointer, dfd int32, name *bpfCoreFilename) int32` | [Program arguments](#program-arguments) |
+| `BPF_KRETPROBE(prog, long ret)` | `func prog(ctx unsafe.Pointer, ret int64) int32` | [Program arguments](#program-arguments) |
+| `BPF_KSYSCALL(prog, const char *pathname)` | `func prog(ctx unsafe.Pointer, pathname *byte) int32`, in section `ksyscall/<call>` | [Program arguments](#program-arguments) |
+| `PT_REGS_PARM2(ctx)`, `PT_REGS_RC(ctx)` | `(*bpf.PtRegs)(ctx).Parm2()`, `(*bpf.PtRegs)(ctx).Ret()` | [Kprobes](#kprobes-and-system-calls) |
+| `vmlinux.h` and `BPF_CORE_READ(task, real_parent, tgid)` | A `bpfCoreTaskStruct` with the fields you read, and `bpf.CoreRead(&bpf.CoreRead(&task.RealParent).Tgid)` | [CO-RE](#co-re) |
 | `BPF_CORE_READ_BITFIELD_PROBED(sk, __sk_common.skc_reuse)` | `bpf.CoreReadBitfield(unsafe.Pointer(&sk.__skCommon.SkcReuse))` | [CO-RE](#co-re) |
 | `bpf_core_field_exists(t->f)`, `bpf_core_field_size`, `bpf_core_field_offset` | `bpf.CoreFieldExists(unsafe.Pointer(&t.F))`, `bpf.CoreFieldSize`, `bpf.CoreFieldOffset` | [Kernel checks](#kernel-checks) |
 | `bpf_core_type_exists(T)`, `bpf_core_type_size(T)` | `bpf.CoreTypeExists[T]()`, `bpf.CoreTypeSize[T]()` | [Kernel checks](#kernel-checks) |
@@ -68,7 +68,7 @@ func count_execs(ctx unsafe.Pointer) int32 {
 func main() {}
 ```
 
-- A program is a function marked `//export name` that takes the context as an `unsafe.Pointer` and returns an `int32`.
+- A program is a function marked `//export name` that takes the context as an `unsafe.Pointer` and returns an `int32`. Programs of some types can take [arguments](#program-arguments) after the context.
 - Its section, which gives its type and where it attaches, comes from `build.programs` in `tinybpf.json` (`"count_execs": "tracepoint/syscalls/sys_enter_execve"`) or `--section`; see [Programs](config-reference.md#programs). A program without a section, or with a misspelled one, fails the build.
 - The package needs a `func main() {}`, which `tinybpf` drops.
 - The files start with `//go:build tinygo`. Add a file with `//go:build !tinygo` and an empty `main` so the standard Go tools can load the package, and set the tag for gopls as [Getting started](getting-started.md) shows.
@@ -369,7 +369,7 @@ The verifier knows nothing of a global function's callers, only the types of its
 - It's never inlined, so one that can panic fails the build.
 - A kprobe's arguments aren't pointers the verifier trusts. Pass one as a `uint64` and convert it in the function.
 
-An `freplace` program can replace a global function while the programs that call it run. Written in Go, it takes the context as a pointer to a `bpfCore` struct named for the kernel's, such as `*bpfCoreXdpMd` or, for `struct __sk_buff`, `*bpfCore__skBuff`. Its section is `freplace/<function>`, and its loader sets the spec's `AttachTarget` to the program that calls the function. Use the result of a function you mean to be replaced, as in `return hook(ctx)`: TinyGo drops a call to a function that does nothing if nothing uses its result.
+An `freplace` program can replace a global function while the programs that call it run. Written in Go, it takes the function's parameters, with the context as a pointer to a `bpfCore` struct named for the kernel's, such as `*bpfCoreXdpMd` or, for `struct __sk_buff`, `*bpfCore__skBuff`. The kernel matches its other pointers to the function's by the name of the struct they point to, so a pointer to anything else fails the build. Its section is `freplace/<function>`, and its loader sets the spec's `AttachTarget` to the program that calls the function. Use the result of a function you mean to be replaced, as in `return hook(ctx)`: TinyGo drops a call to a function that does nothing if nothing uses its result.
 
 ## Global variables
 
@@ -444,6 +444,41 @@ The output appears in `/sys/kernel/tracing/trace_pipe`. Without the trailing `\x
 
 ## Program context
 
+### Program arguments
+
+A program on a function, or on anything else that has arguments, declares them as parameters after its context, as C programs do with `BPF_PROG` and `BPF_KPROBE`:
+
+```go
+//export do_unlinkat
+func do_unlinkat(ctx unsafe.Pointer, dfd int32, name *bpfCoreFilename) int32 {
+    // ...
+}
+
+//export do_unlinkat_exit
+func do_unlinkat_exit(ctx unsafe.Pointer, ret int32) int32 {
+    // ...
+}
+```
+
+The program's section says what its arguments are:
+
+| Section | Arguments after the context |
+|---------|-----------------------------|
+| `kprobe`, `uprobe`, and their `.multi` and `.session` forms | The function's, up to 6 on amd64 and 8 on arm64 |
+| `kretprobe`, `uretprobe`, `kretsyscall` | One, the return value |
+| `ksyscall` | The system call's, up to 6 |
+| `fentry`, `fmod_ret`, `lsm` | The function's or the hook's, then, for `fmod_ret` and `lsm`, the result of the programs before this one |
+| `fexit`, `fsession` | The function's, then its return value |
+| `tp_btf`, `raw_tp` | The tracepoint's |
+| [`struct_ops`](#struct_ops) | The operation's |
+
+- Give each one the type of the kernel's prototype: a Go integer or `bool` of the same size, or a pointer, such as one to a `bpfCore` struct. A struct, string, or float fails the build.
+- Leave out those after the last you use, and name any other you don't use `_`.
+- The first parameter is always the context, as an `unsafe.Pointer` or a pointer to its struct, such as `*bpf.PtRegs`. A program that starts with an argument instead fails the build.
+- An `freplace` program's parameters are those of the [function it replaces](#global-functions), whether or not one is a context.
+- Programs of other types take only the context, as does a program in a `bpf.ProgArray`.
+- Only the kernel can call a program that takes arguments, so move code it shares with others into a function.
+
 ### Tracepoints
 
 A tracepoint's context is the event's record, laid out as `/sys/kernel/tracing/events/<category>/<event>/format` lists it. Declare a struct with the same layout:
@@ -460,43 +495,39 @@ args := (*execveArgs)(ctx)
 
 ### Kprobes and system calls
 
-A kprobe's context is the probed function's registers, `struct pt_regs`. `bpf.PtRegs` has the layout for the architecture being built for, amd64 or arm64 (`--arch`, or `GOARCH`, or the host's), with accessors in place of libbpf's macros:
+A kprobe takes the probed function's [arguments](#program-arguments), and a kretprobe its return value. The verifier doesn't know the types of a kprobe's pointers, so read through them with [`bpf.CoreRead`](#co-re) or `bpf.ProbeReadKernel`:
 
 ```go
 //export do_unlinkat
-func do_unlinkat(ctx unsafe.Pointer) int32 {
-    name := (*bpf.PtRegs)(ctx).Parm2() // PT_REGS_PARM2
-    // ...
-}
-
-//export do_unlinkat_exit
-func do_unlinkat_exit(ctx unsafe.Pointer) int32 {
-    ret := int64(int32((*bpf.PtRegs)(ctx).Ret())) // PT_REGS_RC
+func do_unlinkat(ctx unsafe.Pointer, dfd int32, name *bpfCoreFilename) int32 {
+    filename := bpf.CoreRead(&name.Name)
     // ...
 }
 ```
 
-`Parm1` through `Parm5` return the arguments and `Ret` the return value. A kprobe on a system call (section `ksyscall/execve`) sees the system call function's registers, whose one argument points to the registers the call was made with; `SyscallParm1` through `SyscallParm5` read the call's arguments through it, as `BPF_KPROBE_SYSCALL` does. See [`examples/kprobe`](../examples/kprobe/) and [`examples/attach-types`](../examples/attach-types/).
+A program on a system call, in section `ksyscall/execve`, takes the call's arguments, though the kernel's function for the call has only a pointer to the registers the call was made with.
+
+The context itself is the probed function's registers, `struct pt_regs`. `bpf.PtRegs` has their layout for the architecture being built for, amd64 or arm64 (`--arch`, or `GOARCH`, or the host's), and accessors in place of libbpf's macros: `Parm1` through `Parm5` for the arguments, `Ret` for the return value, and `SyscallParm1` through `SyscallParm5` for a system call's arguments. Use them where one function serves several programs, or a program finds out as it runs which argument it needs. See [`examples/kprobe`](../examples/kprobe/) and [`examples/attach-types`](../examples/attach-types/).
 
 ### Uprobes on Go functions
 
-A uprobe on a Go function sees Go's register ABI: `GoArg1` through `GoArg5` return its integer arguments and `GoResult` its first result. Don't put uretprobes on Go functions, since the kernel replaces the return address on the goroutine stack and Go's stack unwinding fails on it. Attach a uprobe at each of the function's return instructions instead, where `GoResult` holds the result. See [`examples/uprobe`](../examples/uprobe/).
+A Go function takes its arguments in other registers than the C functions whose [arguments](#program-arguments) a uprobe declares, so take only the context, as a `*bpf.PtRegs`: `GoArg1` through `GoArg5` return the integer arguments and `GoResult` the first result. Don't put uretprobes on Go functions, since the kernel replaces the return address on the goroutine stack and Go's stack unwinding fails on it. Attach a uprobe at each of the function's return instructions instead, where `GoResult` holds the result. See [`examples/uprobe`](../examples/uprobe/).
 
 ### fentry, fexit, and BTF tracepoints
 
-The context of an fentry, fexit, `tp_btf`, LSM, or struct_ops program is the function's arguments, one 8-byte slot each, and for fexit the return value after them. Pointer arguments carry their kernel types, so read through them directly, as C does:
+Pointers to structs among the [arguments](#program-arguments) of an fentry, fexit, `tp_btf`, LSM, or struct_ops program carry their kernel types, so read through them directly, as C does:
 
 ```go
-type unlinkatArgs struct {
-    Dfd  int64
-    Name *bpfCoreFilename // struct filename *
+//export do_unlinkat
+func do_unlinkat(ctx unsafe.Pointer, dfd int32, name *bpfCoreFilename) int32 {
+    bpf.ProbeReadKernelStr(unsafe.Pointer(&buf), uint32(len(buf)), unsafe.Pointer(name.Name))
+    // ...
 }
-
-args := (*unlinkatArgs)(ctx)
-bpf.ProbeReadKernelStr(unsafe.Pointer(&buf), uint32(len(buf)), unsafe.Pointer(args.Name.Name))
 ```
 
-See [`examples/fentry`](../examples/fentry/).
+The context holds the arguments in 8-byte slots. Read one from there if only some kernels have it, since a program reads the ones it declares as it starts, and the verifier rejects one that reads past the last slot: `*(*uint64)(unsafe.Add(ctx, 24))` is the fourth.
+
+See [`examples/fentry`](../examples/fentry/), and [`examples/off_cpu`](../examples/off_cpu/) for an argument only some kernels have.
 
 To use fentry where the kernel can attach it and a kprobe where it can't, as libbpf-tools do, build both into one object and, in `LoadWith`, set the spec of the one the kernel can't attach to `nil`, which skips loading it, and the other's `AttachTo` to the function. See [`examples/fsdist`](../examples/fsdist/).
 
@@ -549,15 +580,14 @@ Names are converted to the kernel's snake case, with a run of capitals as one wo
 | `__data_loc_filename` | `__data_loc_filename` |
 | `bpfCore__SkBuff` | `__sk_buff` |
 
-Hold the kernel pointer in a variable of the struct's pointer type and read each field through it. In a kprobe or tracepoint, copy the field with `bpf.ProbeReadKernel`, as `BPF_CORE_READ` does; where the pointer carries its kernel type, as in fentry, read it directly:
+Hold the kernel pointer in a variable of the struct's pointer type and read each field through it. In a kprobe or tracepoint, read the field with `bpf.CoreRead`, as C does with `BPF_CORE_READ`; where the pointer carries its kernel type, as in fentry, read it directly:
 
 ```go
 task := (*bpfCoreTaskStruct)(unsafe.Pointer(uintptr(bpf.GetCurrentTask())))
-var parent *bpfCoreTaskStruct
-bpf.ProbeReadKernel(unsafe.Pointer(&parent), 8, unsafe.Pointer(&task.RealParent))
-var ppid int32
-bpf.ProbeReadKernel(unsafe.Pointer(&ppid), 4, unsafe.Pointer(&parent.Tgid))
+ppid := bpf.CoreRead(&bpf.CoreRead(&task.RealParent).Tgid) // BPF_CORE_READ(task, real_parent, tgid)
 ```
+
+`bpf.CoreRead` returns a zero value if it can't read the field. To tell that from a field that is zero, or to read a field straight into a map value or an event, use `bpf.ProbeReadKernel(unsafe.Pointer(&ev.Ppid), 4, unsafe.Pointer(&parent.Tgid))`, which returns an error.
 
 A `bpfCore` struct is kernel memory: the program reads it only through a pointer. A `bpfCore` struct the program holds, a variable or a composite literal, has the Go struct's layout, not the kernel's, so reading its fields fails the build, as does reading those of an element of a Go slice or array of them; a struct the program lays out itself, such as the options a kfunc takes, has no `bpfCore` prefix.
 
@@ -571,7 +601,7 @@ reuse := bpf.CoreReadBitfield(unsafe.Pointer(&sk.__skCommon.SkcReuse))
 
 It reads a field that is a bit field on some kernels and not on others, such as `sk_protocol`, either way. See [`examples/bindsnoop`](../examples/bindsnoop/).
 
-Don't copy a whole struct with one read (`bpf.ProbeReadKernel(&local, size, task)`): the Go struct's layout isn't the kernel's. The build fails on a field read it has no type to relocate against.
+Don't copy a whole struct with one read (`bpf.CoreRead(&sk.__skCommon)` or `bpf.ProbeReadKernel(&local, size, task)`): the Go struct's layout isn't the kernel's. The build fails on a field read it has no type to relocate against.
 
 ### Kernel checks
 
@@ -632,12 +662,11 @@ A struct_ops map sets the operations of a kernel struct, such as a sched_ext sch
 
 ```go
 type bpfCoreSchedExtOps struct {
-    Running func(ctx unsafe.Pointer) int32
+    Running func(ctx unsafe.Pointer, p *bpfCoreTaskStruct) int32
     Name    [128]byte
 }
 
-func countRunning(ctx unsafe.Pointer) int32 {
-    p := (*runningArgs)(ctx).P // running(struct task_struct *p)
+func countRunning(ctx unsafe.Pointer, p *bpfCoreTaskStruct) int32 {
     // ...
     return 0
 }
@@ -649,7 +678,7 @@ func main() {
 }
 ```
 
-Each function a member holds becomes a struct_ops program in section `struct_ops/<name>`. Its context holds the operation's arguments as an fentry program's does, and it returns the operation's result, or 0 for one without. Sleepable `struct_ops.s` programs aren't supported. The generated loader has the map in `Maps`; attach it with cilium/ebpf's `link.AttachStructOps`. See [`examples/sched_ext`](../examples/sched_ext/) and [`examples/sched_ext_counter`](../examples/sched_ext_counter/).
+Each function a member holds becomes a struct_ops program in section `struct_ops/<name>`. It takes the operation's [arguments](#program-arguments) after its context, and returns the operation's result, or 0 for one without. Sleepable `struct_ops.s` programs aren't supported. The generated loader has the map in `Maps`; attach it with cilium/ebpf's `link.AttachStructOps`. See [`examples/sched_ext`](../examples/sched_ext/) and [`examples/sched_ext_counter`](../examples/sched_ext_counter/).
 
 ## kfuncs
 

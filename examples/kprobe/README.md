@@ -14,7 +14,7 @@ graph LR
     end
 ```
 
-**Concepts:** a kprobe and kretprobe pair on one function, function arguments and the return value from `pt_regs` with per-architecture layouts, a CO-RE read of `struct filename`, `bpf_printk`-style output with format strings in `.rodata`
+**Concepts:** a kprobe and kretprobe pair on one function, typed arguments and the return value, read from `pt_regs` with per-architecture layouts, a CO-RE read of `struct filename`, `bpf_printk`-style output with format strings in `.rodata`
 
 ## Prerequisites
 
@@ -42,9 +42,9 @@ sudo cat /sys/kernel/tracing/trace_pipe
 
 ## How it works
 
-The kprobe context is the probed function's saved registers, `struct pt_regs`, whose layout differs per architecture. `bpf.PtRegs` from tinybpf's `bpf` package has the layout for the architecture being built for, with `Parm2` and `Ret` in place of libbpf's `PT_REGS_PARM2` and `PT_REGS_RC`. That is the host architecture unless `GOARCH` is set, as libbpf-bootstrap selects registers with `__TARGET_ARCH_$(ARCH)`; build with `GOARCH=arm64` (or `amd64`) to target another architecture.
+The programs declare the probed function's arguments and its return value as parameters after the context, as C's `BPF_KPROBE(do_unlinkat, int dfd, struct filename *name)` and `BPF_KRETPROBE(do_unlinkat_exit, long ret)` do. The context is the function's saved registers, `struct pt_regs`, whose layout differs per architecture; tinybpf reads the parameters from the registers of the architecture being built for. That is the host architecture unless `GOARCH` is set, as libbpf-bootstrap selects registers with `__TARGET_ARCH_$(ARCH)`; build with `GOARCH=arm64` (or `amd64`) to target another architecture.
 
-The loader finds the unlink function in the kernel's BTF and attaches both probes to it. `do_unlinkat` (the program) reads the function's second argument, a `struct filename *`, and reads its `name` field through a `bpfCoreFilename` pointer, so the offset is relocated for the running kernel. `bpf.Printk` passes a NUL-terminated Go string constant to `bpf_trace_printk`, as C's `bpf_printk` passes a `static const char[]`. TinyGo places the string in `.rodata.str1.1`, which libbpf and cilium/ebpf load as a read-only map.
+The loader finds the unlink function in the kernel's BTF and attaches both probes to it. `do_unlinkat` (the program) reads the `name` field of the function's second argument, a `struct filename *`, with `bpf.CoreRead`, C's `BPF_CORE_READ`, so the offset is relocated for the running kernel. `bpf.Printk` passes a NUL-terminated Go string constant to `bpf_trace_printk`, as C's `bpf_printk` passes a `static const char[]`. TinyGo places the string in `.rodata.str1.1`, which libbpf and cilium/ebpf load as a read-only map.
 
 ## Differences from the C version
 

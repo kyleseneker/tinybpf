@@ -76,11 +76,6 @@ func TestProgArraysModule(t *testing.T) {
 			wantErr: "bpf.ProgArray main.progs: its Programs[1], main.missing, is not a function defined in the program",
 		},
 		{
-			name:    "function with more than its context",
-			src:     progArraySrc(`{ ptr @"main$alloc.1", i64 2, i64 2 }`, "@main.parse", "i64 %x, ptr %context"),
-			wantErr: "Programs[1]: program parse takes 2 arguments",
-		},
-		{
 			name: "function whose program name another symbol has",
 			src: strings.Replace(progArraySrc(`{ ptr @"main$alloc.1", i64 2, i64 2 }`, "@main.parse", "ptr %context"),
 				"attributes #0", "define i32 @parse(ptr %ctx) #0 {\nentry:\n  ret i32 0\n}\n\nattributes #0", 1),
@@ -169,13 +164,6 @@ func TestLowerProgArray(t *testing.T) {
 			fn:       "@main.missing",
 			params:   "ptr %context",
 			wantErr:  "Programs[1], main.missing, is not a function defined in the program",
-		},
-		{
-			name:     "function with more than its context",
-			programs: `{ ptr @"main$alloc.1", i64 2, i64 2 }`,
-			fn:       "@main.parse",
-			params:   "i64 %x, ptr %context",
-			wantErr:  "Programs[1]: program parse takes 2 arguments, not only its context",
 		},
 	}
 	for _, tt := range tests {

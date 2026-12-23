@@ -88,11 +88,14 @@ func ReadFixture(tb testing.TB, name string) string {
 // TinyGo output that uses every feature of the bpf package. struct_ops gives countRunning its section, and the other
 // functions it exports, weigh and packet_len, are global functions, not programs.
 var KitchenSinkSections = map[string]string{
-	"handle_exec":  "tracepoint/sched/sched_process_exec",
-	"tail_target":  "tracepoint/sched/sched_process_exec",
-	"kprobe_open":  "kprobe/do_sys_openat2",
-	"tc_callbacks": "tc",
-	"xdp_count":    "xdp",
+	"handle_exec":   "tracepoint/sched/sched_process_exec",
+	"tail_target":   "tracepoint/sched/sched_process_exec",
+	"kprobe_open":   "kprobe/do_sys_openat2",
+	"fexit_open":    "fexit/do_sys_openat2",
+	"ksyscall_kill": "ksyscall/kill",
+	"replace_weigh": "freplace/weigh",
+	"tc_callbacks":  "tc",
+	"xdp_count":     "xdp",
 }
 
 // WriteFile writes data to the file name in dir, making the directories name needs, and returns its path.

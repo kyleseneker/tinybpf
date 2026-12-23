@@ -39,48 +39,31 @@ type bpfCoreFilename struct {
 	Name *byte
 }
 
-// unlinkatArgs is the fentry context for do_unlinkat(int dfd, struct filename *name): one 8-byte slot per argument.
-type unlinkatArgs struct {
-	Dfd  int64
-	Name *bpfCoreFilename
-}
-
-// unlinkatExitArgs is the fexit context for do_unlinkat: the arguments, then the return value.
-type unlinkatExitArgs struct {
-	Dfd  int64
-	Name *bpfCoreFilename
-	Ret  int64
-}
-
 // do_unlinkat prints the pid and filename of each unlink and saves the filename for do_unlinkat_exit.
 //
 //export do_unlinkat
-func do_unlinkat(ctx unsafe.Pointer) int32 { //nolint:revive
-	args := (*unlinkatArgs)(ctx)
+func do_unlinkat(_ unsafe.Pointer, _ int32, name *bpfCoreFilename) int32 { //nolint:revive
 	id := bpf.GetCurrentPidTgid()
 	tid := uint32(id)
-	bpf.Printk(entryFormat, id>>32, uint64(uintptr(unsafe.Pointer(args.Name.Name))), 0)
+	bpf.Printk(entryFormat, id>>32, uint64(uintptr(unsafe.Pointer(name.Name))), 0)
 
-	var name [filenameLen]byte
-	bpf.ProbeReadKernelStr(unsafe.Pointer(&name), filenameLen, unsafe.Pointer(args.Name.Name))
-	names.Update(&tid, &name, bpf.Any)
+	var filename [filenameLen]byte
+	bpf.ProbeReadKernelStr(unsafe.Pointer(&filename), filenameLen, unsafe.Pointer(name.Name))
+	names.Update(&tid, &filename, bpf.Any)
 	return 0
 }
 
 // do_unlinkat_exit prints the pid, saved filename, and return value of each unlink.
 //
 //export do_unlinkat_exit
-func do_unlinkat_exit(ctx unsafe.Pointer) int32 { //nolint:revive
-	args := (*unlinkatExitArgs)(ctx)
+func do_unlinkat_exit(_ unsafe.Pointer, _ int32, _ *bpfCoreFilename, ret int32) int32 { //nolint:revive
 	id := bpf.GetCurrentPidTgid()
 	tid := uint32(id)
-	name := names.Lookup(&tid)
-	if name == nil {
+	filename := names.Lookup(&tid)
+	if filename == nil {
 		return 0
 	}
-	// The unlink function returns an int; the upper half of the 8-byte slot is not part of it.
-	ret := int64(int32(args.Ret))
-	bpf.Printk(exitFormat, id>>32, uint64(uintptr(unsafe.Pointer(name))), uint64(ret))
+	bpf.Printk(exitFormat, id>>32, uint64(uintptr(unsafe.Pointer(filename))), uint64(ret))
 	names.Delete(&tid)
 	return 0
 }

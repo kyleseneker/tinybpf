@@ -1,5 +1,5 @@
-// Package transformtest gives tests the kitchen-sink fixture, TinyGo's IR, as tinybpf build's compile step makes it:
-// described by its Go source.
+// Package transformtest gives tests the fixtures of TinyGo's IR as tinybpf build's compile step makes them: described
+// by their Go source.
 package transformtest
 
 import (
@@ -12,6 +12,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/kyleseneker/tinybpf/internal/files"
 	"github.com/kyleseneker/tinybpf/internal/gosrc"
 	"github.com/kyleseneker/tinybpf/internal/testutil"
 	"github.com/kyleseneker/tinybpf/internal/transform"
@@ -21,40 +22,64 @@ import (
 // describes it from the kitchen sink's source.
 func KitchenSink(tb testing.TB) string {
 	tb.Helper()
-	ir, err := describedKitchenSink()
+	return write(tb, "tinygo_kitchensink.ll", describedKitchenSink)
+}
+
+// Core returns the path, in a temporary directory of tb, of the CO-RE fixture, TinyGo's IR for examples/bootstrap, as
+// transform.Describe describes it from the example's source.
+func Core(tb testing.TB) string {
+	tb.Helper()
+	return write(tb, "tinygo_core.ll", describedCore)
+}
+
+// write writes the fixture name, as described returns it, to a temporary directory of tb, and returns its path.
+func write(tb testing.TB, name string, described func() ([]byte, error)) string {
+	tb.Helper()
+	ir, err := described()
 	if err != nil {
 		tb.Fatal(err)
 	}
-	path := filepath.Join(tb.TempDir(), "tinygo_kitchensink.ll")
+	path := filepath.Join(tb.TempDir(), name)
 	if err := os.WriteFile(path, ir, 0o600); err != nil {
 		tb.Fatal(err)
 	}
 	return path
 }
 
-// describedKitchenSink describes the kitchen-sink fixture once a test binary, as type-checking its source takes a
+// describedKitchenSink and describedCore describe each fixture once a test binary, as type-checking its source takes a
 // second.
-var describedKitchenSink = sync.OnceValues(func() ([]byte, error) {
-	dir, err := os.MkdirTemp("", "transformtest-")
+var (
+	describedKitchenSink = sync.OnceValues(func() ([]byte, error) {
+		return describe("tinygo_kitchensink.ll", ".", "./testdata/kitchensink")
+	})
+	describedCore = sync.OnceValues(func() ([]byte, error) {
+		return describe("tinygo_core.ll", "examples/bootstrap", "./bpf")
+	})
+)
+
+// describe returns the fixture name as transform.Describe describes it from its source, the package pkg of the module
+// in dir, a directory of the repository.
+func describe(name, dir, pkg string) ([]byte, error) {
+	tmp, err := os.MkdirTemp("", "transformtest-")
 	if err != nil {
 		return nil, err
 	}
-	defer func() { _ = os.RemoveAll(dir) }()
-	fixture, err := os.ReadFile(testutil.Fixture("tinygo_kitchensink.ll"))
+	defer func() { _ = os.RemoveAll(tmp) }()
+	fixture, err := os.ReadFile(testutil.Fixture(name))
 	if err != nil {
 		return nil, err
 	}
 	// make fixtures compiles the source at /src, where its container mounts the repository.
 	fixture = bytes.ReplaceAll(fixture, []byte(`directory: "/src/`), []byte(`directory: "`+testutil.Root+`/`))
-	path := filepath.Join(dir, "tinygo_kitchensink.ll")
-	if err := os.WriteFile(path, fixture, 0o600); err != nil {
+	path := filepath.Join(tmp, name)
+	if err := files.Write(path, fixture); err != nil {
 		return nil, err
 	}
 	arch, err := tripleArch(string(fixture))
 	if err != nil {
 		return nil, err
 	}
-	prog, err := gosrc.Load(context.Background(), testutil.Root, "./testdata/kitchensink",
+	prog, err := gosrc.Load(context.Background(), filepath.Join(testutil.Root, dir), pkg,
 		[]string{"GOOS=linux", "GOARCH=" + arch, "GOWORK=off"}, []string{"tinygo"})
 	if err != nil {
 		return nil, err
@@ -63,7 +88,7 @@ var describedKitchenSink = sync.OnceValues(func() ([]byte, error) {
 		return nil, err
 	}
 	return os.ReadFile(path)
-})
+}
 
 // KitchenSinkArch returns the GOARCH that TinyGo built the kitchen-sink fixture for, which make fixtures sets to amd64
 // and compat to each lane's architecture, from its target triple.

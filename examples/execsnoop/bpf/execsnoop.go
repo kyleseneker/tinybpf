@@ -111,9 +111,7 @@ func execve_enter(ctx unsafe.Pointer) int32 { //nolint:revive
 	e.UID = uid
 
 	task := (*bpfCoreTaskStruct)(unsafe.Pointer(uintptr(bpf.GetCurrentTask())))
-	var parent *bpfCoreTaskStruct
-	bpf.ProbeReadKernel(unsafe.Pointer(&parent), 8, unsafe.Pointer(&task.RealParent))
-	bpf.ProbeReadKernel(unsafe.Pointer(&e.Ppid), 4, unsafe.Pointer(&parent.Tgid))
+	e.Ppid = bpf.CoreRead(&bpf.CoreRead(&task.RealParent).Tgid)
 
 	ret := bpf.ProbeReadUserStr(unsafe.Pointer(&e.Args[0]), argSize, unsafe.Pointer(uintptr(args.Filename)))
 	if ret < 0 {

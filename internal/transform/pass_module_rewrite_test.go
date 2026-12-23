@@ -153,6 +153,30 @@ func TestRecordArch(t *testing.T) {
 	}
 }
 
+func TestModuleArch(t *testing.T) {
+	tests := []struct {
+		name   string
+		triple string
+		want   string
+	}{
+		{"amd64", "x86_64-unknown-linux", "amd64"},
+		{"arm64", "aarch64-unknown-linux-musleabihf", "arm64"},
+		{"none recorded", "bpf", ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m, err := ir.Parse("target triple = \"" + tt.triple + "\"\nmodule asm \".globl x\"")
+			if err != nil {
+				t.Fatal(err)
+			}
+			recordArch(m)
+			if got := moduleArch(m); got != tt.want {
+				t.Errorf("moduleArch() = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
 func TestCheckDataLayout(t *testing.T) {
 	tests := []struct {
 		name    string

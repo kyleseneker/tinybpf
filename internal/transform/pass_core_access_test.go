@@ -163,6 +163,45 @@ var elementCoreIR = strings.NewReplacer(
 	"%t = alloca %main.bpfCoreTaskStruct, align 8", "%h = alloca %main.held, align 8\n  %t = getelementptr inbounds ELEMENT",
 	"%main.bpfCoreTaskStruct, ptr %t", "%runtime.timespec, ptr %t").Replace(heldCoreIR)
 
+func TestCheckCoreRead(t *testing.T) {
+	tests := []struct {
+		name    string
+		callee  string
+		wantErr string
+	}{
+		{"integer", "CoreRead[basic:int32]", ""},
+		{"pointer to a bpfCore struct", "CoreRead[pointer:named:main.bpfCoreTaskStruct]", ""},
+		{"array of integers", "CoreRead[array:16:basic:uint8]", ""},
+		{"struct of the program's own", "CoreRead[named:main.iovec]", ""},
+		{"bpfCore struct", "CoreRead[named:main.bpfCoreSockCommon]",
+			"bpf.CoreRead reads the whole of a bpfCoreSockCommon, whose layout is Go's, not the kernel's (x.go:7)"},
+		{"arrays of them", "CoreRead[array:2:array:4:named:main.bpfCoreSockCommon]",
+			"bpf.CoreRead reads the whole of a bpfCoreSockCommon, whose layout is Go's, not the kernel's (x.go:7)"},
+		{"anonymous struct", "CoreRead[struct:{Family:basic:uint16}]",
+			"bpf.CoreRead reads the whole of an anonymous struct, whose layout is Go's, not the kernel's (x.go:7)"},
+		{"another function", "CoreTypeSize[named:main.bpfCoreSockCommon]", ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m, err := ir.Parse(`!1 = distinct !DISubprogram(name: "main.f", file: !2)
+!2 = !DIFile(filename: "x.go", directory: "/")
+!3 = !DILocation(line: 7, scope: !1)
+`)
+			if err != nil {
+				t.Fatal(err)
+			}
+			inst := ir.ParseInstruction(`  %v = call i32 @"` + bpfPackage + "." + tt.callee + `"(ptr %p, ptr undef), !dbg !3`)
+			got := ""
+			if err := checkCoreRead(m, inst); err != nil {
+				got = err.Error()
+			}
+			if got != tt.wantErr {
+				t.Errorf("checkCoreRead error = %q, want %q", got, tt.wantErr)
+			}
+		})
+	}
+}
+
 func TestRewriteCoreAccessModule(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -326,6 +365,12 @@ entry:
 			want: []string{
 				`%2 = call ptr @llvm.preserve.struct.access.index.p0.p0(ptr elementtype(%runtime.stringIterator) %t, i32 0, i32 0), !dbg !34, !llvm.preserve.access.index !37`,
 			},
+		},
+		{
+			name: "a whole bpfCore struct read with bpf.CoreRead",
+			src: strings.Replace(flavorCoreIR, "  ret i64 %3\n", `  %4 = call %runtime.stringIterator @"`+bpfPackage+
+				`.CoreRead[named:main.bpfCoreTaskStruct___new]"(ptr %t, ptr undef)`+"\n  ret i64 %3\n", 1),
+			wantErr: "bpf.CoreRead reads the whole of a bpfCoreTaskStruct___new, whose layout is Go's, not the kernel's",
 		},
 		{
 			name:    "an element of a slice of bpfCore structs, through a pointer variable to it",

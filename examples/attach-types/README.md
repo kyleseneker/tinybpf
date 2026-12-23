@@ -20,7 +20,7 @@ graph LR
     end
 ```
 
-**Concepts:** six attach types for one event and how each sees its arguments: a syscall kprobe through the system call's saved registers (`SyscallParm1`), a kprobe through `pt_regs` and `bpf_probe_read_kernel`, fentry and a BTF-enabled tracepoint through typed arguments read directly with CO-RE, a tracepoint through its record, and a raw tracepoint through untyped arguments; a perf event array; verifier logs with `LoadWithOptions`
+**Concepts:** six attach types for one event and how each sees its arguments: typed arguments for a system call, a kprobe, fentry, and a BTF-enabled and a raw tracepoint, read directly with CO-RE where the verifier knows their types and with `bpf_probe_read_kernel` where it doesn't, and a tracepoint's record; a perf event array; verifier logs with `LoadWithOptions`
 
 ## Prerequisites
 
@@ -59,12 +59,12 @@ Each program fills in the same event, with the pid, uid, and command from helper
 
 | Program | Section | Path from |
 |---------|---------|-----------|
-| `kprobe_sys_execve` | `ksyscall/execve` | The system call's first argument. The kprobe is on `__x64_sys_execve` or `__arm64_sys_execve`, whose only argument points to the registers the system call was made with; `SyscallParm1` reads the argument from them with `bpf_probe_read_kernel` |
-| `kprobe_bprm_check` | `kprobe/security_bprm_check` | `bprm->filename`, from the first argument in `pt_regs`, read with `bpf_probe_read_kernel` through a CO-RE-relocated offset |
+| `kprobe_sys_execve` | `ksyscall/execve` | The system call's first argument. The kprobe is on `__x64_sys_execve` or `__arm64_sys_execve`, whose only argument points to the registers the system call was made with; tinybpf reads the program's `pathname` parameter from them with `bpf_probe_read_kernel` |
+| `kprobe_bprm_check` | `kprobe/security_bprm_check` | `bprm->filename`, through the first argument, from `pt_regs`, read with `bpf_probe_read_kernel` at a CO-RE-relocated offset |
 | `fentry_bprm_check` | `fentry/security_bprm_check` | `bprm->filename`, read directly through the typed `struct linux_binprm *` argument |
 | `tp_sys_enter_execve` | `tp/syscalls/sys_enter_execve` | The `filename` field of the tracepoint's record |
 | `tp_btf_exec` | `tp_btf/sched_process_exec` | `bprm->filename`, read directly through the typed `struct linux_binprm *` argument |
-| `raw_tp_exec` | `raw_tp/sched_process_exec` | `bprm->filename`, through the untyped third argument, read with `bpf_probe_read_kernel` |
+| `raw_tp_exec` | `raw_tp/sched_process_exec` | `bprm->filename`, through the third argument, whose type the verifier doesn't know, read with `bpf_probe_read_kernel` |
 
 `security_bprm_check` is the LSM hook the kernel calls for each binary handler an exec tries, so a script reports once for itself and once for its interpreter.
 

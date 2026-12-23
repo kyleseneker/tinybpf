@@ -77,6 +77,19 @@ func recordArch(m *ir.Module) {
 	m.Entries = append(m.Entries[:at], append(asm, m.Entries[at:]...)...)
 }
 
+// moduleArch returns the GOARCH that recordArch recorded in m, or "" if it recorded none.
+func moduleArch(m *ir.Module) string {
+	for _, e := range m.Entries {
+		if e.Kind == ir.TopModuleAsm {
+			if _, arch, ok := strings.Cut(e.Raw, object.ArchPrefix); ok {
+				arch, _, _ = strings.Cut(arch, `\22`)
+				return arch
+			}
+		}
+	}
+	return ""
+}
+
 // checkDataLayout returns an error unless layout, a module's data layout, is little-endian with 64-bit pointers in
 // address space 0, or is empty, as in IR written by hand.
 func checkDataLayout(layout string) error {
