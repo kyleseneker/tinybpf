@@ -148,7 +148,7 @@ func (w *arrayComparer) replace(inst *ir.Instruction) bool {
 // compare writes the comparison of size bytes that inst, a call of memequalCallee, makes.
 func (w *arrayComparer) compare(inst *ir.Instruction, size int) {
 	end, results, at := w.name(), []string{}, 0
-	word := func(at string, width int) {
+	word := func(at offset, width int) {
 		x, y := w.load(inst.Call.Args[0].Value, at, width, 1), w.load(inst.Call.Args[1].Value, at, width, 1)
 		equal, next := w.name(), w.name()
 		w.emit("%s = icmp eq i%d %s, %s", equal, 8*width, x, y)
@@ -157,14 +157,14 @@ func (w *arrayComparer) compare(inst *ir.Instruction, size int) {
 		w.start(next)
 	}
 	if size/8 > maxWords {
-		before, loop, offset, next, done, rest := blockRef(w.current()), w.name(), w.name(), w.name(), w.name(), w.name()
+		before, loop, i, next, done, rest := blockRef(w.current()), w.name(), w.name(), w.name(), w.name(), w.name()
 		at = size &^ 7
 		w.emit("br label %s", loop)
 		w.start(loop)
-		w.emit("%s = phi i64 [ 0, %s ]", offset, before)
+		w.emit("%s = phi i64 [ 0, %s ]", i, before)
 		phi := w.current().Instructions[0]
-		word(offset, 8)
-		w.emit("%s = add nuw nsw i64 %s, 8", next, offset)
+		word(offset{by: i}, 8)
+		w.emit("%s = add nuw nsw i64 %s, 8", next, i)
 		w.emit("%s = icmp eq i64 %s, %d", done, next, at)
 		w.emit("br i1 %s, label %s, label %s", done, rest, loop)
 		phi.Operands = append(phi.Operands, ir.Operand{Type: "i64", Value: next})
@@ -173,7 +173,7 @@ func (w *arrayComparer) compare(inst *ir.Instruction, size int) {
 	}
 	for _, width := range []int{8, 4, 2, 1} {
 		for ; size-at >= width; at += width {
-			word(strconv.Itoa(at), width)
+			word(offset{bytes: at}, width)
 		}
 	}
 	w.emit("br label %s", end)

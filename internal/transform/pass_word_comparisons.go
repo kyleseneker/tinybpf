@@ -123,7 +123,7 @@ func (w *wordSplitter) split(c *wordComparison) {
 		for j, word := range c.words {
 			values[j] = strconv.FormatUint(word.value>>(8*p.at)&(1<<(8*p.width)-1), 10)
 			if word.from != "" {
-				values[j] = w.load(word.from, strconv.Itoa(p.at), p.width, p.width)
+				values[j] = w.load(word.from, offset{bytes: p.at}, p.width, p.width)
 			}
 		}
 		result := w.name()

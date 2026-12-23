@@ -89,7 +89,8 @@ A BPF program has no Go runtime and runs under the verifier, which proves every 
 - `if`, `switch`, and `for`, with loop bounds the verifier can prove, and `range` over arrays, integers, and functions, such as [`bpf.For`](#kernel-iterators)
 - `min` and `max`, which [bound](#bounds) a length or an offset for the verifier
 - Functions and methods with any number of results, generics, and closures and method values called directly or given to a helper as its [callback](#callbacks)
-- `copy` and `clear` of a constant length, and assignment of structs and arrays, whose copies take their size of the 512 bytes of stack
+- `copy` and `clear`, also of a length known only at run time, such as `n += copy(buf[n:], name[:size])`; see [Copies](#copies)
+- Assignment of structs and arrays, whose copies take their size of the 512 bytes of stack
 - `==` and `!=` of arrays and structs, such as two `[6]byte` MAC addresses, which compare in place, as C's `__builtin_memcmp` does
 - Strings: constants, read by index and `len` or copied into a byte array (`copy(buf[:], "tinybpf")`), and [bytes compared with them](#strings)
 - Unsigned division and remainder, and signed with `--cpu v4`
@@ -112,11 +113,10 @@ Go that needs the runtime fails the build with the construct and its line, as in
 | Goroutines, channels, and `select` | Nothing: a program runs to completion on one CPU |
 | Floating point | Integers, such as values scaled by a power of ten |
 | Signed division and remainder at `--cpu v3` | Unsigned values, or `--cpu v4` (Linux 6.6) |
-| `copy` or `clear` of a length known only at run time | A constant length, or a bounded loop |
 | More than 512 bytes of stack | A per-CPU array map |
 | A loop whose bound the verifier can't prove | A constant bound, a variable one capped by a constant (`i < n && i < 64`), [`bpf.For`](#kernel-iterators), or [`bpf.CanLoop`](#loops-on-a-condition) |
 
-Most fail in `tinybpf` or TinyGo; floating point, signed division, copies of a variable length, and deep stacks fail in llc, which reports the line; an unbounded loop fails in the verifier (see [Debugging verifier rejections](verifier-debugging.md)).
+Most fail in `tinybpf` or TinyGo; floating point, signed division, and deep stacks fail in llc, which reports the line; an unbounded loop fails in the verifier (see [Debugging verifier rejections](verifier-debugging.md)).
 
 ### Panics and runtime checks
 
@@ -152,6 +152,22 @@ if strings.HasPrefix(string(buf[:n]), "HTTP/1.") {
 The string is `buf`'s own bytes, not a copy, if the program only reads it, and does so before it writes any memory or calls a helper. `n` can then be a variable, with [bounds](#bounds) the verifier knows. Any other string is a copy on the stack, so its length must be a constant, as that of `string(p[:16])` is; so is every `[]byte(s)`. Another conversion fails the build.
 
 `bytes.Equal`, `strings.HasSuffix`, `strings.Contains`, `strings.Cut`, and other functions of those packages that only read their arguments work too.
+
+### Copies
+
+`copy` and `clear` take slices of any length, one known only at run time included:
+
+```go
+n := copy(line[:], "comm=")
+n += copy(line[n:], name[:min(size, 16)])
+clear(line[n:])
+```
+
+As in Go, `copy` stops at the end of the shorter slice, so a slice of an array needs no check of what fits. Any other length needs [bounds](#bounds) the verifier knows.
+
+A constant length compiles to loads and stores, and any other to a loop over words of up to 8 bytes, as wide as the alignment of both sides allows. The verifier follows that loop word by word, so a low limit on the length keeps a program quick to load.
+
+A copy between places that may overlap, such as two parts of one array, compares their addresses if the length is more than 128 bytes or not a constant. The verifier allows that only for a program loaded with `CAP_PERFMON`.
 
 ### Bounds
 

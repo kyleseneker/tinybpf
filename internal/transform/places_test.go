@@ -20,6 +20,15 @@ entry:
   %vn = getelementptr i8, ptr %v, i64 %n
   %words = getelementptr i64, ptr %v, i64 %n
   %halves = getelementptr [6 x i8], ptr %v4, i64 %n
+  %n12 = mul i64 %n, 12
+  %threes = getelementptr i8, ptr %v, i64 %n12
+  %n16 = shl i64 %n, 4
+  %n32 = trunc i64 %n16 to i32
+  %few = call i32 @llvm.umin.i32(i32 %n32, i32 40)
+  %few64 = zext i32 %few to i64
+  %lowest = getelementptr i8, ptr %v, i64 %few64
+  %wide = shl i64 4, %n
+  %shifted = getelementptr i8, ptr %v, i64 %wide
   %field = getelementptr { i64, [4 x i64] }, ptr %v, i64 0, i32 1, i64 %n
   %either = select i1 %c, ptr %v4, ptr %s
   br label %loop
@@ -59,6 +68,9 @@ end:
 		{"%words", 0, 8},
 		{"%words", 4, 4},
 		{"%halves", 0, 2},
+		{"%threes", 0, 4},
+		{"%lowest", 0, 8},
+		{"%shifted", 0, 1},
 		{"%field", 0, 1},
 		{"%at", 0, 4},
 		{"%step", 0, 1},
@@ -74,5 +86,107 @@ end:
 				t.Errorf("alignAt(%d) = %d, want %d", tt.at, got, tt.want)
 			}
 		})
+	}
+}
+
+func TestElementOf(t *testing.T) {
+	const body = `@g = global [16 x i8] zeroinitializer
+define i32 @prog(ptr %p, i64 %n) {
+entry:
+  %byte = getelementptr i8, ptr @g, i64 %n
+  %later = getelementptr i8, ptr %byte, i64 3
+  %three = getelementptr [3 x i32], ptr %p, i64 %n
+  %within = getelementptr { i64, [2 x i32] }, ptr %three, i64 0, i32 1
+  %fixed = getelementptr i8, ptr %p, i64 8
+  %nested = getelementptr { i64, [4 x i64] }, ptr %p, i64 0, i32 1, i64 %n
+  ret i32 0
+}
+`
+	tests := []struct {
+		ptr    string
+		want   element
+		wantOK bool
+	}{
+		{"%byte", element{array: "@g", index: "%n", size: 1}, true},
+		{"%later", element{array: "@g", index: "%n", size: 1, after: 3}, true},
+		{"%three", element{array: "%p", index: "%n", size: 12}, true},
+		{"%within", element{array: "%p", index: "%n", size: 12, after: 8}, true},
+		{"%fixed", element{}, false},
+		{"%nested", element{}, false},
+		{"@g", element{}, false},
+	}
+	m := mustParse(t, body)
+	f := newPlaces(m).of(m.Functions[0])
+	for _, tt := range tests {
+		if got, ok := f.elementOf(tt.ptr); got != tt.want || ok != tt.wantOK {
+			t.Errorf("elementOf(%s) = %+v, %v, want %+v, %v", tt.ptr, got, ok, tt.want, tt.wantOK)
+		}
+	}
+}
+
+func TestLengthLeft(t *testing.T) {
+	const body = `define i32 @prog(i64 %n, i64 %i) {
+entry:
+  %left = sub nuw i64 64, %n
+  %wraps = sub i64 64, %n
+  %lowest = call i64 @llvm.umin.i64(i64 %left, i64 %i)
+  %clamped = call i64 asm "if $0 <= $2 goto +1\0A$0 = $2", "=r,0,i"(i64 %left, i64 20)
+  %highest = call i64 @llvm.umax.i64(i64 %left, i64 %i)
+  %words = shl nuw nsw i64 %lowest, 3
+  %threes = mul nuw i64 %left, 12
+  %next = add nuw i64 %n, 1
+  %or = or disjoint i64 %n, 4
+  %past = add i64 %n, 1
+  %less = sub nuw i64 64, %next
+  ret i32 0
+}
+`
+	tests := []struct {
+		size, index string
+		element     int
+		want        int
+	}{
+		{"%left", "%n", 1, 64},
+		{"%left", "%i", 1, 0},
+		{"%left", "%n", 8, 0},
+		{"%wraps", "%n", 1, 0},
+		{"%lowest", "%n", 1, 64},
+		{"%clamped", "%n", 1, 64},
+		{"%highest", "%n", 1, 0},
+		{"%words", "%n", 8, 64},
+		{"%words", "%n", 1, 0},
+		{"%threes", "%n", 12, 64},
+		{"%left", "%next", 1, 65},
+		{"%left", "%or", 1, 68},
+		{"%left", "%past", 1, 0},
+		{"%less", "%n", 1, 63},
+		{"%less", "%next", 1, 64},
+		{"%n", "%n", 1, 0},
+		{"8", "%n", 1, 0},
+	}
+	m := mustParse(t, body)
+	f := newPlaces(m).of(m.Functions[0])
+	for _, tt := range tests {
+		if got := f.lengthLeft(tt.size, tt.index, tt.element); got != tt.want {
+			t.Errorf("lengthLeft(%s, %s, %d) = %d, want %d", tt.size, tt.index, tt.element, got, tt.want)
+		}
+	}
+}
+
+func TestVariableSize(t *testing.T) {
+	const body = `@g = global [16 x i8] zeroinitializer
+define i32 @prog(ptr %p, i64 %n) {
+entry:
+  %s = alloca { i64, i32 }
+  %many = alloca i8, i64 %n
+  ret i32 0
+}
+`
+	m := mustParse(t, body)
+	f := newPlaces(m).of(m.Functions[0])
+	for v, want := range map[string]int{"@g": 16, "%s": 16, "%many": 0, "%p": 0} {
+		if got := f.variableSize(v); got != want {
+			t.Errorf("variableSize(%s) = %d, want %d", v, got, want)
+		}
 	}
 }

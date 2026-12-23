@@ -2,7 +2,9 @@ package transform
 
 import (
 	"fmt"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -14,6 +16,10 @@ func TestCopiesModule(t *testing.T) {
 		lookup = "  %v = call ptr inttoptr (i64 1 to ptr)(ptr @m, ptr %k)\n"
 		loop   = "  br label %copy.0.loop\ncopy.0.loop:\n" +
 			"  %copy.1 = phi i64 [ 0, %entry ], [ %copy.3, %copy.0.loop ]\n"
+		rest = "  %left = sub nuw i64 15, %n\n  %size = call i64 @llvm.umin.i64(i64 %left, i64 %i)\n" +
+			"  %a = getelementptr i8, ptr @g, i64 %n\n  %b = getelementptr i8, ptr %a, i64 1\n"
+		one  = "  %c = icmp ne i64 %n, 16\n  %size = zext i1 %c to i64\n  %a = getelementptr i8, ptr @g, i64 %n\n"
+		four = "  %c = icmp ult i64 %n, 13\n  %size = select i1 %c, i64 4, i64 0\n  %a = getelementptr i8, ptr %p, i64 %n\n"
 	)
 	// steps returns the loads and stores of the pieces at, each an offset and a width, from src to dst, or the stores of 0
 	// if src is "", which name their values from %copy.n on.
@@ -51,6 +57,41 @@ func TestCopiesModule(t *testing.T) {
 				i, dst, v[0], v[1].(int)*8, v[2], i, v[1])
 		}
 		return b.String()
+	}
+	// from returns text with each #i named copy.n+i.
+	from := func(n int, text string) string {
+		return regexp.MustCompile(`#\d+`).ReplaceAllStringFunc(text, func(name string) string {
+			i, _ := strconv.Atoi(name[1:])
+			return fmt.Sprintf("copy.%d", n+i)
+		})
+	}
+	unlink := func(n int, size string) string {
+		return from(n, "  %#0 = call i64 asm sideeffect \"$0 *= 1\", \"=r,0\"(i64 "+size+") nounwind\n")
+	}
+	// words returns the loop in block over the words of size, which names its values from %copy.n on. word is what it does
+	// with the one that ends at %#4.
+	words := func(n int, block, at, size string, width int, word ...string) string {
+		return from(n, fmt.Sprintf("  %%#0 = add nuw nsw i64 %[1]s, %[2]d\n"+
+			"  %%#1 = call i64 asm sideeffect \"\", \"=r,0\"(i64 %%#0) nounwind\n"+
+			"  %%#2 = icmp uge i64 %[3]s, %%#1\n  br i1 %%#2, label %%#3.loop, label %%#3.end\n#3.loop:\n"+
+			"  %%#4 = phi i64 [ %%#1, %[4]s ], [ %%#6, %%#3.loop ]\n%[5]s"+
+			"  %%#5 = add nuw nsw i64 %%#4, %[2]d\n"+
+			"  %%#6 = call i64 asm sideeffect \"\", \"=r,0\"(i64 %%#5) nounwind\n"+
+			"  %%#7 = icmp uge i64 %[3]s, %%#6\n  br i1 %%#7, label %%#3.loop, label %%#3.end\n#3.end:\n"+
+			"  %%#8 = phi i64 [ %%#1, %[4]s ], [ %%#6, %%#3.loop ]\n"+
+			"  %%#9 = sub nuw nsw i64 %%#8, %[2]d\n", at, width, size, block, strings.Join(word, "")))
+	}
+	// up copies the word of so many bytes that ends at %#4 from %q to %p.
+	up := func(width int) string {
+		return fmt.Sprintf("  %%#10 = getelementptr i8, ptr %%q, i64 %%#4\n  %%#11 = getelementptr i8, ptr %%#10, i64 -%[1]d\n"+
+			"  %%#12 = load i%[2]d, ptr %%#11, align %[1]d\n  %%#13 = getelementptr i8, ptr %%p, i64 %%#4\n"+
+			"  %%#14 = getelementptr i8, ptr %%#13, i64 -%[1]d\n  store i%[2]d %%#12, ptr %%#14, align %[1]d\n", width, 8*width)
+	}
+	// down copies the word of so many bytes that is %#4 before the end, size, from src to dst.
+	down := func(size, dst, src string, width int) string {
+		return fmt.Sprintf("  %%#10 = sub nuw nsw i64 %[1]s, %%#4\n  %%#11 = getelementptr i8, ptr %[3]s, i64 %%#10\n"+
+			"  %%#12 = load i%[5]d, ptr %%#11, align %[4]d\n  %%#13 = getelementptr i8, ptr %[2]s, i64 %%#10\n"+
+			"  store i%[5]d %%#12, ptr %%#13, align %[4]d\n", size, dst, src, width, 8*width)
 	}
 	call := func(name, dst, src string, size any) string {
 		return fmt.Sprintf("  call void @llvm.%s.p0.p0.i64(ptr %s, ptr %s, i64 %v, i1 false)\n", name, dst, src, size)
@@ -164,10 +205,62 @@ func TestCopiesModule(t *testing.T) {
 			}()...),
 		},
 		{
-			name: "lengths known only at run time and volatile copies",
-			body: call("memcpy", "%p", "%q", "%n") +
-				"  call void @llvm.memcpy.p0.p0.i64(ptr %p, ptr %q, i64 16, i1 true)\n" +
-				"  call void @llvm.memset.p0.i64(ptr %p, i8 0, i64 %n, i1 false)\n",
+			name: "a length known only at run time, in words and then in what is left",
+			body: call("memcpy", "align 2 %p", "align 4 %q", "%n"),
+			want: unlink(0, "%n") + words(1, "%entry", "0", "%copy.0", 2, up(2)) +
+				words(16, "%copy.4.end", "%copy.10", "%copy.0", 1, up(1)),
+		},
+		{
+			name: "a length known only at run time up in one object",
+			body: "  %a = getelementptr i8, ptr %p, i64 1\n" + call("memmove", "%a", "%p", "%n"),
+			want: "  %a = getelementptr i8, ptr %p, i64 1\n" + unlink(0, "%n") +
+				words(1, "%entry", "0", "%copy.0", 1, down("%copy.0", "%a", "%p", 1)),
+		},
+		{
+			name: "a length known only at run time between addresses that may overlap",
+			body: "  %b = shl i64 %n, 2\n" + call("memmove", "align 8 %p", "align 8 %q", "%b"),
+			want: "  %b = shl i64 %n, 2\n  %copy.0 = icmp ule ptr %p, %q\n" +
+				"  br i1 %copy.0, label %copy.1.up, label %copy.1.down\ncopy.1.up:\n" + unlink(2, "%b") +
+				words(3, "%copy.1.up", "0", "%copy.2", 8, up(8)) + words(18, "%copy.6.end", "%copy.12", "%copy.2", 4, up(4)) +
+				"  br label %copy.1.end\ncopy.1.down:\n" + unlink(33, "%b") +
+				words(34, "%copy.1.down", "0", "%copy.33", 4, down("%copy.33", "%p", "%q", 4)) +
+				"  br label %copy.1.end\ncopy.1.end:\n",
+		},
+		{
+			name: "a fill of a number of elements known only at run time",
+			body: "  %b = mul i64 %n, 12\n  call void @llvm.memset.p0.i64(ptr align 4 %p, i8 7, i64 %b, i1 false)\n",
+			want: "  %b = mul i64 %n, 12\n" + unlink(0, "%b") + words(1, "%entry", "0", "%copy.0", 4,
+				"  %#10 = getelementptr i8, ptr %p, i64 %#4\n  %#11 = getelementptr i8, ptr %#10, i64 -4\n"+
+					"  store i32 117901063, ptr %#11, align 4\n"),
+		},
+		{
+			name: "the rest of an array",
+			body: rest + "  call void @llvm.memset.p0.i64(ptr %b, i8 0, i64 %size, i1 false)\n",
+			want: rest + "  %copy.0 = mul nuw nsw i64 %n, 1\n" + unlink(1, "%size") + words(2, "%entry", "0", "%copy.1", 1,
+				"  %#10 = call i64 asm \"$0 += $2\", \"=r,0,r\"(i64 %#4, i64 %copy.0)\n"+
+					"  %#11 = call i64 asm \"if $0 <= $2 goto +1\\0A$0 = $2\", \"=r,0,i\"(i64 %#10, i64 15)\n"+
+					"  %#12 = getelementptr i8, ptr @g, i64 %#11\n  store i8 0, ptr %#12, align 1\n"),
+		},
+		{
+			name: "one byte or none",
+			body: one + call("memcpy", "%a", "@s", "%size"),
+			want: one + "  %copy.1 = icmp ult i64 %n, 16\n  br i1 %copy.1, label %copy.0.then, label %copy.0.not\ncopy.0.not:\n" +
+				"  %copy.2 = icmp ugt i64 %n, 16\n  br i1 %copy.2, label %copy.0.then, label %copy.0.end\ncopy.0.then:\n" +
+				"  %copy.3 = mul nuw nsw i64 %n, 1\n" +
+				"  %copy.4 = call i64 asm \"if $0 <= $2 goto +1\\0A$0 = $2\", \"=r,0,i\"(i64 %copy.3, i64 15)\n" +
+				"  %copy.5 = getelementptr i8, ptr @g, i64 %copy.4\n  %copy.6 = getelementptr i8, ptr %copy.5, i64 0\n" +
+				"  store i8 97, ptr %copy.6, align 1\n  br label %copy.0.end\ncopy.0.end:\n",
+		},
+		{
+			name: "a constant number of bytes or none, which llc fills",
+			body: four + "  call void @llvm.memset.p0.i64(ptr %a, i8 0, i64 %size, i1 false)\n",
+			want: four + "  br i1 %c, label %copy.0.then, label %copy.0.end\ncopy.0.then:\n" + memset("%a", 4) +
+				"  br label %copy.0.end\ncopy.0.end:\n",
+		},
+		{
+			name: "volatile copies and fills",
+			body: "  call void @llvm.memcpy.p0.p0.i64(ptr %p, ptr %q, i64 16, i1 true)\n" +
+				"  call void @llvm.memset.p0.i64(ptr %p, i8 0, i64 %n, i1 true)\n",
 		},
 	}
 	for _, tt := range tests {
@@ -179,7 +272,7 @@ func TestCopiesModule(t *testing.T) {
 				m, err := ir.Parse("@g = global [16 x i8] zeroinitializer, align 8\n" +
 					"@s = constant [7 x i8] c\"abcd\\0A\\FFe\", align 1\n" +
 					"@long = constant [200 x i8] c\"" + strings.Repeat("x", 200) + "\", align 1\n" +
-					"define i32 @prog(ptr %p, ptr %q, ptr %k, i64 %n) {\nentry:\n" + body + "  ret i32 0\n}\n")
+					"define i32 @prog(ptr %p, ptr %q, ptr %k, i64 %n, i64 %i) {\nentry:\n" + body + "  ret i32 0\n}\n")
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -210,6 +303,12 @@ entry:
   %pn = getelementptr i8, ptr %p, i64 %n
   %sn = getelementptr i8, ptr %s, i64 %n
   %either = select i1 %c, ptr %s, ptr %v
+  %d32 = load i32, ptr %p
+  %d = zext i32 %d32 to i64
+  %data = inttoptr i64 %d to ptr
+  %e = add i64 %d, 14
+  %eth = inttoptr i64 %e to ptr
+  %number = inttoptr i64 %n to ptr
   br label %loop
 loop:
   %step = phi ptr [ %s, %entry ], [ %more, %loop ]
@@ -248,6 +347,10 @@ end:
 		{"%either", "@g", true, true},
 		{"%either", "%s", true, true},
 		{"%either", "%sn", false, false},
+		{"%data", "%s", true, true},
+		{"%v", "%eth", true, true},
+		{"%data", "%eth", false, false},
+		{"%number", "%s", false, false},
 		{"%step", "%t", true, true},
 		{"%step", "%s", false, false},
 		{"getelementptr (i8, ptr @g, i64 8)", "@g", false, true},

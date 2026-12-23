@@ -16,6 +16,7 @@ All notable changes to tinybpf are documented in this file. Format follows [Keep
 - `bpf.CoreRead`, libbpf's `BPF_CORE_READ`
 - `bpf.For`, a `range` loop over the kernel's number iterator, libbpf's `bpf_for`, and loops over its other iterators
 - `bpf.CanLoop` and `bpf.BarrierVar`, libbpf's `can_loop` and `barrier_var`
+- `copy` and `clear` of a length known only at run time, such as `n += copy(buf[n:], name[:size])`
 - `==` and `!=` of arrays of any length, such as two `[6]byte` MAC addresses, C's `__builtin_memcmp`
 - String comparison, as in `string(p[:4]) == "GET "`, C's `__builtin_memcmp`, and functions such as `strings.HasPrefix`
 - Iterator programs, `iter/` and `iter.s/`, and `bpf.SeqPrint`, libbpf's `BPF_SEQ_PRINTF`

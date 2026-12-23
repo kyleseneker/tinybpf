@@ -331,9 +331,6 @@ func llcHint(stderr string) string {
 			"which needs Linux 6.6 or later"
 	case reSoftFloat.MatchString(stderr):
 		return "BPF has no floating point: use integer arithmetic, such as values scaled by a power of ten"
-	case reMemCall.MatchString(stderr):
-		return "BPF cannot call memmove, memcpy, or memset, which a copy or clear of a length known only at run time " +
-			"becomes: copy or clear a constant number of bytes, or do it in a bounded loop"
 	case strings.Contains(stderr, "BPF stack limit is exceeded"):
 		return "a BPF program's stack is 512 bytes: move large variables into a per-CPU array map, and use them " +
 			"through the pointer bpf.MapLookupElem returns"
@@ -344,10 +341,6 @@ func llcHint(stderr string) string {
 // reSoftFloat matches llc's error for a call to a compiler-rt floating point routine, such as __muldf3 or
 // __floatundidf, which a float operation becomes on a target without floating point.
 var reSoftFloat = regexp.MustCompile(`built-in function '__(?:float\w*|fix\w*|\w*[dst]f\d?)'`)
-
-// reMemCall matches llc's error for a call to memmove, memcpy, or memset, which a copy or clear of a length that is
-// no constant becomes.
-var reMemCall = regexp.MustCompile(`built-in function 'mem(?:move|cpy|set)'`)
 
 // finalize assembles the object from the codegen object, without its DWARF, which loaders ignore: the BTF holds what
 // they use of it. It writes the object to the work directory, validates it, naming each variable at

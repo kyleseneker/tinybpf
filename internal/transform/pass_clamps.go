@@ -75,6 +75,9 @@ var clampOps = map[string]struct{ comparison, extend, lossless string }{
 	"smax": {"s>=", "sext", "nsw"},
 }
 
+// clampAsm is the inline assembly that a clamp is compiled to, given its comparison.
+const clampAsm = `asm "if $0 %s $2 goto +1\0A$0 = $2"`
+
 // clampOf returns the clamp that inst is, given its function's values, or nil if it is no min or max or no constant
 // limits it. The clamp's value is inst's other operand, or inst's own result if neither operand is the constant.
 func clampOf(inst *ir.Instruction, defs map[string]*ir.Instruction) *clamp {
@@ -103,6 +106,16 @@ func minMaxOp(inst *ir.Instruction) string {
 		return ""
 	}
 	return op
+}
+
+// lowestOf returns the values that inst is the lowest of, if it is a call of llvm.umin or the clamp that one was compiled
+// to, or else nil.
+func lowestOf(inst *ir.Instruction) []ir.Operand {
+	if minMaxOp(inst) == "umin" ||
+		inst.Call != nil && strings.HasPrefix(inst.Call.Callee, fmt.Sprintf(clampAsm, clampOps["umin"].comparison)) {
+		return inst.Call.Args
+	}
+	return nil
 }
 
 // intBits returns the size of typ, an integer type of up to 64 bits, such as i32, or 0 if it is another type.
@@ -169,9 +182,8 @@ func (c *clamp) instructions() []*ir.Instruction {
 	if c.limit != int64(int32(c.limit)) { //nolint:gosec // whether it fits an immediate, which its sign extends
 		constraint = "r"
 	}
-	insts := []*ir.Instruction{ir.ParseInstruction(fmt.Sprintf(
-		`  %s = call i64 asm "if $0 %s $2 goto +1\0A$0 = $2", "=r,0,%s"(i64 %s, i64 %d)%s`, result, op.comparison, constraint,
-		value, c.limit, c.dbg))}
+	insts := []*ir.Instruction{ir.ParseInstruction(fmt.Sprintf(`  %s = call i64 %s, "=r,0,%s"(i64 %s, i64 %d)%s`,
+		result, fmt.Sprintf(clampAsm, op.comparison), constraint, value, c.limit, c.dbg))}
 	if c.typ == "i64" {
 		return insts
 	}

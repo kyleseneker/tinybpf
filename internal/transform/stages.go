@@ -31,6 +31,7 @@ func preOptStages(opts Options) []moduleStage {
 		{"global-functions", globalFunctionsModule},
 		{"array-comparisons", infallible(arrayComparisonsModule)},
 		{"string-conversions", infallible(stringConversionsModule)},
+		{"slice-lengths", infallible(sliceLengthsModule)},
 		{"unsupported", unsupportedModule},
 		{"panics", infallible(panicsModule)},
 		{"rewrite-helpers", rewriteHelpersModule},

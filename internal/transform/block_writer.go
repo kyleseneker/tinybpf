@@ -69,8 +69,17 @@ func (w *blockWriter) start(ref string) {
 
 // emit adds the instruction that format and args make to the block being written.
 func (w *blockWriter) emit(format string, args ...any) {
-	w.current().Instructions = append(w.current().Instructions,
-		ir.ParseInstruction("  "+fmt.Sprintf(format, args...)+w.dbg))
+	w.write(ir.ParseInstruction("  " + fmt.Sprintf(format, args...) + w.dbg))
+}
+
+// write adds insts to the block being written.
+func (w *blockWriter) write(insts ...*ir.Instruction) {
+	for _, inst := range insts {
+		if inst.SSAName != "" {
+			w.defs[inst.SSAName] = inst
+		}
+	}
+	w.current().Instructions = append(w.current().Instructions, insts...)
 }
 
 // name returns a new name for a local value.
@@ -79,17 +88,36 @@ func (w *blockWriter) name() string {
 	return fmt.Sprintf("%%%s.%d", w.prefix, w.n-1)
 }
 
-// load writes a load of the width bytes at at, an offset from addr, which are aligned to align, and returns their value.
-func (w *blockWriter) load(addr, at string, width, align int) string {
-	from, value := w.name(), w.name()
-	w.emit("%s = getelementptr i8, ptr %s, i64 %s", from, addr, at)
+// offset is how far something is from an address: by, a value unless it is "", and bytes more.
+type offset struct {
+	by    string
+	bytes int
+}
+
+// load writes a load of the width bytes that are at from addr, which are aligned to align, and returns their value.
+func (w *blockWriter) load(addr string, at offset, width, align int) string {
+	from, value := w.add(addr, at), w.name()
 	w.emit("%s = load i%d, ptr %s, align %d", value, 8*width, from, align)
 	return value
 }
 
-// store writes a store of value to the width bytes at at, an offset from addr.
-func (w *blockWriter) store(addr, at string, width int, value string) {
-	to := w.name()
-	w.emit("%s = getelementptr i8, ptr %s, i64 %s", to, addr, at)
-	w.emit("store i%d %s, ptr %s, align %d", 8*width, value, to, width)
+// store writes a store of value to the width bytes that are at from addr.
+func (w *blockWriter) store(addr string, at offset, width int, value string) {
+	w.emit("store i%d %s, ptr %s, align %d", 8*width, value, w.add(addr, at), width)
+}
+
+// add writes the address that is at from addr, and returns it. It adds the bytes last, for llc to have the load or store
+// that takes the address add them.
+func (w *blockWriter) add(addr string, at offset) string {
+	if at.by != "" {
+		to := w.name()
+		w.emit("%s = getelementptr i8, ptr %s, i64 %s", to, addr, at.by)
+		addr = to
+	}
+	if at.by == "" || at.bytes != 0 {
+		to := w.name()
+		w.emit("%s = getelementptr i8, ptr %s, i64 %d", to, addr, at.bytes)
+		addr = to
+	}
+	return addr
 }
