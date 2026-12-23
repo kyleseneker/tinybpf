@@ -110,7 +110,7 @@ type corePointers struct {
 	selected map[selectorUse]*ir.MetadataNode // the pointee of the variable a field selector reads through
 	derived  map[string]*ir.MetadataNode      // the pointee of a field or element address, or of a pointer loaded from one
 	core     map[string]bool                  // SSA pointers a variable of a bpfCore pointer type holds
-	held     map[string]bool                  // SSA pointers to memory of Go's layout: allocas, and what holds reports
+	held     map[string]bool                  // SSA pointers to memory of Go's layout: allocations, and what holds reports
 }
 
 // newCorePointers types fn's SSA pointers. TinyGo records the variable a field selector reads through just before the
@@ -127,7 +127,7 @@ func newCorePointers(fn *ir.Function, ctx *coreAccessContext) *corePointers {
 	}
 	for _, block := range fn.Blocks {
 		for _, inst := range block.Instructions {
-			if inst.Op == "alloca" && inst.SSAName != "" {
+			if isAllocation(inst) {
 				p.held[inst.SSAName] = true
 			}
 			p.addRecord(ctx.m, inst)

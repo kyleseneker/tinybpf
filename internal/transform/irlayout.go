@@ -2,6 +2,7 @@ package transform
 
 import (
 	"fmt"
+	"slices"
 
 	"github.com/kyleseneker/tinybpf/internal/ir"
 )
@@ -56,6 +57,26 @@ func (l irLayout) holdsStruct(t *ir.Type) bool {
 		r, ok = l.resolve(r.Elem)
 	}
 	return ok && r.Kind == ir.StructType
+}
+
+// carriesPointer reports whether a value of type t, an LLVM type, can hold a pointer, as one of a type l does not know
+// may.
+func (l irLayout) carriesPointer(t string) bool {
+	typ, err := ir.ParseType(t)
+	return err != nil || l.hasPointer(typ)
+}
+
+// hasPointer reports whether t is a pointer type, an array of them, or a struct with such a field, or is a named type l
+// does not know.
+func (l irLayout) hasPointer(t *ir.Type) bool {
+	r, ok := l.resolve(t)
+	switch {
+	case !ok:
+		return true
+	case r.Elem != nil:
+		return l.hasPointer(r.Elem)
+	}
+	return r.Kind == ir.PointerType || slices.ContainsFunc(r.Fields, l.hasPointer)
 }
 
 // size returns the size in bytes of t.

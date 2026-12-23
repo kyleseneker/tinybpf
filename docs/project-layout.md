@@ -88,6 +88,7 @@ internal/
     suggest.go             Fuzzy-match suggestions for unknown helper names
     irutil.go              IR utility functions shared across stages
     values.go              Where a value of a function comes from, for the checks of helpers' arguments
+    pointer_flow.go        Where the address of a function's memory may go, for the functions whose memory outlives them
     irlayout.go            Sizes, alignments, and field offsets of IR types under the BPF datalayout
     describe.go            Describe, which gives TinyGo's IR the debug info it lacks, from the program's Go source
     field_reads.go         The types of the structs a program reads through pointers, which core-access tells bpfCore structs by

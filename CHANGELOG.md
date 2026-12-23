@@ -22,6 +22,7 @@ All notable changes to tinybpf are documented in this file. Format follows [Keep
 - A program whose first parameter is not its context fails the build
 
 ### Fixed
+- A function that returns or stores the address of a variable, or returns a function literal, compiles to what it says
 - A program whose context parameter is named `context` keeps its body
 - A program's BTF function is global, as clang's is, without which the kernel rejects an `freplace` program
 - A method value's BTF names its parameters, without which the kernel rejects the object
