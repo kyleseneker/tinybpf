@@ -174,8 +174,10 @@ A copy between places that may overlap, such as two parts of one array, compares
 The verifier takes a length or an offset only once the program has bounded it, and learns the bounds from its instructions. Each of these gives them, on every kernel:
 
 ```go
-size := min(n, 64) // at most 64, and max(n, 1) is at least 1
-index := n & 63    // at most 63
+size := min(n, 64)     // at most 64, and max(n, 1) is at least 1
+index := n & 63        // at most 63
+digit := n % 10        // at most 9
+slot := bits.Len64(ns) // at most 64, as every count of math/bits
 
 if n < 8 || n > 64 { // from 8 to 64 after this
     return 0

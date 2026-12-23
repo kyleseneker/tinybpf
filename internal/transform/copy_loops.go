@@ -134,9 +134,9 @@ func (w *copyWriter) inVariable(ptr string, size int) string {
 	return w.add(e.array, offset{w.lower(w.offsetOf(e), last), e.after})
 }
 
-// lower writes the lower of v, an i64, and limit, and returns it.
-func (w *copyWriter) lower(v string, limit int) string {
-	c := &clamp{op: "umin", name: w.name(), typ: "i64", value: v, limit: int64(limit), dbg: w.dbg}
+// lower writes the lower of v, an i64, and most, and returns it.
+func (w *copyWriter) lower(v string, most int) string {
+	c := &clamp{name: w.name(), typ: "i64", value: v, limits: []limit{{"umin", int64(most)}}, dbg: w.dbg}
 	w.write(c.instructions()...)
 	return c.name
 }

@@ -130,6 +130,117 @@ exit:
 exit:
   ret i64 0`,
 		},
+		{
+			name: "a remainder that is an index",
+			body: `entry:
+  %0 = urem i64 %n, 10, !dbg !5
+  %1 = getelementptr i8, ptr @digits, i64 %0
+  ret i64 0`,
+			want: `entry:
+  %clamp.0.of = urem i64 %n, 10, !dbg !5
+  %0 = call i64 asm "if $0 <= $2 goto +1\0A$0 = $2", "=r,0,i"(i64 %clamp.0.of, i64 9), !dbg !5
+  %1 = getelementptr i8, ptr @digits, i64 %0
+  ret i64 0`,
+		},
+		{
+			name: "a signed remainder that an index is computed from, on both sides",
+			body: `entry:
+  %0 = srem i32 %w, 10
+  %1 = add i32 %0, 9
+  %2 = zext i32 %1 to i64
+  %3 = getelementptr i8, ptr @digits, i64 %2
+  ret i64 0`,
+			want: `entry:
+  %clamp.0.of = srem i32 %w, 10
+  %clamp.0.in = sext i32 %clamp.0.of to i64
+  %clamp.0.smin = call i64 asm "if $0 s<= $2 goto +1\0A$0 = $2", "=r,0,i"(i64 %clamp.0.in, i64 9)
+  %clamp.0.out = call i64 asm "if $0 s>= $2 goto +1\0A$0 = $2", "=r,0,i"(i64 %clamp.0.smin, i64 -9)
+  %0 = trunc nsw i64 %clamp.0.out to i32
+  %1 = add i32 %0, 9
+  %2 = zext i32 %1 to i64
+  %3 = getelementptr i8, ptr @digits, i64 %2
+  ret i64 0`,
+		},
+		{
+			name: "a remainder that is an argument, of a quotient that no address needs the bounds of",
+			body: `entry:
+  %0 = udiv i64 %n, 10000000000
+  %1 = urem i64 %0, 10
+  %2 = call i64 inttoptr (i64 6 to ptr)(ptr @digits, i64 %1)
+  ret i64 0`,
+			want: `entry:
+  %0 = udiv i64 %n, 10000000000
+  %clamp.0.of = urem i64 %0, 10
+  %1 = call i64 asm "if $0 <= $2 goto +1\0A$0 = $2", "=r,0,i"(i64 %clamp.0.of, i64 9)
+  %2 = call i64 inttoptr (i64 6 to ptr)(ptr @digits, i64 %1)
+  ret i64 0`,
+		},
+		{
+			name: "a remainder that a loop runs to",
+			body: `entry:
+  %0 = urem i64 %n, 10` + loop + `  %more = icmp ne i64 %next, %0
+  br i1 %more, label %loop, label %exit
+exit:
+  ret i64 0`,
+			want: `entry:
+  %clamp.0.of = urem i64 %n, 10
+  %0 = call i64 asm "if $0 <= $2 goto +1\0A$0 = $2", "=r,0,i"(i64 %clamp.0.of, i64 9)` + loop + `  %more = icmp ne i64 %next, %0
+  br i1 %more, label %loop, label %exit
+exit:
+  ret i64 0`,
+		},
+		{
+			name: "a remainder that is compared and returned is left",
+			body: `entry:
+  %0 = urem i64 %n, 10
+  %1 = icmp eq i64 %0, 0
+  %2 = select i1 %1, i64 %m, i64 %0
+  ret i64 %2`,
+		},
+		{
+			name: "a quotient higher than any offset is left",
+			body: `entry:
+  %0 = udiv i64 %n, 1000
+  %1 = getelementptr i8, ptr @digits, i64 %0
+  ret i64 0`,
+		},
+		{
+			name: "an index that is a constant less a value",
+			body: `entry:
+  %0 = and i64 %n, 63
+  %1 = sub i64 63, %0, !dbg !5
+  %2 = getelementptr i8, ptr @digits, i64 %1
+  ret i64 0`,
+			want: `entry:
+  %0 = and i64 %n, 63
+  %1 = call i64 asm "$0 -= $2", "=r,0,r"(i64 63, i64 %0), !dbg !5
+  %2 = getelementptr i8, ptr @digits, i64 %1
+  ret i64 0`,
+		},
+		{
+			name: "a narrower index that is a constant less a value",
+			body: `entry:
+  %0 = and i32 %w, 63
+  %1 = sub nuw i32 63, %0
+  %2 = zext i32 %1 to i64
+  %3 = getelementptr i8, ptr @digits, i64 %2
+  ret i64 0`,
+			want: `entry:
+  %0 = and i32 %w, 63
+  %1 = sub nuw i32 63, %0
+  %less.0 = zext i32 %0 to i64
+  %2 = call i64 asm "$0 -= $2", "=r,0,r"(i64 63, i64 %less.0)
+  %3 = getelementptr i8, ptr @digits, i64 %2
+  ret i64 0`,
+		},
+		{
+			name: "a narrower one that may wrap is left",
+			body: `entry:
+  %0 = sub i32 63, %w
+  %1 = zext i32 %0 to i64
+  %2 = getelementptr i8, ptr @digits, i64 %1
+  ret i64 0`,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -147,63 +258,6 @@ exit:
 			clampsModule(m)
 			if got, want := ir.Serialize(m), ir.Serialize(module(tt.want)); got != want {
 				t.Errorf("got:\n%s\nwant:\n%s", got, want)
-			}
-		})
-	}
-}
-
-func TestLimitOf(t *testing.T) {
-	tests := []struct {
-		name   string
-		op     string
-		body   string // which defines %v, unless it is the limit
-		value  ir.Operand
-		want   int64
-		wantOK bool
-	}{
-		{name: "constant", op: "smin", value: ir.Operand{Type: "i32", Value: "-1"}, want: -1, wantOK: true},
-		{name: "unsigned constant", op: "umin", value: ir.Operand{Type: "i32", Value: "-1"}, want: 1<<32 - 1, wantOK: true},
-		{name: "argument", op: "umin", value: ir.Operand{Type: "i64", Value: "%n"}},
-		{
-			name: "the smaller limit of a min of two", op: "umin", value: ir.Operand{Type: "i64", Value: "%v"}, want: 32, wantOK: true,
-			body: "  %a = call i64 @llvm.umin.i64(i64 %n, i64 64)\n  %b = call i64 @llvm.umin.i64(i64 %m, i64 32)\n" +
-				"  %v = call i64 @llvm.umin.i64(i64 %a, i64 %b)",
-		},
-		{
-			name: "the larger limit of a max of two", op: "smax", value: ir.Operand{Type: "i64", Value: "%v"}, want: 1, wantOK: true,
-			body: "  %a = call i64 @llvm.smax.i64(i64 %n, i64 1)\n  %b = call i64 @llvm.smax.i64(i64 %m, i64 -1)\n" +
-				"  %v = call i64 @llvm.smax.i64(i64 %a, i64 %b)",
-		},
-		{
-			name: "a max does not limit a min", op: "umin", value: ir.Operand{Type: "i64", Value: "%v"},
-			body: "  %v = call i64 @llvm.umax.i64(i64 %n, i64 64)",
-		},
-		{
-			name: "an extended min", op: "umin", value: ir.Operand{Type: "i64", Value: "%v"}, want: 64, wantOK: true,
-			body: "  %a = call i32 @llvm.umin.i32(i32 %w, i32 64)\n  %v = zext i32 %a to i64",
-		},
-		{
-			name: "a sign extension of an unsigned min", op: "umin", value: ir.Operand{Type: "i64", Value: "%v"},
-			body: "  %a = call i32 @llvm.umin.i32(i32 %w, i32 64)\n  %v = sext i32 %a to i64",
-		},
-		{
-			name: "a truncated min that fits", op: "umin", value: ir.Operand{Type: "i32", Value: "%v"}, want: 64, wantOK: true,
-			body: "  %a = call i64 @llvm.umin.i64(i64 %n, i64 64)\n  %v = trunc i64 %a to i32",
-		},
-		{
-			name: "a truncated min that does not fit", op: "umin", value: ir.Operand{Type: "i8", Value: "%v"},
-			body: "  %a = call i64 @llvm.umin.i64(i64 %n, i64 256)\n  %v = trunc i64 %a to i8",
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			m, err := ir.Parse("define void @prog(i64 %n, i64 %m, i32 %w) {\nentry:\n" + tt.body + "\n  ret void\n}\n")
-			if err != nil {
-				t.Fatal(err)
-			}
-			got, ok := limitOf(tt.op, tt.value, ssaDefs(m.Functions[0]))
-			if ok != tt.wantOK || ok && got != tt.want {
-				t.Errorf("limitOf() = %d, %v, want %d, %v", got, ok, tt.want, tt.wantOK)
 			}
 		})
 	}

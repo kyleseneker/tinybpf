@@ -91,6 +91,7 @@ internal/
     irutil.go              IR utility functions shared across stages
     values.go              Where a value of a function comes from, for the checks of helpers' arguments
     pointer_flow.go        Where the address of a function's memory may go, for the functions whose memory outlives them
+    limits.go              The constants that limit a value, such as the 9 of n%10, for clamps
     loop_allocations.go    Which loops use the memory of an earlier pass, for replace-alloc to unroll
     irlayout.go            Sizes, alignments, and field offsets of IR types under the BPF datalayout
     describe.go            Describe, which gives TinyGo's IR the debug info it lacks, from the program's Go source
