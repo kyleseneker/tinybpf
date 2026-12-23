@@ -38,6 +38,7 @@ var targetFlags = []string{
 // inlines by cost, as the default pipelines do, since the verifier restricts what a function called by a BPF call can
 // do: it can't return a pointer to its caller's stack or, on older kernels, leave a spin lock held. loop-rotate moves a
 // loop's condition to its end, as Linux 6.1 and older reject a loop whose body falls through to a condition at its start.
+// memcpyopt removes a copy of an array through another, each of which takes stack.
 const VerifierSafePipeline = targetPipeline + "," +
 	"cgscc(inline)," +
 	"function(" +
@@ -47,6 +48,7 @@ const VerifierSafePipeline = targetPipeline + "," +
 	"simplifycfg<bonus-inst-threshold=4>," +
 	"loop(loop-rotate)," +
 	"gvn," +
+	"memcpyopt," +
 	"dse," +
 	"mem2reg," +
 	"adce," +

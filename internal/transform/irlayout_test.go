@@ -7,6 +7,37 @@ import (
 	"github.com/kyleseneker/tinybpf/internal/ir"
 )
 
+func TestIRLayoutScalars(t *testing.T) {
+	tests := []struct {
+		in      string
+		n, size int
+	}{
+		{"i32", 1, 4},
+		{"ptr", 1, 8},
+		{"[16 x i8]", 16, 16},
+		{"{ i8, i32 }", 2, 5},
+		{"{ i32, [3 x { i8, i64 }] }", 7, 31},
+		{"%event", 3, 13},
+		{"[2 x %event]", 6, 26},
+		{"%unknown", 0, 0},
+		{"{}", 0, 0},
+	}
+	event, err := ir.ParseType("{ i64, i8, i32 }")
+	if err != nil {
+		t.Fatal(err)
+	}
+	l := irLayout{named: map[string]*ir.Type{"%event": event}}
+	for _, tt := range tests {
+		typ, err := ir.ParseType(tt.in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if n, size := l.scalars(typ); n != tt.n || size != tt.size {
+			t.Errorf("scalars(%q) = %d, %d, want %d, %d", tt.in, n, size, tt.n, tt.size)
+		}
+	}
+}
+
 func TestIRLayoutSize(t *testing.T) {
 	tests := []struct {
 		in      string

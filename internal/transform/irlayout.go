@@ -80,6 +80,26 @@ func (l irLayout) hasPointer(t *ir.Type) bool {
 	return r.Kind == ir.PointerType || slices.ContainsFunc(r.Fields, l.hasPointer)
 }
 
+// scalars returns how many scalars a value of type t has, such as 4 for [4 x i8], or 0 for a type l does not know, and
+// their size in bytes, which is less than t's if it has padding.
+func (l irLayout) scalars(t *ir.Type) (n, size int) {
+	r, ok := l.resolve(t)
+	switch {
+	case !ok:
+		return 0, 0
+	case r.Kind == ir.ArrayType:
+		n, size = l.scalars(r.Elem)
+		return r.Len * n, r.Len * size
+	case r.Kind == ir.StructType:
+		for _, f := range r.Fields {
+			fields, bytes := l.scalars(f)
+			n, size = n+fields, size+bytes
+		}
+		return n, size
+	}
+	return 1, scalarSizes[r.String()]
+}
+
 // size returns the size in bytes of t.
 func (l irLayout) size(t *ir.Type) (int, error) {
 	r, ok := l.resolve(t)

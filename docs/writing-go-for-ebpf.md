@@ -89,7 +89,7 @@ A BPF program has no Go runtime and runs under the verifier, which proves every 
 - `if`, `switch`, and `for`, with loop bounds the verifier can prove, and `range` over arrays, integers, and functions, such as [`bpf.For`](#kernel-iterators)
 - `min` and `max`, which [bound](#bounds) a length or an offset for the verifier
 - Functions and methods with any number of results, generics, and closures and method values called directly or given to a helper as its [callback](#callbacks)
-- `copy` of a constant length, and assignment of structs and arrays
+- `copy` and `clear` of a constant length, and assignment of structs and arrays, whose copies take their size of the 512 bytes of stack
 - Strings: constants, read by index and `len` or copied into a byte array (`copy(buf[:], "tinybpf")`), and [bytes compared with them](#strings)
 - Unsigned division and remainder, and signed with `--cpu v4`
 - `sync/atomic`; see [Atomics](#atomics)
@@ -111,11 +111,11 @@ Go that needs the runtime fails the build with the construct and its line, as in
 | Goroutines, channels, and `select` | Nothing: a program runs to completion on one CPU |
 | Floating point | Integers, such as values scaled by a power of ten |
 | Signed division and remainder at `--cpu v3` | Unsigned values, or `--cpu v4` (Linux 6.6) |
-| `copy` or `clear` of a length known only at run time, or of a large array | A constant length, or a bounded loop |
+| `copy` or `clear` of a length known only at run time | A constant length, or a bounded loop |
 | More than 512 bytes of stack | A per-CPU array map |
 | A loop whose bound the verifier can't prove | A constant bound, a variable one capped by a constant (`i < n && i < 64`), [`bpf.For`](#kernel-iterators), or [`bpf.CanLoop`](#loops-on-a-condition) |
 
-Most fail in `tinybpf` or TinyGo; floating point, signed division, large copies, and deep stacks fail in llc, which reports the line; an unbounded loop fails in the verifier (see [Debugging verifier rejections](verifier-debugging.md)).
+Most fail in `tinybpf` or TinyGo; floating point, signed division, copies of a variable length, and deep stacks fail in llc, which reports the line; an unbounded loop fails in the verifier (see [Debugging verifier rejections](verifier-debugging.md)).
 
 ### Panics and runtime checks
 

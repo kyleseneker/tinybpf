@@ -41,6 +41,7 @@ func preOptStages(opts Options) []moduleStage {
 		{"inline-allocators", func(m *ir.Module) error { return inlineAllocatorsModule(m, opts.Opt) }},
 		{"replace-alloc", func(m *ir.Module) error { return replaceAllocModule(m, opts.Opt) }},
 		{"address-arithmetic", addressArithmeticModule},
+		{"large-values", infallible(largeValuesModule)},
 		{"data-sections", assignDataSectionsModule},
 		{"place-maps", placeMapsModule},
 		{"export-variables", exportUserGlobalsModule},
@@ -69,6 +70,7 @@ func postOptStages(opts Options) []moduleStage {
 		{"release-iterators", infallible(releaseIteratorsModule)},
 		{"clamps", infallible(clampsModule)},
 		{"range-checks", infallible(rangeChecksModule)},
+		{"copies", infallible(copiesModule)},
 		{"unreachable", func(m *ir.Module) error {
 			return rewriteUnreachableModule(m, opts.log())
 		}},
