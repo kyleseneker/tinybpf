@@ -10,8 +10,10 @@ import (
 // reports, by marking it alwaysinline, as force-inline does, and running optRuns, the build's runs of opt, again. Only
 // opt's output shows them: a function that calls one that can panic can panic itself once opt inlines that one into it,
 // unless opt proves the panic path is never taken, as for an index in range; and the call to a function literal given
-// to another function may appear only once opt inlined the other. It stops when opt inlined none of them, as it cannot
-// inline a recursive function, which leaves the error to unreachable or llc.
+// to another function may appear only once opt inlined the other. After each run cleanup removes what is now inlined
+// everywhere: opt keeps a function that something but a call still referred to when it inlined the last call to it. It
+// stops when opt inlined none of them, as it cannot inline a recursive function, which leaves the error to unreachable
+// or llc.
 func inlineRemainingModule(m *ir.Module, opt func(string, ...string) (string, error), optRuns [][]string) error {
 	var last []string
 	for {
@@ -23,6 +25,9 @@ func inlineRemainingModule(m *ir.Module, opt func(string, ...string) (string, er
 			if err := optModule(m, opt, args...); err != nil {
 				return err
 			}
+		}
+		if err := cleanupModule(m, opt); err != nil {
+			return err
 		}
 		last = remaining
 	}

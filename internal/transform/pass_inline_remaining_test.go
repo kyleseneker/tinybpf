@@ -22,7 +22,7 @@ func TestInlineRemainingModule(t *testing.T) {
 		name     string
 		ir       string
 		optErr   error
-		wantRuns int
+		wantRuns int      // two a round: the build's run of opt, and cleanup's
 		want     []string // functions the module still defines
 		absent   []string // functions it no longer defines
 		wantErr  error
@@ -30,7 +30,7 @@ func TestInlineRemainingModule(t *testing.T) {
 		{
 			name:     "subprogram that can panic",
 			ir:       prog + "define internal i32 @main.outer(i32 %i)" + checked,
-			wantRuns: 1,
+			wantRuns: 2,
 			want:     []string{"@prog("},
 			absent:   []string{"@main.outer("},
 		},
@@ -38,7 +38,7 @@ func TestInlineRemainingModule(t *testing.T) {
 			name: "subprogram that can panic only once the one it calls is inlined into it",
 			ir: prog + "define internal i32 @main.outer(i32 %i) section \".text\" {\nentry:\n" +
 				"  %0 = call i32 @main.inner(i32 %i)\n  ret i32 %0\n}\n\ndefine internal i32 @main.inner(i32 %i)" + checked,
-			wantRuns: 2,
+			wantRuns: 4,
 			want:     []string{"@prog("},
 			absent:   []string{"@main.outer(", "@main.inner("},
 		},
@@ -49,9 +49,18 @@ func TestInlineRemainingModule(t *testing.T) {
 				"define internal { i32, i1 } @\"main.each$1\"(ptr %ctx) alwaysinline section \".text\" {\nentry:\n" +
 				"  %0 = load i32, ptr %ctx, align 4\n  %1 = insertvalue { i32, i1 } { i32 undef, i1 true }, i32 %0, 0\n" +
 				"  ret { i32, i1 } %1\n}\n",
-			wantRuns: 1,
+			wantRuns: 2,
 			want:     []string{"@prog("},
 			absent:   []string{"main.each$1"},
+		},
+		{
+			name: "subprogram that can panic, which more than its calls refers to when opt inlines it",
+			ir: "define i32 @prog(ptr %ctx) section \"xdp\" {\nentry:\n  %i = load i32, ptr %ctx, align 4\n" +
+				"  %unused = icmp eq ptr @main.outer, null\n  %0 = call i32 @main.outer(i32 %i)\n  ret i32 %0\n}\n\n" +
+				"define internal i32 @main.outer(i32 %i)" + checked,
+			wantRuns: 2,
+			want:     []string{"@prog("},
+			absent:   []string{"@main.outer"},
 		},
 		{
 			name: "subprogram that need not be inlined",
@@ -76,7 +85,7 @@ func TestInlineRemainingModule(t *testing.T) {
 				"  %ok = icmp ult i32 %i, 4\n  br i1 %ok, label %in, label %out\n\n" +
 				"in:\n  %n = add i32 %i, 1\n  %0 = call i32 @main.outer(i32 %n)\n  %1 = add i32 %0, %i\n  ret i32 %1\n\n" +
 				"out:\n  call void @tinybpf.panic()\n  unreachable\n}\n",
-			wantRuns: 1,
+			wantRuns: 2,
 			want:     []string{"@prog(", "@main.outer("},
 		},
 		{
@@ -102,7 +111,9 @@ func TestInlineRemainingModule(t *testing.T) {
 				return run(text, args...)
 			}
 			// default<O0> inlines only what is marked alwaysinline, so each run shows what inlineRemainingModule marked.
-			if err := inlineRemainingModule(m, opt, llvm.OptRuns("default<O0>", "", nil)); !errors.Is(err, tt.wantErr) {
+			// adce then removes what nothing uses, as the build's pipelines do.
+			optRuns := llvm.OptRuns("default<O0>,function(adce)", "", nil)
+			if err := inlineRemainingModule(m, opt, optRuns); !errors.Is(err, tt.wantErr) {
 				t.Fatalf("err = %v, want %v", err, tt.wantErr)
 			}
 			if runs != tt.wantRuns {
