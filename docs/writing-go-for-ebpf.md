@@ -82,7 +82,7 @@ func main() {}
 A BPF program has no Go runtime and runs under the verifier, which proves every path safe before the program loads. That leaves this subset of Go:
 
 - Integers, `bool`, fixed-size arrays, structs, pointers, and `unsafe.Pointer`, `unsafe.Add`, `unsafe.Sizeof`, and `unsafe.Offsetof`
-- `new(T)`, `&T{...}`, and `make([]T, n)` with a constant `n`, which go on the stack. A function that returns or stores their address, or a function literal that uses its variables, is inlined into its callers, whose stack they go on
+- `new(T)`, `&T{...}`, and `make([]T, n)` with a constant `n`, which go on the stack. A function that returns or stores their address, or a function literal that uses its variables, is inlined into its callers, whose stack they go on. A loop that keeps the address from one pass to a later one, as `ps[i] = &T{...}` does, is unrolled, so it needs a constant bound, of at most 512 passes
 - `if`, `switch`, and `for`, with loop bounds the verifier can prove, and `range` over arrays, integers, and functions, such as [`bpf.For`](#kernel-iterators)
 - Functions and methods with any number of results, generics, and closures and method values called directly or given to a helper as its [callback](#callbacks)
 - `copy` of a constant length, and assignment of structs and arrays

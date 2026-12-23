@@ -86,10 +86,11 @@ internal/
     bpfhelpers_gen.go      Generated helper table (from kernel bpf.h)
     gen.go                 Generates bpfhelpers_gen.go and the bpf package's helpers and map types from bpf.h
     suggest.go             Fuzzy-match suggestions for unknown helper names
-    blocks.go              The branches between a function's blocks
+    blocks.go              The branches between a function's blocks, and its loops
     irutil.go              IR utility functions shared across stages
     values.go              Where a value of a function comes from, for the checks of helpers' arguments
     pointer_flow.go        Where the address of a function's memory may go, for the functions whose memory outlives them
+    loop_allocations.go    Which loops use the memory of an earlier pass, for replace-alloc to unroll
     irlayout.go            Sizes, alignments, and field offsets of IR types under the BPF datalayout
     describe.go            Describe, which gives TinyGo's IR the debug info it lacks, from the program's Go source
     field_reads.go         The types of the structs a program reads through pointers, which core-access tells bpfCore structs by

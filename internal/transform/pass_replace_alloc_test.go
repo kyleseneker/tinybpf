@@ -9,12 +9,41 @@ import (
 	"github.com/kyleseneker/tinybpf/internal/ir"
 )
 
+// allocHeader declares the allocator, for opt, and a variable.
+const allocHeader = "@bound = global i64 0\n\ndeclare ptr @runtime.alloc(i64, ptr, ptr)\n\n"
+
 func TestReplaceAllocModule(t *testing.T) {
+	// pass returns a loop whose passes, while cond holds, make %p the value of a new int64 of its own, run body, and keep
+	// %kept in %last for the next pass; the function then reads %last.
+	pass := func(cond, body, kept string) string {
+		return "  %n = load i64, ptr @bound, align 8\n  br label %loop\n\nloop:\n  %i = phi i64 [ 0, %entry ], [ %i.next, %body ]\n" +
+			"  %last = phi ptr [ @bound, %entry ], [ " + kept + ", %body ]\n  " + cond + "\n  br i1 %more, label %body, label %done\n\n" +
+			"body:\n  %i.next = add i64 %i, 1\n  %p = call align 8 ptr @runtime.alloc(i64 8, ptr null, ptr undef)\n" +
+			"  store i64 %i, ptr %p, align 8\n" + body + "  br label %loop\n\n" +
+			"done:\n  %v = load volatile i64, ptr %last, align 8"
+	}
+	const (
+		alternate = "  %odd = trunc i64 %i to i1\n  %q = select i1 %odd, ptr %p, ptr %last\n"
+		four      = "%more = icmp ult i64 %i, 4"
+		upToThree = "%m = and i64 %n, 3\n  %more = icmp ult i64 %i, %m"
+		unknown   = "%more = icmp ult i64 %i, %n"
+	)
 	tests := []struct {
-		name string
-		body string
-		want []string
+		name    string
+		body    string
+		want    []string
+		allocas int // how many the function has, if not 0
 	}{
+		{name: "loop that keeps one of its passes' memory, unrolled", body: pass(four, alternate, "%q"), allocas: 4},
+		{name: "loop that keeps one of at most three passes' memory, unrolled", body: pass(upToThree, alternate, "%q"), allocas: 3},
+		{name: "loop that keeps only the last pass's memory", body: pass(unknown, "", "%p"), allocas: 1},
+		{
+			name: "loop that keeps the memory in a variable only for its pass",
+			body: "  %box = call align 8 ptr @runtime.alloc(i64 16, ptr null, ptr undef)\n" +
+				pass(unknown, "  %f = getelementptr { i64, ptr }, ptr %box, i32 0, i32 1\n  store ptr %p, ptr %f, align 8\n"+
+					"  %x = call i64 inttoptr (i64 6 to ptr)(ptr %box, i32 16)\n", "%last"),
+			allocas: 2,
+		},
 		{
 			name: "keeps the call's alignment",
 			body: "  %v = call align 8 ptr @runtime.alloc(i64 8, ptr null, ptr undef)",
@@ -65,11 +94,11 @@ func TestReplaceAllocModule(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			m, err := ir.Parse("define void @f() {\nentry:\n" + tt.body + "\n  ret void\n}\n")
+			m, err := ir.Parse(allocHeader + "define void @f() {\nentry:\n" + tt.body + "\n  ret void\n}\n")
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := replaceAllocModule(m); err != nil {
+			if err := replaceAllocModule(m, testOpt(t)); err != nil {
 				t.Fatal(err)
 			}
 			out := ir.Serialize(m)
@@ -77,6 +106,12 @@ func TestReplaceAllocModule(t *testing.T) {
 				if !strings.Contains(out, want) {
 					t.Errorf("output does not contain %q:\n%s", want, out)
 				}
+			}
+			if n := strings.Count(out, " = alloca ["); tt.allocas > 0 && n != tt.allocas {
+				t.Errorf("the function has %d allocas, want %d:\n%s", n, tt.allocas, out)
+			}
+			if strings.Contains(out, "call align 8 ptr @runtime.alloc(") {
+				t.Errorf("output still allocates:\n%s", out)
 			}
 		})
 	}
@@ -173,14 +208,33 @@ func TestReplaceAllocMultiError(t *testing.T) {
 			wantErrs:  1,
 			wantError: true,
 		},
+		{
+			name: "loop with no constant bound that keeps an earlier pass's memory",
+			bodyRaw: []string{
+				"entry:",
+				"  br label %loop",
+				"loop:",
+				"  %i = phi i64 [ 0, %entry ], [ %i.next, %loop ]",
+				"  %last = phi ptr [ @bound, %entry ], [ %p, %loop ]",
+				"  %p = call align 8 ptr @runtime.alloc(i64 8, ptr null, ptr undef)",
+				"  %v = load volatile i64, ptr %last, align 8",
+				"  %i.next = add i64 %i, 1",
+				"  %more = icmp ult i64 %i.next, %n",
+				"  br i1 %more, label %loop, label %done",
+				"done:",
+				"  ret void",
+			},
+			wantErrs:  1,
+			wantError: true,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			m, err := ir.Parse("define void @f(i64 %n) {\n" + strings.Join(tt.bodyRaw, "\n") + "\n}\n")
+			m, err := ir.Parse(allocHeader + "define void @f(i64 %n) {\n" + strings.Join(tt.bodyRaw, "\n") + "\n}\n")
 			if err != nil {
 				t.Fatal(err)
 			}
-			err = replaceAllocModule(m)
+			err = replaceAllocModule(m, testOpt(t))
 			if !tt.wantError {
 				if err != nil {
 					t.Fatalf("unexpected error: %v", err)

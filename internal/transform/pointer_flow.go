@@ -26,6 +26,14 @@ func (s objectSet) add(others objectSet) bool {
 	return len(s) > n
 }
 
+// union returns the objects of a and of b.
+func union(a, b objectSet) objectSet {
+	all := make(objectSet, len(a)+len(b))
+	maps.Copy(all, a)
+	maps.Copy(all, b)
+	return all
+}
+
 // pointerFlow holds where the pointers of a function may lead, whatever the order of its instructions. An object is
 // known as a whole, not by its fields, and memory carries pointers only as pointers: Go keeps nothing alive for a
 // uintptr.
@@ -33,6 +41,19 @@ type pointerFlow struct {
 	points map[string]objectSet // the objects each local value may point into
 	holds  map[string]objectSet // the objects each object may hold pointers into
 	grew   bool                 // the last pass over the function added to points or holds
+
+	// A loopFlow's flow, which is where the pointers of a function may lead at one point of it, has only the objects of
+	// only in points, holds, and parts, and in rest where pointers may lead to the function's other objects at any point.
+	// parts has the pointers stored in a known part of an object, and holds those stored in any.
+	only  objectSet
+	rest  *pointerFlow
+	parts map[objectPart]objectSet
+}
+
+// objectPart is the bytes from and up to to, but not to, of an object.
+type objectPart struct {
+	obj      string
+	from, to int
 }
 
 // pointerFlows computes the pointerFlow of each function of a module once, by its name.
@@ -81,7 +102,7 @@ func (p *pointerFlows) follow(f *pointerFlow, inst *ir.Instruction) {
 	case inst.Op == "load":
 		if p.layout.carriesPointer(inst.Type) {
 			for obj := range f.pointees(inst.Operands[0]) {
-				f.point(inst.SSAName, f.holds[obj])
+				f.point(inst.SSAName, f.held(obj))
 			}
 		}
 	case inst.Op == "store":
@@ -144,7 +165,7 @@ func (f *pointerFlow) followIntrinsic(inst *ir.Instruction) {
 	args, name := inst.Call.Args, inst.CalleeName()
 	if strings.HasPrefix(name, "llvm.memcpy.") || strings.HasPrefix(name, "llvm.memmove.") {
 		for obj := range f.pointees(args[1]) {
-			f.hold(f.pointees(args[0]), f.holds[obj])
+			f.hold(f.pointees(args[0]), f.held(obj))
 		}
 		return
 	}
@@ -181,25 +202,55 @@ func (f *pointerFlow) followCallee(result string, callee *pointerFlow, given map
 
 // pointees returns the objects op, an operand, may point into.
 func (f *pointerFlow) pointees(op ir.Operand) objectSet {
-	if ir.IsLocal(op.Value) {
+	switch {
+	case ir.IsLocal(op.Value) && f.rest != nil:
+		return union(f.points[op.Value], f.rest.points[op.Value])
+	case ir.IsLocal(op.Value):
 		return f.points[op.Value]
-	}
-	if len(ir.GlobalRefs(op.Value)) > 0 {
+	case len(ir.GlobalRefs(op.Value)) > 0:
 		return objectSet{outsideObject: true}
 	}
 	return nil
 }
 
+// held returns the objects obj may hold pointers into.
+func (f *pointerFlow) held(obj string) objectSet {
+	if f.rest == nil {
+		return f.holds[obj]
+	}
+	held := union(f.holds[obj], f.rest.holds[obj])
+	for part, objs := range f.parts {
+		if part.obj == obj {
+			held.add(objs)
+		}
+	}
+	return held
+}
+
+// known returns those of objs that f's points and holds may have.
+func (f *pointerFlow) known(objs objectSet) objectSet {
+	if f.rest == nil {
+		return objs
+	}
+	known := make(objectSet)
+	for obj := range objs {
+		if f.only[obj] {
+			known[obj] = true
+		}
+	}
+	return known
+}
+
 // point adds objs to what value, a local value or "", may point into.
 func (f *pointerFlow) point(value string, objs objectSet) {
-	if value != "" && len(objs) > 0 {
+	if objs = f.known(objs); value != "" && len(objs) > 0 {
 		f.grew = include(f.points, value, objs) || f.grew
 	}
 }
 
 // hold adds objs to what each of keepers may hold pointers into.
 func (f *pointerFlow) hold(keepers, objs objectSet) {
-	if len(objs) == 0 {
+	if objs = f.known(objs); len(objs) == 0 {
 		return
 	}
 	for _, keeper := range slices.Collect(maps.Keys(keepers)) {
@@ -208,7 +259,7 @@ func (f *pointerFlow) hold(keepers, objs objectSet) {
 }
 
 // include adds objs to sets[key], and reports whether it grew.
-func include(sets map[string]objectSet, key string, objs objectSet) bool {
+func include[K comparable](sets map[K]objectSet, key K, objs objectSet) bool {
 	if sets[key] == nil {
 		sets[key] = make(objectSet)
 	}
@@ -221,7 +272,7 @@ func (f *pointerFlow) reach(objs objectSet) objectSet {
 	for todo := slices.Collect(maps.Keys(objs)); len(todo) > 0; todo = todo[1:] {
 		if !reached[todo[0]] {
 			reached[todo[0]] = true
-			todo = slices.AppendSeq(todo, maps.Keys(f.holds[todo[0]]))
+			todo = slices.AppendSeq(todo, maps.Keys(f.held(todo[0])))
 		}
 	}
 	return reached

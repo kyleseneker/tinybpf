@@ -3,6 +3,7 @@ package transform
 import (
 	"fmt"
 	"slices"
+	"strconv"
 
 	"github.com/kyleseneker/tinybpf/internal/ir"
 )
@@ -144,4 +145,39 @@ func (l irLayout) fieldOffsets(s *ir.Type) ([]int, error) {
 		off += size
 	}
 	return offsets, nil
+}
+
+// constantOffset returns the byte offset that gep, a getelementptr, adds to its base, and whether it is a constant l
+// can compute.
+func (l irLayout) constantOffset(gep *ir.Instruction) (int, bool) {
+	t, err := ir.ParseType(gep.Type)
+	if err != nil {
+		return 0, false
+	}
+	offset := 0
+	for i, op := range gep.Operands[1:] {
+		index, err := strconv.Atoi(op.Value)
+		if err != nil {
+			return 0, false
+		}
+		if r, ok := l.resolve(t); i > 0 && ok && r.Kind == ir.StructType {
+			offsets, err := l.fieldOffsets(r)
+			if err != nil || index < 0 || index >= len(offsets) {
+				return 0, false
+			}
+			offset, t = offset+offsets[index], r.Fields[index]
+			continue
+		} else if i > 0 {
+			if !ok || r.Elem == nil {
+				return 0, false
+			}
+			t = r.Elem
+		}
+		size, err := l.size(t)
+		if err != nil {
+			return 0, false
+		}
+		offset += index * size
+	}
+	return offset, true
 }

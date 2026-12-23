@@ -297,3 +297,29 @@ func TestIRLayoutHasPointer(t *testing.T) {
 		}
 	}
 }
+
+func TestIRLayoutConstantOffset(t *testing.T) {
+	l := newIRLayout(&ir.Module{TypeDefs: []*ir.TypeDef{{Name: "%main.pair", Type: mustParseType(t, "{ i32, ptr, [2 x i16] }")}}})
+	tests := []struct {
+		gep    string
+		want   int
+		wantOK bool
+	}{
+		{"getelementptr i8, ptr %p, i64 12", 12, true},
+		{"getelementptr i8, ptr %p, i64 -4", -4, true},
+		{"getelementptr inbounds [3 x ptr], ptr %p, i32 0, i64 2", 16, true},
+		{"getelementptr inbounds { ptr, i64 }, ptr %p, i32 0, i32 1", 8, true},
+		{"getelementptr inbounds %main.pair, ptr %p, i32 1, i32 2, i64 1", 42, true},
+		{"getelementptr inbounds [3 x ptr], ptr %p, i32 0, i64 %i", 0, false},
+		{"getelementptr inbounds { ptr, i64 }, ptr %p, i32 0, i32 2", 0, false},
+		{"getelementptr inbounds i64, ptr %p, i64 0, i64 1", 0, false},
+		{"getelementptr inbounds %main.unknown, ptr %p, i64 1", 0, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.gep, func(t *testing.T) {
+			if got, ok := l.constantOffset(ir.ParseInstruction("  %q = " + tt.gep)); got != tt.want || ok != tt.wantOK {
+				t.Errorf("constantOffset = %d, %v, want %d, %v", got, ok, tt.want, tt.wantOK)
+			}
+		})
+	}
+}

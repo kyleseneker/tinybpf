@@ -37,7 +37,7 @@ func preOptStages(opts Options) []moduleStage {
 		{"core-sanitize", infallible(sanitizeCoreFieldNamesModule)},
 		{"force-inline", forceInlineModule},
 		{"inline-allocators", func(m *ir.Module) error { return inlineAllocatorsModule(m, opts.Opt) }},
-		{"replace-alloc", replaceAllocModule},
+		{"replace-alloc", func(m *ir.Module) error { return replaceAllocModule(m, opts.Opt) }},
 		{"address-arithmetic", addressArithmeticModule},
 		{"data-sections", assignDataSectionsModule},
 		{"place-maps", placeMapsModule},

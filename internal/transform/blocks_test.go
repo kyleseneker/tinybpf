@@ -1,6 +1,7 @@
 package transform
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/kyleseneker/tinybpf/internal/ir"
@@ -35,6 +36,50 @@ d:
 		if got[block.Label] != want[block.Label] {
 			t.Errorf("predecessors of %q = %s, want %s", block.Label, got[block.Label], want[block.Label])
 		}
+	}
+}
+
+func TestLoopsAround(t *testing.T) {
+	m, err := ir.Parse(`define void @f(i1 %c) {
+entry:
+  br label %outer
+outer:
+  br i1 %c, label %inner, label %done
+inner:
+  br i1 %c, label %body, label %after
+body:
+  br i1 %c, label %inner, label %skip
+skip:
+  br label %inner
+after:
+  br label %outer
+done:
+  ret void
+}
+`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fn := m.Functions[0]
+	tests := map[string]string{ // each loop's header and latches, the innermost first
+		"entry": "", "outer": "outer[after]", "inner": "inner[body skip] outer[after]", "body": "inner[body skip] outer[after]",
+		"skip": "inner[body skip] outer[after]", "after": "outer[after]", "done": "",
+	}
+	for _, block := range fn.Blocks {
+		want := tests[block.Label]
+		t.Run(block.Label, func(t *testing.T) {
+			var got []string
+			for _, l := range loopsAround(fn, block) {
+				var latches []string
+				for _, latch := range l.latches {
+					latches = append(latches, latch.Label)
+				}
+				got = append(got, l.header.Label+"["+strings.Join(latches, " ")+"]")
+			}
+			if got := strings.Join(got, " "); got != want {
+				t.Errorf("loopsAround = %q, want %q", got, want)
+			}
+		})
 	}
 }
 
