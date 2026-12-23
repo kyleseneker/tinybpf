@@ -80,6 +80,8 @@ var Types = map[string]Type{
 	"lsm":                     {Arguments: Slots},
 	"lsm.s":                   {Arguments: Slots},
 	"lsm_cgroup":              {Arguments: Slots},
+	"iter":                    {Arguments: Slots},
+	"iter.s":                  {Arguments: Slots},
 	"syscall":                 {},
 	"xdp":                     {Context: "xdp_md"},
 	"xdp.frags":               {Context: "xdp_md"},
@@ -150,6 +152,17 @@ func Of(section string) string {
 // Matches reports whether section is programType's, or a child of it.
 func Matches(section, programType string) bool {
 	return section == programType || strings.HasPrefix(section, programType+"/")
+}
+
+// ContextOf returns the name of the struct of the context of a program in section, or "" if it has none: its type's, or,
+// for an iterator program, that of what it iterates over, such as bpf_iter__task for iter/task. The kernel does not
+// recognize an iterator's context by it among a global function's parameters, so it is not its type's Context.
+func ContextOf(section string) string {
+	typ := Of(section)
+	if target, ok := strings.CutPrefix(section, typ+"/"); ok && (typ == "iter" || typ == "iter.s") {
+		return "bpf_iter__" + target
+	}
+	return Types[typ].Context
 }
 
 // ArgumentsOf returns where a program in section, one of a type tinybpf builds or a struct_ops program's, finds its

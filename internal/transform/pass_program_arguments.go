@@ -14,8 +14,8 @@ import (
 
 // programArgumentsHint is the hint for a program whose parameters are not its context and its arguments.
 const programArgumentsHint = "a program's first parameter is its context, an unsafe.Pointer or a pointer to the " +
-	"context's struct; a program on a function, a BTF or raw tracepoint, or an LSM hook, and a struct_ops program, can " +
-	"declare the arguments after it, each an integer or a pointer; read anything else from the context"
+	"context's struct; a program on a function, a BTF or raw tracepoint, or an LSM hook, and an iterator or struct_ops " +
+	"program, can declare the arguments after it, each an integer or a pointer; read anything else from the context"
 
 // maxSlots is how many arguments the kernel lets a program read from its context: its MAX_BPF_FUNC_ARGS.
 const maxSlots = 12
@@ -188,7 +188,7 @@ func checkContextParam(m *ir.Module, sp *ir.MetadataNode, section string) error 
 		if pointee == nil || !isCoreTypeName(pointee.Fields["name"]) {
 			return nil
 		}
-		context := progtype.Types[progtype.Of(section)].Context
+		context := progtype.ContextOf(section)
 		isRegisters := context == progtype.Types["kprobe"].Context
 		kernel, _, _ := strings.Cut(kernelTypeName(pointee.Fields["name"]), "___") // without a flavor
 		if kernel == context || isRegisters && slices.Contains(registerStructs, kernel) ||

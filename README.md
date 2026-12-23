@@ -140,6 +140,7 @@ See [Toolchain Install](docs/getting-started.md) for details.
 | [attach-types](examples/attach-types/) | Syscall kprobe, kprobe, fentry, tracepoint, BTF tracepoint, raw tracepoint | Port of learning-ebpf's chapter 7 hello: one exec through six attach types, typed and untyped arguments, verifier logs |
 | [profile](examples/profile/) | Perf event | Port of libbpf-bootstrap's profile: per-CPU sampling, kernel and user stacks, symbolization |
 | [off_cpu](examples/off_cpu/) | BTF tracepoint pair | Port of perf's off_cpu: task local storage in a typed map, CO-RE flavors of a renamed field, user stacks, perf buffer, variables written after load |
+| [task_iter](examples/task_iter/) | Task iterator | Port of libbpf-bootstrap's task_iter: a program that writes a file user space reads, kernel stacks, CO-RE flavors of a renamed field, a per-CPU buffer |
 | [traceparent](examples/traceparent/) | Kprobe pair, kprobe | Port of how OpenTelemetry eBPF Instrumentation finds an HTTP request's trace: a closure as `bpf_loop`'s callback, state kept between receives, CO-RE enum values, ring buffer |
 
 ### Networking and policy

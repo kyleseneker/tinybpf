@@ -1,0 +1,28 @@
+program get_tasks
+	section iter/task
+	type Tracing
+	helpers FnGetTaskStack FnMapLookupElem FnProbeReadKernelStr FnSeqWrite
+	maps .bss taskInfoBuf
+	core CORERelocation(byte_off, Struct:"bpf_iter__task"[0:0])
+	core CORERelocation(byte_off, Struct:"bpf_iter__task"[0:1])
+	core CORERelocation(byte_off, Struct:"bpf_iter_meta"[0:0])
+	core CORERelocation(byte_off, Struct:"task_struct"[0:0])
+	core CORERelocation(byte_off, Struct:"task_struct"[0:1])
+	core CORERelocation(byte_off, Struct:"task_struct"[0:2])
+	core CORERelocation(byte_off, Struct:"task_struct___post514"[0:0])
+	core CORERelocation(byte_off, Struct:"task_struct___pre514"[0:0])
+	core CORERelocation(field_exists, Struct:"task_struct___pre514"[0:0])
+map .bss
+	type Array
+	key 4 Void
+	value 4 Datasec:".bss"
+	max entries 1
+map taskInfoBuf
+	type PerCPUArray
+	key 4 Int:"uint32"[unsigned size=4]
+	value 1048 Typedef:"taskInfo"[Struct]
+	max entries 1
+variable pidFilter
+	section .bss
+	size 4
+	type Int:"int32"[signed size=4]

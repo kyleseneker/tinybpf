@@ -20,7 +20,8 @@ func TestCheckPrograms(t *testing.T) {
 		{name: "a type tinybpf builds no program of", programType: "bogus",
 			programs: map[string]string{"prog": "kprobe/do_sys_openat2"},
 			want:     []string{`Config.ProgramType "bogus" is not a BPF program type; the types are ` + knownTypeList()}},
-		{name: "a type tinybpf rejects", programType: "iter", want: []string{`Config.ProgramType "iter": ` + iterReason}},
+		{name: "a type tinybpf rejects", programType: "struct_ops.s",
+			want: []string{`Config.ProgramType "struct_ops.s": sleepable struct_ops programs are not supported`}},
 		{name: "every program's error, by name", programType: "xdp",
 			programs: map[string]string{"c": "kprobe/x", "b": "xpd", "a": "xdp"},
 			want: []string{
@@ -66,10 +67,8 @@ func TestCheckSection(t *testing.T) {
 			wantErr: `section "kprobe/do_sys_openat2" for program "prog" is not of Config.ProgramType "xdp"`},
 		{name: "the program's own name", section: "prog",
 			wantErr: `program "prog" is placed in a section of the same name, which llc cannot emit`},
-		{name: "iter section rejected", section: "iter/task",
-			wantErr: `section "iter/task" for program "prog": ` + iterReason},
-		{name: "sleepable iter section rejected", section: "iter.s/task_file",
-			wantErr: `section "iter.s/task_file" for program "prog": ` + iterReason},
+		{name: "matching iter", section: "iter/task", programType: "iter"},
+		{name: "matching iter sleepable", section: "iter.s/task_file", programType: "iter.s"},
 		{name: "struct_ops section rejected", section: "struct_ops/sched_init",
 			wantErr: `section "struct_ops/sched_init" for program "prog": a struct_ops program's section comes from ` +
 				"the bpf.StructOps variable that holds it, so it takes no mapping"},

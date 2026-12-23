@@ -341,6 +341,9 @@ func TestCheckContextParam(t *testing.T) {
 		{name: "kprobe's registers, as arm64 user space sees them", section: "uprobe", typ: "*main.bpfCoreUserPtRegs"},
 		{name: "registers of a program without them", section: "fentry/x", typ: "*main.bpfCorePtRegs",
 			wantErr: "its first parameter, p *bpfCorePtRegs, is not its context"},
+		{name: "iterator's", section: "iter/bpf_map_elem", typ: "*main.bpfCoreBpfIter__bpfMapElem"},
+		{name: "another iterator's", section: "iter.s/task", typ: "*main.bpfCoreBpfIter__taskFile",
+			wantErr: "its first parameter, p *bpfCoreBpfIter__taskFile, is not its context"},
 		{name: "tracepoint's record", section: "tp/sched/sched_process_exec", typ: "*main.bpfCoreTraceEventRawSchedProcessExec"},
 	}
 	for _, tt := range tests {

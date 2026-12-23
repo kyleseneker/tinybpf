@@ -78,7 +78,7 @@ func TestRunGenerate(t *testing.T) {
 					pipelinetest.KitchenSink(t)}
 			},
 			wantCode: 0,
-			wantOut:  "o_bpf.go (9 programs",
+			wantOut:  "o_bpf.go (10 programs",
 		},
 		{
 			name: "default output name from object path",
@@ -90,7 +90,7 @@ func TestRunGenerate(t *testing.T) {
 				return []string{"generate", "--package", "loader", "--output", outPath, elfPath}
 			},
 			wantCode: 0,
-			wantOut:  "9 programs, 9 maps, 4 variables, 3 types",
+			wantOut:  "10 programs, 9 maps, 4 variables, 3 types",
 		},
 		{
 			name: "--type declares a type besides those of the maps and variables",
