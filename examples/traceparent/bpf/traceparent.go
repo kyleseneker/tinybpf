@@ -15,6 +15,7 @@
 package main
 
 import (
+	"strings"
 	"unsafe"
 
 	"github.com/kyleseneker/tinybpf/bpf"
@@ -297,39 +298,29 @@ func isConnectTarget(c byte) bool {
 	return c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '['
 }
 
-// hasPrefix reports whether p starts with method.
-func hasPrefix(p *[minHTTPSize]byte, method string) bool {
-	for i := 0; i < len(method); i++ {
-		if p[i] != method[i] {
-			return false
-		}
-	}
-	return true
-}
-
 // isRequest reports whether the n bytes at src start with an HTTP/1 request.
 func isRequest(src unsafe.Pointer, n uint32) bool {
 	var start [minHTTPSize]byte
 	if n < minHTTPSize || bpf.ProbeRead(unsafe.Pointer(&start), minHTTPSize, src) != 0 {
 		return false
 	}
-	p := &start
+	p := string(start[:])
 	switch {
-	case hasPrefix(p, "GET "), hasPrefix(p, "PUT "), hasPrefix(p, "BAN "):
+	case strings.HasPrefix(p, "GET "), strings.HasPrefix(p, "PUT "), strings.HasPrefix(p, "BAN "):
 		return isTarget(p[4])
-	case hasPrefix(p, "POST "), hasPrefix(p, "HEAD "), hasPrefix(p, "COPY "), hasPrefix(p, "MOVE "),
-		hasPrefix(p, "LOCK "):
+	case strings.HasPrefix(p, "POST "), strings.HasPrefix(p, "HEAD "), strings.HasPrefix(p, "COPY "),
+		strings.HasPrefix(p, "MOVE "), strings.HasPrefix(p, "LOCK "):
 		return isTarget(p[5])
-	case hasPrefix(p, "PATCH "), hasPrefix(p, "TRACE "), hasPrefix(p, "QUERY "), hasPrefix(p, "PURGE "),
-		hasPrefix(p, "MKCOL "):
+	case strings.HasPrefix(p, "PATCH "), strings.HasPrefix(p, "TRACE "), strings.HasPrefix(p, "QUERY "),
+		strings.HasPrefix(p, "PURGE "), strings.HasPrefix(p, "MKCOL "):
 		return isTarget(p[6])
-	case hasPrefix(p, "DELETE "), hasPrefix(p, "REPORT "):
+	case strings.HasPrefix(p, "DELETE "), strings.HasPrefix(p, "REPORT "):
 		return isTarget(p[7])
-	case hasPrefix(p, "OPTIONS "):
+	case strings.HasPrefix(p, "OPTIONS "):
 		return p[8] == '*' || isTarget(p[8])
-	case hasPrefix(p, "CONNECT "):
+	case strings.HasPrefix(p, "CONNECT "):
 		return isConnectTarget(p[8])
-	case hasPrefix(p, "PROPFIND "):
+	case strings.HasPrefix(p, "PROPFIND "):
 		return isTarget(p[9])
 	}
 	return false

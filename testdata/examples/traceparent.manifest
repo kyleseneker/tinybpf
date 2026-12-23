@@ -31,7 +31,7 @@ program obi_kretprobe_tcp_recvmsg
 	type Kprobe
 	helpers FnGetCurrentComm FnGetCurrentPidTgid FnLoop FnMapDeleteElem FnMapLookupElem FnMapUpdateElem FnProbeRead FnProbeReadKernel FnRingbufReserve FnRingbufSubmit
 	calls main.parseSockInfo main.report main.scanReceived
-	maps .rodata activeRecvArgs headerBufMem headerScanMem http1HeaderScans iovecMem requests
+	maps .rodata .rodata.cst4 .rodata.cst8 activeRecvArgs headerBufMem headerScanMem http1HeaderScans iovecMem requests
 	core CORERelocation(byte_off, Struct:"inet_sock"[0:0])
 	core CORERelocation(byte_off, Struct:"sock"[0:0:0])
 	core CORERelocation(byte_off, Struct:"sock"[0:0:1])
@@ -46,10 +46,24 @@ program obi_kretprobe_tcp_recvmsg
 map .rodata
 	type Array
 	key 4
-	value 11
+	value 89
 	max entries 1
 	flags 0x80
-	contents 0 "traceparent"
+	contents 0 "traceparentPOST HEAD COPY MOVE LOCK PATCH TRACE QUERY PURGE MKCOL DELETE REPORT PROPFIND "
+map .rodata.cst4
+	type Array
+	key 4
+	value 12
+	max entries 1
+	flags 0x80
+	contents 0 "GET PUT BAN "
+map .rodata.cst8
+	type Array
+	key 4
+	value 16
+	max entries 1
+	flags 0x80
+	contents 0 "OPTIONS CONNECT "
 map activeRecvArgs
 	type LRUHash
 	key 8 Int:"uint64"[unsigned size=8]
