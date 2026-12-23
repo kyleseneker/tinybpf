@@ -272,3 +272,28 @@ func TestIRLayoutHoldsStruct(t *testing.T) {
 		})
 	}
 }
+
+func TestIRLayoutCarriesPointer(t *testing.T) {
+	layout := irLayout{named: map[string]*ir.Type{"%main.holder": mustParseType(t, "{ i32, ptr }")}}
+	for typ, want := range map[string]bool{"ptr": true, "%main.holder": true, "{ i64, i32 }": false, "i64": false, "not a type": true} {
+		if got := layout.carriesPointer(typ); got != want {
+			t.Errorf("carriesPointer(%s) = %t, want %t", typ, got, want)
+		}
+	}
+}
+
+func TestIRLayoutHasPointer(t *testing.T) {
+	layout := irLayout{named: map[string]*ir.Type{
+		"%main.holder": mustParseType(t, "{ i32, ptr }"),
+		"%main.stat":   mustParseType(t, "{ i64, [2 x i32] }"),
+		"%main.both":   mustParseType(t, "{ %main.stat, [2 x %main.holder] }"),
+	}}
+	for typ, want := range map[string]bool{
+		"ptr": true, "[2 x ptr]": true, "{ i64, { ptr, i64 } }": true, "%main.holder": true, "%main.both": true,
+		"%main.missing": true, "i64": false, "[2 x [2 x i8]]": false, "%main.stat": false,
+	} {
+		if got := layout.hasPointer(mustParseType(t, typ)); got != want {
+			t.Errorf("hasPointer(%s) = %t, want %t", typ, got, want)
+		}
+	}
+}
