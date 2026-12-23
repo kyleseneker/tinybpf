@@ -4,7 +4,8 @@ name: Compat Matrix
 # push to main, every pull request, and weekly: toolchain.env's TinyGo, with each
 # of its Go releases and LLVM majors. Every cell runs the test suite
 # and builds every example; on Linux amd64 and arm64 each example is also
-# loaded through the kernel verifier, on macOS it is compile-only.
+# loaded through the kernel verifier and the kernel tests run, on macOS it is
+# compile-only.
 #
 # The canary cell resolves the newest TinyGo, Go, and LLVM releases at run
 # time. When it fails while the pinned cells pass, upstream has moved: bump
@@ -115,6 +116,10 @@ jobs:
       - name: Build, validate, and verifier-load all examples
         if: runner.os == 'Linux'
         run: TINYBPF="$PWD/tinybpf" ./scripts/verify-examples.sh
+
+      - name: Run the kernel tests
+        if: runner.os == 'Linux'
+        run: ./scripts/kernel-tests.sh --build && sudo ./scripts/kernel-tests.sh --run
 
       - name: Build and validate all examples (macOS, no load)
         if: runner.os == 'macOS'

@@ -121,6 +121,7 @@ internal/
   fail/                    Constructors of the diag errors tinybpf's packages return, and the tinybpf-bug hint
   files/                   Writing a file whole, which every file tinybpf writes is written by
   gosrc/                   The type-checked Go source of a program, for the kfunc declarations and pointers TinyGo gives no debug info and the directives it ignores
+  kerneltest/              The test that builds testdata/kernel under each profile, runs it in the kernel, and checks what it gives
   object/                  BPF ELF objects, each read once: what they hold for a loader, validation, section rewriting, and their BTF
   progtype/                The program types, which sections name, the kernel's structs for their contexts, and where their arguments are
   scaffold/                Project scaffolding (tinybpf init)
@@ -136,6 +137,7 @@ testdata/
   tinygo_*.ll              Real TinyGo output, which make fixtures regenerates in a pinned TinyGo image; CI fails on a diff
   probe/, kitchensink/     The Go sources of tinygo_probe.ll and tinygo_kitchensink.ll
   kitchensink.manifest     What the kitchen sink's object holds, which the pipeline tests compare it with
+  kernel/                  Programs that internal/kerneltest runs in the kernel; those in shared/ are Go it runs too, to compare
   examples/                Each example's manifest, which make test-examples compares its object with
 ```
 
@@ -181,7 +183,8 @@ scripts/
   e2e.sh                   minimal through TinyGo, tinybpf link, ELF checks, and the verifier, by hand (used by E2E)
   smoke-examples.sh        Run each example's scripts/smoke.sh, its runtime check (used by E2E and kernel-matrix.sh)
   lib.sh                   What the runtime checks share: starting, waiting for, and stopping commands, and failing
-  kernel-matrix.sh         Boot a kernel in a virtme-ng VM and run smoke-examples.sh there (used by CI)
+  kernel-tests.sh          Build testdata/kernel and run it in the running kernel (used by compat and kernel-matrix.sh)
+  kernel-matrix.sh         Boot a kernel in a virtme-ng VM and run smoke-examples.sh and kernel-tests.sh there (used by CI)
   verify-examples.sh       Build, validate, and verifier-load every example (used by compat)
   scaffold-smoke.sh        Build and run a tinybpf init project; it must report a known exec (used by E2E)
   tutorial-smoke.sh        Build and run docs/tutorial.md's code; it must count a known program's execs (used by E2E)

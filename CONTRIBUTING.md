@@ -49,6 +49,7 @@ macOS installs via Homebrew. Linux installs via apt (requires `sudo`).
 ```bash
 make test           # unit tests
 make test-examples  # build every example twice per arch, check it against its manifest, and build it verifier-safe
+make test-kernel    # run testdata/kernel's programs in this kernel (Linux, requires root)
 make check          # lint + tests
 make cover          # tests with coverage
 make bench          # transform benchmarks
@@ -63,6 +64,11 @@ contents, and its variables. `make test-examples` also needs TinyGo. It builds e
 each without the cache, and fails if two builds differ by a byte or an object differs from the example's manifest in
 `testdata/examples`; it also builds each once with the `verifier-safe` profile. When an object changes on purpose, `UPDATE=1` given to either target rewrites the manifests;
 commit them with the change, whose effect their diff shows.
+
+`make test-kernel` runs what a program can use in the kernel: the Go of `testdata/kernel/shared`, whose results must be
+what Go gives, and the programs of `testdata/kernel/kernel.go`, which use the kernel's features. A fix or a feature that
+changes what a program does adds a function or a program there, and its row in `internal/kerneltest`. CI runs them on
+every kernel and toolchain it tests.
 
 ## VM workflow
 

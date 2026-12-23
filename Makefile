@@ -1,4 +1,4 @@
-.PHONY: help build test test-examples fixtures generate bench cover vet fmt lint check clean doctor setup vm sync e2e
+.PHONY: help build test test-examples test-kernel fixtures generate bench cover vet fmt lint check clean doctor setup vm sync e2e
 
 .DEFAULT_GOAL := build
 
@@ -17,6 +17,7 @@ help:
 	@echo "  build              Build the tinybpf binary"
 	@echo "  test               Run unit tests (UPDATE=1 rewrites testdata/kitchensink.manifest)"
 	@echo "  test-examples      Build every example twice per arch and check it against testdata/examples (UPDATE=1 rewrites them; needs TinyGo, LLVM)"
+	@echo "  test-kernel        Run the programs in testdata/kernel in this kernel (Linux, requires root; needs TinyGo, LLVM)"
 	@echo "  fixtures           Regenerate the TinyGo IR fixtures the transform tests read (needs docker or podman)"
 	@echo "  generate           Regenerate the helper tables from the kernel's bpf.h and the examples' loaders (needs TinyGo, LLVM)"
 	@echo "  bench              Run transform-pass benchmarks"
@@ -40,6 +41,10 @@ test:
 
 test-examples:
 	TINYBPF_EXAMPLES=1 GOWORK=off go test -run TestBuildExamples -v .
+
+test-kernel:
+	./scripts/kernel-tests.sh --build
+	sudo ./scripts/kernel-tests.sh --run
 
 TINYGO_FLAGS := -gc=none -scheduler=none -panic=trap -opt=0
 

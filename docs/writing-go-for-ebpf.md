@@ -924,7 +924,7 @@ if j := jobs.Lookup(&id); j != nil && bpfKfuncBpfWqInit(&j.Work, unsafe.Pointer(
 - A kfunc passes its callback no context, so one that captures the program's local variables fails the build. Keep what it needs in the value.
 - `bpf.BpfTaskWork` is `struct bpf_task_work`, for `bpf_task_work_schedule_signal` and `bpf_task_work_schedule_resume`, whose callback runs in a task. Its callback's first parameter is a `struct bpf_map *`: declare a `bpfCoreBpfMap` struct for it.
 - Both need a `bpf.Map` of type hash, LRU hash, or array, and a value holds at most one of each. Work queues need Linux 6.10, and task work needs 6.18. As with timers, kprobe, tracepoint, raw tracepoint, and perf event programs can't use work queues before Linux 7.0.
-- Before Linux 7.0, `bpf_wq_set_callback` and the `bpf_task_work_schedule` kfuncs have the suffix `_impl` and a last parameter, `aux unsafe.Pointer`, to pass nil. On 7.0 and later, cilium/ebpf refuses a program that calls the `_impl` one, even behind `bpf.KsymExists`. To run on both, write a program for each and load the one the kernel has.
+- Before Linux 7.0, `bpf_wq_set_callback` and the `bpf_task_work_schedule` kfuncs have the suffix `_impl` and a last parameter, `aux unsafe.Pointer`, to pass nil. On 7.0 and later, cilium/ebpf refuses a program that calls the `_impl` one, even behind `bpf.KsymExists`. To run on both, write a program for each and load the one the kernel has. Ubuntu 24.04's 7.0 kernel can't run either, since its BTF lacks part of what the verifier looks up: cilium/ebpf reports a `function param mismatch`.
 
 ## Kernel configuration and symbols
 

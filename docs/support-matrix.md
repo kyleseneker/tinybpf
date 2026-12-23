@@ -44,8 +44,8 @@ signal to move the versions below forward, and the repository's `toolchain.env`.
 "Tested" means the `compat` workflow runs every Go and LLVM version
 above with the listed TinyGo, on Linux amd64 and arm64: the full test suite,
 then every example built with `tinybpf`, validated, and loaded through the
-running kernel's verifier with `bpftool`. On macOS it builds and validates
-every example without loading.
+running kernel's verifier with `bpftool`, then the [kernel tests](#kernels). On
+macOS it builds and validates every example without loading.
 
 `tinybpf doctor` reads the installed TinyGo's bundled LLVM version and warns
 if system LLVM is older, and warns if TinyGo is another release than the one
@@ -67,8 +67,8 @@ without configuration. The full allowed-tool basename list lives in
 ## Kernels
 
 The `kernel-matrix` job reads the longterm and stable series from
-kernel.org on each run (longterm 5.10, 5.15, 6.1, 6.6, 6.12, and 6.18 and
-stable 7.3 as of November 2026), boots the newest point release of
+kernel.org on each run (longterm 6.1, 6.6, 6.12, and 6.18 and
+stable 7.3 as of December 2026), boots the newest point release of
 each that Ubuntu's mainline builds have published for amd64, and runs every
 example's runtime check there, `scripts/smoke.sh`, as E2E does on the GitHub
 runner's kernel: each runs its example and checks what it reports for processes,
@@ -77,6 +77,12 @@ for the `lsm` example. On a kernel without what an example needs, its check
 instead requires the example to report what is missing: `sched_ext` and
 `sched_ext_counter` need sched_ext (6.12+), `off_cpu` task storage (5.11+), and
 `kfunc-task` the `bpf_task_from_pid` kfunc.
+
+The guest then runs the kernel tests, the programs in `testdata/kernel`, built
+under every optimization profile. Some run ordinary Go, such as copies,
+comparisons, and indexes, and must give what Go gives. The others use the
+kernel's features, such as iterators, timers, and `freplace`, on each kernel
+that has them.
 
 CO-RE and kfuncs require `CONFIG_DEBUG_INFO_BTF=y` on the kernel that loads the
 object (default on most distros since 5.4); the machine that builds it needs none.
