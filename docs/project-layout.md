@@ -32,6 +32,7 @@ bpf/                       For BPF programs: helpers, map definitions, register 
   structops.go             StructOps, which declares a struct_ops map (C's SEC(".struct_ops.link"))
   core.go                  CoreRead and CoreReadBitfield, libbpf's BPF_CORE_READ, and CoreFieldExists, CoreTypeExists[T], ...: its bpf_core_* checks
   ksym.go                  KsymExists, libbpf's bpf_ksym_exists
+  asm.go                   CanLoop and BarrierVar, libbpf's can_loop and barrier_var
   spinlock.go              BpfSpinLock, struct bpf_spin_lock, with Lock and Unlock
   timer.go                 BpfTimer, struct bpf_timer, with Start and Cancel, and the clocks
   work.go                  BpfWq and BpfTaskWork, struct bpf_wq and struct bpf_task_work

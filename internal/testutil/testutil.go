@@ -97,6 +97,7 @@ var KitchenSinkSections = map[string]string{
 	"tc_callbacks":  "tc",
 	"xdp_count":     "xdp",
 	"iter_task":     "iter/task",
+	"raw_tp_walk":   "raw_tp/sys_enter",
 	"exitSched":     "struct_ops.s/exit",
 }
 

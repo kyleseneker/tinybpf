@@ -15,6 +15,8 @@ A BPF program in Go is a `main` package that `tinybpf build` compiles to a BPF o
 | `bpf_for_each_map_elem(&counts, callback, &ctx, 0)` | `counts.ForEach(func(m *bpf.Map[K, V], key *K, value *V) int64 { ... })` | [Callbacks](#callbacks) |
 | `bpf_for(i, 0, n)`, `bpf_repeat(n)` | `for i := range bpf.For(0, n)`, `for range bpf.For(0, n)` | [Kernel iterators](#kernel-iterators) |
 | `bpf_for_each(task, t, NULL, 0)` | `for t := range tasks`, with a `tasks` function you write | [Kernel iterators](#kernel-iterators) |
+| `while (cond && can_loop)`, `cond_break` | `for cond && bpf.CanLoop()` | [Loops on a condition](#loops-on-a-condition) |
+| `barrier_var(n)` | `n = bpf.BarrierVar(n)` | [Bounds](#bounds) |
 | `__weak int parse(struct xdp_md *ctx, struct stats *s)`, `__arg_ctx`, `__arg_trusted` | `//export parse` on a function your programs call | [Global functions](#global-functions) |
 | `struct bpf_timer timer;`, `bpf_timer_set_callback(&v->timer, callback)` | `Timer bpf.BpfTimer`, `timers.TimerSetCallback(&v.Timer, callback)` | [Timers](#timers) |
 | `struct bpf_wq work;`, `bpf_wq_set_callback(&v->work, callback, 0)` | `Work bpf.BpfWq`, `bpfKfuncBpfWqSetCallback(&v.Work, callback, 0)` | [kfuncs that take a function](#kfuncs-that-take-a-function) |
@@ -84,7 +86,7 @@ A BPF program has no Go runtime and runs under the verifier, which proves every 
 - Integers, `bool`, fixed-size arrays, structs, pointers, and `unsafe.Pointer`, `unsafe.Add`, `unsafe.Sizeof`, and `unsafe.Offsetof`
 - `new(T)`, `&T{...}`, and `make([]T, n)` with a constant `n`, which go on the stack. A function that returns or stores their address, or a function literal that uses its variables, is inlined into its callers, whose stack they go on. A loop that keeps the address from one pass to a later one, as `ps[i] = &T{...}` does, is unrolled, so it needs a constant bound, of at most 512 passes
 - `if`, `switch`, and `for`, with loop bounds the verifier can prove, and `range` over arrays, integers, and functions, such as [`bpf.For`](#kernel-iterators)
-- `min` and `max`, whose result the verifier knows is within a constant limit: a length of `min(n, 64)` is at most 64
+- `min` and `max`, which [bound](#bounds) a length or an offset for the verifier
 - Functions and methods with any number of results, generics, and closures and method values called directly or given to a helper as its [callback](#callbacks)
 - `copy` of a constant length, and assignment of structs and arrays
 - String constants, read by index and `len` (`comm[i] != want[i]`) or copied into a byte array (`copy(buf[:], "tinybpf")`)
@@ -109,7 +111,7 @@ Go that needs the runtime fails the build with the construct and its line, as in
 | Signed division and remainder at `--cpu v3` | Unsigned values, or `--cpu v4` (Linux 6.6) |
 | `copy` of a length known only at run time, or of a large array | A constant length, or a bounded loop |
 | More than 512 bytes of stack | A per-CPU array map |
-| A loop whose bound the verifier can't prove | A constant bound, a variable one capped by a constant (`i < n && i < 64`), or [`bpf.For`](#kernel-iterators) |
+| A loop whose bound the verifier can't prove | A constant bound, a variable one capped by a constant (`i < n && i < 64`), [`bpf.For`](#kernel-iterators), or [`bpf.CanLoop`](#loops-on-a-condition) |
 
 Most fail in `tinybpf` or TinyGo; floating point, signed division, large copies, and deep stacks fail in llc, which reports the line; an unbounded loop fails in the verifier (see [Debugging verifier rejections](verifier-debugging.md)).
 
@@ -129,6 +131,21 @@ What 0 means depends on the program type: `XDP_ABORTED` for XDP, `TC_ACT_OK` for
 Go's nil checks are dropped, as C has none. The verifier still rejects a dereference of a pointer that may be nil, such as a lookup's result, so check those as in C.
 
 A function that can panic is inlined into the programs that call it, so marking one `//go:noinline` fails the build. A helper's [callback](#callbacks) and a [global function](#global-functions) can't be inlined, so one that can panic fails the build too: check an index yourself first, as C does.
+
+### Bounds
+
+The verifier takes a length or an offset only once the program has bounded it, and learns the bounds from its instructions. Each of these gives them, on every kernel:
+
+```go
+size := min(n, 64) // at most 64, and max(n, 1) is at least 1
+index := n & 63    // at most 63
+
+if n < 8 || n > 64 { // from 8 to 64 after this
+    return 0
+}
+```
+
+The compiler drops a check it can tell always passes, even where the verifier can't tell. `bpf.BarrierVar`, libbpf's `barrier_var`, makes it forget what it knows of a value, so a check of the result stays: `n = bpf.BarrierVar(n)`.
 
 ## Maps
 
@@ -375,6 +392,33 @@ for task := range tasks {
     // ...
 }
 ```
+
+### Loops on a condition
+
+A loop that ends on a condition, such as at the end of a list, has no range for `bpf.For`. Put `bpf.CanLoop()` in its condition, as C programs do libbpf's `can_loop`. The kernel makes it false after 8,388,608 passes, or on newer kernels a quarter of a second, so the verifier knows that the loop ends. It needs Linux 6.9:
+
+```go
+task := (*bpfCoreTaskStruct)(unsafe.Pointer(uintptr(bpf.GetCurrentTask())))
+depth := uint32(0)
+for bpf.CoreRead(&task.Pid) != 0 && bpf.CanLoop() {
+    task = bpf.CoreRead(&task.RealParent)
+    depth++
+}
+```
+
+The verifier follows the passes until one starts as an earlier one did, which none does while a counter that a condition depends on goes 0, 1, 2. The load then fails with `The sequence of 8193 jumps is too complex` or `BPF program is too large`. Start such a counter from a package variable that is 0, whose value the verifier doesn't know, as C programs do:
+
+```go
+var zero uint32
+
+for i := zero; i < n && bpf.CanLoop(); i++ {
+    for j := zero; j < i && bpf.CanLoop(); j++ {
+        pairs++
+    }
+}
+```
+
+To index an array, use [`bpf.For`](#kernel-iterators). The compiler can turn the index of a loop such as these into a pointer that steps through the array, and the verifier can't bound a pointer that starts from an unknown index.
 
 ## Global functions
 

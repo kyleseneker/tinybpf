@@ -115,27 +115,6 @@ func TestEnumValueCalls(t *testing.T) {
 	}
 }
 
-func TestEnumCheck(t *testing.T) {
-	tests := []struct {
-		name      string
-		wantCheck string
-		wantFlag  int
-	}{
-		{"github.com/kyleseneker/tinybpf/bpf.CoreEnumValue[named:main.bpfCoreCgroupSubsysID]", "CoreEnumValue", 1},
-		{"github.com/kyleseneker/tinybpf/bpf.CoreEnumValueExists[named:main.bpfCoreCgroupSubsysID]", "CoreEnumValueExists", 0},
-		{"github.com/kyleseneker/tinybpf/bpf.CoreEnumValue", "", 0},
-		{"github.com/kyleseneker/tinybpf/bpf.CoreTypeSize[named:main.bpfCoreTaskStruct]", "", 0},
-		{"main.CoreEnumValue[named:main.bpfCoreCgroupSubsysID]", "", 0},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			if check, flag := enumCheck(tt.name); check != tt.wantCheck || flag != tt.wantFlag {
-				t.Errorf("enumCheck = %q, %d, want %q, %d", check, flag, tt.wantCheck, tt.wantFlag)
-			}
-		})
-	}
-}
-
 func TestEnumValueCallOf(t *testing.T) {
 	tests := []struct {
 		name    string

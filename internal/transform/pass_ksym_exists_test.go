@@ -107,24 +107,6 @@ func TestRewriteKsymExistsModule(t *testing.T) {
 	}
 }
 
-func TestIsKsymExists(t *testing.T) {
-	tests := []struct {
-		name string
-		want bool
-	}{
-		{"github.com/kyleseneker/tinybpf/bpf.KsymExists[pointer:basic:uint8]", true},
-		{"github.com/kyleseneker/tinybpf/bpf.ksymExists", false},
-		{"main.KsymExists[pointer:basic:uint8]", false},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			if got := isKsymExists(tt.name); got != tt.want {
-				t.Errorf("isKsymExists(%q) = %v, want %v", tt.name, got, tt.want)
-			}
-		})
-	}
-}
-
 func TestKsymCheck(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -165,12 +147,12 @@ func TestKsymCheck(t *testing.T) {
 				t.Fatal(err)
 			}
 			if tt.want == "" {
-				if got != nil {
-					t.Errorf("ksymCheck() = %q, want nil", got.String())
+				if len(got) != 0 {
+					t.Errorf("ksymCheck() = %v, want nothing", got)
 				}
 				return
 			}
-			if got == nil || !strings.Contains(got.String(), tt.want) {
+			if len(got) != 1 || !strings.Contains(got[0].String(), tt.want) {
 				t.Errorf("ksymCheck() = %v, want %q", got, tt.want)
 			}
 		})

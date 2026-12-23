@@ -15,6 +15,7 @@ All notable changes to tinybpf are documented in this file. Format follows [Keep
 - `freplace` programs with the parameters of the function they replace
 - `bpf.CoreRead`, libbpf's `BPF_CORE_READ`
 - `bpf.For`, a `range` loop over the kernel's number iterator, libbpf's `bpf_for`, and loops over its other iterators
+- `bpf.CanLoop` and `bpf.BarrierVar`, libbpf's `can_loop` and `barrier_var`
 - Iterator programs, `iter/` and `iter.s/`, and `bpf.SeqPrint`, libbpf's `BPF_SEQ_PRINTF`
 - Sleepable struct_ops programs, `struct_ops.s/`
 - The `task_iter` example, a port of libbpf-bootstrap's task_iter

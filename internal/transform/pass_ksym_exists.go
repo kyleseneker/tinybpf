@@ -11,48 +11,18 @@ import (
 
 // rewriteKsymExistsModule replaces each call to bpf.KsymExists with a comparison of its symbol's address with null, as
 // clang compiles bpf_ksym_exists, and makes the symbol weak, as C's __weak does, so a loader gives a symbol the kernel
-// lacks the address 0 instead of failing the load. It runs before extract-programs, which deletes the check's generic
-// functions it leaves uncalled.
+// lacks the address 0 instead of failing the load.
 func rewriteKsymExistsModule(m *ir.Module) error {
-	var errs []error
-	for _, fn := range m.Functions {
-		for _, block := range fn.Blocks {
-			insts := block.Instructions[:0]
-			for _, inst := range block.Instructions {
-				callee := inst.CalleeName()
-				for _, ref := range ir.GlobalRefs(inst.String()) {
-					if isKsymExists(ref) && ref != callee {
-						errs = append(errs, fmt.Errorf("bpf.KsymExists is used other than by a call%s; call it",
-							goLine(sourceLoc(m, inst))))
-					}
-				}
-				if isKsymExists(callee) {
-					check, err := ksymCheck(m, inst)
-					if err != nil {
-						errs = append(errs, err)
-					}
-					if check == nil {
-						continue
-					}
-					inst = check
-				}
-				insts = append(insts, inst)
-			}
-			block.Instructions = insts
-		}
-	}
+	errs := rewriteBPFCalls(m, map[string]callRewrite{
+		"KsymExists": func(inst *ir.Instruction) ([]*ir.Instruction, error) { return ksymCheck(m, inst) },
+	})
 	return fail.WrapErrors(diag.StageTransform, errs, "")
 }
 
-// isKsymExists reports whether the function named name is an instance of bpf.KsymExists.
-func isKsymExists(name string) bool {
-	return strings.HasPrefix(name, bpfPackage+".KsymExists[")
-}
-
 // ksymCheck makes weak the symbol that inst, a call of m's to bpf.KsymExists, checks, and returns the comparison of
-// its address with null that replaces inst, or nil if inst's result is unused. The symbol must be a kfunc or a
+// its address with null that replaces inst, or nothing if inst's result is unused. The symbol must be a kfunc or a
 // //go:extern variable other than a kconfig variable, which loaders must resolve.
-func ksymCheck(m *ir.Module, inst *ir.Instruction) (*ir.Instruction, error) {
+func ksymCheck(m *ir.Module, inst *ir.Instruction) ([]*ir.Instruction, error) {
 	name := ksymArg(inst)
 	switch {
 	case makeWeak(m, name):
@@ -66,8 +36,8 @@ func ksymCheck(m *ir.Module, inst *ir.Instruction) (*ir.Instruction, error) {
 	if inst.SSAName == "" {
 		return nil, nil
 	}
-	return ir.ParseInstruction(fmt.Sprintf("  %s = icmp ne ptr %s, null%s", inst.SSAName, ir.Ref(name),
-		dbgAttachment(inst))), nil
+	return []*ir.Instruction{ir.ParseInstruction(fmt.Sprintf("  %s = icmp ne ptr %s, null%s", inst.SSAName, ir.Ref(name),
+		dbgAttachment(inst)))}, nil
 }
 
 // ksymArg returns the name of the one global among the arguments of inst, a call to bpf.KsymExists, beside the

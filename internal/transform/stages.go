@@ -23,6 +23,7 @@ func preOptStages(opts Options) []moduleStage {
 		{"initializers", initializersModule},
 		{"core-enum-value", rewriteCoreEnumValueModule},
 		{"ksym-exists", rewriteKsymExistsModule},
+		{"inline-asm", inlineAsmModule},
 		{"extract-programs", func(m *ir.Module) error {
 			return extractProgramsModule(m, opts, programs)
 		}},

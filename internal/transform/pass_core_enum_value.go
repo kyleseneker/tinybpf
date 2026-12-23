@@ -40,7 +40,7 @@ type enumType struct {
 // rewriteCoreEnumValueModule replaces each call to a CO-RE enum check, such as bpf.CoreEnumValue[T]("name"), with
 // llvm.bpf.preserve.enum.value for the enumerator of the kernel enum T is named for, as clang does for
 // bpf_core_enum_value. TinyGo describes no such enum, so it adds the enum's debug type, with each enumerator the
-// program asks about. It runs before extract-programs, which deletes the checks' generic functions it leaves uncalled.
+// program asks about.
 func rewriteCoreEnumValueModule(m *ir.Module) error {
 	calls, errs := enumValueCalls(m)
 	if len(errs) > 0 || len(calls) == 0 {
@@ -64,51 +64,23 @@ func rewriteCoreEnumValueModule(m *ir.Module) error {
 }
 
 // enumValueCalls returns m's calls to CO-RE enum checks, and an error for each it can't rewrite: one whose type is not
-// a bpfCore type, or whose name is not a constant string, and a check used other than by a call, which would keep its
-// generic function.
+// a bpfCore type, or whose name is not a constant string, and a check used other than by a call.
 func enumValueCalls(m *ir.Module) ([]enumValueCall, []error) {
 	globals := m.GlobalsByName()
 	var calls []enumValueCall
-	var errs []error
-	for _, fn := range m.Functions {
-		for _, block := range fn.Blocks {
-			for _, inst := range block.Instructions {
-				callee := inst.CalleeName()
-				for _, ref := range ir.GlobalRefs(inst.String()) {
-					if check, _ := enumCheck(ref); check != "" && ref != callee {
-						errs = append(errs, fmt.Errorf("bpf.%s is used other than by a call%s; call it", check,
-							goLine(sourceLoc(m, inst))))
-					}
-				}
-				check, flag := enumCheck(callee)
-				if check == "" {
-					continue
-				}
-				c, err := enumValueCallOf(m, globals, inst, check, flag)
-				if err != nil {
-					errs = append(errs, err)
-					continue
-				}
-				calls = append(calls, c)
+	rewrites := make(map[string]callRewrite)
+	for check, flag := range enumValueFlags {
+		rewrites[check] = func(inst *ir.Instruction) ([]*ir.Instruction, error) {
+			c, err := enumValueCallOf(m, globals, inst, check, flag)
+			if err != nil {
+				return nil, err
 			}
+			calls = append(calls, c)
+			return []*ir.Instruction{inst}, nil
 		}
 	}
+	errs := rewriteBPFCalls(m, rewrites)
 	return calls, errs
-}
-
-// enumCheck returns the name of the CO-RE enum check that the function named name is an instance of, such as
-// CoreEnumValue for bpf.CoreEnumValue[named:main.bpfCoreCgroupSubsysID], with its flag, or "" if it is none.
-func enumCheck(name string) (string, int) {
-	rest, ok := strings.CutPrefix(name, bpfPackage+".")
-	if !ok {
-		return "", 0
-	}
-	check, _, generic := strings.Cut(rest, "[")
-	flag, known := enumValueFlags[check]
-	if !generic || !known {
-		return "", 0
-	}
-	return check, flag
 }
 
 // enumValueCallOf returns inst, a call of m's to an instance of the CO-RE enum check named check, whose flag is flag,
