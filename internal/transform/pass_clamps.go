@@ -234,22 +234,3 @@ func splitComparisons(fn *ir.Function, block *ir.BasicBlock, inst *ir.Instructio
 	}
 	return split
 }
-
-// use is an instruction that uses a value, and its block.
-type use struct {
-	block *ir.BasicBlock
-	inst  *ir.Instruction
-}
-
-// usesOf returns the uses in fn of the local value named name.
-func usesOf(fn *ir.Function, name string) []use {
-	var uses []use
-	for _, block := range fn.Blocks {
-		for _, inst := range block.Instructions {
-			if slices.Contains(inst.Values(), name) {
-				uses = append(uses, use{block, inst})
-			}
-		}
-	}
-	return uses
-}

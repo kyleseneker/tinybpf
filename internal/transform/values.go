@@ -1,6 +1,7 @@
 package transform
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/kyleseneker/tinybpf/internal/ir"
@@ -17,6 +18,25 @@ func ssaDefs(fn *ir.Function) map[string]*ir.Instruction {
 		}
 	}
 	return defs
+}
+
+// use is an instruction that uses a value, and its block.
+type use struct {
+	block *ir.BasicBlock
+	inst  *ir.Instruction
+}
+
+// usesOf returns the uses in fn of the local value named name, without the debug records that name it.
+func usesOf(fn *ir.Function, name string) []use {
+	var uses []use
+	for _, block := range fn.Blocks {
+		for _, inst := range block.Instructions {
+			if !inst.DebugRecord() && slices.Contains(inst.Values(), name) {
+				uses = append(uses, use{block, inst})
+			}
+		}
+	}
+	return uses
 }
 
 // valueSources returns the values that v, a value of the function whose local values defs defines, may be or point
