@@ -25,21 +25,21 @@ LIB
 declare void @llvm.memset.p0.i64(ptr, i8, i64, i1)
 
 !1 = !DIFile(filename: "probe.go", directory: "/src")
-!2 = !DIFile(filename: "strings.go", directory: "/go/src/strings")
+!2 = !DIFile(filename: "number.go", directory: "/go/src/strconv")
 !10 = distinct !DISubprogram(name: "main.prog", scope: !1, file: !1, line: 17, spFlags: DISPFlagDefinition)
 !11 = !DILocation(line: 18, scope: !10)
 !12 = !DILocation(line: 19, scope: !10)
 !13 = !DILocation(line: 20, scope: !10)
 !14 = !DILocation(line: 0, scope: !10)
-!30 = distinct !DISubprogram(name: "strings.HasPrefix", scope: !2, file: !2, line: 520, spFlags: DISPFlagDefinition)
-!31 = !DILocation(line: 521, scope: !30)
+!30 = distinct !DISubprogram(name: "strconv.Itoa", scope: !2, file: !2, line: 214, spFlags: DISPFlagDefinition)
+!31 = !DILocation(line: 215, scope: !30)
 `
 
-// hasPrefixLib is a library function that calls a function of an internal package, which the module does not define.
-const hasPrefixLib = `define internal i1 @strings.HasPrefix(ptr %s, i64 %n, ptr %context) !dbg !30 {
+// itoaLib is a library function that calls a function of an internal package, which the module does not define.
+const itoaLib = `define internal { ptr, i64 } @strconv.Itoa(i64 %n, ptr %context) !dbg !30 {
 entry:
-  %r = call i1 @"internal/stringslite.HasPrefix"(ptr %s, i64 %n, ptr undef), !dbg !31
-  ret i1 %r
+  %r = call { ptr, i64 } @"internal/strconv.Itoa"(i64 %n, ptr undef), !dbg !31
+  ret { ptr, i64 } %r
 }`
 
 func TestUnsupportedModule(t *testing.T) {
@@ -95,16 +95,16 @@ func TestUnsupportedModule(t *testing.T) {
 		},
 		{
 			name: "library function, reported at the program's call",
-			body: "  %r = call i1 @strings.HasPrefix(ptr null, i64 0, ptr undef), !dbg !12",
-			lib:  hasPrefixLib,
-			want: []string{"strings.HasPrefix is not supported in BPF programs: it needs " +
-				"internal/stringslite.HasPrefix at strings.go:521 (probe.go:19)"},
+			body: "  %r = call { ptr, i64 } @strconv.Itoa(i64 0, ptr undef), !dbg !12",
+			lib:  itoaLib,
+			want: []string{"strconv.Itoa is not supported in BPF programs: it needs " +
+				"internal/strconv.Itoa at number.go:215 (probe.go:19)"},
 		},
 		{
 			name: "library function no program calls",
-			lib:  hasPrefixLib,
-			want: []string{"strings.HasPrefix is not supported in BPF programs: it needs " +
-				"internal/stringslite.HasPrefix at strings.go:521"},
+			lib:  itoaLib,
+			want: []string{"strconv.Itoa is not supported in BPF programs: it needs " +
+				"internal/strconv.Itoa at number.go:215"},
 		},
 		{
 			name: "type descriptor",
@@ -156,11 +156,12 @@ func TestConstructOf(t *testing.T) {
 		want string
 	}{
 		{"runtime.hashmapBinaryGet", "Go maps are not supported in BPF programs"},
-		{"runtime.stringEqual", "comparing strings is not supported in BPF programs"},
+		{"runtime.stringConcat", "concatenating strings is not supported in BPF programs"},
+		{"runtime.stringFromBytes", "a string that copies a number of bytes known only at run time is not supported in BPF programs"},
 		{"runtime.printuint64", "print and println are not supported in BPF programs"},
 		{"runtime.chanRecv", "channels are not supported in BPF programs"},
 		{"reflect/types.type:named:main.sq", "interfaces are not supported in BPF programs"},
-		{"internal/stringslite.HasPrefix", "internal/stringslite.HasPrefix is not supported in BPF programs"},
+		{"internal/strconv.Itoa", "internal/strconv.Itoa is not supported in BPF programs"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.sym, func(t *testing.T) {

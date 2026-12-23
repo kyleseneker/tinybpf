@@ -12,7 +12,7 @@ import (
 
 // extractIR has two programs, entry and other_prog; functions entry reaches directly and through others; a function
 // only a variable of package main points to, one only another package's variable points to, and one nothing reaches;
-// a runtime function entry calls; and variables of package main, of another package, and of the runtime.
+// two runtime functions entry calls, one of which compares strings; and variables of package main, of another package, and of the runtime.
 const extractIR = `@callback = global ptr @timer_fn
 @main.handlers = global ptr @dead_fn
 @main.unused = internal global i32 7
@@ -23,6 +23,7 @@ define i32 @entry(ptr %ctx) {
 entry:
   %v = call i32 @main.worker(ptr undef)
   call void @"main.(*event).fill"(ptr %ctx, ptr undef)
+  %equal = call i1 @runtime.stringEqual(ptr %ctx, i64 1, ptr %ctx, i64 1, ptr undef)
   call void @runtime.nilPanic(ptr undef)
   ret i32 %v
 }
@@ -64,6 +65,11 @@ entry:
   ret void
 }
 
+define internal i1 @runtime.stringEqual(ptr %x, i64 %n, ptr %y, i64 %m, ptr %context) {
+entry:
+  ret i1 true
+}
+
 define i32 @other_prog(ptr %ctx) {
 entry:
   ret i32 0
@@ -71,7 +77,7 @@ entry:
 `
 
 func TestExtractProgramsModule(t *testing.T) {
-	subprograms := []string{"dead_fn", "main.(*event).fill", "main.nested", "main.worker"}
+	subprograms := []string{"dead_fn", "main.(*event).fill", "main.nested", "main.worker", "runtime.stringEqual"}
 	tests := []struct {
 		name         string
 		programs     map[string]string
@@ -89,7 +95,7 @@ func TestExtractProgramsModule(t *testing.T) {
 			verbose:  true,
 			wantLog: "[transform] keeping program: entry\n[transform] keeping subprogram: dead_fn\n" +
 				"[transform] keeping subprogram: main.(*event).fill\n[transform] keeping subprogram: main.nested\n" +
-				"[transform] keeping subprogram: main.worker\n",
+				"[transform] keeping subprogram: main.worker\n[transform] keeping subprogram: runtime.stringEqual\n",
 			wantPrograms: []string{"entry"},
 			wantRemoved:  []string{"main.unusedFunc", "other_prog", "timer_fn"},
 		},
@@ -166,7 +172,7 @@ func TestExtractProgramsModule(t *testing.T) {
 			}
 			requireFunctions(t, m, tt.wantPrograms, subprograms, tt.wantRemoved)
 			requireGlobal(t, m, tt.exported)
-			// The runtime function's call stays, for panics to rewrite, and its body and what only it used go. The
+			// nilPanic's call stays, for panics to rewrite, and its body and what only it used go. The
 			// variables of package main stay, with the linkage they had; another package's, which nothing uses, goes.
 			requireText(t, ir.Serialize(m), []string{
 				"call void @runtime.nilPanic(ptr undef)", "declare void @runtime.nilPanic(ptr)",

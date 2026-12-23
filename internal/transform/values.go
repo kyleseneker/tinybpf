@@ -67,6 +67,24 @@ func valueSources(v string, defs map[string]*ir.Instruction) []string {
 	return sources
 }
 
+// elementValue returns v, a value of the function whose local values defs defines, or, if it is an element of a struct
+// that the function builds, such as the length of p[:4], the value the function gives the element.
+func elementValue(v string, defs map[string]*ir.Instruction) string {
+	def := defs[v]
+	if def == nil || def.Op != "extractvalue" {
+		return v
+	}
+	for agg := defs[def.Operands[0].Value]; agg != nil && agg.Op == "insertvalue"; agg = defs[agg.Operands[0].Value] {
+		switch {
+		case slices.Equal(agg.Indices, def.Indices):
+			return elementValue(agg.Operands[1].Value, defs)
+		case agg.Indices[0] == def.Indices[0]: // a part of the element, or a struct that it is part of
+			return v
+		}
+	}
+	return v
+}
+
 // valueRef returns v, a value such as @counts or %3, or, if v is a constant expression such as
 // getelementptr (i8, ptr @counts, i64 8), the first global it refers to.
 func valueRef(v string) string {

@@ -63,6 +63,38 @@ func TestValueSources(t *testing.T) {
 	}
 }
 
+func TestElementValue(t *testing.T) {
+	const built = "  %0 = insertvalue { ptr, i64, i64 } undef, ptr %p, 0\n  %1 = insertvalue { ptr, i64, i64 } %0, i64 4, 1\n" +
+		"  %2 = insertvalue { ptr, i64, i64 } %1, i64 8, 2\n"
+	tests := []struct {
+		name string
+		body string
+		v    string
+		want string
+	}{
+		{"constant", "", "4", "4"},
+		{"load", "  %v = load i64, ptr %p, align 8", "%v", "%v"},
+		{"element", built + "  %v = extractvalue { ptr, i64, i64 } %2, 1", "%v", "4"},
+		{"element of an element", built + "  %3 = extractvalue { ptr, i64, i64 } %2, 1\n" +
+			"  %4 = insertvalue { ptr, i64 } undef, i64 %3, 1\n  %v = extractvalue { ptr, i64 } %4, 1", "%v", "4"},
+		{"element given twice", built + "  %3 = insertvalue { ptr, i64, i64 } %2, i64 2, 1\n" +
+			"  %v = extractvalue { ptr, i64, i64 } %3, 1", "%v", "2"},
+		{"element the function does not give", "  %0 = load { ptr, i64 }, ptr %p, align 8\n" +
+			"  %1 = insertvalue { ptr, i64 } %0, ptr %p, 0\n  %v = extractvalue { ptr, i64 } %1, 1", "%v", "%v"},
+		{"part of an element", "  %0 = insertvalue { { ptr, i64 }, i64 } undef, i64 4, 0, 1\n" +
+			"  %1 = load { ptr, i64 }, ptr %p, align 8\n  %2 = insertvalue { { ptr, i64 }, i64 } %0, { ptr, i64 } %1, 0\n" +
+			"  %v = extractvalue { { ptr, i64 }, i64 } %2, 0, 1", "%v", "%v"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, fn := valuesFunc(t, tt.body)
+			if got := elementValue(tt.v, ssaDefs(fn)); got != tt.want {
+				t.Errorf("elementValue(%q) = %q, want %q", tt.v, got, tt.want)
+			}
+		})
+	}
+}
+
 func TestValueRef(t *testing.T) {
 	tests := []struct {
 		v    string

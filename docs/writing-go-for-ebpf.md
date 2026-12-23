@@ -17,6 +17,7 @@ A BPF program in Go is a `main` package that `tinybpf build` compiles to a BPF o
 | `bpf_for_each(task, t, NULL, 0)` | `for t := range tasks`, with a `tasks` function you write | [Kernel iterators](#kernel-iterators) |
 | `while (cond && can_loop)`, `cond_break` | `for cond && bpf.CanLoop()` | [Loops on a condition](#loops-on-a-condition) |
 | `barrier_var(n)` | `n = bpf.BarrierVar(n)` | [Bounds](#bounds) |
+| `__builtin_memcmp(p, "GET ", 4) == 0` | `string(p[:4]) == "GET "` | [Strings](#strings) |
 | `__weak int parse(struct xdp_md *ctx, struct stats *s)`, `__arg_ctx`, `__arg_trusted` | `//export parse` on a function your programs call | [Global functions](#global-functions) |
 | `struct bpf_timer timer;`, `bpf_timer_set_callback(&v->timer, callback)` | `Timer bpf.BpfTimer`, `timers.TimerSetCallback(&v.Timer, callback)` | [Timers](#timers) |
 | `struct bpf_wq work;`, `bpf_wq_set_callback(&v->work, callback, 0)` | `Work bpf.BpfWq`, `bpfKfuncBpfWqSetCallback(&v.Work, callback, 0)` | [kfuncs that take a function](#kfuncs-that-take-a-function) |
@@ -89,10 +90,10 @@ A BPF program has no Go runtime and runs under the verifier, which proves every 
 - `min` and `max`, which [bound](#bounds) a length or an offset for the verifier
 - Functions and methods with any number of results, generics, and closures and method values called directly or given to a helper as its [callback](#callbacks)
 - `copy` of a constant length, and assignment of structs and arrays
-- String constants, read by index and `len` (`comm[i] != want[i]`) or copied into a byte array (`copy(buf[:], "tinybpf")`)
+- Strings: constants, read by index and `len` or copied into a byte array (`copy(buf[:], "tinybpf")`), and [bytes compared with them](#strings)
 - Unsigned division and remainder, and signed with `--cpu v4`
 - `sync/atomic`; see [Atomics](#atomics)
-- Standard library functions that use none of the constructs below, such as `encoding/binary`'s `BigEndian.Uint32` and `math/bits`
+- Standard library functions that use none of the constructs below, such as `encoding/binary`'s `BigEndian.Uint32`, `strings.HasPrefix`, and `math/bits`
 
 ### Unsupported
 
@@ -102,7 +103,8 @@ Go that needs the runtime fails the build with the construct and its line, as in
 |-----------|-------------|
 | Go maps | A `bpf.Map` |
 | `append`, and `make` or `new` of a size known only at run time | A fixed-size array, or a per-CPU array map for a large buffer |
-| Comparing, concatenating, or converting strings, or `range` over a string | A `[N]byte`, compared byte by byte or with `bpf.Strncmp` |
+| Concatenating strings, or `range` over a string | A `[N]byte`, or an index loop |
+| Keeping a string of a number of bytes known only at run time | A string of a [constant number of bytes](#strings), or a `[N]byte` |
 | `defer` | The cleanup on each return path |
 | Interfaces, type assertions, and type switches | Concrete types, or generics |
 | `print`, `println`, and `fmt` | [`bpf.Printk`](#printing-to-the-trace-pipe) |
@@ -131,6 +133,24 @@ What 0 means depends on the program type: `XDP_ABORTED` for XDP, `TC_ACT_OK` for
 Go's nil checks are dropped, as C has none. The verifier still rejects a dereference of a pointer that may be nil, such as a lookup's result, so check those as in C.
 
 A function that can panic is inlined into the programs that call it, so marking one `//go:noinline` fails the build. A helper's [callback](#callbacks) and a [global function](#global-functions) can't be inlined, so one that can panic fails the build too: check an index yourself first, as C does.
+
+### Strings
+
+Convert bytes to a string to compare them, as C does with `__builtin_memcmp`:
+
+```go
+switch string(p[:4]) {
+case "GET ", "PUT ":
+    requests++
+}
+if strings.HasPrefix(string(buf[:n]), "HTTP/1.") {
+    responses++
+}
+```
+
+The string is `buf`'s own bytes, not a copy, if the program only reads it, and does so before it writes any memory or calls a helper. `n` can then be a variable, with [bounds](#bounds) the verifier knows. Any other string is a copy on the stack, so its length must be a constant, as that of `string(p[:16])` is; so is every `[]byte(s)`. Another conversion fails the build.
+
+`bytes.Equal`, `strings.HasSuffix`, `strings.Contains`, `strings.Cut`, and other functions of those packages that only read their arguments work too.
 
 ### Bounds
 

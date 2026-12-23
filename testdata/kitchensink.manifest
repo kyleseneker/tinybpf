@@ -65,7 +65,7 @@ program ksyscall_kill
 program raw_tp_walk
 	section raw_tp/sys_enter
 	type RawTracepoint
-	helpers FnGetCurrentTask FnProbeReadKernel
+	helpers FnGetCurrentComm FnGetCurrentTask FnProbeReadKernel
 	maps .bss
 	core CORERelocation(byte_off, Struct:"task_struct"[0:0])
 	core CORERelocation(byte_off, Struct:"task_struct"[0:2])

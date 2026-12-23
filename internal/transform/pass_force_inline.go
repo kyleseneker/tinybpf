@@ -18,8 +18,9 @@ const maxBPFCallArgs = 5
 const funcParamSuffix = ".funcptr"
 
 // forceInlineModule marks alwaysinline each function that must be inlined into its callers, so that opt inlines it,
-// as C BPF code marks such functions __always_inline: one that a BPF call cannot express, and a subprogram that can
-// panic, since a panic ends the program, which a subprogram cannot do for the program that called it.
+// as C BPF code marks such functions __always_inline: one that a BPF call cannot express, a subprogram that can panic,
+// since a panic ends the program, which a subprogram cannot do for the program that called it, and a string comparison,
+// as clang compiles C's memcmp.
 func forceInlineModule(m *ir.Module) error {
 	noInline := noInlineAttrRefs(m)
 	var errs []error
@@ -62,6 +63,9 @@ func mustInline(m *ir.Module, fn *ir.Function) (reason, loc string) {
 	}
 	if reason := bpfCallUnsupported(fn); reason != "" {
 		return reason + ", which a BPF call cannot do,", funcLoc(m, fn)
+	}
+	if isStringComparison(fn.Name) {
+		return "compares strings, which C's memcmp does inline,", ""
 	}
 	if isProgram(fn) {
 		return "", "" // a panic returns from a program

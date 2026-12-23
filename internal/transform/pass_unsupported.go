@@ -13,8 +13,8 @@ import (
 
 // unsupportedHint is the hint for the Go constructs that BPF programs cannot have.
 const unsupportedHint = "BPF programs have no Go runtime: use a bpf.Map for a Go map, a fixed-size array " +
-	"for a slice that grows, and a [N]byte compared byte by byte for a string; docs/writing-go-for-ebpf.md lists " +
-	"what is supported"
+	"for a slice that grows, and a string of a constant number of bytes, such as string(b[:16]); " +
+	"docs/writing-go-for-ebpf.md lists what is supported"
 
 // goConstruct is a Go construct that TinyGo compiles to a use of the runtime, which BPF programs do not have.
 type goConstruct struct {
@@ -40,11 +40,9 @@ var goConstructs = []struct {
 	{"runtime.sliceAppend", goConstruct{"append", false}},
 	{"runtime.setupDeferFrame", deferConstruct},
 	{"runtime.destroyDeferFrame", deferConstruct},
-	{"runtime.stringEqual", goConstruct{"comparing strings", false}},
-	{"runtime.stringLess", goConstruct{"comparing strings", false}},
 	{"runtime.stringConcat", goConstruct{"concatenating strings", false}},
-	{"runtime.stringFromBytes", goConstruct{"converting a byte slice to a string", false}},
-	{"runtime.stringToBytes", goConstruct{"converting a string to a byte slice", false}},
+	{stringFromBytesCallee, goConstruct{"a string that copies a number of bytes known only at run time", false}},
+	{stringToBytesCallee, goConstruct{"a byte slice that copies a string of a length known only at run time", false}},
 	{"runtime.stringFromRunes", goConstruct{"converting a rune slice to a string", false}},
 	{"runtime.stringToRunes", goConstruct{"converting a string to a rune slice", false}},
 	{"runtime.stringFromUnicode", goConstruct{"converting a rune to a string", false}},

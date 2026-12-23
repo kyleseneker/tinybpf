@@ -70,6 +70,11 @@ func TestForceInlineModule(t *testing.T) {
 			wantInline: true,
 		},
 		{
+			name:       "string comparison",
+			define:     `define internal i1 @runtime.stringEqual(ptr %x, i64 %n, ptr %y, i64 %m, ptr %context) #0 section ".text" {`,
+			wantInline: true,
+		},
+		{
 			name:   "global function that can panic, which unreachable rejects",
 			define: `define weak i32 @helper(i32 %i) #0 section ".text" {`,
 			body:   panics,

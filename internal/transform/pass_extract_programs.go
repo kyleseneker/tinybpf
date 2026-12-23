@@ -17,16 +17,16 @@ import (
 // extractProgramsModule keeps the BPF programs and what they reference, and removes the rest, with LLVM's dead-code
 // passes. The programs are those of programs, the functions variables hold, and those it adds: those opts.Programs names, or
 // the exported functions if it names none. Maps and package main's variables are kept whether or not a program uses them,
-// as a loader creates and sets them. A runtime function's body is never kept, so a call to one is
-// left for the stages after to rewrite, as panics does a panic's, or to reject, as unsupported does a Go map's. It
-// places each program in its section, and each other function kept in .text, where one the package exports is global, as
-// isGlobalFunc says. A program the build names that the package lacks fails it.
+// as a loader creates and sets them. The only bodies of runtime functions it keeps are those of string comparisons, so a
+// call to another is left for the stages after to rewrite, as panics does a panic's, or to reject, as unsupported does a
+// Go map's. It places each program in its section, and each other function kept in .text, where one the package exports is
+// global, as isGlobalFunc says. A program the build names that the package lacks fails it.
 func extractProgramsModule(m *ir.Module, opts Options, programs programSet) error {
 	if err := addPrograms(m, slices.Sorted(maps.Keys(opts.Programs)), programs); err != nil {
 		return err
 	}
 	for _, fn := range m.Functions {
-		if !programs[fn.Name] && isRuntimeFuncInModule(m, fn) {
+		if !programs[fn.Name] && isRuntimeFuncInModule(m, fn) && !isStringComparison(fn.Name) {
 			fn.Linkage = "available_externally" // elim-avail-extern makes it a declaration
 		}
 	}

@@ -75,6 +75,8 @@ func TestIsRuntimeSymbol(t *testing.T) {
 		{"runtime/interrupt.In", true},
 		{"internal/task.start", true},
 		{"internal/task.state", true},
+		{"internal/bytealg.IndexByte", false},
+		{"internal/stringslite.HasPrefix", false},
 		{"runtimeish.f", false},
 		{"reflect.typemap", false},
 		{"llvm.used", false},
@@ -113,6 +115,25 @@ define i32 @nodebug(ptr %ctx) {
 		if got := isRuntimeFuncInModule(m, fn); got != want[fn.Name] {
 			t.Errorf("isRuntimeFuncInModule(%s) = %v, want %v", fn.Name, got, want[fn.Name])
 		}
+	}
+}
+
+func TestIsStringComparison(t *testing.T) {
+	tests := []struct {
+		name string
+		want bool
+	}{
+		{"runtime.stringEqual", true},
+		{"runtime.stringLess", true},
+		{"runtime.stringConcat", false},
+		{"main.stringEqual", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := isStringComparison(tt.name); got != tt.want {
+				t.Errorf("isStringComparison(%q) = %v, want %v", tt.name, got, tt.want)
+			}
+		})
 	}
 }
 

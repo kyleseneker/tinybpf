@@ -16,6 +16,7 @@ All notable changes to tinybpf are documented in this file. Format follows [Keep
 - `bpf.CoreRead`, libbpf's `BPF_CORE_READ`
 - `bpf.For`, a `range` loop over the kernel's number iterator, libbpf's `bpf_for`, and loops over its other iterators
 - `bpf.CanLoop` and `bpf.BarrierVar`, libbpf's `can_loop` and `barrier_var`
+- String comparison, as in `string(p[:4]) == "GET "`, C's `__builtin_memcmp`, and functions such as `strings.HasPrefix`
 - Iterator programs, `iter/` and `iter.s/`, and `bpf.SeqPrint`, libbpf's `BPF_SEQ_PRINTF`
 - Sleepable struct_ops programs, `struct_ops.s/`
 - The `task_iter` example, a port of libbpf-bootstrap's task_iter

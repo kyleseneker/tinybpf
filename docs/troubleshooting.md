@@ -72,7 +72,7 @@ hint: BPF programs have no Go runtime: use a bpf.Map for a Go map, ...
 TinyGo compiles such constructs to calls into the Go runtime, which a BPF program does not have. The error names the construct and its line. A use inside a library function is reported at your call to it:
 
 ```
-error: strings.HasPrefix is not supported in BPF programs: it needs internal/stringslite.HasPrefix at strings.go:521 (probe.go:22)
+error: strings.Repeat is not supported in BPF programs: it needs append at builder.go:114 (probe.go:22)
 ```
 
 **Fix:** [Writing Go for eBPF](writing-go-for-ebpf.md#unsupported) lists the constructs, and what to use instead of each.

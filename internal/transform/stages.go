@@ -29,6 +29,7 @@ func preOptStages(opts Options) []moduleStage {
 		}},
 		{"program-arguments", programArgumentsModule},
 		{"global-functions", globalFunctionsModule},
+		{"string-conversions", infallible(stringConversionsModule)},
 		{"unsupported", unsupportedModule},
 		{"panics", infallible(panicsModule)},
 		{"rewrite-helpers", rewriteHelpersModule},

@@ -36,13 +36,17 @@ func isLLVMName(name string) bool {
 }
 
 // isRuntimeSymbol reports whether the symbol named name is TinyGo's runtime's: one of package runtime, or of a package
-// under runtime/ or internal/, or one of the C names of its start-up code, main, __dynamic_loader, and tinygo_*.
+// under runtime/ or internal/, but not of the two that hold the plain Go of packages bytes and strings, or one of the C
+// names of its start-up code, main, __dynamic_loader, and tinygo_*.
 func isRuntimeSymbol(name string) bool {
-	pkg, _ := symbolPackage(name)
-	if pkg == "" {
+	switch pkg, _ := symbolPackage(name); pkg {
+	case "":
 		return name == "main" || name == "__dynamic_loader" || strings.HasPrefix(name, "tinygo_")
+	case "internal/bytealg", "internal/stringslite":
+		return false
+	default:
+		return pkg == "runtime" || strings.HasPrefix(pkg, "runtime/") || strings.HasPrefix(pkg, "internal/")
 	}
-	return pkg == "runtime" || strings.HasPrefix(pkg, "runtime/") || strings.HasPrefix(pkg, "internal/")
 }
 
 // isRuntimeFuncInModule reports whether fn, a function of m, is TinyGo's runtime's, by its symbol's name or, for one
@@ -53,6 +57,12 @@ func isRuntimeFuncInModule(m *ir.Module, fn *ir.Function) bool {
 	}
 	sp := subprogram(m, fn)
 	return sp != nil && isRuntimeSymbol(sp.Fields["name"])
+}
+
+// isStringComparison reports whether name names a runtime function that compares strings: a loop over their bytes, which
+// needs nothing else of the runtime.
+func isStringComparison(name string) bool {
+	return name == "runtime.stringEqual" || name == "runtime.stringLess"
 }
 
 // tinyGoDataKind returns the kind of the data TinyGo generates that the global named name is, named pkg$kind, such as
