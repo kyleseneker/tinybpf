@@ -256,9 +256,9 @@ end:
 	if err != nil {
 		t.Fatal(err)
 	}
-	w := &copyWriter{layout: newIRLayout(m), globals: m.GlobalsByName(), defs: ssaDefs(m.Functions[0])}
+	p := newPlaces(m).of(m.Functions[0])
 	for _, tt := range tests {
-		dst, src := w.address(ir.Operand{Type: "ptr", Value: tt.dst}), w.address(ir.Operand{Type: "ptr", Value: tt.src})
+		dst, src := p.address(ir.Operand{Type: "ptr", Value: tt.dst}), p.address(ir.Operand{Type: "ptr", Value: tt.src})
 		if up, down := directions(dst, src, 32); up != tt.up || down != tt.down {
 			t.Errorf("directions(%s, %s) = %v, %v, want %v, %v", tt.dst, tt.src, up, down, tt.up, tt.down)
 		}

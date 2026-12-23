@@ -26,23 +26,16 @@ const maxBuffer = 128
 // loading them, as clang's does. A copy, or an llvm.memset, that takes more than maxStores stores is a loop, which llc
 // makes of none.
 func copiesModule(m *ir.Module) {
-	layout, globals := newIRLayout(m), m.GlobalsByName()
+	p := newPlaces(m)
 	for _, fn := range m.Functions {
-		w := &copyWriter{layout: layout, globals: globals, defs: ssaDefs(fn)}
-		w.write(fn)
+		w := &copyWriter{newBlockWriter(p, fn, "copy")}
+		w.rewrite(fn, func(inst *ir.Instruction) bool { return w.copy(inst) || w.fill(inst) })
 	}
 }
 
 // copyWriter writes a function anew with its copies compiled.
 type copyWriter struct {
-	layout  irLayout
-	globals map[string]*ir.Global
-	defs    map[string]*ir.Instruction
-
-	blocks []*ir.BasicBlock  // those written, the last of them unfinished
-	slots  []*ir.Instruction // the allocas to add to the function
-	n      int               // the names given so far
-	dbg    string            // the debug location of the copy being written, as dbgAttachment returns it
+	*blockWriter
 }
 
 // memoryOp is a copy or fill of a constant number of bytes.
@@ -62,56 +55,6 @@ func (op memoryOp) reversed() memoryOp {
 	op.pieces = slices.Clone(op.pieces)
 	slices.Reverse(op.pieces)
 	return op
-}
-
-// write compiles the copies of fn.
-func (w *copyWriter) write(fn *ir.Function) {
-	last := make(map[string]string) // the block that ends as each block did that a loop now splits, by reference
-	var phis []*ir.Instruction
-	for _, block := range fn.Blocks {
-		insts := block.Instructions
-		block.Instructions = make([]*ir.Instruction, 0, len(insts))
-		w.blocks = append(w.blocks, block)
-		for _, inst := range insts {
-			if inst.Op == "phi" {
-				phis = append(phis, inst)
-			}
-			w.dbg = dbgAttachment(inst)
-			if !w.copy(inst) && !w.fill(inst) {
-				w.current().Instructions = append(w.current().Instructions, inst)
-			}
-		}
-		last[blockRef(block)] = blockRef(w.current())
-	}
-	for _, phi := range phis {
-		for i, from := range phi.Blocks {
-			phi.Blocks[i] = last[from]
-		}
-	}
-	fn.Blocks = w.blocks
-	fn.Blocks[0].Instructions = append(w.slots, fn.Blocks[0].Instructions...)
-}
-
-// current returns the block being written.
-func (w *copyWriter) current() *ir.BasicBlock {
-	return w.blocks[len(w.blocks)-1]
-}
-
-// start starts a new block, which ref, such as %copy.0.end, refers to.
-func (w *copyWriter) start(ref string) {
-	w.blocks = append(w.blocks, &ir.BasicBlock{Label: ir.LocalName(ref)})
-}
-
-// emit adds the instruction that format and args make to the block being written.
-func (w *copyWriter) emit(format string, args ...any) {
-	w.current().Instructions = append(w.current().Instructions,
-		ir.ParseInstruction("  "+fmt.Sprintf(format, args...)+w.dbg))
-}
-
-// name returns a new name for a local value.
-func (w *copyWriter) name() string {
-	w.n++
-	return fmt.Sprintf("%%copy.%d", w.n-1)
 }
 
 // constantSize returns the size of inst, a call of an LLVM intrinsic that sets or copies memory, unless it is known
@@ -261,21 +204,6 @@ func (w *copyWriter) move(op memoryOp) {
 	}
 }
 
-// load writes a load of width bytes at at, an offset from addr, and returns their value.
-func (w *copyWriter) load(addr, at string, width int) string {
-	from, value := w.name(), w.name()
-	w.emit("%s = getelementptr i8, ptr %s, i64 %s", from, addr, at)
-	w.emit("%s = load i%d, ptr %s, align %d", value, 8*width, from, width)
-	return value
-}
-
-// store writes a store of value to the width bytes at at, an offset from addr.
-func (w *copyWriter) store(addr, at string, width int, value string) {
-	to := w.name()
-	w.emit("%s = getelementptr i8, ptr %s, i64 %s", to, addr, at)
-	w.emit("store i%d %s, ptr %s, align %d", 8*width, value, to, width)
-}
-
 // loop writes a loop over run, pieces of op that have one width. It hides the offset it steps from llc, as C's barrier_var
 // does, which would count from 0 down to a negative one, and Linux 7.1 rejects an address before a map's value.
 func (w *copyWriter) loop(op memoryOp, run []piece) {
@@ -290,132 +218,6 @@ func (w *copyWriter) loop(op memoryOp, run []piece) {
 	w.emit("%s = icmp eq i64 %s, %d", done, at, run[len(run)-1].at)
 	w.emit("br i1 %s, label %s.end, label %s.loop", done, label, label)
 	w.start(label + ".end")
-}
-
-// address is an address that a copy or fill is given.
-type address struct {
-	value  string
-	align  int     // as the call says
-	places []place // where it may lead to
-}
-
-// place is memory: what root, a value, points to, or, if fixed, what is offset bytes on.
-type place struct {
-	root   string
-	kind   placeKind
-	align  int // that of what root points to
-	offset int
-	fixed  bool
-	passed bool // through a phi, so that root may have another value now, as in the next pass of a loop
-}
-
-// placeKind is what a place's root points to the start of.
-type placeKind int
-
-// The kinds of places.
-const (
-	unknownPlace  placeKind = iota
-	stackPlace              // a local variable
-	variablePlace           // a global variable
-	objectPlace             // the result of one of objectHelpers
-)
-
-// objectHelpers are the helpers that return the start of an object, such as a map's value, which the kernel aligns to 8
-// bytes, or nil.
-var objectHelpers = map[string]bool{
-	"map_lookup_elem": true, "map_lookup_percpu_elem": true, "ringbuf_reserve": true, "sk_storage_get": true,
-	"inode_storage_get": true, "task_storage_get": true, "cgrp_storage_get": true,
-}
-
-// alignAt returns the alignment, of up to 8, that a is known to have at bytes on.
-func (a address) alignAt(at int) int {
-	align := 8
-	for _, p := range a.places {
-		if !p.fixed {
-			align = 1
-		}
-		align = min(align, alignOf(p.align, p.offset+at))
-	}
-	return max(align, alignOf(a.align, at))
-}
-
-// alignOf returns the alignment, of up to 8, of what is offset bytes on from what is aligned to align.
-func alignOf(align, offset int) int {
-	align = min(max(align, 1), 8)
-	for offset%align != 0 {
-		align /= 2
-	}
-	return align
-}
-
-// address returns the address that ptr, an argument of a copy or fill, is.
-func (w *copyWriter) address(ptr ir.Operand) address {
-	f := placeFinder{w: w, seen: make(map[string]place)}
-	f.follow(place{root: ptr.Value, fixed: true})
-	for i := range f.places {
-		f.places[i].fixed = f.places[i].fixed && !f.varies
-	}
-	return address{value: ptr.Value, align: ir.Align(ptr.Attrs), places: f.places}
-}
-
-// placeFinder finds the places that an address may lead to.
-type placeFinder struct {
-	w      *copyWriter
-	seen   map[string]place // those followed, by root
-	varies bool             // whether one was reached at two offsets, as an address that a loop steps is
-	places []place
-}
-
-// follow adds the places that p, whose root may be computed from others, leads to.
-func (f *placeFinder) follow(p place) {
-	if before, ok := f.seen[p.root]; ok {
-		f.varies = f.varies || before.offset != p.offset || before.fixed != p.fixed
-		return
-	}
-	f.seen[p.root] = p
-	switch def := f.w.definition(p.root); {
-	case def != nil && def.Op == "getelementptr":
-		offset, ok := f.w.layout.constantOffset(def)
-		p.root, p.offset, p.fixed = def.Operands[0].Value, p.offset+offset, p.fixed && ok
-		f.follow(p)
-	case def != nil && (def.Op == "phi" || def.Op == "select"):
-		p.passed = p.passed || def.Op == "phi"
-		for _, chosen := range def.Operands {
-			if chosen.Type == "ptr" { // not a select's condition
-				p.root = chosen.Value
-				f.follow(p)
-			}
-		}
-	default:
-		p.kind, p.align = f.w.root(p.root)
-		f.places = append(f.places, p)
-	}
-}
-
-// definition returns the instruction that computes v, also if v is a constant getelementptr, or nil if none does.
-func (w *copyWriter) definition(v string) *ir.Instruction {
-	if gep, args, ok := strings.Cut(v, "("); ok && strings.HasPrefix(gep, "getelementptr ") {
-		return ir.ParseInstruction("  %constant = " + gep + strings.TrimSuffix(args, ")"))
-	}
-	return w.defs[v]
-}
-
-// root returns what v, the root of a place, points to the start of, and its alignment. It aligns a local variable to 8
-// bytes, for the widest loads and stores.
-func (w *copyWriter) root(v string) (placeKind, int) {
-	if g := w.globals[ir.RefName(v)]; g != nil {
-		return variablePlace, g.Align
-	}
-	switch def := w.defs[v]; {
-	case def != nil && def.Op == "alloca":
-		def.Align = max(def.Align, 8)
-		return stackPlace, def.Align
-	case def != nil && def.Call != nil && def.Call.Indirect:
-		if id, ok := calleeHelperID(def.Call.Callee); ok && objectHelpers[bpfHelperNames[id]] {
-			return objectPlace, 8
-		}
-	}
-	return unknownPlace, 1
 }
 
 // directions reports whether size bytes that may overlap can be copied from src to dst from the lowest up, and from the
