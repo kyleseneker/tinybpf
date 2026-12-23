@@ -75,6 +75,7 @@ The wording varies across kernel versions; match on the keywords.
 |-----------|--------------|-----|
 | `invalid mem access 'map_value_or_null'` | A map lookup's result used without a nil check | `if p == nil { return 0 }` before using it |
 | `Unreleased reference` | A reserved ring buffer record, or another reference, not released on some path, such as one where a panic or Go's index check ends the program | Submit or discard it on every path, and check indexes yourself before reserving |
+| `unbounded memory access` or `min value is negative` | A length or an offset without a bound the verifier can prove | `min(n, 64)`, and `max(n, 0)` too if `n` is signed |
 | `invalid access to packet` | An XDP or TC program reading the packet past what it compared against `data_end` | Compare the end of each read against `data_end` first |
 | `dereference of modified ctx ptr` | The context read through a pointer computed from it | Read the context as a struct at its own address, as in `(*T)(ctx).Field` |
 | `back-edge`, `infinite loop detected`, or `BPF program is too large` | A loop whose bound the verifier cannot prove | A constant bound, or a variable bound capped by one (`i < n && i < 64`) |

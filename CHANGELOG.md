@@ -42,6 +42,7 @@ All notable changes to tinybpf are documented in this file. Format follows [Keep
 - Structs with the same fields, such as two `bpfCore` ones, are not relocated or named in BTF as one
 - A program with several struct_ops variables of one type, or of types with the same fields, builds
 - The `verifier-safe` profile and custom pass pipelines build programs that use CO-RE, or functions that call ones that can panic
+- A length or offset that `min` or `max` limits, such as `min(n, 64)`, is bounded on Linux 6.6 and older
 
 ## [0.12.0] - 2026-12-13
 

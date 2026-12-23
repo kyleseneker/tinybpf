@@ -65,6 +65,7 @@ func postOptStages(opts Options) []moduleStage {
 		{"callbacks", callbacksModule},
 		{"relax-atomics", infallible(relaxUnusedAtomicAddsModule)},
 		{"release-iterators", infallible(releaseIteratorsModule)},
+		{"clamps", infallible(clampsModule)},
 		{"unreachable", func(m *ir.Module) error {
 			return rewriteUnreachableModule(m, opts.log())
 		}},
