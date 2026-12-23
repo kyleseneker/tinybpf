@@ -278,6 +278,7 @@ func TestDeclOf(t *testing.T) {
 		{"github.com/kyleseneker/tinybpf/bpf.CoreFieldExists", coreDecl, "CoreFieldExists"},
 		{"main.bpfKfuncBpfTaskFromPid", kfuncDecl, "bpfKfuncBpfTaskFromPid"},
 		{"example.com/kfuncs.bpfKfuncBpfTaskFromPid", kfuncDecl, "bpfKfuncBpfTaskFromPid"},
+		{"github.com/kyleseneker/tinybpf/bpf.bpfKfuncBpfIterNumNew", kfuncDecl, "bpfKfuncBpfIterNumNew"},
 		{"main.bpfCoreFieldExists", coreDecl, "bpfCoreFieldExists"},
 		{"main.helper", otherDecl, ""},
 		{"runtime.bpfAlloc", otherDecl, ""},

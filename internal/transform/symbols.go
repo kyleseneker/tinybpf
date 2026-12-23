@@ -129,11 +129,11 @@ const (
 )
 
 // declOf returns what the function without a body named name is, and the Go name that names a helper, kfunc, or CO-RE
-// check. In the bpf package, a function named Core plus a check's name, such as CoreFieldExists, is the CO-RE check,
-// an unexported one, such as coreTypeInfo, a CO-RE marker, and any other the helper bpf plus its name, such as
-// bpfMapLookupElem for bpf.MapLookupElem. In any other package of the program, a function named bpfKfunc plus a
-// kfunc's name is the kfunc, bpf plus a helper's name the helper, and bpfCore plus anything one the core passes
-// reject, since the CO-RE checks are the bpf package's.
+// check. A function named bpfKfunc plus a kfunc's name is the kfunc. In the bpf package, one named Core plus a check's
+// name, such as CoreFieldExists, is the CO-RE check, an unexported one, such as coreTypeInfo, a CO-RE marker, and any
+// other the helper bpf plus its name, such as bpfMapLookupElem for bpf.MapLookupElem. In any other package of the
+// program, one named bpf plus a helper's name is the helper, and bpfCore plus anything one the core passes reject,
+// since the CO-RE checks are the bpf package's.
 func declOf(name string) (declKind, string) {
 	switch {
 	case isLLVMName(name):
@@ -146,14 +146,14 @@ func declOf(name string) (declKind, string) {
 	switch {
 	case pkg == "" || data || isRuntimeSymbol(name) || !token.IsIdentifier(ident):
 		return otherDecl, ""
+	case strings.HasPrefix(ident, "bpfKfunc"):
+		return kfuncDecl, ident
 	case pkg == bpfPackage && strings.HasPrefix(ident, "Core"):
 		return coreDecl, ident
 	case pkg == bpfPackage && token.IsExported(ident):
 		return helperDecl, "bpf" + ident
 	case pkg == bpfPackage:
 		return coreDecl, ident
-	case strings.HasPrefix(ident, "bpfKfunc"):
-		return kfuncDecl, ident
 	case strings.HasPrefix(ident, "bpfCore"):
 		return coreDecl, ident
 	case strings.HasPrefix(ident, "bpf"):
