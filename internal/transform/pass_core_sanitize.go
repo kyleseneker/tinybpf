@@ -37,7 +37,7 @@ func kernelTypeName(name string) string {
 
 // sanitizeCoreFieldNamesModule renames bpfCore struct types and their members to kernel-style snake_case, and the
 // members of the structs nested in them by value, such as an anonymous struct field, which CO-RE relocations reach
-// through the same accesses.
+// through the same accesses. It gives the members of a bpfCore integer type the kernel's enum, as enumMembers does.
 func sanitizeCoreFieldNamesModule(m *ir.Module) {
 	visited := make(map[*ir.MetadataNode]bool)
 	for _, mn := range m.MetadataNodes {
@@ -51,13 +51,15 @@ func sanitizeCoreFieldNamesModule(m *ir.Module) {
 	}
 }
 
-// sanitizeMemberNames renames comp's members to snake_case, then those of each struct or union a member holds by
-// value, directly or as an array's elements. A nested bpfCore struct is renamed when the loop reaches it.
+// sanitizeMemberNames renames comp's members to snake_case, and gives them their enums, then does so for each struct or
+// union a member holds by value, directly or as an array's elements. A nested bpfCore struct is renamed when the loop
+// reaches it.
 func sanitizeMemberNames(m *ir.Module, comp *ir.MetadataNode, visited map[*ir.MetadataNode]bool) {
 	if visited[comp] {
 		return
 	}
 	visited[comp] = true
+	enumMembers(m, comp)
 	for _, member := range elements(m, comp) {
 		if member.Fields["tag"] != "DW_TAG_member" {
 			continue
@@ -74,4 +76,49 @@ func sanitizeMemberNames(m *ir.Module, comp *ir.MetadataNode, visited map[*ir.Me
 			sanitizeMemberNames(m, t, visited)
 		}
 	}
+}
+
+// enumMembers gives each member of comp, a kernel struct of m, that has a bpfCore integer type the kernel enum the type
+// is named for, since a loader takes no field of an integer type for one of an enum. TinyGo describes the integer. The
+// member and the list of members become copies, since LLVM makes one node of those that structs have in common, and a
+// struct of the program's holds the integer.
+func enumMembers(m *ir.Module, comp *ir.MetadataNode) {
+	members := elements(m, comp)
+	refs := make([]string, len(members))
+	found := false
+	for i, member := range members {
+		if enum := kernelEnum(m, member.Fields["baseType"]); enum != "" {
+			member = m.CopyMetadata(member)
+			member.SetValue("baseType", enum)
+			found = true
+		}
+		refs[i] = member.Ref()
+	}
+	if found {
+		comp.SetValue("elements", m.AddMetadata("!{"+strings.Join(refs, ", ")+"}"))
+	}
+}
+
+// kernelEnum returns a reference to the kernel enum that the type of m that ref refers to is named for, if it is a
+// bpfCore integer type, or to an array of them, if it is an array of one, or "".
+func kernelEnum(m *ir.Module, ref string) string {
+	typ := m.Meta(ref)
+	if typ == nil {
+		return ""
+	}
+	if typ.Fields["tag"] == "DW_TAG_array_type" {
+		enum := kernelEnum(m, typ.Fields["baseType"])
+		if enum == "" {
+			return ""
+		}
+		array := m.CopyMetadata(typ)
+		array.SetValue("baseType", enum)
+		return array.Ref()
+	}
+	base := resolveTypedefs(m, typ)
+	if !isCoreTypeName(typ.Fields["name"]) || base == nil || base.Kind != "DIBasicType" ||
+		base.Fields["encoding"] != "DW_ATE_signed" && base.Fields["encoding"] != "DW_ATE_unsigned" {
+		return ""
+	}
+	return addKernelEnum(m, typ.Fields["name"], base, nil)
 }

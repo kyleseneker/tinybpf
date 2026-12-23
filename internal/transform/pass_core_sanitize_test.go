@@ -34,6 +34,22 @@ func TestCamelToSnake(t *testing.T) {
 	}
 }
 
+// enumMembersIR is TinyGo's output for a bpfCore struct with members of a bpfCore integer type, and a struct of the
+// program's with the same members, of which LLVM makes one node.
+const enumMembersIR = `%main.bpfCoreScxExitInfo = type { i32, [2 x i32], i32 }
+!0 = !DIDerivedType(tag: DW_TAG_typedef, name: "main.bpfCoreScxExitInfo", baseType: !1)
+!1 = !DICompositeType(tag: DW_TAG_structure_type, name: "main.bpfCoreScxExitInfo", size: 128, elements: !3)
+!2 = !DICompositeType(tag: DW_TAG_structure_type, name: "main.event", size: 128, elements: !3)
+!3 = !{!4, !5, !6}
+!4 = !DIDerivedType(tag: DW_TAG_member, name: "Kind", baseType: !7, size: 32, align: 32)
+!5 = !DIDerivedType(tag: DW_TAG_member, name: "Kinds", baseType: !8, size: 64, align: 32, offset: 32)
+!6 = !DIDerivedType(tag: DW_TAG_member, name: "flags", baseType: !9, size: 32, align: 32, offset: 96)
+!7 = !DIDerivedType(tag: DW_TAG_typedef, name: "main.bpfCoreScxExitKind", baseType: !9)
+!8 = !DICompositeType(tag: DW_TAG_array_type, baseType: !7, size: 64, align: 32, elements: !10)
+!9 = !DIBasicType(name: "int32", size: 32, encoding: DW_ATE_signed)
+!10 = !{!DISubrange(count: 2)}
+`
+
 func TestSanitizeCoreFieldNamesModule(t *testing.T) {
 	nestedNames := []string{`name: "sock"`, `name: "__sk_common"`, `name: "sk_mark"`, `name: "skc_daddr"`,
 		`name: "skc_dport"`, `name: "skc_v6_daddr"`}
@@ -56,6 +72,25 @@ func TestSanitizeCoreFieldNamesModule(t *testing.T) {
 			name: "anonymous struct nested in a bpfCore struct",
 			src:  strings.NewReplacer("INNER", "{ i32, i16, [16 x i8] }", "MEMBER", "!21").Replace(nestedCoreIR),
 			want: nestedNames,
+		},
+		{
+			// The struct the program sends has the same members, and keeps its integers.
+			name: "members of bpfCore integer types, one an array's",
+			src:  enumMembersIR,
+			want: []string{
+				`!3 = !{!4, !5, !6}`,
+				`!4 = !DIDerivedType(tag: DW_TAG_member, name: "Kind", baseType: !7, size: 32, align: 32)`,
+				`!5 = !DIDerivedType(tag: DW_TAG_member, name: "Kinds", baseType: !8, size: 64, align: 32, offset: 32)`,
+				`!7 = !DIDerivedType(tag: DW_TAG_typedef, name: "main.bpfCoreScxExitKind", baseType: !9)`,
+				`!11 = !{}`,
+				`!12 = !DICompositeType(tag: DW_TAG_enumeration_type, name: "scx_exit_kind", baseType: !9, size: 32, elements: !11)`,
+				`!13 = !DIDerivedType(tag: DW_TAG_member, name: "kind", baseType: !12, size: 32, align: 32)`,
+				`!14 = !DICompositeType(tag: DW_TAG_array_type, baseType: !12, size: 64, align: 32, elements: !10)`,
+				`!15 = !DIDerivedType(tag: DW_TAG_member, name: "kinds", baseType: !14, size: 64, align: 32, offset: 32)`,
+				`!16 = !{!13, !15, !6}`,
+				`name: "scx_exit_info", size: 128, elements: !16)`,
+				`name: "main.event", size: 128, elements: !3)`,
+			},
 		},
 	}
 	for _, tt := range tests {

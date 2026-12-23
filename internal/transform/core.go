@@ -1,6 +1,7 @@
 package transform
 
 import (
+	"fmt"
 	"strings"
 
 	"github.com/kyleseneker/tinybpf/internal/ir"
@@ -58,6 +59,14 @@ func coreTypeMeta(m *ir.Module) map[string]*ir.MetadataNode {
 		}
 	}
 	return meta
+}
+
+// addKernelEnum adds to m the debug type of the kernel enum that the bpfCore type named typeName is named for, whose
+// integer type is base and whose enumerators are those enumerators refers to, and returns a reference to it.
+func addKernelEnum(m *ir.Module, typeName string, base *ir.MetadataNode, enumerators []string) string {
+	return m.AddMetadata(fmt.Sprintf(`!DICompositeType(tag: DW_TAG_enumeration_type, name: "%s", baseType: %s, `+
+		`size: %s, elements: %s)`, kernelTypeName(typeName), base.Ref(), base.Fields["size"],
+		m.AddMetadata("!{"+strings.Join(enumerators, ", ")+"}")))
 }
 
 // typedefStruct returns the struct or union that typedef, a DIDerivedType typedef of m, names, through any typedefs it

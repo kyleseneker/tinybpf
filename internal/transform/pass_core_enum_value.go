@@ -163,15 +163,14 @@ func enumTypes(m *ir.Module, calls []enumValueCall) map[string]*enumType {
 			e.names = append(e.names, c.name)
 		}
 	}
-	base := m.AddMetadata(`!DIBasicType(name: "unsigned int", size: 32, encoding: DW_ATE_unsigned)`)
+	base := m.Meta(m.AddMetadata(`!DIBasicType(name: "unsigned int", size: 32, encoding: DW_ATE_unsigned)`))
 	for _, typeName := range order {
 		e := enums[typeName]
 		refs := make([]string, len(e.names))
 		for i, name := range e.names {
 			refs[i] = m.AddMetadata(fmt.Sprintf(`!DIEnumerator(name: "%s", value: %d)`, name, i))
 		}
-		e.ref = m.AddMetadata(fmt.Sprintf(`!DICompositeType(tag: DW_TAG_enumeration_type, name: "%s", baseType: %s, `+
-			`size: 32, elements: %s)`, kernelTypeName(typeName), base, m.AddMetadata("!{"+strings.Join(refs, ", ")+"}")))
+		e.ref = addKernelEnum(m, typeName, base, refs)
 	}
 	return enums
 }

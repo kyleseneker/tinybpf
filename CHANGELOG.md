@@ -34,6 +34,7 @@ All notable changes to tinybpf are documented in this file. Format follows [Keep
 - The `verifier-safe` profile inlines functions and rotates loops, as the others do
 - `generate` declares a type that holds a kernel pointer, as a `uint64`
 - A `bpfCore` struct's field read through a conversion, a call's result, or a dereference is relocated
+- A kernel struct's enum field can be read, with a `bpfCore` integer type named for the enum
 - A field of an element of a Go slice or array of `bpfCore` structs fails the build
 - A plain struct's field read through a conversion is not taken for a `bpfCore` struct's
 - `build` reports ignored directives in a package named by its files

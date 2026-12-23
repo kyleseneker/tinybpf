@@ -671,6 +671,16 @@ A `bpfCore` struct is kernel memory: the program reads it only through a pointer
 
 A struct the kernel embeds by value, such as `struct sock`'s `__sk_common`, is a field of struct type, declared as a `bpfCore` struct or an anonymous one; read through it as in C (`&sk.__skCommon.SkcDport`).
 
+A field of an enum type, such as `struct scx_exit_info`'s `kind`, has a `bpfCore` integer type of the enum's size, named for the enum. The object doesn't load if its type is a plain integer:
+
+```go
+type bpfCoreScxExitKind int32 // enum scx_exit_kind
+
+type bpfCoreScxExitInfo struct {
+    Kind bpfCoreScxExitKind
+}
+```
+
 A bit field, such as `struct sock_common`'s `skc_reuse:4`, is a field of any integer type. Read it with `bpf.CoreReadBitfield`, as C reads one with `BPF_CORE_READ_BITFIELD_PROBED`: it reads the bytes that hold the field at the kernel's offset and returns the field's bits, sign-extended if the kernel's field is signed:
 
 ```go
