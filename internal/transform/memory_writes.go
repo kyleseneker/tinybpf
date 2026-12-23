@@ -21,7 +21,7 @@ func newMemoryWrites(m *ir.Module) *memoryWrites {
 // onlyReads reports whether the function named name only reads the memory that the pointers it is given lead to: it
 // writes none, and returns no pointer.
 func (w *memoryWrites) onlyReads(name string) bool {
-	if isStringComparison(name) {
+	if isStringComparison(name) || name == memequalCallee {
 		return true
 	}
 	if only, ok := w.reads[name]; ok {

@@ -10,41 +10,47 @@ import (
 // own.
 type blockWriter struct {
 	*placeFinder
-	prefix string            // of the names it gives
-	n      int               // the names given so far
-	blocks []*ir.BasicBlock  // those written, the last of them unfinished
-	slots  []*ir.Instruction // the allocas to add to the function
-	dbg    string            // the debug location of the instruction being replaced, as dbgAttachment returns it
+	prefix string                 // of the names it gives
+	n      int                    // the names given so far
+	blocks []*ir.BasicBlock       // those written, the last of them unfinished
+	slots  []*ir.Instruction      // the allocas to add to the function
+	exits  map[[2]string][]string // the blocks that also branch where a block of the function does, by the two's references
+	dbg    string                 // the debug location of the instruction being replaced, as dbgAttachment returns it
 }
 
 // newBlockWriter returns a blockWriter for fn, a function of p's module, whose names start with prefix.
 func newBlockWriter(p *places, fn *ir.Function, prefix string) *blockWriter {
-	return &blockWriter{placeFinder: p.of(fn), prefix: prefix}
+	return &blockWriter{placeFinder: p.of(fn), prefix: prefix, exits: make(map[[2]string][]string)}
 }
 
 // rewrite writes fn anew. replace writes what replaces an instruction, and reports whether it did, or else rewrite
 // writes the instruction.
 func (w *blockWriter) rewrite(fn *ir.Function, replace func(*ir.Instruction) bool) {
-	last := make(map[string]string) // the block that ends as each block did that others now split, by reference
-	var phis []*ir.Instruction
+	last := make(map[string]string)            // the block that ends as each block did that others now split, by reference
+	phis := make(map[string][]*ir.Instruction) // by the reference of their block
 	for _, block := range fn.Blocks {
-		insts := block.Instructions
+		insts, ref := block.Instructions, blockRef(block)
 		block.Instructions = make([]*ir.Instruction, 0, len(insts))
 		w.blocks = append(w.blocks, block)
 		for _, inst := range insts {
 			if inst.Op == "phi" {
-				phis = append(phis, inst)
+				phis[ref] = append(phis[ref], inst)
 			}
 			w.dbg = dbgAttachment(inst)
 			if !replace(inst) {
 				w.current().Instructions = append(w.current().Instructions, inst)
 			}
 		}
-		last[blockRef(block)] = blockRef(w.current())
+		last[ref] = blockRef(w.current())
 	}
-	for _, phi := range phis {
-		for i, from := range phi.Blocks {
-			phi.Blocks[i] = last[from]
+	for ref, of := range phis {
+		for _, phi := range of {
+			for i, from := range phi.Blocks {
+				phi.Blocks[i] = last[from]
+				for _, exit := range w.exits[[2]string{from, ref}] {
+					phi.Operands, phi.Blocks = append(phi.Operands, phi.Operands[i]), append(phi.Blocks, exit)
+				}
+			}
 		}
 	}
 	fn.Blocks = w.blocks
@@ -73,11 +79,11 @@ func (w *blockWriter) name() string {
 	return fmt.Sprintf("%%%s.%d", w.prefix, w.n-1)
 }
 
-// load writes a load of width bytes at at, an offset from addr, and returns their value.
-func (w *blockWriter) load(addr, at string, width int) string {
+// load writes a load of the width bytes at at, an offset from addr, which are aligned to align, and returns their value.
+func (w *blockWriter) load(addr, at string, width, align int) string {
 	from, value := w.name(), w.name()
 	w.emit("%s = getelementptr i8, ptr %s, i64 %s", from, addr, at)
-	w.emit("%s = load i%d, ptr %s, align %d", value, 8*width, from, width)
+	w.emit("%s = load i%d, ptr %s, align %d", value, 8*width, from, align)
 	return value
 }
 

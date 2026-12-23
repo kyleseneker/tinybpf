@@ -90,6 +90,7 @@ A BPF program has no Go runtime and runs under the verifier, which proves every 
 - `min` and `max`, which [bound](#bounds) a length or an offset for the verifier
 - Functions and methods with any number of results, generics, and closures and method values called directly or given to a helper as its [callback](#callbacks)
 - `copy` and `clear` of a constant length, and assignment of structs and arrays, whose copies take their size of the 512 bytes of stack
+- `==` and `!=` of arrays and structs, such as two `[6]byte` MAC addresses, which compare in place, as C's `__builtin_memcmp` does
 - Strings: constants, read by index and `len` or copied into a byte array (`copy(buf[:], "tinybpf")`), and [bytes compared with them](#strings)
 - Unsigned division and remainder, and signed with `--cpu v4`
 - `sync/atomic`; see [Atomics](#atomics)

@@ -1,6 +1,8 @@
 package transform
 
 import (
+	"math/bits"
+	"strconv"
 	"strings"
 
 	"github.com/kyleseneker/tinybpf/internal/ir"
@@ -28,20 +30,21 @@ type placeFinder struct {
 	defs map[string]*ir.Instruction
 }
 
-// address is an address that a copy or fill is given.
+// address is an address that an instruction is given.
 type address struct {
 	value  string
-	align  int     // as the call says
+	align  int     // as the instruction says
 	places []place // where it may lead to
 }
 
-// place is memory: what root, a value, points to, or, if fixed, what is offset bytes on.
+// place is memory: what root, a value, points to, or what is offset bytes on, and, unless fixed, a multiple of step more.
 type place struct {
 	root   string
 	kind   placeKind
 	align  int // that of what root points to
 	offset int
 	fixed  bool
+	step   int
 	passed bool // through a phi, so that root may have another value now, as in the next pass of a loop
 }
 
@@ -68,7 +71,7 @@ func (a address) alignAt(at int) int {
 	align := 8
 	for _, p := range a.places {
 		if !p.fixed {
-			align = 1
+			align = min(align, p.step)
 		}
 		align = min(align, alignOf(p.align, p.offset+at))
 	}
@@ -84,12 +87,14 @@ func alignOf(align, offset int) int {
 	return align
 }
 
-// address returns the address that ptr, an argument of a copy or fill, is.
+// address returns the address that ptr, an operand of an instruction, is.
 func (f *placeFinder) address(ptr ir.Operand) address {
 	w := placeWalk{placeFinder: f, seen: make(map[string]place)}
-	w.follow(place{root: ptr.Value, fixed: true})
+	w.follow(place{root: ptr.Value, fixed: true, step: 8})
 	for i := range w.places {
-		w.places[i].fixed = w.places[i].fixed && !w.varies
+		if w.varies {
+			w.places[i].fixed, w.places[i].step = false, 1
+		}
 	}
 	return address{value: ptr.Value, align: ir.Align(ptr.Attrs), places: w.places}
 }
@@ -112,6 +117,9 @@ func (w *placeWalk) follow(p place) {
 	switch def := w.definition(p.root); {
 	case def != nil && def.Op == "getelementptr":
 		offset, ok := w.layout.constantOffset(def)
+		if !ok {
+			p.step = min(p.step, w.stepOf(def))
+		}
 		p.root, p.offset, p.fixed = def.Operands[0].Value, p.offset+offset, p.fixed && ok
 		w.follow(p)
 	case def != nil && (def.Op == "phi" || def.Op == "select"):
@@ -136,10 +144,44 @@ func (f *placeFinder) definition(v string) *ir.Instruction {
 	return f.defs[v]
 }
 
-// root returns what v, the root of a place, points to the start of, and its alignment. It aligns a local variable to 8
-// bytes, for the widest loads and stores.
+// stepOf returns a power of 2, of up to 8, that what gep, a getelementptr, adds to its base is a multiple of.
+func (f *placeFinder) stepOf(gep *ir.Instruction) int {
+	typ, err := ir.ParseType(gep.Type)
+	if err != nil || len(gep.Operands) != 2 {
+		return 1
+	}
+	size, err := f.layout.size(typ)
+	if err != nil {
+		return 1
+	}
+	return alignOf(8, size*f.multipleOf(gep.Operands[1].Value, make(map[string]bool)))
+}
+
+// multipleOf returns a power of 2, of up to 8, that v, an integer, is a multiple of. seen holds the phis it follows.
+func (f *placeFinder) multipleOf(v string, seen map[string]bool) int {
+	if n, err := strconv.Atoi(v); err == nil {
+		return alignOf(8, n)
+	}
+	def := f.defs[v]
+	switch {
+	case seen[v]:
+		return 8 // as far as v's other values are
+	case def != nil && (def.Op == "phi" || def.Op == "add"):
+		seen[v] = true
+		multiple := 8
+		for _, operand := range def.Operands {
+			multiple = min(multiple, f.multipleOf(operand.Value, seen))
+		}
+		return multiple
+	}
+	return 1
+}
+
+// root returns what v, the root of a place, points to the start of, and its alignment. It aligns the program's variables
+// for the widest loads and stores: a local one to 8 bytes, and a global one to as many of 8 as it has.
 func (f *placeFinder) root(v string) (placeKind, int) {
 	if g := f.globals[ir.RefName(v)]; g != nil {
+		f.widen(g)
 		return variablePlace, g.Align
 	}
 	switch def := f.defs[v]; {
@@ -152,4 +194,15 @@ func (f *placeFinder) root(v string) (placeKind, int) {
 		}
 	}
 	return unknownPlace, 1
+}
+
+// widen aligns g, if the program defines it and may write it, to as many of 8 bytes as it has.
+func (p *places) widen(g *ir.Global) {
+	typ, err := ir.ParseType(g.Type)
+	if err != nil || g.Initializer == "" || strings.Contains(g.Linkage, "constant") {
+		return
+	}
+	if size, err := p.layout.size(typ); err == nil && size > 0 {
+		g.Align = max(g.Align, 1<<(bits.Len(uint(min(size, 8)))-1))
+	}
 }

@@ -119,7 +119,7 @@ func (w *copyWriter) copy(inst *ir.Instruction) bool {
 
 // copyOf returns the copy of size bytes from src to dst.
 func (w *copyWriter) copyOf(dst, src address, size int) memoryOp {
-	load := func(at string, width int) string { return w.load(src.value, at, width) }
+	load := func(at string, width int) string { return w.load(src.value, at, width, width) }
 	return memoryOp{dst: dst.value, value: load, pieces: pieces(size, dst, src)}
 }
 

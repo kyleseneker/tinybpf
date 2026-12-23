@@ -393,14 +393,18 @@ func iter_task(ctx *bpfCoreBpfIter__task) int32 {
 	return 0
 }
 
-// raw_tp_walk counts the ancestors of the current task, unless it is a kernel thread by its name, in a loop that may not
-// end otherwise, and for each, up to 16, copies a byte of its context and clears one of the name, but not of its copy.
+// raw_tp_walk counts the ancestors of the current task, unless it is init or a kernel thread by its name, in a loop that
+// may not end otherwise, and for each, up to 16, copies a byte of its context and clears one of the name, but not of its
+// copy.
 //
 //export raw_tp_walk
 func raw_tp_walk(ctx unsafe.Pointer) int32 {
 	var comm [16]byte
 	bpf.GetCurrentComm(unsafe.Pointer(&comm), uint32(len(comm)))
 	if name := string(comm[:]); strings.HasPrefix(name, "kworker/") || name[:4] == "rcu_" {
+		return 0
+	}
+	if comm == [16]byte{'i', 'n', 'i', 't'} {
 		return 0
 	}
 	task := (*bpfCoreTaskStruct)(unsafe.Pointer(uintptr(bpf.GetCurrentTask())))

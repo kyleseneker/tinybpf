@@ -29,6 +29,7 @@ func preOptStages(opts Options) []moduleStage {
 		}},
 		{"program-arguments", programArgumentsModule},
 		{"global-functions", globalFunctionsModule},
+		{"array-comparisons", infallible(arrayComparisonsModule)},
 		{"string-conversions", infallible(stringConversionsModule)},
 		{"unsupported", unsupportedModule},
 		{"panics", infallible(panicsModule)},
@@ -71,6 +72,7 @@ func postOptStages(opts Options) []moduleStage {
 		{"clamps", infallible(clampsModule)},
 		{"range-checks", infallible(rangeChecksModule)},
 		{"copies", infallible(copiesModule)},
+		{"word-comparisons", infallible(wordComparisonsModule)},
 		{"unreachable", func(m *ir.Module) error {
 			return rewriteUnreachableModule(m, opts.log())
 		}},
