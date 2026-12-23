@@ -41,9 +41,14 @@ func isGenericInstance(t, prefix string) bool {
 	return strings.HasPrefix(t, prefix) && strings.HasSuffix(t, `]"`)
 }
 
+// The LLVM intrinsics that set and copy memory, and their declarations.
 const (
-	memsetIntrinsicName = "llvm.memset.p0.i64"
-	memsetDecl          = "declare void @llvm.memset.p0.i64(ptr, i8, i64, i1)"
+	memsetIntrinsicName  = "llvm.memset.p0.i64"
+	memsetDecl           = "declare void @llvm.memset.p0.i64(ptr, i8, i64, i1)"
+	memcpyIntrinsicName  = "llvm.memcpy.p0.p0.i64"
+	memcpyDecl           = "declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)"
+	memmoveIntrinsicName = "llvm.memmove.p0.p0.i64"
+	memmoveDecl          = "declare void @llvm.memmove.p0.p0.i64(ptr, ptr, i64, i1)"
 )
 
 // findSSADef returns the instruction in blocks that defines ssaName, or nil.

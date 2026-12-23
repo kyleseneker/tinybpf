@@ -23,7 +23,7 @@ func isStringConversion(name string) bool {
 // instead, as TinyGo makes it within a block. Any other conversion copies them to an allocation, which replace-alloc puts
 // on the stack, if their number is a constant, as in string(p[:4]). unsupported rejects those left.
 func stringConversionsModule(m *ir.Module) {
-	c := &stringConverter{funcs: m.FunctionsByName(), layout: newIRLayout(m), reads: make(map[string]bool)}
+	c := &stringConverter{writes: newMemoryWrites(m)}
 	for _, fn := range m.Functions {
 		defs := ssaDefs(fn)
 		for _, block := range fn.Blocks {
@@ -40,16 +40,14 @@ func stringConversionsModule(m *ir.Module) {
 	}
 	if c.n > 0 {
 		m.AddDeclaration("declare ptr @" + allocCallee + "(i64, ptr, ptr)")
-		m.AddDeclaration("declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)")
+		m.AddDeclaration(memcpyDecl)
 	}
 }
 
 // stringConverter replaces the conversions of a module.
 type stringConverter struct {
-	funcs  map[string]*ir.Function
-	layout irLayout
-	reads  map[string]bool // what onlyReads found of the functions it has looked into, by name
-	n      int             // the conversions replaced so far
+	writes *memoryWrites
+	n      int // the conversions replaced so far
 }
 
 // convert returns the instructions that replace conv, a conversion in fn, whose local values defs defines, or nil if
@@ -66,7 +64,7 @@ func (c *stringConverter) convert(fn *ir.Function, conv use, defs map[string]*ir
 		}
 		lines = []string{
 			fmt.Sprintf("%s.copy = call ptr @%s(i64 %s, ptr null, ptr undef)", name, allocCallee, size),
-			fmt.Sprintf("call void @llvm.memcpy.p0.p0.i64(ptr %s.copy, ptr %s, i64 %s, i1 false)", name, data, size),
+			fmt.Sprintf("call void @%s(ptr %s.copy, ptr %s, i64 %s, i1 false)", memcpyIntrinsicName, name, data, size),
 		}
 		data = name + ".copy"
 	}
@@ -95,73 +93,11 @@ func (c *stringConverter) readInPlace(fn *ir.Function, conv use) bool {
 				// its length
 			case op == "extractvalue" || op == "insertvalue" || op == "getelementptr":
 				todo = append(todo, u.inst.SSAName)
-			case op != "load" && op != "icmp" && !c.onlyReads(u.inst.CalleeName()) || c.writtenBetween(fn, conv, u):
+			case op != "load" && op != "icmp" && !c.writes.onlyReads(u.inst.CalleeName()) ||
+				c.writes.between(fn, conv, u):
 				return false
 			}
 		}
 	}
 	return true
-}
-
-// onlyReads reports whether the function named name only reads the memory that the pointers it is given lead to: it
-// writes none, and returns no pointer.
-func (c *stringConverter) onlyReads(name string) bool {
-	if isStringComparison(name) {
-		return true
-	}
-	if only, ok := c.reads[name]; ok {
-		return only
-	}
-	fn := c.funcs[name]
-	if fn == nil || c.layout.carriesPointer(fn.RetType) {
-		return false
-	}
-	c.reads[name] = false // if it calls itself
-	c.reads[name] = !slices.ContainsFunc(fn.Blocks, func(block *ir.BasicBlock) bool {
-		panics := terminator(block).Op == "unreachable"
-		return !panics && slices.ContainsFunc(block.Instructions, c.mayWrite)
-	})
-	return c.reads[name]
-}
-
-// writtenBetween reports whether fn may write memory on a way from from, whose value to uses, to to.
-func (c *stringConverter) writtenBetween(fn *ir.Function, from, to use) bool {
-	written := func(block *ir.BasicBlock, end int) bool {
-		insts := block.Instructions[:end]
-		if block == from.block {
-			insts = insts[slices.Index(insts, from.inst)+1:]
-		}
-		return slices.ContainsFunc(insts, c.mayWrite)
-	}
-	if written(to.block, slices.Index(to.block.Instructions, to.inst)) {
-		return true
-	}
-	preds, seen := predecessors(fn), map[*ir.BasicBlock]bool{from.block: true}
-	todo := []*ir.BasicBlock{to.block}
-	for ; len(todo) > 0; todo = todo[1:] {
-		if todo[0] == from.block {
-			continue
-		}
-		for _, block := range preds[todo[0]] {
-			if written(block, len(block.Instructions)) {
-				return true
-			}
-			if !seen[block] {
-				seen[block] = true
-				todo = append(todo, block)
-			}
-		}
-	}
-	return false
-}
-
-// mayWrite reports whether inst may write memory that was there before it.
-func (c *stringConverter) mayWrite(inst *ir.Instruction) bool {
-	switch inst.Op {
-	case "store", "atomicrmw", "cmpxchg", "fence":
-		return true
-	case "call":
-		return !c.onlyReads(inst.CalleeName()) && !isStringConversion(inst.CalleeName())
-	}
-	return false
 }
