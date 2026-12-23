@@ -395,7 +395,7 @@ func iter_task(ctx *bpfCoreBpfIter__task) int32 {
 
 // raw_tp_walk counts the ancestors of the current task, unless it is init or a kernel thread by its name, in a loop that
 // may not end otherwise, and for each, up to 16, copies a byte of its context and clears one of the name, but not of its
-// copy, the start of which it writes after those.
+// copy, the start of which it writes after those. It then changes one more byte of the name and compares the two.
 //
 //export raw_tp_walk
 func raw_tp_walk(ctx unsafe.Pointer) int32 {
@@ -420,7 +420,10 @@ func raw_tp_walk(ctx unsafe.Pointer) int32 {
 		comm[i] = 0
 	}
 	copy(comm[n:], name[:])
-	lastPid = uint32(args[1]) + uint32(comm[15]) + uint32(name[n&15])
+	comm[n&7]++
+	if comm != name {
+		lastPid = uint32(args[1]) + uint32(name[n&15])
+	}
 	return 0
 }
 

@@ -89,6 +89,121 @@ end:
 	}
 }
 
+func TestBaseOf(t *testing.T) {
+	const body = `@g = global [16 x i8] zeroinitializer
+define i32 @prog(ptr %p, i64 %n) {
+entry:
+  %s = alloca { i64, [4 x i32] }
+  %field = getelementptr { i64, [4 x i32] }, ptr %s, i64 0, i32 1
+  %last = getelementptr i32, ptr %field, i64 3
+  %before = getelementptr i8, ptr %last, i64 -4
+  %element = getelementptr i32, ptr %field, i64 %n
+  %half = getelementptr i8, ptr %element, i64 2
+  ret i32 0
+}
+`
+	tests := []struct {
+		ptr, want  string
+		wantOffset int
+	}{
+		{"%s", "%s", 0},
+		{"%last", "%s", 20},
+		{"%before", "%s", 16},
+		{"%element", "%element", 0},
+		{"%half", "%element", 2},
+		{"%p", "%p", 0},
+		{"getelementptr (i8, ptr @g, i64 2)", "@g", 2},
+	}
+	m := mustParse(t, body)
+	f := newPlaces(m).of(m.Functions[0])
+	for _, tt := range tests {
+		if got, offset := f.baseOf(tt.ptr); got != tt.want || offset != tt.wantOffset {
+			t.Errorf("baseOf(%s) = %s, %d, want %s, %d", tt.ptr, got, offset, tt.want, tt.wantOffset)
+		}
+	}
+}
+
+func TestIsKnown(t *testing.T) {
+	const body = `define i32 @prog(i64 %n, i1 %c) {
+entry:
+  %most = call i64 @llvm.umin.i64(i64 %n, i64 8)
+  br label %loop
+loop:
+  %i = phi i64 [ 0, %entry ], [ %next, %loop ]
+  %j = phi i64 [ %n, %entry ], [ %after, %loop ]
+  %opaque = call i64 asm sideeffect "", "=r,0"(i64 %i)
+  %next = add i64 %opaque, 1
+  %after = add i64 %j, 1
+  %four = shl i64 %i, 2
+  %low = call i64 @llvm.umin.i64(i64 %four, i64 40)
+  %either = select i1 %c, i64 %i, i64 7
+  %sum = add i64 %i, %n
+  %v = load i64, ptr @g
+  %time = call i64 inttoptr (i64 5 to ptr)()
+  br i1 %c, label %loop, label %end
+end:
+  ret i32 0
+}
+`
+	tests := map[string]bool{
+		"12": true, "%i": true, "%opaque": true, "%next": true, "%four": true, "%low": true, "%either": true,
+		"%n": false, "%most": false, "%j": false, "%sum": false, "%v": false, "%time": false,
+	}
+	m := mustParse(t, body)
+	f := newPlaces(m).of(m.Functions[0])
+	for v, want := range tests {
+		if got := f.isKnown(v, make(map[string]bool)); got != want {
+			t.Errorf("isKnown(%s) = %v, want %v", v, got, want)
+		}
+	}
+}
+
+func TestMayBeBelow(t *testing.T) {
+	const body = `define i32 @prog(i64 %n, i1 %c) {
+entry:
+  %v = load i64, ptr @g
+  %few = load i64, ptr @g, !range !0
+  %time = call i64 inttoptr (i64 5 to ptr)()
+  %cpu = call range(i64 0, 4) i64 inttoptr (i64 8 to ptr)()
+  %least = call i64 @llvm.umin.i64(i64 %v, i64 4)
+  %low = and i64 %v, 7
+  %high = and i64 %v, 56
+  %next = add i64 %low, 1
+  %past = add i64 %v, 1
+  %sum = add i64 %low, %v
+  %bit = zext i1 %c to i64
+  %narrow = trunc i64 %v to i32
+  %wide = zext i32 %narrow to i64
+  %either = select i1 %c, i64 %low, i64 3
+  %any = select i1 %c, i64 %v, i64 3
+  %half = lshr i64 %v, 1
+  br label %loop
+loop:
+  %i = phi i64 [ 0, %entry ], [ %following, %loop ]
+  %j = phi i64 [ %v, %entry ], [ 1, %loop ]
+  %following = add i64 %i, 1
+  br i1 %c, label %loop, label %end
+end:
+  ret i32 0
+}
+
+!0 = !{i64 0, i64 4}
+`
+	tests := map[string]bool{
+		"7": true, "%few": true, "%cpu": true, "%least": true, "%low": true, "%next": true, "%bit": true, "%either": true,
+		"%half": true, "%i": true,
+		"8": false, "%n": false, "%v": false, "%time": false, "%high": false, "%past": false, "%sum": false, "%wide": false,
+		"%any": false, "%j": false,
+	}
+	m := mustParse(t, body)
+	f := newPlaces(m).of(m.Functions[0])
+	for v, want := range tests {
+		if got := f.mayBeBelow(v, 8, make(map[string]bool)); got != want {
+			t.Errorf("mayBeBelow(%s, 8) = %v, want %v", v, got, want)
+		}
+	}
+}
+
 func TestElementOf(t *testing.T) {
 	const body = `@g = global [16 x i8] zeroinitializer
 define i32 @prog(ptr %p, i64 %n) {

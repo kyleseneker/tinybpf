@@ -53,6 +53,8 @@ All notable changes to tinybpf are documented in this file. Format follows [Keep
 - A loop that fills or copies a variable number of bytes builds
 - A copy of an array or struct, such as `s := *b`, takes no more stack than its size
 - `copy` and `clear` of a large constant length build
+- A local array written at a variable index, as in `buf[n] = c`, can be read again on Linux before 7.1
+- A local array accessed at a small variable index, as in `buf[n&7]`, loads
 - Tail calls with constant indexes in different branches stay separate, as with C's `bpf_tail_call_static`
 
 ## [0.12.0] - 2026-12-13

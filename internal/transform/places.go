@@ -89,16 +89,44 @@ func alignOf(align, offset int) int {
 	return align
 }
 
-// address returns the address that ptr, an operand of an instruction, is.
+// address returns the address that ptr, an operand of an instruction, is. It aligns the variables that it may lead to for
+// the widest loads and stores.
 func (f *placeFinder) address(ptr ir.Operand) address {
+	a := address{value: ptr.Value, align: ir.Align(ptr.Attrs), places: f.placesOf(ptr.Value)}
+	for _, p := range a.places {
+		switch p.kind {
+		case stackPlace:
+			f.defs[p.root].Align = p.align
+		case variablePlace:
+			f.globals[ir.RefName(p.root)].Align = p.align
+		}
+	}
+	return a
+}
+
+// placesOf returns the places that ptr, an address, may lead to.
+func (f *placeFinder) placesOf(ptr string) []place {
 	w := placeWalk{placeFinder: f, seen: make(map[string]place)}
-	w.follow(place{root: ptr.Value, fixed: true, step: 8})
+	w.follow(place{root: ptr, fixed: true, step: 8})
 	for i := range w.places {
 		if w.varies {
 			w.places[i].fixed, w.places[i].step = false, 1
 		}
 	}
-	return address{value: ptr.Value, align: ir.Align(ptr.Attrs), places: w.places}
+	return w.places
+}
+
+// baseOf returns the value that ptr, an address, is a constant number of bytes on from, and that number.
+func (f *placeFinder) baseOf(ptr string) (string, int) {
+	offset := 0
+	for gep := f.definition(ptr); gep != nil && gep.Op == "getelementptr"; gep = f.definition(ptr) {
+		by, ok := f.layout.constantOffset(gep)
+		if !ok {
+			break
+		}
+		ptr, offset = gep.Operands[0].Value, offset+by
+	}
+	return ptr, offset
 }
 
 // placeWalk finds the places that an address may lead to.
@@ -196,6 +224,63 @@ func (f *placeFinder) multipleOf(v string, seen map[string]bool) int {
 	return multiple
 }
 
+// isKnown reports whether v is computed only from constants, as the index of a loop from 0 is, so that the verifier knows
+// what it is wherever the program uses it. seen holds the phis it follows.
+func (f *placeFinder) isKnown(v string, seen map[string]bool) bool {
+	if _, err := strconv.Atoi(v); err == nil || seen[v] {
+		return true
+	}
+	def := f.defs[v]
+	if def == nil {
+		return false
+	}
+	of := def.Operands
+	switch {
+	case def.Op == "phi":
+		seen[v] = true
+	case def.Op == "select":
+		of = of[1:]
+	case def.Call != nil && (strings.HasPrefix(def.Call.Callee, "asm ") || minMaxOp(def) != ""):
+		of = def.Call.Args
+	case !slices.Contains([]string{"add", "sub", "mul", "shl", "lshr", "and", "or", "xor", "zext", "trunc"}, def.Op):
+		return false
+	}
+	return !slices.ContainsFunc(of, func(o ir.Operand) bool { return !f.isKnown(o.Value, seen) })
+}
+
+// mayBeBelow reports whether llc may know that v, an integer, is below n. It knows nothing of what is loaded, an argument,
+// or the result of a call, unless the program says so. seen holds the phis it follows.
+func (f *placeFinder) mayBeBelow(v string, n int, seen map[string]bool) bool {
+	if c, err := strconv.Atoi(v); err == nil {
+		return c < n
+	}
+	def := f.defs[v]
+	if def == nil {
+		return false
+	}
+	below := func(o ir.Operand) bool { return f.mayBeBelow(o.Value, n, seen) }
+	known := func(o ir.Operand) bool { _, err := strconv.Atoi(o.Value); return err == nil }
+	switch def.Op {
+	case "load":
+		return def.Metadata.Get("range") != ""
+	case "call":
+		return strings.HasPrefix(def.CalleeName(), "llvm.") || strings.Contains(def.Call.RetAttrs, "range(")
+	case "and":
+		return slices.ContainsFunc(def.Operands, below)
+	case "add", "or", "xor": // of a constant too, which llc may add to the address first
+		return !slices.ContainsFunc(def.Operands, func(o ir.Operand) bool { return !known(o) && !below(o) })
+	case "phi", "select":
+		if seen[v] {
+			return true
+		}
+		seen[v] = true
+		return !slices.ContainsFunc(def.Operands, func(o ir.Operand) bool { return o.Type != "i1" && !below(o) })
+	case "zext", "trunc", "freeze":
+		return def.Operands[0].Type == "i1" || below(def.Operands[0])
+	}
+	return true
+}
+
 // element is an address in an array: that of the element at index, a value, of so many bytes, and after bytes more.
 type element struct {
 	array, index string
@@ -204,20 +289,17 @@ type element struct {
 
 // elementOf returns the element that ptr, an address, is, and whether it is one.
 func (f *placeFinder) elementOf(ptr string) (element, bool) {
-	after := 0
-	for gep := f.definition(ptr); gep != nil && gep.Op == "getelementptr"; gep = f.definition(gep.Operands[0].Value) {
-		if offset, ok := f.layout.constantOffset(gep); ok {
-			after += offset
-			continue
-		}
-		typ, err := ir.ParseType(gep.Type)
-		if err != nil || len(gep.Operands) != 2 {
-			break
-		}
-		size, err := f.layout.size(typ)
-		return element{array: gep.Operands[0].Value, index: gep.Operands[1].Value, size: size, after: after}, err == nil
+	ptr, after := f.baseOf(ptr)
+	gep := f.definition(ptr)
+	if gep == nil || gep.Op != "getelementptr" || len(gep.Operands) != 2 {
+		return element{}, false
 	}
-	return element{}, false
+	typ, err := ir.ParseType(gep.Type)
+	if err != nil {
+		return element{}, false
+	}
+	size, err := f.layout.size(typ)
+	return element{array: gep.Operands[0].Value, index: gep.Operands[1].Value, size: size, after: after}, err == nil
 }
 
 // lengthLeft returns n if size, a number of bytes, is at most n-index elements of so many bytes, and that is not negative,
@@ -266,17 +348,15 @@ func (f *placeFinder) constantSum(v string) (string, int) {
 	return v, 0
 }
 
-// root returns what v, the root of a place, points to the start of, and its alignment. It aligns the program's variables
-// for the widest loads and stores: a local one to 8 bytes, and a global one to as many of 8 as it has.
+// root returns what v, the root of a place, points to the start of, and its alignment, or, if it is a variable of the
+// program, the one that address gives it: 8 bytes for a local one, and as many of 8 as it has for a global one.
 func (f *placeFinder) root(v string) (placeKind, int) {
 	if g := f.globals[ir.RefName(v)]; g != nil {
-		f.widen(g)
-		return variablePlace, g.Align
+		return variablePlace, f.widest(g)
 	}
 	switch def := f.defs[v]; {
 	case def != nil && def.Op == "alloca":
-		def.Align = max(def.Align, 8)
-		return stackPlace, def.Align
+		return stackPlace, max(def.Align, 8)
 	case def != nil && def.Call != nil && def.Call.Indirect:
 		if id, ok := calleeHelperID(def.Call.Callee); ok && objectHelpers[bpfHelperNames[id]] {
 			return objectPlace, 8
@@ -285,6 +365,12 @@ func (f *placeFinder) root(v string) (placeKind, int) {
 		return packetPlace, 1
 	}
 	return unknownPlace, 1
+}
+
+// isOnStack reports whether v, the root of a place, is a local variable.
+func (f *placeFinder) isOnStack(v string) bool {
+	kind, _ := f.root(v)
+	return kind == stackPlace
 }
 
 // narrow reports whether v, an integer, is computed from none of more than 32 bits, which the kernel gives a program the
@@ -322,13 +408,16 @@ func (f *placeFinder) variableSize(v string) int {
 	return size
 }
 
-// widen aligns g, if the program defines it and may write it, to as many of 8 bytes as it has.
-func (p *places) widen(g *ir.Global) {
+// widest returns the alignment of g, or, if the program defines it and may write it, of at least as many of 8 bytes as it
+// has.
+func (p *places) widest(g *ir.Global) int {
 	typ, err := ir.ParseType(g.Type)
 	if err != nil || g.Initializer == "" || strings.Contains(g.Linkage, "constant") {
-		return
+		return g.Align
 	}
-	if size, err := p.layout.size(typ); err == nil && size > 0 {
-		g.Align = max(g.Align, 1<<(bits.Len(uint(min(size, 8)))-1))
+	size, err := p.layout.size(typ)
+	if err != nil || size == 0 {
+		return g.Align
 	}
+	return max(g.Align, 1<<(bits.Len(uint(min(size, 8)))-1))
 }

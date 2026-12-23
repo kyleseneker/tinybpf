@@ -236,8 +236,8 @@ func TestCopiesModule(t *testing.T) {
 		{
 			name: "the rest of an array",
 			body: rest + "  call void @llvm.memset.p0.i64(ptr %b, i8 0, i64 %size, i1 false)\n",
-			want: rest + "  %copy.0 = mul nuw nsw i64 %n, 1\n" + unlink(1, "%size") + words(2, "%entry", "0", "%copy.1", 1,
-				"  %#10 = call i64 asm \"$0 += $2\", \"=r,0,r\"(i64 %#4, i64 %copy.0)\n"+
+			want: rest + unlink(0, "%size") + words(1, "%entry", "0", "%copy.0", 1,
+				"  %#10 = call i64 asm \"$0 += $2\", \"=r,0,r\"(i64 %#4, i64 %n)\n"+
 					"  %#11 = call i64 asm \"if $0 <= $2 goto +1\\0A$0 = $2\", \"=r,0,i\"(i64 %#10, i64 15)\n"+
 					"  %#12 = getelementptr i8, ptr @g, i64 %#11\n  store i8 0, ptr %#12, align 1\n"),
 		},
@@ -246,10 +246,9 @@ func TestCopiesModule(t *testing.T) {
 			body: one + call("memcpy", "%a", "@s", "%size"),
 			want: one + "  %copy.1 = icmp ult i64 %n, 16\n  br i1 %copy.1, label %copy.0.then, label %copy.0.not\ncopy.0.not:\n" +
 				"  %copy.2 = icmp ugt i64 %n, 16\n  br i1 %copy.2, label %copy.0.then, label %copy.0.end\ncopy.0.then:\n" +
-				"  %copy.3 = mul nuw nsw i64 %n, 1\n" +
-				"  %copy.4 = call i64 asm \"if $0 <= $2 goto +1\\0A$0 = $2\", \"=r,0,i\"(i64 %copy.3, i64 15)\n" +
-				"  %copy.5 = getelementptr i8, ptr @g, i64 %copy.4\n  %copy.6 = getelementptr i8, ptr %copy.5, i64 0\n" +
-				"  store i8 97, ptr %copy.6, align 1\n  br label %copy.0.end\ncopy.0.end:\n",
+				"  %copy.3 = call i64 asm \"if $0 <= $2 goto +1\\0A$0 = $2\", \"=r,0,i\"(i64 %n, i64 15)\n" +
+				"  %copy.4 = getelementptr i8, ptr @g, i64 %copy.3\n  %copy.5 = getelementptr i8, ptr %copy.4, i64 0\n" +
+				"  store i8 97, ptr %copy.5, align 1\n  br label %copy.0.end\ncopy.0.end:\n",
 		},
 		{
 			name: "a constant number of bytes or none, which llc fills",

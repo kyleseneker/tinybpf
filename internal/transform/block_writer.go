@@ -121,3 +121,18 @@ func (w *blockWriter) add(addr string, at offset) string {
 	}
 	return addr
 }
+
+// sum writes name, the sum of v, a value of type typ, and by, an i64, as an instruction that llc makes no other of.
+func (w *blockWriter) sum(name, typ, v, by string) {
+	w.emit(`%s = call %s asm "$0 += $2", "=r,0,r"(%s %s, i64 %s)`, name, typ, typ, v, by)
+}
+
+// offsetOf returns the offset of e's element from its array, a value that it writes if there is none yet.
+func (w *blockWriter) offsetOf(e element) string {
+	if e.size == 1 {
+		return e.index
+	}
+	by := w.name()
+	w.emit("%s = mul i64 %s, %d", by, e.index, e.size)
+	return by
+}

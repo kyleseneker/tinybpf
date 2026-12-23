@@ -1,7 +1,5 @@
 package transform
 
-import "github.com/kyleseneker/tinybpf/internal/ir"
-
 // variableOp is a copy or fill of size bytes, a value.
 type variableOp struct {
 	size  string
@@ -117,7 +115,7 @@ func (w *copyWriter) within(r reach, at offset, width int) offset {
 		return at
 	}
 	by := w.name()
-	w.emit(`%s = call i64 asm "$0 += $2", "=r,0,r"(i64 %s, i64 %s)`, by, at.by, r.by)
+	w.sum(by, "i64", at.by, r.by)
 	return offset{w.lower(by, r.limit-at.bytes-width), at.bytes + r.after}
 }
 
@@ -128,22 +126,12 @@ func (w *copyWriter) inVariable(ptr string, size int) string {
 	if !ok {
 		return ptr
 	}
-	array := w.address(ir.Operand{Type: "ptr", Value: e.array}).places
-	if len(array) != 1 || !array[0].fixed {
-		return ptr
-	}
-	last := w.variableSize(array[0].root) - array[0].offset - e.after - size
+	variable, at := w.baseOf(e.array)
+	last := w.variableSize(variable) - at - e.after - size
 	if last < 0 {
 		return ptr
 	}
 	return w.add(e.array, offset{w.lower(w.offsetOf(e), last), e.after})
-}
-
-// offsetOf writes the offset of e's element from its array, and returns it.
-func (w *copyWriter) offsetOf(e element) string {
-	by := w.name()
-	w.emit("%s = mul nuw nsw i64 %s, %d", by, e.index, e.size)
-	return by
 }
 
 // lower writes the lower of v, an i64, and limit, and returns it.

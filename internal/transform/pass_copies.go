@@ -214,12 +214,10 @@ func (w *copyWriter) fill(inst *ir.Instruction) bool {
 	if err != nil {
 		return false
 	}
-	splat := func(_ offset, width int) string {
-		return strconv.FormatInt(int64(fill)*0x0101010101010101>>(64-8*width), 10)
-	}
+	value := func(_ offset, width int) string { return splat(fill, width) }
 	size, err := strconv.Atoi(inst.Call.Args[2].Value)
 	if err != nil {
-		w.fillVariable(w.address(inst.Call.Args[0]), inst.Call.Args[2].Value, splat)
+		w.fillVariable(w.address(inst.Call.Args[0]), inst.Call.Args[2].Value, value)
 		return true
 	}
 	width := min(max(ir.Align(inst.Call.Args[0].Attrs), 1), 8)
@@ -227,8 +225,13 @@ func (w *copyWriter) fill(inst *ir.Instruction) bool {
 		return false
 	}
 	dst := w.address(inst.Call.Args[0])
-	w.move(memoryOp{dst: dst.value, value: splat, pieces: pieces(size, dst)})
+	w.move(memoryOp{dst: dst.value, value: value, pieces: pieces(size, dst)})
 	return true
+}
+
+// splat returns the integer of width bytes that are each fill.
+func splat(fill, width int) string {
+	return strconv.FormatInt(int64(fill)*0x0101010101010101>>(64-8*width), 10)
 }
 
 // pieces returns the pieces that size bytes at addrs take, each as wide as its alignment at all of them allows.
