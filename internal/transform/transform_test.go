@@ -166,6 +166,40 @@ declare ptr @runtime.alloc(i64, ptr, ptr)`,
 			absent:   []string{"@runtime.alloc"},
 		},
 		{
+			name: "a copied array stays whole beside a loop that is unrolled to allocate",
+			input: `target triple = "x86_64-unknown-linux-gnu"
+
+@from = global [64 x i8] zeroinitializer
+@to = global [64 x i8] zeroinitializer
+
+define i32 @my_func(ptr %ctx) {
+entry:
+  %local = alloca [64 x i8], align 1
+  %all = load [64 x i8], ptr @from, align 1
+  store [64 x i8] %all, ptr %local, align 1
+  %copy = load [64 x i8], ptr %local, align 1
+  store [64 x i8] %copy, ptr @to, align 1
+  br label %loop
+
+loop:
+  %i = phi i64 [ 0, %entry ], [ %next, %loop ]
+  %last = phi ptr [ @from, %entry ], [ %p, %loop ]
+  %p = call align 8 ptr @runtime.alloc(i64 8, ptr null, ptr undef)
+  %v = load volatile i64, ptr %last, align 1
+  %next = add i64 %i, 1
+  %more = icmp ult i64 %next, 4
+  br i1 %more, label %loop, label %done
+
+done:
+  ret i32 0
+}
+
+declare ptr @runtime.alloc(i64, ptr, ptr)`,
+			opts:     Options{Programs: myFuncSections},
+			contains: []string{"call void @llvm.memmove.p0.p0.i64(ptr align 1 @to, ptr align 1 %", "i64 64, i1 false)"},
+			absent:   []string{"phi ptr", "@runtime.alloc", "load i8"},
+		},
+		{
 			name: "data section assignment",
 			input: `target triple = "x86_64-unknown-linux-gnu"
 

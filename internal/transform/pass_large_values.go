@@ -24,7 +24,8 @@ var boolBytes = map[string]string{"true": "1", "false": "0", "undef": "undef", "
 // loaded before the first is stored. The stage makes it the address of a copy instead, which nothing writes again, or
 // of the memory it is loaded from, if nothing may write that before the value's last use. opt removes the copies it can,
 // and the stage copies expands the others. It also loads and stores each bool as a byte, as clang does, without which
-// opt could not hold one of a struct that is copied in a register.
+// opt could not hold one of a struct that is copied in a register. It runs before replace-alloc, whose opt passes would
+// split the values too.
 func largeValuesModule(m *ir.Module) {
 	k := &valueKeeper{m: m, layout: newIRLayout(m), writes: newMemoryWrites(m), noInline: noInlineAttrRefs(m),
 		sizes: make(map[string]int)}
