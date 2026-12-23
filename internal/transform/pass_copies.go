@@ -1,6 +1,7 @@
 package transform
 
 import (
+	"encoding/binary"
 	"fmt"
 	"math/bits"
 	"slices"
@@ -21,8 +22,9 @@ const maxBuffer = 128
 // stored before the next. llc loads all that a memmove copies before it stores any, and much of what a memcpy does, so
 // it needs up to eight times the bytes on the stack. A copy between memory that may overlap goes the way that reads each
 // byte before it writes there. If that depends on the addresses, it goes through registers, or a variable if they don't
-// hold it, or compares the addresses if it is too large for one. A copy, or an llvm.memset, that takes more than
-// maxStores stores is a loop, which llc makes of none.
+// hold it, or compares the addresses if it is too large for one. A copy of a constant string stores its bytes without
+// loading them, as clang's does. A copy, or an llvm.memset, that takes more than maxStores stores is a loop, which llc
+// makes of none.
 func copiesModule(m *ir.Module) {
 	layout, globals := newIRLayout(m), m.GlobalsByName()
 	for _, fn := range m.Functions {
@@ -45,12 +47,12 @@ type copyWriter struct {
 
 // memoryOp is a copy or fill of a constant number of bytes.
 type memoryOp struct {
-	dst, src string // src is "" for a fill
-	fill     int    // the byte that a fill stores
-	pieces   []piece
+	dst    string
+	value  func(at string, width int) string // returns the value of the width bytes to store at at, an offset
+	pieces []piece
 }
 
-// piece is what one load or store of a memoryOp moves: width bytes, at an offset.
+// piece is what one store of a memoryOp writes: width bytes, at an offset.
 type piece struct {
 	at, width int
 }
@@ -130,11 +132,14 @@ func (w *copyWriter) copy(inst *ir.Instruction) bool {
 		return false
 	}
 	dst, src := w.address(inst.Call.Args[0]), w.address(inst.Call.Args[1])
-	op := memoryOp{dst: dst.value, src: src.value, pieces: pieces(size, dst, src)}
+	if w.copyString(dst, src, size) {
+		return true
+	}
 	up, down := true, false
 	if isMove {
-		up, down = w.directions(dst, src, size)
+		up, down = directions(dst, src, size)
 	}
+	op := w.copyOf(dst, src, size)
 	switch {
 	case up:
 		w.move(op)
@@ -143,14 +148,14 @@ func (w *copyWriter) copy(inst *ir.Instruction) bool {
 	case len(op.pieces) <= maxScalars:
 		values := make([]string, len(op.pieces))
 		for i, p := range op.pieces {
-			values[i] = w.load(op.src, strconv.Itoa(p.at), p.width)
+			values[i] = op.value(strconv.Itoa(p.at), p.width)
 		}
 		for i, p := range op.pieces {
 			w.store(op.dst, strconv.Itoa(p.at), p.width, values[i])
 		}
 	case size > maxBuffer:
 		before, label := w.name(), w.name()
-		w.emit("%s = icmp ule ptr %s, %s", before, op.dst, op.src)
+		w.emit("%s = icmp ule ptr %s, %s", before, dst.value, src.value)
 		w.emit("br i1 %s, label %s.up, label %s.down", before, label, label)
 		w.start(label + ".up")
 		w.move(op)
@@ -163,9 +168,40 @@ func (w *copyWriter) copy(inst *ir.Instruction) bool {
 		slot := ir.ParseInstruction(fmt.Sprintf("  %s = alloca [%d x i8], align 8", w.name(), size))
 		w.slots, w.defs[slot.SSAName] = append(w.slots, slot), slot
 		through := w.address(ir.Operand{Type: "ptr", Value: slot.SSAName})
-		w.move(memoryOp{dst: through.value, src: op.src, pieces: pieces(size, through, src)})
-		w.move(memoryOp{dst: op.dst, src: through.value, pieces: pieces(size, dst, through)})
+		w.move(w.copyOf(through, src, size))
+		w.move(w.copyOf(dst, through, size))
 	}
+	return true
+}
+
+// copyOf returns the copy of size bytes from src to dst.
+func (w *copyWriter) copyOf(dst, src address, size int) memoryOp {
+	load := func(at string, width int) string { return w.load(src.value, at, width) }
+	return memoryOp{dst: dst.value, value: load, pieces: pieces(size, dst, src)}
+}
+
+// copyString writes the copy of size bytes from src to dst, and reports whether src is a constant string that at most
+// maxStores stores write.
+func (w *copyWriter) copyString(dst, src address, size int) bool {
+	if len(src.places) != 1 || !src.places[0].fixed {
+		return false
+	}
+	from := src.places[0]
+	text, ok := constantString(w.globals[ir.RefName(from.root)])
+	if !ok || from.offset < 0 || from.offset+size > len(text) {
+		return false
+	}
+	op := memoryOp{dst: dst.value, pieces: pieces(size, dst)}
+	op.value = func(at string, width int) string {
+		i, _ := strconv.Atoi(at)
+		var word [8]byte
+		copy(word[:width], text[from.offset+i:])
+		return strconv.FormatUint(binary.LittleEndian.Uint64(word[:]), 10)
+	}
+	if len(op.pieces) > maxStores {
+		return false
+	}
+	w.move(op)
 	return true
 }
 
@@ -175,16 +211,19 @@ func (w *copyWriter) fill(inst *ir.Instruction) bool {
 		return false
 	}
 	size, ok := constantSize(inst)
-	value, err := strconv.Atoi(inst.Call.Args[1].Value)
+	fill, err := strconv.Atoi(inst.Call.Args[1].Value)
 	if !ok || err != nil {
 		return false
 	}
 	width := min(max(ir.Align(inst.Call.Args[0].Attrs), 1), 8)
-	if size/width+bits.OnesCount(uint(size%width)) <= maxStores { //nolint:gosec // neither is negative
+	if size/width+bits.OnesCount(uint(size%width)) <= maxStores {
 		return false
 	}
+	splat := func(_ string, width int) string {
+		return strconv.FormatInt(int64(fill)*0x0101010101010101>>(64-8*width), 10)
+	}
 	dst := w.address(inst.Call.Args[0])
-	w.move(memoryOp{dst: dst.value, fill: value, pieces: pieces(size, dst)})
+	w.move(memoryOp{dst: dst.value, value: splat, pieces: pieces(size, dst)})
 	return true
 }
 
@@ -217,18 +256,9 @@ func (w *copyWriter) move(op memoryOp) {
 			i += alike - 1
 			continue
 		}
-		w.step(op, strconv.Itoa(op.pieces[i].at), op.pieces[i].width)
+		at, width := strconv.Itoa(op.pieces[i].at), op.pieces[i].width
+		w.store(op.dst, at, width, op.value(at, width))
 	}
-}
-
-// step writes the load and store of width bytes at at, an offset, for op.
-func (w *copyWriter) step(op memoryOp, at string, width int) {
-	if op.src == "" {
-		splat := int64(op.fill) * 0x0101010101010101 >> (64 - 8*width)
-		w.store(op.dst, at, width, strconv.FormatInt(splat, 10))
-		return
-	}
-	w.store(op.dst, at, width, w.load(op.src, at, width))
 }
 
 // load writes a load of width bytes at at, an offset from addr, and returns their value.
@@ -254,7 +284,7 @@ func (w *copyWriter) loop(op memoryOp, run []piece) {
 	w.emit("br label %s.loop", label)
 	w.start(label + ".loop")
 	w.emit("%s = phi i64 [ %d, %s ], [ %s, %s.loop ]", at, run[0].at, before, next, label)
-	w.step(op, at, run[0].width)
+	w.store(op.dst, at, run[0].width, op.value(at, run[0].width))
 	w.emit("%s = add i64 %s, %d", sum, at, run[1].at-run[0].at)
 	w.emit(`%s = call i64 asm sideeffect "", "=r,0"(i64 %s) nounwind`, next, sum)
 	w.emit("%s = icmp eq i64 %s, %d", done, at, run[len(run)-1].at)
@@ -320,42 +350,54 @@ func alignOf(align, offset int) int {
 
 // address returns the address that ptr, an argument of a copy or fill, is.
 func (w *copyWriter) address(ptr ir.Operand) address {
-	a := address{value: ptr.Value, align: ir.Align(ptr.Attrs)}
-	seen, varies := make(map[string]place), false
-	var follow func(p place)
-	follow = func(p place) {
-		if before, ok := seen[p.root]; ok {
-			varies = varies || before.offset != p.offset || before.fixed != p.fixed // as an address that a loop steps
-			return
-		}
-		seen[p.root] = p
-		def := w.defs[p.root]
-		if gep, args, ok := strings.Cut(p.root, "("); ok && strings.HasPrefix(gep, "getelementptr ") {
-			def = ir.ParseInstruction("  %constant = " + gep + strings.TrimSuffix(args, ")"))
-		}
-		switch {
-		case def != nil && def.Op == "getelementptr":
-			offset, ok := w.layout.constantOffset(def)
-			p.root, p.offset, p.fixed = def.Operands[0].Value, p.offset+offset, p.fixed && ok
-			follow(p)
-		case def != nil && (def.Op == "phi" || def.Op == "select"):
-			p.passed = p.passed || def.Op == "phi"
-			for _, chosen := range def.Operands {
-				if chosen.Type == "ptr" { // not a select's condition
-					p.root = chosen.Value
-					follow(p)
-				}
+	f := placeFinder{w: w, seen: make(map[string]place)}
+	f.follow(place{root: ptr.Value, fixed: true})
+	for i := range f.places {
+		f.places[i].fixed = f.places[i].fixed && !f.varies
+	}
+	return address{value: ptr.Value, align: ir.Align(ptr.Attrs), places: f.places}
+}
+
+// placeFinder finds the places that an address may lead to.
+type placeFinder struct {
+	w      *copyWriter
+	seen   map[string]place // those followed, by root
+	varies bool             // whether one was reached at two offsets, as an address that a loop steps is
+	places []place
+}
+
+// follow adds the places that p, whose root may be computed from others, leads to.
+func (f *placeFinder) follow(p place) {
+	if before, ok := f.seen[p.root]; ok {
+		f.varies = f.varies || before.offset != p.offset || before.fixed != p.fixed
+		return
+	}
+	f.seen[p.root] = p
+	switch def := f.w.definition(p.root); {
+	case def != nil && def.Op == "getelementptr":
+		offset, ok := f.w.layout.constantOffset(def)
+		p.root, p.offset, p.fixed = def.Operands[0].Value, p.offset+offset, p.fixed && ok
+		f.follow(p)
+	case def != nil && (def.Op == "phi" || def.Op == "select"):
+		p.passed = p.passed || def.Op == "phi"
+		for _, chosen := range def.Operands {
+			if chosen.Type == "ptr" { // not a select's condition
+				p.root = chosen.Value
+				f.follow(p)
 			}
-		default:
-			p.kind, p.align = w.root(p.root)
-			a.places = append(a.places, p)
 		}
+	default:
+		p.kind, p.align = f.w.root(p.root)
+		f.places = append(f.places, p)
 	}
-	follow(place{root: ptr.Value, fixed: true})
-	for i := range a.places {
-		a.places[i].fixed = a.places[i].fixed && !varies
+}
+
+// definition returns the instruction that computes v, also if v is a constant getelementptr, or nil if none does.
+func (w *copyWriter) definition(v string) *ir.Instruction {
+	if gep, args, ok := strings.Cut(v, "("); ok && strings.HasPrefix(gep, "getelementptr ") {
+		return ir.ParseInstruction("  %constant = " + gep + strings.TrimSuffix(args, ")"))
 	}
-	return a
+	return w.defs[v]
 }
 
 // root returns what v, the root of a place, points to the start of, and its alignment. It aligns a local variable to 8
@@ -378,23 +420,34 @@ func (w *copyWriter) root(v string) (placeKind, int) {
 
 // directions reports whether size bytes that may overlap can be copied from src to dst from the lowest up, and from the
 // highest down.
-func (w *copyWriter) directions(dst, src address, size int) (up, down bool) {
+func directions(dst, src address, size int) (up, down bool) {
 	up, down = true, true
 	for _, to := range dst.places {
 		for _, from := range src.places {
-			ahead, fixed := to.offset-from.offset, to.fixed && from.fixed
-			switch {
-			case to.kind != from.kind && to.kind != unknownPlace && from.kind != unknownPlace:
-			case to.kind == from.kind && (to.kind == stackPlace || to.kind == variablePlace) && to.root != from.root:
-			case to.kind == objectPlace && from.kind == objectPlace && fixed && ahead == 0: // of one object, or of two
-			case to.root == from.root && fixed && (!to.passed && !from.passed || to.kind == stackPlace ||
-				to.kind == variablePlace):
-				up = up && (ahead <= 0 || ahead >= size)
-				down = down && (ahead >= 0 || -ahead >= size)
-			default:
-				return false, false
+			if to.apart(from) {
+				continue
 			}
+			ahead, ok := to.ahead(from)
+			up = up && ok && (ahead <= 0 || ahead >= size)
+			down = down && ok && (ahead >= 0 || -ahead >= size)
 		}
 	}
 	return up, down
+}
+
+// apart reports whether what is at p and at q, two places, never overlaps, unless they are the same one.
+func (p place) apart(q place) bool {
+	switch {
+	case p.kind == unknownPlace || q.kind == unknownPlace:
+		return false
+	case p.kind == objectPlace && q.kind == objectPlace: // of one object, or of two
+		return p.fixed && q.fixed && p.offset == q.offset
+	}
+	return p.kind != q.kind || p.root != q.root
+}
+
+// ahead returns how many bytes p is ahead of q, and whether that is known.
+func (p place) ahead(q place) (int, bool) {
+	moved := (p.passed || q.passed) && p.kind != stackPlace && p.kind != variablePlace
+	return p.offset - q.offset, p.root == q.root && p.fixed && q.fixed && !moved
 }

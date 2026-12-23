@@ -254,28 +254,49 @@ func (k *valueKeeper) keepPhis(phis []*ir.Instruction, edges map[string][]*ir.In
 	k.insts = append(k.insts, copies...)
 }
 
-// lower writes inst, or what replaces it if it uses or defines a large value.
+// lower writes inst, or what replaces it if it uses or defines a large value, or loads or stores a bool.
 func (k *valueKeeper) lower(inst *ir.Instruction) {
-	ops := inst.Operands
-	switch op := inst.Op; {
-	case op == "#dbg_value" && k.size(ops[0].Type) > 0 && ir.IsLocal(ops[0].Value):
-		expr := strings.Replace(ops[2].Value, "!DIExpression(", "!DIExpression(DW_OP_deref, ", 1)
-		ops[0].Type, ops[2].Value = "ptr", strings.Replace(expr, ", )", ")", 1)
-	case op == "load" && inst.Type == "i1":
-		name := inst.SSAName
-		inst.SSAName, inst.Type = k.partName(), "i8"
-		inst.Metadata = append(inst.Metadata, ir.MetaAttach{Key: "range", Value: k.m.AddMetadata("!{i8 0, i8 2}")})
+	switch {
+	case inst.Op == "load" && inst.Type == "i1":
+		k.loadBool(inst)
+	case inst.Op == "store" && inst.Operands[0].Type == "i1":
+		k.storeBool(inst)
+	case inst.Op == "call":
+		k.lowerCall(inst)
+	case k.size(valueType(inst)) > 0:
+		k.lowerLarge(inst)
+	default:
 		k.insts = append(k.insts, inst)
-		k.emit("%s = trunc nuw i8 %s to i1", name, inst.SSAName)
-		return
-	case op == "store" && ops[0].Type == "i1":
-		byteValue, ok := boolBytes[ops[0].Value]
-		if !ok {
-			byteValue = k.partName()
-			k.emit("%s = zext i1 %s to i8", byteValue, ops[0].Value)
+	}
+}
+
+// valueType returns the type of the value that inst, not a call or phi, uses or defines as a whole, or "" if it is of
+// another kind.
+func valueType(inst *ir.Instruction) string {
+	switch inst.Op {
+	case "load":
+		return inst.Type
+	case "select":
+		return inst.Operands[1].Type
+	case "#dbg_value", "store", "freeze", "extractvalue", "insertvalue", "ret":
+		if len(inst.Operands) > 0 {
+			return inst.Operands[0].Type
 		}
-		ops[0] = ir.Operand{Type: "i8", Value: byteValue}
-	case op == "load" && k.size(inst.Type) > 0:
+	}
+	return ""
+}
+
+// lowerLarge writes what replaces inst, whose valueType is large.
+func (k *valueKeeper) lowerLarge(inst *ir.Instruction) {
+	ops := inst.Operands
+	switch inst.Op {
+	case "#dbg_value":
+		if ir.IsLocal(ops[0].Value) {
+			expr := strings.Replace(ops[2].Value, "!DIExpression(", "!DIExpression(DW_OP_deref, ", 1)
+			ops[0].Type, ops[2].Value = "ptr", strings.Replace(expr, ", )", ")", 1)
+		}
+		k.insts = append(k.insts, inst)
+	case "load":
 		if k.inPlace[inst.SSAName] {
 			k.emit("%s = getelementptr i8, %s, i64 0", inst.SSAName, ops[0])
 			return
@@ -283,30 +304,41 @@ func (k *valueKeeper) lower(inst *ir.Instruction) {
 		slot := k.define(inst.SSAName, inst.Type)
 		k.emit("call void @%s(ptr align 8 %s, ptr align %d %s, i64 %d, i1 false)", memcpyIntrinsicName, slot, inst.Align,
 			ops[0].Value, k.size(inst.Type))
-		return
-	case op == "store" && k.size(ops[0].Type) > 0:
+	case "store":
 		k.copy(ops[1].Value, ops[0], inst.Align)
-		return
-	case op == "select" && k.size(ops[1].Type) > 0:
+	case "select":
 		k.emit("%s = select %s, ptr %s, ptr %s", inst.SSAName, ops[0], k.address(ops[1]), k.address(ops[2]))
-		return
-	case op == "freeze" && k.size(ops[0].Type) > 0:
+	case "freeze":
 		k.emit("%s = getelementptr i8, ptr %s, i64 0", inst.SSAName, k.address(ops[0]))
-		return
-	case op == "extractvalue" && k.size(ops[0].Type) > 0:
+	case "extractvalue":
 		k.extract(inst)
-		return
-	case op == "insertvalue" && k.size(ops[0].Type) > 0:
+	case "insertvalue":
 		k.insert(inst)
-		return
-	case op == "call":
-		k.lowerCall(inst)
-	case op == "ret" && len(ops) > 0 && k.size(ops[0].Type) > 0:
+	case "ret":
 		typ, _ := ir.ParseType(ops[0].Type)
 		k.copy(largeResult, ops[0], k.layout.align(typ))
 		k.emit("ret void")
-		return
 	}
+}
+
+// loadBool writes inst, a load of a bool, as one of its byte.
+func (k *valueKeeper) loadBool(inst *ir.Instruction) {
+	name := inst.SSAName
+	inst.SSAName, inst.Type = k.partName(), "i8"
+	inst.Metadata = append(inst.Metadata, ir.MetaAttach{Key: "range", Value: k.m.AddMetadata("!{i8 0, i8 2}")})
+	k.insts = append(k.insts, inst)
+	k.emit("%s = trunc nuw i8 %s to i1", name, inst.SSAName)
+}
+
+// storeBool writes inst, a store of a bool, as one of its byte.
+func (k *valueKeeper) storeBool(inst *ir.Instruction) {
+	value := inst.Operands[0].Value
+	stored, ok := boolBytes[value]
+	if !ok {
+		stored = k.partName()
+		k.emit("%s = zext i1 %s to i8", stored, value)
+	}
+	inst.Operands[0] = ir.Operand{Type: "i8", Value: stored}
 	k.insts = append(k.insts, inst)
 }
 
@@ -370,7 +402,7 @@ func (k *valueKeeper) insert(inst *ir.Instruction) {
 	}
 }
 
-// lowerCall makes inst, a call, pass the address of each large value it is given, and of a variable for a large result.
+// lowerCall writes inst, a call, which it makes pass the address of each large value it is given, and of a variable for a large result.
 func (k *valueKeeper) lowerCall(inst *ir.Instruction) {
 	call, kept := inst.Call, false
 	for i, arg := range call.Args {
@@ -389,6 +421,7 @@ func (k *valueKeeper) lowerCall(inst *ir.Instruction) {
 	if kept {
 		call.Attrs, call.Tail = "", "" // which may say that it touches no memory, or not its caller's
 	}
+	k.insts = append(k.insts, inst)
 }
 
 // keepSignature makes the function take the address of each large value that it takes, and return a large one by writing

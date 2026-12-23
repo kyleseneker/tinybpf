@@ -173,6 +173,19 @@ func isZeroInitializer(init string) bool {
 	return zeroInitializers[strings.TrimSpace(init)]
 }
 
+// constantString returns the bytes of g, a constant that holds a string, as TinyGo keeps one. It reports whether g, which
+// may be nil, is one.
+func constantString(g *ir.Global) (string, bool) {
+	if g == nil || !strings.Contains(g.Linkage, "constant") {
+		return "", false
+	}
+	text, ok := strings.CutPrefix(g.Initializer, `c"`)
+	if !ok {
+		return "", false
+	}
+	return unescapeLLVMString(strings.TrimSuffix(text, `"`)), true
+}
+
 // buildModuleIdentRefs returns, for the name of each global and function, the indices of m's entries that refer to it.
 func buildModuleIdentRefs(m *ir.Module) map[string][]int {
 	refs := make(map[string][]int)

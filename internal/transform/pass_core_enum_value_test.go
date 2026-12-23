@@ -128,7 +128,17 @@ func TestEnumValueCallOf(t *testing.T) {
 			wantErr: "bpf.CoreEnumValue[basic:int32]: basic:int32 is not a bpfCore type; name the kernel's enum with one"},
 		{name: "a name that is not a constant", call: enumCall("%0", "CoreEnumValue", "named:main.bpfCoreCgroupSubsysID", "ptr %p, i64 %n"),
 			wantErr: "needs the enumerator's name as a constant string"},
+		{name: "a prefix of a constant", call: enumCall("%0", "CoreEnumValue", "named:main.bpfCoreCgroupSubsysID", `ptr @"main$string", i64 6`),
+			want: "memory"},
 		{name: "a name that is no identifier", call: enumCall("%0", "CoreEnumValue", "named:main.bpfCoreCgroupSubsysID", `ptr @"main$string.1", i64 0`),
+			wantErr: "needs the enumerator's name as a constant string"},
+		{name: "a length past the constant", call: enumCall("%0", "CoreEnumValue", "named:main.bpfCoreCgroupSubsysID", `ptr @"main$string", i64 15`),
+			wantErr: "needs the enumerator's name as a constant string"},
+		{name: "a length that is not a constant", call: enumCall("%0", "CoreEnumValue", "named:main.bpfCoreCgroupSubsysID", `ptr @"main$string", i64 %n`),
+			wantErr: "needs the enumerator's name as a constant string"},
+		{name: "a name with an escape", call: enumCall("%0", "CoreEnumValue", "named:main.bpfCoreCgroupSubsysID", `ptr @"main$string.2", i64 5`),
+			wantErr: "needs the enumerator's name as a constant string"},
+		{name: "a variable", call: enumCall("%0", "CoreEnumValue", "named:main.bpfCoreCgroupSubsysID", `ptr @main.name, i64 3`),
 			wantErr: "needs the enumerator's name as a constant string"},
 	}
 	for _, tt := range tests {
@@ -144,30 +154,6 @@ func TestEnumValueCallOf(t *testing.T) {
 			}
 			if err != nil || c.name != tt.want || c.inst != inst || c.flag != 1 {
 				t.Errorf("enumValueCallOf = %+v, %v, want %q", c, err, tt.want)
-			}
-		})
-	}
-}
-
-func TestConstantString(t *testing.T) {
-	m := parseEnumValueIR(t)
-	tests := []struct {
-		name, ptr, length string
-		want              string
-		wantOK            bool
-	}{
-		{"a string constant", `@"main$string"`, "14", "memory_cgrp_id", true},
-		{"a prefix of one", `@"main$string"`, "6", "memory", true},
-		{"longer than the constant", `@"main$string"`, "15", "", false},
-		{"one with an escape", `@"main$string.2"`, "5", "", false},
-		{"a variable", "@main.name", "3", "", false},
-		{"a local value", "%p", "14", "", false},
-		{"a length that is not a constant", `@"main$string"`, "%n", "", false},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			if got, ok := constantString(m.GlobalsByName(), tt.ptr, tt.length); got != tt.want || ok != tt.wantOK {
-				t.Errorf("constantString(%s, %s) = %q, %v, want %q, %v", tt.ptr, tt.length, got, ok, tt.want, tt.wantOK)
 			}
 		})
 	}

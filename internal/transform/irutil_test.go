@@ -288,6 +288,28 @@ func TestBPFPackageLayout(t *testing.T) {
 	}
 }
 
+func TestConstantString(t *testing.T) {
+	tests := []struct {
+		name   string
+		g      *ir.Global
+		want   string
+		wantOK bool
+	}{
+		{"a string", &ir.Global{Linkage: "internal unnamed_addr constant", Initializer: `c"comm"`}, "comm", true},
+		{"one with escapes", &ir.Global{Linkage: "constant", Initializer: `c"\22a\0A\\\22"`}, "\"a\n\\\"", true},
+		{"other constants", &ir.Global{Linkage: "constant", Initializer: "[2 x i8] zeroinitializer"}, "", false},
+		{"a variable", &ir.Global{Linkage: "global", Initializer: `c"comm"`}, "", false},
+		{"no global", nil, "", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got, ok := constantString(tt.g); got != tt.want || ok != tt.wantOK {
+				t.Errorf("constantString(%v) = %q, %v, want %q, %v", tt.g, got, ok, tt.want, tt.wantOK)
+			}
+		})
+	}
+}
+
 func TestBuildModuleIdentRefs(t *testing.T) {
 	tests := []struct {
 		name     string

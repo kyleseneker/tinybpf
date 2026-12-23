@@ -5,7 +5,6 @@ import (
 	"go/token"
 	"slices"
 	"strconv"
-	"strings"
 
 	"github.com/kyleseneker/tinybpf/diag"
 	"github.com/kyleseneker/tinybpf/internal/fail"
@@ -95,28 +94,16 @@ func enumValueCallOf(m *ir.Module, globals map[string]*ir.Global, inst *ir.Instr
 	}
 	var name string
 	if args := stripContextArg(inst.Call.Args); len(args) == 2 {
-		name, ok = constantString(globals, args[0].Value, args[1].Value)
+		text, _ := constantString(globals[ir.RefName(args[0].Value)])
+		if n, err := strconv.Atoi(args[1].Value); err == nil && n >= 0 && n <= len(text) {
+			name = text[:n]
+		}
 	}
-	if !ok || !token.IsIdentifier(name) {
+	if !token.IsIdentifier(name) {
 		return enumValueCall{}, fmt.Errorf("bpf.%s[%s] needs the enumerator's name as a constant string%s, such as "+
 			`"memory_cgrp_id"`, check, goName(typeName), at)
 	}
 	return enumValueCall{inst: inst, flag: flag, typeName: typeName, name: name}, nil
-}
-
-// constantString returns the string that a call passes as ptr and length if it is a constant, as TinyGo passes one:
-// the first length bytes of the constant global of globals that ptr refers to.
-func constantString(globals map[string]*ir.Global, ptr, length string) (string, bool) {
-	n, err := strconv.Atoi(length)
-	g := globals[ir.RefName(ptr)]
-	if err != nil || g == nil || !strings.Contains(g.Linkage, "constant") {
-		return "", false
-	}
-	text, ok := strings.CutPrefix(g.Initializer, `c"`)
-	if !ok || !strings.HasSuffix(text, `"`) || strings.Contains(text, `\`) || n < 0 || n > len(text)-1 {
-		return "", false
-	}
-	return text[:n], true
 }
 
 // enumTypes adds to m the debug type of each kernel enum that calls ask about, with each enumerator they ask about,

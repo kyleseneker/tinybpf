@@ -44,6 +44,14 @@ func TestCopiesModule(t *testing.T) {
 	}
 	reversed := slices.Clone(bytes)
 	slices.Reverse(reversed)
+	stores := func(dst string, values ...[3]any) string { // each an offset, a width, and a value
+		var b strings.Builder
+		for i, v := range values {
+			fmt.Fprintf(&b, "  %%copy.%d = getelementptr i8, ptr %s, i64 %v\n  store i%d %v, ptr %%copy.%d, align %d\n",
+				i, dst, v[0], v[1].(int)*8, v[2], i, v[1])
+		}
+		return b.String()
+	}
 	call := func(name, dst, src string, size any) string {
 		return fmt.Sprintf("  call void @llvm.%s.p0.p0.i64(ptr %s, ptr %s, i64 %v, i1 false)\n", name, dst, src, size)
 	}
@@ -69,6 +77,26 @@ func TestCopiesModule(t *testing.T) {
 			name: "to a constant address",
 			body: call("memcpy", "getelementptr inbounds nuw (i8, ptr @g, i64 4)", "align 8 %p", 12),
 			want: steps(0, "getelementptr inbounds nuw (i8, ptr @g, i64 4)", "%p", [2]any{0, 4}, [2]any{4, 4}, [2]any{8, 4}),
+		},
+		{
+			name: "a constant string",
+			body: call("memmove", "align 4 %p", "@s", 7),
+			want: stores("%p", [3]any{0, 4, 0x64636261}, [3]any{4, 2, 0xff0a}, [3]any{6, 1, 0x65}),
+		},
+		{
+			name: "part of a constant string",
+			body: call("memcpy", "align 8 %p", "getelementptr (i8, ptr @s, i64 2)", 4),
+			want: stores("%p", [3]any{0, 4, 0xff0a6463}),
+		},
+		{
+			name: "more than a constant string",
+			body: call("memcpy", "align 8 %p", "align 8 @s", 8),
+			want: steps(0, "%p", "@s", [2]any{0, 8}),
+		},
+		{
+			name: "a constant string that only a loop copies",
+			body: call("memcpy", "%p", "@long", 200),
+			want: loop + steps(5, "%p", "@long", [2]any{"%copy.1", 1}) + next(1, 199),
 		},
 		{
 			name: "up in one object",
@@ -149,6 +177,8 @@ func TestCopiesModule(t *testing.T) {
 			}
 			run := func(body string, stage func(*ir.Module)) string {
 				m, err := ir.Parse("@g = global [16 x i8] zeroinitializer, align 8\n" +
+					"@s = constant [7 x i8] c\"abcd\\0A\\FFe\", align 1\n" +
+					"@long = constant [200 x i8] c\"" + strings.Repeat("x", 200) + "\", align 1\n" +
 					"define i32 @prog(ptr %p, ptr %q, ptr %k, i64 %n) {\nentry:\n" + body + "  ret i32 0\n}\n")
 				if err != nil {
 					t.Fatal(err)
@@ -164,7 +194,7 @@ func TestCopiesModule(t *testing.T) {
 	}
 }
 
-func TestCopyWriterDirections(t *testing.T) {
+func TestDirections(t *testing.T) {
 	const body = `@g = global [64 x i8] zeroinitializer
 @h = global [64 x i8] zeroinitializer
 define i32 @prog(ptr %p, ptr %q, i64 %n, i1 %c) {
@@ -229,7 +259,7 @@ end:
 	w := &copyWriter{layout: newIRLayout(m), globals: m.GlobalsByName(), defs: ssaDefs(m.Functions[0])}
 	for _, tt := range tests {
 		dst, src := w.address(ir.Operand{Type: "ptr", Value: tt.dst}), w.address(ir.Operand{Type: "ptr", Value: tt.src})
-		if up, down := w.directions(dst, src, 32); up != tt.up || down != tt.down {
+		if up, down := directions(dst, src, 32); up != tt.up || down != tt.down {
 			t.Errorf("directions(%s, %s) = %v, %v, want %v, %v", tt.dst, tt.src, up, down, tt.up, tt.down)
 		}
 	}
