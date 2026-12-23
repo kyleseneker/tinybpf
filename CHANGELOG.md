@@ -48,6 +48,7 @@ All notable changes to tinybpf are documented in this file. Format follows [Keep
 - The `verifier-safe` profile and custom pass pipelines build programs that use CO-RE, or functions that call ones that can panic
 - A length or offset that `min` or `max` limits, such as `min(n, 64)`, is bounded on Linux 6.6 and older
 - A value checked against both ends of a range, such as `n < 8 || n > 64`, is bounded on Linux 6.12 and older
+- A loop that fills or copies a variable number of bytes builds
 - Tail calls with constant indexes in different branches stay separate, as with C's `bpf_tail_call_static`
 
 ## [0.12.0] - 2026-12-13

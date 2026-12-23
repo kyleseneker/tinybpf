@@ -5,9 +5,9 @@
 // variables, struct_ops, with a sleepable operation that reads an enum field, packet bounds checks, an allocation of
 // size zero, global functions, which are no programs, programs that take the arguments of the functions they run on,
 // an iterator program with a loop over one of the kernel's iterators, whose body can panic, a loop that CanLoop
-// bounds, with a length that min does, and bytes compared with strings. make fixtures regenerates it, for linux/amd64
-// with a pinned TinyGo image, and the pipeline tests build it into an object and compare it with
-// kitchensink.manifest.
+// bounds, with a length that min does, bytes compared with strings, and a loop that clears bytes. make fixtures
+// regenerates it, for linux/amd64 with a pinned TinyGo image, and the pipeline tests build it into an object and
+// compare it with kitchensink.manifest.
 
 //go:build tinygo
 
@@ -394,7 +394,7 @@ func iter_task(ctx *bpfCoreBpfIter__task) int32 {
 }
 
 // raw_tp_walk counts the ancestors of the current task, unless it is a kernel thread by its name, in a loop that may not
-// end otherwise, and copies a byte of its context for each, up to 16.
+// end otherwise, and for each, up to 16, copies a byte of its context and clears one of the name.
 //
 //export raw_tp_walk
 func raw_tp_walk(ctx unsafe.Pointer) int32 {
@@ -410,8 +410,12 @@ func raw_tp_walk(ctx unsafe.Pointer) int32 {
 		depth++
 	}
 	var args [2]uint64
-	bpf.ProbeReadKernel(unsafe.Pointer(&args), min(bpf.BarrierVar(depth), 16), ctx)
-	lastPid = uint32(args[1])
+	n := min(bpf.BarrierVar(depth), 16)
+	bpf.ProbeReadKernel(unsafe.Pointer(&args), n, ctx)
+	for i := uint32(0); i < n; i++ {
+		comm[i] = 0
+	}
+	lastPid = uint32(args[1]) + uint32(comm[15])
 	return 0
 }
 

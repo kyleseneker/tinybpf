@@ -688,7 +688,7 @@ func TestLLCHint(t *testing.T) {
 		{
 			"memmove",
 			"error: probe.go:27:6: in function prog i32 (ptr): A call to built-in function 'memmove' is not supported.",
-			"BPF cannot call memmove or memcpy",
+			"BPF cannot call memmove, memcpy, or memset",
 		},
 		{
 			"integer division routine is not floating point",

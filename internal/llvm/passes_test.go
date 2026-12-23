@@ -159,7 +159,7 @@ func TestOptRuns(t *testing.T) {
 		pipeline string
 		profile  string
 		custom   []string
-		want     [][]string
+		want     [][]string // the last without loopFlags, which it always ends with
 	}{
 		{name: "default profile", profile: "default", want: [][]string{{"-passes=default<O2>", unrollFlag}}},
 		{name: "conservative profile", profile: "conservative", want: [][]string{{"-passes=default<O1>"}}},
@@ -179,6 +179,8 @@ func TestOptRuns(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			last := len(tt.want) - 1
+			tt.want[last] = append(tt.want[last], loopFlags...)
 			if got := OptRuns(tt.pipeline, tt.profile, tt.custom); !slices.EqualFunc(got, tt.want, slices.Equal) {
 				t.Errorf("OptRuns(%q, %q, %q) = %q, want %q", tt.pipeline, tt.profile, tt.custom, got, tt.want)
 			}

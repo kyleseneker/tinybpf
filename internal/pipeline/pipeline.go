@@ -332,8 +332,8 @@ func llcHint(stderr string) string {
 	case reSoftFloat.MatchString(stderr):
 		return "BPF has no floating point: use integer arithmetic, such as values scaled by a power of ten"
 	case reMemCall.MatchString(stderr):
-		return "BPF cannot call memmove or memcpy, and llc expands a copy into loads and stores only when its length " +
-			"is a constant and small: copy a constant number of bytes, or copy in a bounded loop"
+		return "BPF cannot call memmove, memcpy, or memset, and llc expands a copy or clear into loads and stores only " +
+			"when its length is a constant and small: copy or clear a constant number of bytes, or do it in a bounded loop"
 	case strings.Contains(stderr, "BPF stack limit is exceeded"):
 		return "a BPF program's stack is 512 bytes: move large variables into a per-CPU array map, and use them " +
 			"through the pointer bpf.MapLookupElem returns"
@@ -345,7 +345,7 @@ func llcHint(stderr string) string {
 // __floatundidf, which a float operation becomes on a target without floating point.
 var reSoftFloat = regexp.MustCompile(`built-in function '__(?:float\w*|fix\w*|\w*[dst]f\d?)'`)
 
-// reMemCall matches llc's error for a call to memmove, memcpy, or memset, which a copy or zeroing of a length that is
+// reMemCall matches llc's error for a call to memmove, memcpy, or memset, which a copy or clear of a length that is
 // not a small constant becomes.
 var reMemCall = regexp.MustCompile(`built-in function 'mem(?:move|cpy|set)'`)
 

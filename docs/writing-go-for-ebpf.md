@@ -111,7 +111,7 @@ Go that needs the runtime fails the build with the construct and its line, as in
 | Goroutines, channels, and `select` | Nothing: a program runs to completion on one CPU |
 | Floating point | Integers, such as values scaled by a power of ten |
 | Signed division and remainder at `--cpu v3` | Unsigned values, or `--cpu v4` (Linux 6.6) |
-| `copy` of a length known only at run time, or of a large array | A constant length, or a bounded loop |
+| `copy` or `clear` of a length known only at run time, or of a large array | A constant length, or a bounded loop |
 | More than 512 bytes of stack | A per-CPU array map |
 | A loop whose bound the verifier can't prove | A constant bound, a variable one capped by a constant (`i < n && i < 64`), [`bpf.For`](#kernel-iterators), or [`bpf.CanLoop`](#loops-on-a-condition) |
 

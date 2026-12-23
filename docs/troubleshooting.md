@@ -169,7 +169,7 @@ BPF code generation failed. llc reports the Go file and line, and the hint says 
 
 - **Signed division or remainder** at the default `--cpu v3`: divide unsigned values, or build with `--cpu v4` (Linux 6.6 or later).
 - **Floating point**: BPF has none; use integer arithmetic.
-- **`memmove` or `memcpy`**: a `copy` of a length that isn't a constant, or of a large array, becomes a call BPF can't make. Copy a constant number of bytes, or copy in a bounded loop.
+- **`memmove`, `memcpy`, or `memset`**: a `copy` or `clear` of a length that isn't a constant, or of a large array, becomes a call BPF can't make. Copy or clear a constant number of bytes, or do it in a bounded loop.
 - **The 512-byte stack limit**: move large variables into a per-CPU array map.
 
 **Fix:** For any other error, inspect the optimized IR (`03-optimized.ll` with `--keep-temp`) and file an issue if the IR looks correct but `llc` rejects it.

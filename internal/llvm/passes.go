@@ -14,6 +14,11 @@ const DefaultPassPipeline = "default<O2>"
 // again what it costs clang's for the same C loop, as Go's uintptr packet arithmetic is adds where C's is free GEPs.
 const unrollFlag = "-unroll-threshold=300"
 
+// loopFlags keep opt from replacing a loop that fills or copies memory with llvm.memset, memcpy, or memmove, as
+// -fno-builtin keeps clang: llc cannot compile one whose length is not a constant, and by its length, such as n-k, the
+// verifier could not bound the accesses that the loop's own condition, i < n, bounds.
+var loopFlags = []string{"-disable-loop-idiom-memset", "-disable-loop-idiom-memcpy"}
+
 // targetPipeline, with targetFlags, runs the passes every build needs of opt: those LLVM's BPF target adds to the start
 // of a default pipeline, which have no names to give opt and lower the CO-RE intrinsics llc cannot select; and then
 // always-inline, which inlines the functions the transform marks alwaysinline.
@@ -92,8 +97,8 @@ func FunctionPasses(custom []string) string {
 }
 
 // OptRuns returns the arguments that give each run of opt its passes, in order: passPipeline, or else profile's
-// pipeline, which a valid profile names, followed by the custom function passes. A passPipeline without a default
-// pipeline runs after targetPipeline, in a run of its own, as opt reads some pipelines, such as
+// pipeline, which a valid profile names, followed by the custom function passes, with loopFlags. A passPipeline
+// without a default pipeline runs after targetPipeline, in a run of its own, as opt reads some pipelines, such as
 // sroa,loop(loop-rotate), only alone.
 func OptRuns(passPipeline, profile string, custom []string) [][]string {
 	pipeline, flags := resolvePassPipeline(passPipeline, profile)
@@ -104,7 +109,7 @@ func OptRuns(passPipeline, profile string, custom []string) [][]string {
 	if len(custom) > 0 {
 		pipeline += "," + FunctionPasses(custom)
 	}
-	return append(runs, slices.Concat([]string{"-passes=" + pipeline}, flags))
+	return append(runs, slices.Concat([]string{"-passes=" + pipeline}, flags, loopFlags))
 }
 
 // runsTargetPasses reports whether pipeline holds a default pipeline, or one that runs before LTO, the pipelines LLVM's
