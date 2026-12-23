@@ -2,6 +2,7 @@ package transform
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/kyleseneker/tinybpf/diag"
@@ -21,6 +22,7 @@ func kernelKfuncName(goName string) string {
 // (ptr undef), which the kfunc does not take and a kfunc of five parameters has no register for. It puts each in
 // .ksyms, as C's __ksym does, where llc lists its prototype, which Describe gave it, in the object's BTF.
 func stripKfuncPrefixModule(m *ir.Module) error {
+	mergeKfuncs(m)
 	var renames []symbolRename
 	var errs []error
 	for i := range m.Entries {
@@ -48,7 +50,43 @@ func stripKfuncPrefixModule(m *ir.Module) error {
 	errs = applyRenames(m, renames, "kfunc")
 	applyKfuncRenames(m, renames)
 	return fail.WrapErrors(diag.StageTransform, errs,
-		"a kfunc is named for the kernel function it calls in the object: rename the other symbol")
+		"a kfunc is named for the kernel function it calls in the object: rename the other symbol, or declare the "+
+			"kfunc with the same types in each package")
+}
+
+// mergeKfuncs leaves one declaration of each kfunc that several packages of the program declare with the same types, as
+// C's headers can: the first, which is weak, as ksym-exists makes a kfunc, if any of them is.
+func mergeKfuncs(m *ir.Module) {
+	first := make(map[string]*ir.Declare) // the first declaration, by the kfunc's name and the types it is declared with
+	merged := make(map[string]string)     // the first declaration's name, by each later one's
+	m.Entries = slices.DeleteFunc(m.Entries, func(e ir.TopLevelEntry) bool {
+		if e.Declare == nil {
+			return false
+		}
+		kind, goName := declOf(e.Declare.Name)
+		if kind != kfuncDecl {
+			return false
+		}
+		key := kernelKfuncName(goName) + " " + e.Declare.RetType
+		for _, param := range ir.SplitOperands(e.Declare.Params) {
+			key += " " + ir.ParseOperand(param).Type
+		}
+		if first[key] == nil {
+			first[key] = e.Declare
+			return false
+		}
+		merged[e.Declare.Name] = first[key].Name
+		if strings.HasPrefix(e.Declare.RetAttrs, "extern_weak") {
+			first[key].RetAttrs = e.Declare.RetAttrs
+		}
+		return true
+	})
+	if len(merged) == 0 {
+		return
+	}
+	for _, fn := range m.Functions {
+		renameInFunction(fn, merged)
+	}
 }
 
 // applyKfuncRenames strips the trailing TinyGo context pointer from kfunc call arguments.

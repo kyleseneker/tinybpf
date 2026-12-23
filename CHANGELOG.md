@@ -14,6 +14,7 @@ All notable changes to tinybpf are documented in this file. Format follows [Keep
 - Typed program arguments, declared after the context, as with C's `BPF_PROG`, `BPF_KPROBE`, `BPF_KRETPROBE`, and `BPF_KSYSCALL`
 - `freplace` programs with the parameters of the function they replace
 - `bpf.CoreRead`, libbpf's `BPF_CORE_READ`
+- `bpf.For`, a `range` loop over the kernel's number iterator, libbpf's `bpf_for`, and loops over its other iterators
 - The `traceparent` example, a port of OpenTelemetry eBPF Instrumentation's HTTP/1 `traceparent` scan
 
 ### Changed
@@ -23,6 +24,7 @@ All notable changes to tinybpf are documented in this file. Format follows [Keep
 
 ### Fixed
 - A function that returns or stores the address of a variable, or returns a function literal, compiles to what it says
+- Packages of one program can declare the same kfunc
 - A program whose context parameter is named `context` keeps its body
 - A program's BTF function is global, as clang's is, without which the kernel rejects an `freplace` program
 - A method value's BTF names its parameters, without which the kernel rejects the object

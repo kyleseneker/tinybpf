@@ -86,6 +86,7 @@ internal/
     bpfhelpers_gen.go      Generated helper table (from kernel bpf.h)
     gen.go                 Generates bpfhelpers_gen.go and the bpf package's helpers and map types from bpf.h
     suggest.go             Fuzzy-match suggestions for unknown helper names
+    blocks.go              The branches between a function's blocks
     irutil.go              IR utility functions shared across stages
     values.go              Where a value of a function comes from, for the checks of helpers' arguments
     pointer_flow.go        Where the address of a function's memory may go, for the functions whose memory outlives them

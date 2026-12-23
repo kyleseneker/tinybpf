@@ -33,6 +33,26 @@ func TestStripKfuncPrefixModule(t *testing.T) {
 			wantAbsent: []string{"bpfKfunc", "undef"},
 		},
 		{
+			name: "kfunc that two packages declare, and one checks for",
+			ir: `declare !dbg !5 ptr @"example.com/kfuncs.bpfKfuncBpfTaskFromPid"(i32, ptr)` + "\n" +
+				"declare !dbg !5 extern_weak ptr @main.bpfKfuncBpfTaskFromPid(i32, ptr)\n\n" +
+				"define i32 @prog(ptr %ctx) {\nentry:\n" +
+				`  %0 = call ptr @"example.com/kfuncs.bpfKfuncBpfTaskFromPid"(i32 42, ptr undef)` + "\n" +
+				"  %1 = icmp ne ptr @main.bpfKfuncBpfTaskFromPid, null\n" +
+				"  %2 = call ptr @main.bpfKfuncBpfTaskFromPid(i32 43, ptr undef)\n  ret i32 0\n}\n",
+			want: []string{`declare !dbg !5 extern_weak ptr @bpf_task_from_pid(i32) section ".ksyms"`,
+				"call ptr @bpf_task_from_pid(i32 42)", "icmp ne ptr @bpf_task_from_pid, null", "call ptr @bpf_task_from_pid(i32 43)"},
+			wantAbsent: []string{"bpfKfunc", "undef", `declare !dbg !5 ptr`},
+		},
+		{
+			name: "kfunc that two packages declare with other types",
+			ir: `declare !dbg !5 i32 @"example.com/kfuncs.bpfKfuncBpfIterNumNew"(ptr, i32, i32, ptr)` + "\n" +
+				"declare !dbg !5 i64 @main.bpfKfuncBpfIterNumNew(ptr, i32, i32, ptr)\n\n" +
+				"define i32 @prog(ptr %ctx) {\nentry:\n  ret i32 0\n}\n",
+			wantErr: "kfunc main.bpfKfuncBpfIterNumNew and example.com/kfuncs.bpfKfuncBpfIterNumNew would both be named " +
+				"bpf_iter_num_new in the object",
+		},
+		{
 			name: "kfunc of five parameters",
 			ir: "declare !dbg !5 void @main.bpfKfuncScxBpfDsqInsertVtime(ptr, i64, i64, i64, i64, ptr)\n\n" +
 				"define i32 @prog(ptr %p) {\nentry:\n" +
