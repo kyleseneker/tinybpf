@@ -182,7 +182,7 @@ func checkContextParam(m *ir.Module, sp *ir.MetadataNode, section string) error 
 	if len(types) < 2 {
 		return nil
 	}
-	name := sourceTypeName(m.Meta(types[1]).Fields["name"])
+	name := sourceName(m.Meta(types[1]).Fields["name"])
 	if typ := resolveTypedefs(m, m.Meta(types[1])); typ.Fields["tag"] == "DW_TAG_pointer_type" {
 		pointee := m.Meta(typ.Fields["baseType"])
 		if pointee == nil || !isCoreTypeName(pointee.Fields["name"]) {
@@ -195,7 +195,7 @@ func checkContextParam(m *ir.Module, sp *ir.MetadataNode, section string) error 
 			context == "" && progtype.ArgumentsOf(section) == progtype.NoArguments {
 			return nil
 		}
-		name = "*" + sourceTypeName(pointee.Fields["name"])
+		name = "*" + sourceName(pointee.Fields["name"])
 	}
 	return fmt.Errorf("its first parameter, %s %s, is not its context", paramVariables(m, sp)[1].Fields["name"],
 		strings.TrimSpace(name))

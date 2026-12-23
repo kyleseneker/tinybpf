@@ -227,7 +227,7 @@ func describeType(m *ir.Module, ref string) string {
 	typ := m.Meta(ref)
 	switch {
 	case typ.Fields["name"] != "":
-		return "a " + sourceTypeName(typ.Fields["name"])
+		return "a " + sourceName(typ.Fields["name"])
 	case typ.Fields["tag"] == "DW_TAG_array_type":
 		return "an array"
 	}

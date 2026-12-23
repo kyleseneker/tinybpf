@@ -47,7 +47,7 @@ func preOptStages(opts Options) []moduleStage {
 		{"map-btf", mapBTFPassModule},
 		{"string-debug-info", infallible(stripStringDebugInfoModule)},
 		{"kernel-structs", infallible(kernelStructsModule)},
-		{"btf-names", infallible(sanitizeBTFNamesModule)},
+		{"btf-names", sanitizeBTFNamesModule},
 		{"closed-world", closedWorldModule},
 		{"kfuncs", stripKfuncPrefixModule},
 		{"license", infallible(addLicenseModule)},

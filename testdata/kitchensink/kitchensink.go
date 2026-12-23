@@ -1,12 +1,13 @@
 // The source of tinygo_kitchensink.ll, real TinyGo output that uses every feature of the bpf package and the shapes
 // that have broken builds: a panic path the transform keeps, a kfunc of five parameters, a program array, a map of
-// maps, a map and a kfunc in another package, CO-RE checks and a bit field read, kconfig variables, a kernel symbol
-// and a kfunc checked with KsymExists, a spin lock, a timer, a work queue, callbacks that capture variables,
-// struct_ops, with a sleepable operation that reads an enum field, packet bounds checks, an allocation of size zero,
-// global functions, which are no programs, programs that take the arguments of the functions they run on, an iterator
-// program with a loop over one of the kernel's iterators, whose body can panic, a loop that CanLoop bounds, with a
-// length that min does, and bytes compared with strings. make fixtures regenerates it, for linux/amd64 with a pinned TinyGo image, and the pipeline tests
-// build it into an object and compare it with kitchensink.manifest.
+// maps, a map, a variable, and a kfunc in another package, CO-RE checks and a bit field read, kconfig variables, a
+// kernel symbol and a kfunc checked with KsymExists, a spin lock, a timer, a work queue, callbacks that capture
+// variables, struct_ops, with a sleepable operation that reads an enum field, packet bounds checks, an allocation of
+// size zero, global functions, which are no programs, programs that take the arguments of the functions they run on,
+// an iterator program with a loop over one of the kernel's iterators, whose body can panic, a loop that CanLoop
+// bounds, with a length that min does, and bytes compared with strings. make fixtures regenerates it, for linux/amd64
+// with a pinned TinyGo image, and the pipeline tests build it into an object and compare it with
+// kitchensink.manifest.
 
 //go:build tinygo
 
@@ -373,7 +374,8 @@ func tc_callbacks(ctx unsafe.Pointer) int32 {
 	return bpf.TCActOK
 }
 
-// iter_task writes a line for each task, with the sum of the weights below threshold.
+// iter_task writes a line for each task, with the sum of the weights below threshold that are not above
+// shared.MaxWeight.
 //
 //export iter_task
 func iter_task(ctx *bpfCoreBpfIter__task) int32 {
@@ -383,7 +385,9 @@ func iter_task(ctx *bpfCoreBpfIter__task) int32 {
 	}
 	var sum uint32
 	for i := range bpf.For(0, int32(threshold)) {
-		sum += weights[i]
+		if weights[i] <= shared.MaxWeight {
+			sum += weights[i]
+		}
 	}
 	bpf.SeqPrint(ctx.Meta.Seq, "%d %d\n\x00", uint64(task.Pid), uint64(sum))
 	return 0

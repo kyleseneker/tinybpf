@@ -9,9 +9,10 @@ import (
 
 func TestSanitizeBTFNamesModule(t *testing.T) {
 	tests := []struct {
-		name string
-		in   string
-		want string
+		name    string
+		in      string
+		want    string
+		wantErr string
 	}{
 		{
 			name: "dots in name and linkageName; distinct and flags preserved",
@@ -77,9 +78,36 @@ func TestSanitizeBTFNamesModule(t *testing.T) {
 			want: `!5 = !DIBasicType(name: "uint32", size: 32, encoding: DW_ATE_unsigned)`,
 		},
 		{
-			name: "variable keeps its package",
+			name: "constant of package main",
 			in:   `!5 = distinct !DIGlobalVariable(name: "main.count", isLocal: false, isDefinition: true)`,
-			want: `!5 = distinct !DIGlobalVariable(name: "main_count", isLocal: false, isDefinition: true)`,
+			want: `!5 = distinct !DIGlobalVariable(name: "count", isLocal: false, isDefinition: true)`,
+		},
+		{
+			name: "variable of another package",
+			in: `@"github.com/x/shared.Count" = internal global i32 0, section ".bss", align 4, !dbg !5
+
+define i32 @prog(ptr %ctx) {
+entry:
+  %v = load i32, ptr @"github.com/x/shared.Count", align 4
+  ret i32 %v
+}
+
+!5 = distinct !DIGlobalVariable(name: "github.com/x/shared.Count", linkageName: "github.com/x/shared.Count")`,
+			want: `@shared_Count = internal global i32 0, section ".bss", align 4, !dbg !5
+
+define i32 @prog(ptr %ctx) {
+entry:
+  %v = load i32, ptr @shared_Count, align 4
+  ret i32 %v
+}
+
+!5 = distinct !DIGlobalVariable(name: "shared_Count", linkageName: "shared_Count")`,
+		},
+		{
+			name: "variables of packages with one name",
+			in: `@"x/shared.Count" = internal global i32 0, section ".bss", align 4
+@"y/shared.Count" = internal global i32 0, section ".bss", align 4`,
+			wantErr: "variable y/shared.Count and x/shared.Count would both be named shared_Count in the object",
 		},
 		{
 			name: "non-type metadata ignored",
@@ -93,7 +121,12 @@ func TestSanitizeBTFNamesModule(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			sanitizeBTFNamesModule(m)
+			if err := sanitizeBTFNamesModule(m); tt.wantErr != "" || err != nil {
+				if err == nil || tt.wantErr == "" || !strings.Contains(err.Error(), tt.wantErr) {
+					t.Fatalf("error = %v, want %q", err, tt.wantErr)
+				}
+				return
+			}
 			if got := strings.TrimSpace(ir.Serialize(m)); got != tt.want {
 				t.Errorf("got  %s\nwant %s", got, tt.want)
 			}
@@ -134,7 +167,7 @@ func TestDescribeSymbols(t *testing.T) {
 	}
 }
 
-func TestSourceTypeName(t *testing.T) {
+func TestSourceName(t *testing.T) {
 	tests := []struct {
 		name string
 		want string
@@ -153,8 +186,8 @@ func TestSourceTypeName(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := sourceTypeName(tt.name); got != tt.want {
-				t.Errorf("sourceTypeName(%q) = %q, want %q", tt.name, got, tt.want)
+			if got := sourceName(tt.name); got != tt.want {
+				t.Errorf("sourceName(%q) = %q, want %q", tt.name, got, tt.want)
 			}
 		})
 	}

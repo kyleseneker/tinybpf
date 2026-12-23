@@ -4,20 +4,25 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/kyleseneker/tinybpf/diag"
+	"github.com/kyleseneker/tinybpf/internal/fail"
 	"github.com/kyleseneker/tinybpf/internal/ir"
+	"github.com/kyleseneker/tinybpf/internal/object"
 )
 
 // sanitizeBTFNamesModule makes the DISubprogram of each program and global function describe its symbol, makes DI
-// metadata names valid BTF identifiers, and strips pointer names. It names a type as package main's source does, as C
-// names a struct: stat for main.stat, and shared_Event for example.com/shared.Event.
-func sanitizeBTFNamesModule(m *ir.Module) {
+// metadata names valid BTF identifiers, and strips pointer names. It names a type, and a variable, as package main's
+// source does, as C names a struct: stat for main.stat, and shared_Event for example.com/shared.Event. It fails for two
+// variables of one name.
+func sanitizeBTFNamesModule(m *ir.Module) error {
 	describeSymbols(m)
+	errs := nameVariables(m)
 	for _, mn := range m.MetadataNodes {
-		isType := false
+		qualified := false
 		switch mn.Kind {
-		case "DIBasicType", "DIDerivedType", "DICompositeType":
-			isType = true
-		case "DIGlobalVariable", "DISubprogram":
+		case "DIBasicType", "DIDerivedType", "DICompositeType", "DIGlobalVariable":
+			qualified = true
+		case "DISubprogram":
 		default:
 			continue
 		}
@@ -28,8 +33,8 @@ func sanitizeBTFNamesModule(m *ir.Module) {
 		for _, field := range []string{"name", "linkageName"} {
 			if v, ok := mn.Fields[field]; ok {
 				id := v
-				if isType {
-					id = sourceTypeName(id)
+				if qualified {
+					id = sourceName(id)
 				}
 				if id = btfIdentifier(id); id != v {
 					mn.SetString(field, id)
@@ -37,6 +42,20 @@ func sanitizeBTFNamesModule(m *ir.Module) {
 			}
 		}
 	}
+	return fail.WrapErrors(diag.StageTransform, errs, "a variable of a package other than main is named for the last "+
+		"part of its import path and its Go name in the object: rename one of them")
+}
+
+// nameVariables names the symbol of each variable of a package other than main, whose variables have their Go names by
+// now, as its debug information is named, since llc names a variable's BTF for its symbol.
+func nameVariables(m *ir.Module) []error {
+	var renames []symbolRename
+	for _, g := range m.Globals {
+		if pkg, _ := symbolPackage(g.Name); pkg != "" && object.IsDataSection(g.Section) {
+			renames = append(renames, symbolRename{old: g.Name, new: btfIdentifier(sourceName(g.Name))})
+		}
+	}
+	return applyRenames(m, renames, "variable")
 }
 
 // describeSymbols makes the DISubprogram of each program and global function describe its symbol, as clang's does: it
@@ -61,16 +80,16 @@ func describeSymbols(m *ir.Module) {
 	}
 }
 
-// reTypeNameToken matches a token of a Go type's name between its brackets, commas, spaces, and parentheses, such as
-// uint32 or github.com/x/shared.Event.
-var reTypeNameToken = regexp.MustCompile(`[\w./~-]+`)
+// reNameToken matches a token of a Go type's or variable's name between its brackets, commas, spaces, and parentheses,
+// such as uint32 or github.com/x/shared.Event.
+var reNameToken = regexp.MustCompile(`[\w./~-]+`)
 
-// sourceTypeName returns name, a Go type's name as TinyGo's debug information spells it, which qualifies each
+// sourceName returns name, a Go type's or variable's name as TinyGo's debug information spells it, which qualifies each
 // identifier with its package's import path, with each identifier qualified as package main's source does: stat for
 // main.stat, shared.Event for github.com/x/shared.Event, and bpf.Map[uint32, stat] for
 // github.com/kyleseneker/tinybpf/bpf.Map[uint32, main.stat].
-func sourceTypeName(name string) string {
-	return reTypeNameToken.ReplaceAllStringFunc(name, func(tok string) string {
+func sourceName(name string) string {
+	return reNameToken.ReplaceAllStringFunc(name, func(tok string) string {
 		dot := strings.LastIndexByte(tok, '.')
 		if dot < 0 {
 			return tok
