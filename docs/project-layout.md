@@ -156,6 +156,7 @@ examples/
   lsm/                     Port of libbpf-bootstrap's lsm: deny bpf() + per-kernel program selection with LoadWith
   profile/                 Port of libbpf-bootstrap's profile: perf_event sampling + bpf_get_stack + symbolization
   off_cpu/                 Port of perf's off_cpu: tp_btf sched_switch + task local storage + CO-RE flavors + perf output
+  task_iter/               Port of libbpf-bootstrap's task_iter: iterator program over tasks + kernel stacks + bpf_seq_write
   traceparent/             Port of OBI's HTTP/1 traceparent scan: kprobe/kretprobe pair + closure as bpf_loop's callback + ring buffer
   cgroup_skb/              Port of cilium/ebpf's cgroup_skb: cgroup egress hook through a BPF link + array map + atomic count
   xdp/                     Port of cilium/ebpf's xdp: XDP through a BPF link + LRU hash map + atomic counts

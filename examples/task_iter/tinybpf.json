@@ -1,0 +1,8 @@
+{
+  "build": {
+    "output": "build/task_iter.bpf.o",
+    "programs": {
+      "get_tasks": "iter/task"
+    }
+  }
+}

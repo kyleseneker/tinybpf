@@ -2,8 +2,9 @@
 // that have broken builds: a panic path the transform keeps, a kfunc of five parameters, a program array, a map of
 // maps, a map and a kfunc in another package, CO-RE checks and a bit field read, kconfig variables, a kernel symbol
 // and a kfunc checked with KsymExists, a spin lock, a timer, a work queue, callbacks that capture variables,
-// struct_ops, packet bounds checks, an allocation of size zero, global functions, which are no programs, and programs
-// that take the arguments of the functions they run on. make fixtures regenerates it, for linux/amd64 with a pinned
+// struct_ops, packet bounds checks, an allocation of size zero, global functions, which are no programs, programs
+// that take the arguments of the functions they run on, and an iterator program with a loop over one of the kernel's
+// iterators, whose body can panic. make fixtures regenerates it, for linux/amd64 with a pinned
 // TinyGo image, and the pipeline tests build it into an object and compare it with kitchensink.manifest.
 
 //go:build tinygo
@@ -49,6 +50,17 @@ type bpfCoreOpenHow struct {
 // bpfCoreXdpMd is struct xdp_md, the context of an XDP program.
 type bpfCoreXdpMd struct {
 	Data, DataEnd uint32
+}
+
+// bpfCoreBpfIter__task is struct bpf_iter__task, the context of an iterator program over tasks.
+type bpfCoreBpfIter__task struct { //nolint:revive // the kernel's name has the underscores
+	Meta *bpfCoreBpfIterMeta
+	Task *bpfCoreTaskStruct
+}
+
+// bpfCoreBpfIterMeta is struct bpf_iter_meta, which has the file an iterator program writes to.
+type bpfCoreBpfIterMeta struct {
+	Seq unsafe.Pointer
 }
 
 // ctTuple is struct bpf_sock_tuple's IPv4 member, which a conntrack lookup takes with its size.
@@ -348,6 +360,22 @@ func tc_callbacks(ctx unsafe.Pointer) int32 {
 		bpfKfuncBpfWqStart(&v.Work, 0)
 	}
 	return bpf.TCActOK
+}
+
+// iter_task writes a line for each task, with the sum of the weights below threshold.
+//
+//export iter_task
+func iter_task(ctx *bpfCoreBpfIter__task) int32 {
+	task := ctx.Task
+	if task == nil {
+		return 0
+	}
+	var sum uint32
+	for i := range bpf.For(0, int32(threshold)) {
+		sum += weights[i]
+	}
+	bpf.SeqPrint(ctx.Meta.Seq, "%d %d\n\x00", uint64(task.Pid), uint64(sum))
+	return 0
 }
 
 // countRunning is the scheduler's running operation.

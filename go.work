@@ -20,6 +20,7 @@ use (
 	./examples/sched_ext
 	./examples/sched_ext_counter
 	./examples/sockfilter
+	./examples/task_iter
 	./examples/tc
 	./examples/traceparent
 	./examples/uprobe

@@ -106,6 +106,8 @@ func TestOf(t *testing.T) {
 		{"kprobe.multi/do_*", "kprobe.multi"},
 		{"fentry.s/do_sys_openat2", "fentry.s"},
 		{"tcx/ingress", "tcx"},
+		{"iter/task", "iter"},
+		{"iter.s/task_file", "iter.s"},
 		{"xdp.frags/devmap", "xdp.frags"},
 		{"sk_skb/stream_parser", "sk_skb/stream_parser"},
 		{"sk_skb", "sk_skb"},
@@ -143,6 +145,28 @@ func TestMatches(t *testing.T) {
 	}
 }
 
+func TestContextOf(t *testing.T) {
+	tests := []struct {
+		section string
+		want    string
+	}{
+		{"xdp", "xdp_md"},
+		{"kprobe/do_unlinkat", "bpf_user_pt_regs_t"},
+		{"fentry/do_unlinkat", ""},
+		{"iter/task", "bpf_iter__task"},
+		{"iter.s/bpf_map_elem", "bpf_iter__bpf_map_elem"},
+		{"iter", ""},
+		{"unknown_thing", ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.section, func(t *testing.T) {
+			if got := ContextOf(tt.section); got != tt.want {
+				t.Errorf("ContextOf(%q) = %q, want %q", tt.section, got, tt.want)
+			}
+		})
+	}
+}
+
 func TestArgumentsOf(t *testing.T) {
 	tests := []struct {
 		section string
@@ -155,6 +179,7 @@ func TestArgumentsOf(t *testing.T) {
 		{"fexit.s/do_unlinkat", Slots},
 		{"raw_tp/sys_enter", Slots},
 		{"lsm/bpf", Slots},
+		{"iter/task", Slots},
 		{"struct_ops/running", Slots},
 		{"kprobe/do_unlinkat", Registers},
 		{"uprobe.multi.s//bin/sh:main", Registers},

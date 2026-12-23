@@ -32,6 +32,16 @@ program handle_exec
 	core CORERelocation(signed, Struct:"task_struct"[0:3])
 	core CORERelocation(type_exists, Struct:"task_struct"[0])
 	core CORERelocation(type_size, Struct:"task_struct"[0])
+program iter_task
+	section iter/task
+	type Tracing
+	helpers FnSeqPrintf
+	kfuncs bpf_iter_num_destroy bpf_iter_num_new bpf_iter_num_next
+	maps .data .rodata.str1.1
+	core CORERelocation(byte_off, Struct:"bpf_iter__task"[0:0])
+	core CORERelocation(byte_off, Struct:"bpf_iter__task"[0:1])
+	core CORERelocation(byte_off, Struct:"bpf_iter_meta"[0:0])
+	core CORERelocation(byte_off, Struct:"task_struct"[0:0])
 program kprobe_open
 	section kprobe/do_sys_openat2
 	type Kprobe
@@ -92,10 +102,10 @@ map .data
 map .rodata.str1.1
 	type Array
 	key 4
-	value 8
+	value 15
 	max entries 1
 	flags 0x80
-	contents 0 "tail %d\x00"
+	contents 0 "tail %d\x00%d %d\n\x00"
 map Hits
 	type Array
 	key 4 Int:"uint32"[unsigned size=4]
@@ -175,6 +185,15 @@ extern LINUX_KERNEL_VERSION
 extern bpf_ct_release
 	section .ksyms
 	type void (struct nf_conn *)
+extern bpf_iter_num_destroy
+	section .ksyms
+	type void (struct bpf_iterNum *)
+extern bpf_iter_num_new
+	section .ksyms
+	type int32 (struct bpf_iterNum *, int32, int32)
+extern bpf_iter_num_next
+	section .ksyms
+	type int32 *(struct bpf_iterNum *)
 extern bpf_prog_active
 	section .ksyms
 	type Void

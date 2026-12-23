@@ -26,6 +26,8 @@ A BPF program in Go is a `main` package that `tinybpf build` compiles to a BPF o
 | `BPF_PROG(prog, int dfd, struct filename *name)`, `BPF_KPROBE(prog, int dfd, struct filename *name)` | `func prog(ctx unsafe.Pointer, dfd int32, name *bpfCoreFilename) int32` | [Program arguments](#program-arguments) |
 | `BPF_KRETPROBE(prog, long ret)` | `func prog(ctx unsafe.Pointer, ret int64) int32` | [Program arguments](#program-arguments) |
 | `BPF_KSYSCALL(prog, const char *pathname)` | `func prog(ctx unsafe.Pointer, pathname *byte) int32`, in section `ksyscall/<call>` | [Program arguments](#program-arguments) |
+| `SEC("iter/task") int dump_tasks(struct bpf_iter__task *ctx)` | `func dump_tasks(ctx *bpfCoreBpfIter__task) int32`, in section `iter/task` | [Iterator programs](#iterator-programs) |
+| `BPF_SEQ_PRINTF(seq, "%d\n", pid)` | `bpf.SeqPrint(seq, "%d\n\x00", uint64(pid))` | [Iterator programs](#iterator-programs) |
 | `PT_REGS_PARM2(ctx)`, `PT_REGS_RC(ctx)` | `(*bpf.PtRegs)(ctx).Parm2()`, `(*bpf.PtRegs)(ctx).Ret()` | [Kprobes](#kprobes-and-system-calls) |
 | `vmlinux.h` and `BPF_CORE_READ(task, real_parent, tgid)` | A `bpfCoreTaskStruct` with the fields you read, and `bpf.CoreRead(&bpf.CoreRead(&task.RealParent).Tgid)` | [CO-RE](#co-re) |
 | `BPF_CORE_READ_BITFIELD_PROBED(sk, __sk_common.skc_reuse)` | `bpf.CoreReadBitfield(unsafe.Pointer(&sk.__skCommon.SkcReuse))` | [CO-RE](#co-re) |
@@ -331,8 +333,6 @@ counts.ForEach(func(_ *bpf.Map[uint32, uint64], pid *uint32, n *uint64) int64 {
 
 See [`examples/traceparent`](../examples/traceparent/).
 
-## Global functions
-
 ## Kernel iterators
 
 `bpf.For` gives a `range` loop the numbers from its first argument up to its second, as libbpf's `bpf_for` does. The kernel counts, so the verifier checks the loop's body once for any number of passes instead of following each one, and the bound can be any variable. It needs Linux 6.4:
@@ -373,6 +373,8 @@ for task := range tasks {
     // ...
 }
 ```
+
+## Global functions
 
 The verifier checks an ordinary function again at each call, on every path that reaches it. It checks a global function once, by itself, so moving work into one can bring a large program back under the verifier's limits. A function your programs call is global when it's marked `//export`, as a C function is without `static`:
 
@@ -513,6 +515,7 @@ The program's section says what its arguments are:
 | `fentry`, `fmod_ret`, `lsm` | The function's or the hook's, then, for `fmod_ret` and `lsm`, the result of the programs before this one |
 | `fexit`, `fsession` | The function's, then its return value |
 | `tp_btf`, `raw_tp` | The tracepoint's |
+| [`iter`](#iterator-programs) | The members of its context's struct |
 | [`struct_ops`](#struct_ops) | The operation's |
 
 - Give each one the type of the kernel's prototype: a Go integer or `bool` of the same size, or a pointer, such as one to a `bpfCore` struct. A struct, string, or float fails the build.
@@ -573,6 +576,38 @@ The context holds the arguments in 8-byte slots. Read one from there if only som
 See [`examples/fentry`](../examples/fentry/), and [`examples/off_cpu`](../examples/off_cpu/) for an argument only some kernels have.
 
 To use fentry where the kernel can attach it and a kprobe where it can't, as libbpf-tools do, build both into one object and, in `LoadWith`, set the spec of the one the kernel can't attach to `nil`, which skips loading it, and the other's `AttachTo` to the function. See [`examples/fsdist`](../examples/fsdist/).
+
+### Iterator programs
+
+An iterator program runs once for each of something the kernel has as user space reads a file, whose contents it writes. The section says what it iterates over, such as `iter/task`, `iter/bpf_map_elem`, or `iter/tcp`, with `iter.s/` for a program that sleeps. Its context is the kernel's `struct bpf_iter__<name>`:
+
+```go
+type bpfCoreBpfIter__task struct {
+    Meta *bpfCoreBpfIterMeta
+    Task *bpfCoreTaskStruct
+}
+
+type bpfCoreBpfIterMeta struct {
+    Seq unsafe.Pointer // the file
+}
+
+//export dump_tasks
+func dump_tasks(ctx *bpfCoreBpfIter__task) int32 {
+    task := ctx.Task
+    if task == nil { // the last call, after every task
+        return 0
+    }
+    bpf.SeqPrint(ctx.Meta.Seq, "%d %d\n\x00", uint64(task.Tgid), uint64(task.Pid))
+    return 0
+}
+```
+
+- `bpf.SeqPrint` is `BPF_SEQ_PRINTF`, whose format ends in a NUL byte, as [`bpf.Printk`](#printing-to-the-trace-pipe)'s does. `bpf.SeqWrite` writes bytes, such as a struct's.
+- Every pointer in the context but `Meta` can be nil. Copy one to a variable to check it, as above: the verifier takes each read of the context for another pointer.
+- A program can take the struct's members as [arguments](#program-arguments) instead: `func dump_tasks(_ unsafe.Pointer, meta *bpfCoreBpfIterMeta, task *bpfCoreTaskStruct) int32`.
+- Attach it with cilium/ebpf's `link.AttachIter`, which takes the map for `iter/bpf_map_elem`, and read the file its `Open` returns.
+
+See [`examples/task_iter`](../examples/task_iter/).
 
 ### Packets
 
@@ -816,7 +851,6 @@ The build makes the symbol weak, as C's `__weak` does, so the program loads on a
 
 ## Not supported
 
-- Iterator programs (`iter/`, `iter.s/`): an iterator section fails the build.
 - Sleepable struct_ops programs (`struct_ops.s/`).
 - kconfig options that can be `m`, which C reads into libbpf's `enum libbpf_tristate`.
 - Typed `__ksym` variables, such as `runqueues` for `bpf_per_cpu_ptr`: a `//go:extern` kernel symbol has no type.

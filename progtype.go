@@ -10,16 +10,10 @@ import (
 	"github.com/kyleseneker/tinybpf/internal/suggest"
 )
 
-// iterReason is why tinybpf rejects iterator programs.
-const iterReason = "iterator programs are not supported by tinybpf (require iterator-specific context handling and " +
-	"bpf_iter_* kfunc sequencing)"
-
 // rejectedSections maps prefixes of sections that tinybpf rejects to the reason, so users know the boundary rather
 // than hitting an obscure failure later. A struct_ops program's section comes from the bpf.StructOps variable that
 // holds it, not from a mapping.
 var rejectedSections = map[string]string{
-	"iter/":         iterReason,
-	"iter.s/":       iterReason,
 	"struct_ops/":   "a struct_ops program's section comes from the bpf.StructOps variable that holds it, so it takes no mapping",
 	"struct_ops.s/": "sleepable struct_ops programs are not supported",
 }

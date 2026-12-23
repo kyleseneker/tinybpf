@@ -96,6 +96,7 @@ var KitchenSinkSections = map[string]string{
 	"replace_weigh": "freplace/weigh",
 	"tc_callbacks":  "tc",
 	"xdp_count":     "xdp",
+	"iter_task":     "iter/task",
 }
 
 // WriteFile writes data to the file name in dir, making the directories name needs, and returns its path.
