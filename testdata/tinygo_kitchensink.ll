@@ -347,7 +347,7 @@ entry:
 declare i64 @"github.com/kyleseneker/tinybpf/bpf.SeqPrintf"(ptr, ptr, i32, ptr, i32, ptr) #4
 
 ; Function Attrs: nounwind uwtable(sync)
-define internal i64 @"(*github.com/kyleseneker/tinybpf/bpf.ProgArray).TailCall"(ptr dereferenceable_or_null(32) %p, ptr %ctx, i32 %index, ptr readnone captures(none) %context) #2 !dbg !6980 {
+define internal void @"(*github.com/kyleseneker/tinybpf/bpf.ProgArray).TailCall"(ptr dereferenceable_or_null(32) %p, ptr %ctx, i32 %index, ptr readnone captures(none) %context) #2 !dbg !6980 {
 entry:
     #dbg_value(ptr %p, !6986, !DIExpression(), !6989)
     #dbg_value(ptr %ctx, !6987, !DIExpression(), !6989)
@@ -355,11 +355,11 @@ entry:
     #dbg_value(ptr %ctx, !6987, !DIExpression(), !6990)
     #dbg_value(ptr %p, !6986, !DIExpression(), !6991)
     #dbg_value(i32 %index, !6988, !DIExpression(), !6992)
-  %0 = call i64 @"github.com/kyleseneker/tinybpf/bpf.TailCall"(ptr %ctx, ptr %p, i32 %index, ptr undef), !dbg !6993
-  ret i64 %0, !dbg !6994
+  call void @"github.com/kyleseneker/tinybpf/bpf.TailCall"(ptr %ctx, ptr %p, i32 %index, ptr undef), !dbg !6993
+  ret void, !dbg !6994
 }
 
-declare i64 @"github.com/kyleseneker/tinybpf/bpf.TailCall"(ptr, ptr, i32, ptr) #4
+declare void @"github.com/kyleseneker/tinybpf/bpf.TailCall"(ptr, ptr, i32, ptr) #4
 
 ; Function Attrs: nounwind uwtable(sync)
 define internal i64 @"(*github.com/kyleseneker/tinybpf/bpf.PtRegs).Parm2"(ptr readonly captures(address) dereferenceable_or_null(168) %r, ptr readnone captures(none) %context) #2 !dbg !6995 {
@@ -388,22 +388,22 @@ define internal void @"(*github.com/kyleseneker/tinybpf/bpf.BpfSpinLock).Lock"(p
 entry:
     #dbg_value(ptr %l, !7036, !DIExpression(), !7037)
     #dbg_value(ptr %l, !7036, !DIExpression(), !7038)
-  %0 = call i64 @"github.com/kyleseneker/tinybpf/bpf.SpinLock"(ptr %l, ptr undef), !dbg !7039
+  call void @"github.com/kyleseneker/tinybpf/bpf.SpinLock"(ptr %l, ptr undef), !dbg !7039
   ret void, !dbg !7040
 }
 
-declare i64 @"github.com/kyleseneker/tinybpf/bpf.SpinLock"(ptr, ptr) #4
+declare void @"github.com/kyleseneker/tinybpf/bpf.SpinLock"(ptr, ptr) #4
 
 ; Function Attrs: nounwind uwtable(sync)
 define internal void @"(*github.com/kyleseneker/tinybpf/bpf.BpfSpinLock).Unlock"(ptr dereferenceable_or_null(4) %l, ptr readnone captures(none) %context) #2 !dbg !7041 {
 entry:
     #dbg_value(ptr %l, !7043, !DIExpression(), !7044)
     #dbg_value(ptr %l, !7043, !DIExpression(), !7045)
-  %0 = call i64 @"github.com/kyleseneker/tinybpf/bpf.SpinUnlock"(ptr %l, ptr undef), !dbg !7046
+  call void @"github.com/kyleseneker/tinybpf/bpf.SpinUnlock"(ptr %l, ptr undef), !dbg !7046
   ret void, !dbg !7047
 }
 
-declare i64 @"github.com/kyleseneker/tinybpf/bpf.SpinUnlock"(ptr, ptr) #4
+declare void @"github.com/kyleseneker/tinybpf/bpf.SpinUnlock"(ptr, ptr) #4
 
 ; Function Attrs: nounwind uwtable(sync)
 define internal i64 @"(*github.com/kyleseneker/tinybpf/bpf.BpfTimer).Start"(ptr dereferenceable_or_null(16) %t, i64 %nsecs, i64 %flags, ptr readnone captures(none) %context) #2 !dbg !7048 {
@@ -3755,7 +3755,7 @@ if.done14:                                        ; preds = %store.next42, %if.d
     #dbg_value(ptr %31, !8524, !DIExpression(), !8648)
   call void @"github.com/kyleseneker/tinybpf/testdata/kitchensink/shared.TaskRelease"(ptr %31, ptr undef), !dbg !8649
     #dbg_value(ptr %ctx, !8515, !DIExpression(), !8650)
-  %108 = call i64 @"(*github.com/kyleseneker/tinybpf/bpf.ProgArray).TailCall"(ptr @main.jumps, ptr %ctx, i32 0, ptr undef), !dbg !8651
+  call void @"(*github.com/kyleseneker/tinybpf/bpf.ProgArray).TailCall"(ptr @main.jumps, ptr %ctx, i32 0, ptr undef), !dbg !8651
   ret i32 0, !dbg !8652
 
 if.then15:                                        ; preds = %if.done5
@@ -3763,13 +3763,13 @@ if.then15:                                        ; preds = %if.done5
 
 if.else:                                          ; preds = %if.done
   %complit = call align 8 ptr @runtime.alloc(i64 16, ptr inttoptr (i64 3 to ptr), ptr undef), !dbg !8654
-  %109 = getelementptr inbounds %main.stat, ptr %complit, i32 0, i32 2, !dbg !8655
-  %110 = icmp eq ptr %109, null, !dbg !8655
-  br i1 %110, label %gep.throw, label %store.next43, !dbg !8655
+  %108 = getelementptr inbounds %main.stat, ptr %complit, i32 0, i32 2, !dbg !8655
+  %109 = icmp eq ptr %108, null, !dbg !8655
+  br i1 %109, label %gep.throw, label %store.next43, !dbg !8655
 
 store.next43:                                     ; preds = %if.else
-  store i64 1, ptr %109, align 8, !dbg !8655
-  %111 = call i64 @"(*github.com/kyleseneker/tinybpf/bpf.Map[K, V]).Update[basic:uint32,named:main.stat]"(ptr @main.stats, ptr %key, ptr %complit, i64 1, ptr undef), !dbg !8656
+  store i64 1, ptr %108, align 8, !dbg !8655
+  %110 = call i64 @"(*github.com/kyleseneker/tinybpf/bpf.Map[K, V]).Update[basic:uint32,named:main.stat]"(ptr @main.stats, ptr %key, ptr %complit, i64 1, ptr undef), !dbg !8656
   br label %if.done2, !dbg !8547
 
 gep.throw:                                        ; preds = %if.else, %deref.next41, %deref.next40, %store.next39, %deref.next38, %gep.next37, %if.done13, %deref.next35, %if.then12, %gep.next33, %gep.next32, %if.done11, %store.next30, %deref.next29, %gep.next28, %deref.next27, %gep.next26, %if.then10, %cond.true, %lookup.next, %deref.next22, %gep.next21, %if.then9, %deref.next19, %if.then4, %store.next, %gep.next17, %deref.next, %gep.next16, %gep.next, %if.then1
@@ -11860,11 +11860,11 @@ attributes #22 = { nounwind "target-cpu"="x86-64" "target-features"="+cmov,+cx8,
 !6987 = !DILocalVariable(name: "ctx", arg: 2, scope: !6980, file: !6981, line: 25, type: !26)
 !6988 = !DILocalVariable(name: "index", arg: 3, scope: !6980, file: !6981, line: 25, type: !31)
 !6989 = !DILocation(line: 25, column: 21, scope: !6980)
-!6990 = !DILocation(line: 26, column: 18, scope: !6980)
-!6991 = !DILocation(line: 26, column: 38, scope: !6980)
-!6992 = !DILocation(line: 26, column: 42, scope: !6980)
-!6993 = !DILocation(line: 26, column: 17, scope: !6980)
-!6994 = !DILocation(line: 26, column: 2, scope: !6980)
+!6990 = !DILocation(line: 26, column: 11, scope: !6980)
+!6991 = !DILocation(line: 26, column: 31, scope: !6980)
+!6992 = !DILocation(line: 26, column: 35, scope: !6980)
+!6993 = !DILocation(line: 26, column: 10, scope: !6980)
+!6994 = !DILocation(line: 27, column: 2, scope: !6980)
 !6995 = distinct !DISubprogram(name: "(*github.com/kyleseneker/tinybpf/bpf.PtRegs).Parm2", linkageName: "(*github.com/kyleseneker/tinybpf/bpf.PtRegs).Parm2", scope: !6996, file: !6996, line: 15, type: !6997, flags: DIFlagPrototyped, spFlags: DISPFlagLocalToUnit | DISPFlagDefinition | DISPFlagOptimized, unit: !352, retainedNodes: !7024)
 !6996 = !DIFile(filename: "ptregs_amd64.go", directory: "/src/bpf")
 !6997 = !DISubroutineType(types: !6998)

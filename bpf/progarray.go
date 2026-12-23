@@ -21,7 +21,7 @@ type ProgArray struct {
 type Program func(ctx unsafe.Pointer) int32
 
 // TailCall jumps to the program at index in p, as bpf_tail_call does, with ctx, the context of the program calling
-// it. It returns only when it cannot jump, as when p has no program at index, with a negative error.
-func (p *ProgArray) TailCall(ctx unsafe.Pointer, index uint32) int64 {
-	return TailCall(ctx, unsafe.Pointer(p), index) //nolint:gosec // the helper takes the map by address
+// it. It returns only when it cannot jump, as when p has no program at index.
+func (p *ProgArray) TailCall(ctx unsafe.Pointer, index uint32) {
+	TailCall(ctx, unsafe.Pointer(p), index) //nolint:gosec // the helper takes the map by address
 }

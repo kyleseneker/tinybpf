@@ -64,7 +64,7 @@ func L4CsumReplace(skb unsafe.Pointer, offset uint32, from uint64, to uint64, fl
 // TailCall is the bpf_tail_call helper.
 //
 // This special helper is used to trigger a "tail call", or in other words, to jump into another eBPF program.
-func TailCall(ctx unsafe.Pointer, progArrayMap unsafe.Pointer, index uint32) int64
+func TailCall(ctx unsafe.Pointer, progArrayMap unsafe.Pointer, index uint32)
 
 // CloneRedirect is the bpf_clone_redirect helper.
 //
@@ -469,12 +469,12 @@ func RcPointerRel(ctx unsafe.Pointer, relX int32, relY int32) int64
 // SpinLock is the bpf_spin_lock helper.
 //
 // Acquire a spinlock represented by the pointer lock, which is stored as part of a value of a map.
-func SpinLock(lock unsafe.Pointer) int64
+func SpinLock(lock unsafe.Pointer)
 
 // SpinUnlock is the bpf_spin_unlock helper.
 //
 // Release the lock previously locked by a call to bpf_spin_lock(lock).
-func SpinUnlock(lock unsafe.Pointer) int64
+func SpinUnlock(lock unsafe.Pointer)
 
 // SkFullsock is the bpf_sk_fullsock helper.
 //

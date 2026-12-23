@@ -24,6 +24,7 @@ All notable changes to tinybpf are documented in this file. Format follows [Keep
 - Helpers take a callback as a Go function, without its `callback_ctx`, not as an `unsafe.Pointer`
 - A function marked `//export` that a program calls is never inlined
 - A program whose first parameter is not its context fails the build
+- `TailCall`, `SpinLock`, and `SpinUnlock` return nothing, as in the kernel
 
 ### Fixed
 - A function that returns or stores the address of a variable, or returns a function literal, compiles to what it says

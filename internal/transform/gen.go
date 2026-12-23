@@ -221,6 +221,10 @@ var undocumentedCallbacks = map[string]prototype{
 	}},
 }
 
+// voidHelpers are the helpers that bpf.h says return a long but the kernel says return nothing, so that the verifier
+// rejects a program that uses their result: those of RET_VOID in the kernel's bpf_func_proto.
+var voidHelpers = []string{"tail_call", "spin_lock", "spin_unlock"}
+
 // reMarkup matches the reStructuredText emphasis and escapes in bpf.h's helper descriptions.
 var reMarkup = regexp.MustCompile(`\*\*|\*|\\ ?`)
 
@@ -254,6 +258,9 @@ func parsePrototypes(src string) (map[string]prototype, error) {
 		p, err := parsePrototype(m[1], m[3])
 		if err != nil {
 			return nil, fmt.Errorf("bpf_%s: %w", m[2], err)
+		}
+		if slices.Contains(voidHelpers, m[2]) {
+			p.ret = "void"
 		}
 		p.summary = summary(lines[i+1:])
 		if callbackParam(p) >= 0 {

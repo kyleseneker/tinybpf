@@ -27,11 +27,11 @@ entry:
 
 define i32 @tracker(ptr %ctx) #0 {
 entry:
-  %0 = call i64 @"github.com/kyleseneker/tinybpf/bpf.TailCall"(ptr %ctx, ptr @main.progs, i32 1, ptr undef)
+  call void @"github.com/kyleseneker/tinybpf/bpf.TailCall"(ptr %ctx, ptr @main.progs, i32 1, ptr undef)
   ret i32 0
 }
 
-declare i64 @"github.com/kyleseneker/tinybpf/bpf.TailCall"(ptr, ptr, i32, ptr)
+declare void @"github.com/kyleseneker/tinybpf/bpf.TailCall"(ptr, ptr, i32, ptr)
 
 attributes #0 = { nounwind }
 
