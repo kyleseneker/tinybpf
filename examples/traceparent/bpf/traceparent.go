@@ -195,16 +195,16 @@ type bpfCoreInetSock struct {
 // iovecCtx returns what the programs need of iter.
 func iovecCtx(iter *bpfCoreIovIter) iovecIterCtx {
 	var c iovecIterCtx
-	bpf.ProbeReadKernel(unsafe.Pointer(&c.IterType), 1, unsafe.Pointer(&iter.IterType))
+	c.IterType = bpf.CoreRead(&iter.IterType)
 	if bpf.CoreFieldExists(unsafe.Pointer(&iter.Ubuf)) != 0 {
-		bpf.ProbeReadKernel(unsafe.Pointer(&c.Ubuf), 8, unsafe.Pointer(&iter.Ubuf))
+		c.Ubuf = bpf.CoreRead(&iter.Ubuf)
 	}
 	if bpf.CoreFieldExists(unsafe.Pointer(&iter.Iov)) != 0 {
-		bpf.ProbeReadKernel(unsafe.Pointer(&c.Iov), 8, unsafe.Pointer(&iter.Iov))
+		c.Iov = bpf.CoreRead(&iter.Iov)
 	} else if bpf.CoreFieldExists(unsafe.Pointer(&iter.__iov)) != 0 {
-		bpf.ProbeReadKernel(unsafe.Pointer(&c.Iov), 8, unsafe.Pointer(&iter.__iov))
+		c.Iov = bpf.CoreRead(&iter.__iov)
 	}
-	bpf.ProbeReadKernel(unsafe.Pointer(&c.NrSegs), 8, unsafe.Pointer(&iter.NrSegs))
+	c.NrSegs = bpf.CoreRead(&iter.NrSegs)
 	return c
 }
 
@@ -263,9 +263,7 @@ func (c *iovecIterCtx) read(buf *[iovecMaxLen * 2]byte, n uint32) uint32 {
 // parseSockInfo sets conn to sk's addresses and ports, and reports whether sk is an IPv4 or IPv6 socket.
 func parseSockInfo(sk *bpfCoreSock, conn *connectionInfo) bool {
 	common := &sk.__skCommon
-	var family uint16
-	bpf.ProbeReadKernel(unsafe.Pointer(&family), 2, unsafe.Pointer(&common.SkcFamily))
-	switch family {
+	switch bpf.CoreRead(&common.SkcFamily) {
 	case afInet:
 		conn.SAddr[10], conn.SAddr[11] = 0xff, 0xff
 		conn.DAddr[10], conn.DAddr[11] = 0xff, 0xff
@@ -277,15 +275,13 @@ func parseSockInfo(sk *bpfCoreSock, conn *connectionInfo) bool {
 	default:
 		return false
 	}
-	bpf.ProbeReadKernel(unsafe.Pointer(&conn.SPort), 2, unsafe.Pointer(&common.SkcNum)) // in host byte order
+	conn.SPort = bpf.CoreRead(&common.SkcNum) // in host byte order
 	if conn.SPort == 0 {
 		// A reset closed the socket already and released its port, which inet_sport still has.
 		inet := (*bpfCoreInetSock)(unsafe.Pointer(sk))
-		bpf.ProbeReadKernel(unsafe.Pointer(&conn.SPort), 2, unsafe.Pointer(&inet.InetSport))
-		conn.SPort = bpf.Ntohs(conn.SPort)
+		conn.SPort = bpf.Ntohs(bpf.CoreRead(&inet.InetSport))
 	}
-	bpf.ProbeReadKernel(unsafe.Pointer(&conn.DPort), 2, unsafe.Pointer(&common.SkcDport))
-	conn.DPort = bpf.Ntohs(conn.DPort)
+	conn.DPort = bpf.Ntohs(bpf.CoreRead(&common.SkcDport))
 	return true
 }
 
@@ -538,13 +534,9 @@ func scanReceived(conn *pidConnectionInfo, src unsafe.Pointer, n uint32) {
 // moves the iterator past what it receives.
 //
 //export obi_kprobe_tcp_recvmsg
-func obi_kprobe_tcp_recvmsg(ctx *bpf.PtRegs) int32 { //nolint:revive // C program name
+func obi_kprobe_tcp_recvmsg(_ unsafe.Pointer, sk *bpfCoreSock, msg *bpfCoreMsghdr) int32 { //nolint:revive // C program name
 	id := bpf.GetCurrentPidTgid()
-	msg := (*bpfCoreMsghdr)(unsafe.Pointer(uintptr(ctx.Parm2())))
-	args := recvArgs{
-		Sock: (*bpfCoreSock)(unsafe.Pointer(uintptr(ctx.Parm1()))),
-		Iter: iovecCtx(&msg.MsgIter),
-	}
+	args := recvArgs{Sock: sk, Iter: iovecCtx(&msg.MsgIter)}
 	activeRecvArgs.Update(&id, &args, bpf.Any)
 	return 0
 }
@@ -552,13 +544,13 @@ func obi_kprobe_tcp_recvmsg(ctx *bpf.PtRegs) int32 { //nolint:revive // C progra
 // obi_kretprobe_tcp_recvmsg scans what each tcp_recvmsg received.
 //
 //export obi_kretprobe_tcp_recvmsg
-func obi_kretprobe_tcp_recvmsg(ctx *bpf.PtRegs) int32 { //nolint:revive // C program name
+func obi_kretprobe_tcp_recvmsg(_ unsafe.Pointer, copied int32) int32 { //nolint:revive // C program name
 	id := bpf.GetCurrentPidTgid()
 	args := activeRecvArgs.Lookup(&id)
 	if args == nil {
 		return 0
 	}
-	received(args, id, int32(ctx.Ret()))
+	received(args, id, copied)
 	activeRecvArgs.Delete(&id)
 	return 0
 }
@@ -589,9 +581,9 @@ func received(args *recvArgs, id uint64, n int32) {
 // obi_kprobe_tcp_close drops the scan of a connection that closes before its headers end.
 //
 //export obi_kprobe_tcp_close
-func obi_kprobe_tcp_close(ctx *bpf.PtRegs) int32 { //nolint:revive // C program name
+func obi_kprobe_tcp_close(_ unsafe.Pointer, sk *bpfCoreSock) int32 { //nolint:revive // C program name
 	conn := pidConnectionInfo{Pid: uint32(bpf.GetCurrentPidTgid() >> 32)}
-	if parseSockInfo((*bpfCoreSock)(unsafe.Pointer(uintptr(ctx.Parm1()))), &conn.Conn) {
+	if parseSockInfo(sk, &conn.Conn) {
 		http1HeaderScans.Delete(&conn)
 	}
 	return 0

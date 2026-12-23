@@ -27,10 +27,10 @@ bpf/                       For BPF programs: helpers, map definitions, register 
   mapdef.go                MapDef and the flag and action constants
   printk.go                Printk, the bpf_printk equivalent
   ptregs_<arch>.go         PtRegs for amd64 and arm64, with C and Go argument accessors
-  syscall.go               PtRegs.SyscallParm1-5, a system call's arguments in a syscall kprobe (bpf_tracing.h's BPF_KSYSCALL)
+  syscall.go               PtRegs.SyscallParm1-5, a system call's arguments in a syscall kprobe (bpf_tracing.h's PT_REGS_PARM1_CORE_SYSCALL)
   endian*.go               Htons, Ntohs, Htonl, and Ntohl (bpf_endian.h)
   structops.go             StructOps, which declares a struct_ops map (C's SEC(".struct_ops.link"))
-  core.go                  CoreFieldExists, CoreTypeExists[T], CoreEnumValue[T], ...: libbpf's bpf_core_* checks, and CoreReadBitfield
+  core.go                  CoreRead and CoreReadBitfield, libbpf's BPF_CORE_READ, and CoreFieldExists, CoreTypeExists[T], ...: its bpf_core_* checks
   ksym.go                  KsymExists, libbpf's bpf_ksym_exists
   spinlock.go              BpfSpinLock, struct bpf_spin_lock, with Lock and Unlock
   timer.go                 BpfTimer, struct bpf_timer, with Start and Cancel, and the clocks
@@ -92,7 +92,7 @@ internal/
     describe.go            Describe, which gives TinyGo's IR the debug info it lacks, from the program's Go source
     field_reads.go         The types of the structs a program reads through pointers, which core-access tells bpfCore structs by
     kfunc_prototype.go     The prototype of each kfunc, from its Go declaration
-    transformtest/         The kitchen-sink fixture described by its Go source, as a package build compiles it
+    transformtest/         The fixtures described by their Go source, as a package build compiles them
 ```
 
 ### LLVM tooling
@@ -117,7 +117,7 @@ internal/
   files/                   Writing a file whole, which every file tinybpf writes is written by
   gosrc/                   The type-checked Go source of a program, for the kfunc declarations and pointers TinyGo gives no debug info and the directives it ignores
   object/                  BPF ELF objects, each read once: what they hold for a loader, validation, section rewriting, and their BTF
-  progtype/                The program types, which sections name, and the kernel's structs for their contexts
+  progtype/                The program types, which sections name, the kernel's structs for their contexts, and where their arguments are
   scaffold/                Project scaffolding (tinybpf init)
   suggest/                 Edit distance, for "did you mean" suggestions of helpers and sections
   testutil/                Test helpers: fake tools, files, ELF objects, BTF, the fixtures, and golden manifests

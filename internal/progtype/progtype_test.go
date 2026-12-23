@@ -47,11 +47,11 @@ var kernelContexts = map[ebpf.ProgramType]string{
 	ebpf.Netfilter:             "bpf_nf_ctx",
 }
 
-// TestContexts checks each program type tinybpf builds against cilium/ebpf, which generated loaders load objects with
+// TestTypes checks each program type tinybpf builds against cilium/ebpf, which generated loaders load objects with
 // and which skips a program whose section names no type it knows: a program in the type's section, or in a section
 // below it for a type that takes a target, as kprobe/<function> does, must get a type, whose context is the kernel's.
-func TestContexts(t *testing.T) {
-	names := slices.Sorted(maps.Keys(Contexts))
+func TestTypes(t *testing.T) {
+	names := slices.Sorted(maps.Keys(Types))
 	var ir strings.Builder
 	for i, name := range names {
 		fmt.Fprintf(&ir, "define i32 @p%d(ptr %%ctx) section %q {\n  ret i32 0\n}\n", 2*i, name)
@@ -71,8 +71,8 @@ func TestContexts(t *testing.T) {
 			if !ok {
 				t.Fatalf("cilium/ebpf gives sections %s and %s/x program type %s", name, name, typ)
 			}
-			if Contexts[name] != want {
-				t.Errorf("Contexts[%q] = %q, want %q, that of %s programs", name, Contexts[name], want, typ)
+			if got := Types[name].Context; got != want {
+				t.Errorf("the context of %s is %q, want %q, that of %s programs", name, got, want, typ)
 			}
 		})
 	}
@@ -138,6 +138,36 @@ func TestMatches(t *testing.T) {
 		t.Run(tt.section+" of "+tt.programType, func(t *testing.T) {
 			if got := Matches(tt.section, tt.programType); got != tt.want {
 				t.Errorf("Matches(%q, %q) = %v, want %v", tt.section, tt.programType, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestArgumentsOf(t *testing.T) {
+	tests := []struct {
+		section string
+		want    Arguments
+	}{
+		{"xdp", NoArguments},
+		{"tp/syscalls/sys_enter_execve", NoArguments},
+		{"usdt", NoArguments},
+		{"fentry/do_unlinkat", Slots},
+		{"fexit.s/do_unlinkat", Slots},
+		{"raw_tp/sys_enter", Slots},
+		{"lsm/bpf", Slots},
+		{"struct_ops/running", Slots},
+		{"kprobe/do_unlinkat", Registers},
+		{"uprobe.multi.s//bin/sh:main", Registers},
+		{"ksyscall/execve", SyscallRegisters},
+		{"kretsyscall/execve", Result},
+		{"uretprobe", Result},
+		{"freplace/hook", Parameters},
+		{"unknown_thing", NoArguments},
+	}
+	for _, tt := range tests {
+		t.Run(tt.section, func(t *testing.T) {
+			if got := ArgumentsOf(tt.section); got != tt.want {
+				t.Errorf("ArgumentsOf(%q) = %d, want %d", tt.section, got, tt.want)
 			}
 		})
 	}

@@ -44,12 +44,6 @@ type bpfCoreLinuxBinprm struct {
 	Filename *byte
 }
 
-// bprmCheckArgs is the fentry context for security_bprm_check(struct linux_binprm *bprm): one 8-byte slot per
-// argument.
-type bprmCheckArgs struct {
-	Bprm *bpfCoreLinuxBinprm
-}
-
 // sysEnterExecve is the record of the syscalls/sys_enter_execve tracepoint, struct my_syscalls_enter_execve.
 type sysEnterExecve struct {
 	CommonType         uint16
@@ -60,20 +54,6 @@ type sysEnterExecve struct {
 	FilenamePtr        uint64
 	ArgvPtr            uint64
 	EnvpPtr            uint64
-}
-
-// schedProcessExecArgs is the BTF-enabled tracepoint context for sched_process_exec(struct task_struct *p, pid_t
-// old_pid, struct linux_binprm *bprm): one 8-byte slot per argument.
-type schedProcessExecArgs struct {
-	P      unsafe.Pointer
-	OldPid int64
-	Bprm   *bpfCoreLinuxBinprm
-}
-
-// rawTracepointArgs is struct bpf_raw_tracepoint_args, the raw tracepoint context: the tracepoint's arguments,
-// untyped.
-type rawTracepointArgs struct {
-	Args [3]uint64
 }
 
 // newEvent returns an event with the current process's pid, uid, and command, and message.
@@ -100,25 +80,21 @@ func pathAddr(data *event) uint64 {
 // from the system call's arguments.
 //
 //export kprobe_sys_execve
-func kprobe_sys_execve(ctx unsafe.Pointer) int32 { //nolint:revive
-	pathname := (*bpf.PtRegs)(ctx).SyscallParm1()
+func kprobe_sys_execve(ctx unsafe.Pointer, pathname *byte) int32 { //nolint:revive
 	data := newEvent("sys_execve")
-	bpf.ProbeReadUserStr(unsafe.Pointer(&data.Path), pathLen, unsafe.Pointer(uintptr(pathname)))
+	bpf.ProbeReadUserStr(unsafe.Pointer(&data.Path), pathLen, unsafe.Pointer(pathname))
 	bpf.Printk("sys_execve: pathname: %s\x00", pathAddr(&data), 0, 0)
 	send(ctx, &data)
 	return 0
 }
 
 // kprobe_bprm_check reports each exec from a kprobe on security_bprm_check, with the filename read through its
-// struct linux_binprm argument in pt_regs.
+// struct linux_binprm argument with bpf_probe_read_kernel.
 //
 //export kprobe_bprm_check
-func kprobe_bprm_check(ctx unsafe.Pointer) int32 { //nolint:revive
-	bprm := (*bpfCoreLinuxBinprm)(unsafe.Pointer(uintptr((*bpf.PtRegs)(ctx).Parm1())))
+func kprobe_bprm_check(ctx unsafe.Pointer, bprm *bpfCoreLinuxBinprm) int32 { //nolint:revive
 	data := newEvent("kprobe_exec")
-	var filename *byte
-	bpf.ProbeReadKernel(unsafe.Pointer(&filename), 8, unsafe.Pointer(&bprm.Filename))
-	bpf.ProbeReadKernelStr(unsafe.Pointer(&data.Path), pathLen, unsafe.Pointer(filename))
+	bpf.ProbeReadKernelStr(unsafe.Pointer(&data.Path), pathLen, unsafe.Pointer(bpf.CoreRead(&bprm.Filename)))
 	bpf.Printk("kprobe_exec: bprm->filename: %s\x00", pathAddr(&data), 0, 0)
 	send(ctx, &data)
 	return 0
@@ -128,10 +104,9 @@ func kprobe_bprm_check(ctx unsafe.Pointer) int32 { //nolint:revive
 // typed struct linux_binprm argument.
 //
 //export fentry_bprm_check
-func fentry_bprm_check(ctx unsafe.Pointer) int32 { //nolint:revive
-	args := (*bprmCheckArgs)(ctx)
+func fentry_bprm_check(ctx unsafe.Pointer, bprm *bpfCoreLinuxBinprm) int32 { //nolint:revive
 	data := newEvent("fentry_exec")
-	bpf.ProbeReadKernelStr(unsafe.Pointer(&data.Path), pathLen, unsafe.Pointer(args.Bprm.Filename))
+	bpf.ProbeReadKernelStr(unsafe.Pointer(&data.Path), pathLen, unsafe.Pointer(bprm.Filename))
 	bpf.Printk("fentry_exec: bprm->filename: %s\x00", pathAddr(&data), 0, 0)
 	send(ctx, &data)
 	return 0
@@ -153,24 +128,20 @@ func tp_sys_enter_execve(ctx unsafe.Pointer) int32 { //nolint:revive
 // through its typed struct linux_binprm argument.
 //
 //export tp_btf_exec
-func tp_btf_exec(ctx unsafe.Pointer) int32 { //nolint:revive
-	args := (*schedProcessExecArgs)(ctx)
+func tp_btf_exec(ctx, _ unsafe.Pointer, _ int32, bprm *bpfCoreLinuxBinprm) int32 { //nolint:revive
 	data := newEvent("tp_btf_exec")
-	bpf.ProbeReadKernelStr(unsafe.Pointer(&data.Path), pathLen, unsafe.Pointer(args.Bprm.Filename))
+	bpf.ProbeReadKernelStr(unsafe.Pointer(&data.Path), pathLen, unsafe.Pointer(bprm.Filename))
 	send(ctx, &data)
 	return 0
 }
 
-// raw_tp_exec reports each exec from the raw sched_process_exec tracepoint, reading the filename through its untyped
-// struct linux_binprm argument with bpf_probe_read_kernel.
+// raw_tp_exec reports each exec from the raw sched_process_exec tracepoint, reading the filename through its struct
+// linux_binprm argument, whose type the verifier does not know, with bpf_probe_read_kernel.
 //
 //export raw_tp_exec
-func raw_tp_exec(ctx unsafe.Pointer) int32 { //nolint:revive
-	bprm := (*bpfCoreLinuxBinprm)(unsafe.Pointer(uintptr((*rawTracepointArgs)(ctx).Args[2])))
+func raw_tp_exec(ctx, _ unsafe.Pointer, _ int32, bprm *bpfCoreLinuxBinprm) int32 { //nolint:revive
 	data := newEvent("raw_tp_exec")
-	var filename *byte
-	bpf.ProbeReadKernel(unsafe.Pointer(&filename), 8, unsafe.Pointer(&bprm.Filename))
-	bpf.ProbeReadKernelStr(unsafe.Pointer(&data.Path), pathLen, unsafe.Pointer(filename))
+	bpf.ProbeReadKernelStr(unsafe.Pointer(&data.Path), pathLen, unsafe.Pointer(bpf.CoreRead(&bprm.Filename)))
 	send(ctx, &data)
 	return 0
 }

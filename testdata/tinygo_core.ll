@@ -1497,131 +1497,151 @@ if.done:                                          ; preds = %if.then, %entry
 ; Function Attrs: nounwind uwtable(sync)
 define internal i32 @main.parentTgid(ptr dereferenceable_or_null(16) %task, ptr readnone captures(none) %context) unnamed_addr #2 !dbg !7502 {
 entry:
-    #dbg_value(ptr %task, !7513, !DIExpression(), !7516)
-  %parent = call align 8 ptr @runtime.alloc(i64 8, ptr inttoptr (i64 131 to ptr), ptr undef), !dbg !7517
-  %tgid = call align 4 ptr @runtime.alloc(i64 4, ptr inttoptr (i64 3 to ptr), ptr undef), !dbg !7518
-    #dbg_value(ptr %task, !7513, !DIExpression(), !7519)
-  %0 = icmp eq ptr %task, null, !dbg !7520
-  br i1 %0, label %gep.throw, label %gep.next, !dbg !7520
+    #dbg_value(ptr %task, !7513, !DIExpression(), !7514)
+    #dbg_value(ptr %task, !7513, !DIExpression(), !7515)
+  %0 = icmp eq ptr %task, null, !dbg !7516
+  br i1 %0, label %gep.throw, label %gep.next, !dbg !7516
 
 gep.next:                                         ; preds = %entry
-  %1 = getelementptr inbounds %main.bpfCoreTaskStruct, ptr %task, i32 0, i32 2, !dbg !7520
-  %2 = call i64 @"github.com/kyleseneker/tinybpf/bpf.ProbeReadKernel"(ptr %parent, i32 8, ptr %1, ptr undef), !dbg !7521
-  %3 = load ptr, ptr %parent, align 8, !dbg !7522
-    #dbg_value(ptr %3, !7514, !DIExpression(), !7522)
-  %4 = icmp eq ptr %3, null, !dbg !7523
-  br i1 %4, label %gep.throw, label %gep.next1, !dbg !7523
+  %1 = getelementptr inbounds %main.bpfCoreTaskStruct, ptr %task, i32 0, i32 2, !dbg !7516
+  %2 = call ptr @"github.com/kyleseneker/tinybpf/bpf.CoreRead[pointer:named:main.bpfCoreTaskStruct]"(ptr %1, ptr undef), !dbg !7517
+  %3 = icmp eq ptr %2, null, !dbg !7518
+  br i1 %3, label %gep.throw, label %gep.next1, !dbg !7518
 
 gep.next1:                                        ; preds = %gep.next
-  %5 = getelementptr inbounds %main.bpfCoreTaskStruct, ptr %3, i32 0, i32 1, !dbg !7523
-  %6 = call i64 @"github.com/kyleseneker/tinybpf/bpf.ProbeReadKernel"(ptr %tgid, i32 4, ptr %5, ptr undef), !dbg !7524
-  %7 = load i32, ptr %tgid, align 4, !dbg !7525
-    #dbg_value(i32 %7, !7515, !DIExpression(), !7525)
-  ret i32 %7, !dbg !7526
+  %4 = getelementptr inbounds %main.bpfCoreTaskStruct, ptr %2, i32 0, i32 1, !dbg !7518
+  %5 = call i32 @"github.com/kyleseneker/tinybpf/bpf.CoreRead[basic:int32]"(ptr %4, ptr undef), !dbg !7519
+  ret i32 %5, !dbg !7520
 
 gep.throw:                                        ; preds = %gep.next, %entry
-  call void @runtime.nilPanic(ptr undef), !dbg !7520
-  unreachable, !dbg !7520
+  call void @runtime.nilPanic(ptr undef), !dbg !7516
+  unreachable, !dbg !7516
 }
 
 ; Function Attrs: nounwind uwtable(sync)
-define noundef i32 @handle_exec(ptr captures(none) %ctx) #2 !dbg !7527 {
+define internal ptr @"github.com/kyleseneker/tinybpf/bpf.CoreRead[pointer:named:main.bpfCoreTaskStruct]"(ptr dereferenceable_or_null(8) %field, ptr readnone captures(none) %context) unnamed_addr #2 !dbg !7521 {
 entry:
-    #dbg_value(ptr %ctx, !7529, !DIExpression(), !7567)
-  %pid = call align 4 ptr @runtime.alloc(i64 4, ptr inttoptr (i64 3 to ptr), ptr undef), !dbg !7568
-  %0 = call i64 @"github.com/kyleseneker/tinybpf/bpf.GetCurrentPidTgid"(ptr undef), !dbg !7569
-  %1 = lshr i64 %0, 32, !dbg !7570
-  %shift.result = select i1 false, i64 0, i64 %1, !dbg !7570
-  %2 = trunc i64 %shift.result to i32, !dbg !7571
-  store i32 %2, ptr %pid, align 4, !dbg !7568
-    #dbg_value(i32 %2, !7530, !DIExpression(), !7568)
-  %ts = call align 8 ptr @runtime.alloc(i64 8, ptr inttoptr (i64 3 to ptr), ptr undef), !dbg !7572
-  %3 = call i64 @"github.com/kyleseneker/tinybpf/bpf.KtimeGetNs"(ptr undef), !dbg !7573
-  store i64 %3, ptr %ts, align 8, !dbg !7572
-    #dbg_value(i64 %3, !7531, !DIExpression(), !7572)
-  %4 = call i64 @"(*github.com/kyleseneker/tinybpf/bpf.Map[K, V]).Update[basic:uint32,basic:uint64]"(ptr @main.execStart, ptr %pid, ptr %ts, i64 0, ptr undef), !dbg !7574
-  %5 = load i64, ptr @main.minDurationNs, align 8, !dbg !7575
-    #dbg_value(i64 %5, !7532, !DIExpression(), !7575)
-  %6 = icmp ne i64 %5, 0, !dbg !7576
-  br i1 %6, label %if.then, label %if.done, !dbg !7577
+    #dbg_value(ptr %field, !7527, !DIExpression(), !7529)
+  %v = call align 8 ptr @runtime.alloc(i64 8, ptr inttoptr (i64 131 to ptr), ptr undef), !dbg !7530
+    #dbg_value(ptr poison, !7528, !DIExpression(), !7531)
+    #dbg_value(ptr %field, !7527, !DIExpression(), !7532)
+  %0 = call i64 @"github.com/kyleseneker/tinybpf/bpf.ProbeReadKernel"(ptr %v, i32 8, ptr %field, ptr undef), !dbg !7533
+  %1 = load ptr, ptr %v, align 8, !dbg !7534
+    #dbg_value(ptr %1, !7528, !DIExpression(), !7534)
+  ret ptr %1, !dbg !7535
+}
+
+; Function Attrs: nounwind uwtable(sync)
+define internal i32 @"github.com/kyleseneker/tinybpf/bpf.CoreRead[basic:int32]"(ptr dereferenceable_or_null(4) %field, ptr readnone captures(none) %context) unnamed_addr #2 !dbg !7536 {
+entry:
+    #dbg_value(ptr %field, !7541, !DIExpression(), !7543)
+  %v = call align 4 ptr @runtime.alloc(i64 4, ptr inttoptr (i64 3 to ptr), ptr undef), !dbg !7544
+    #dbg_value(i32 poison, !7542, !DIExpression(), !7545)
+    #dbg_value(ptr %field, !7541, !DIExpression(), !7546)
+  %0 = call i64 @"github.com/kyleseneker/tinybpf/bpf.ProbeReadKernel"(ptr %v, i32 4, ptr %field, ptr undef), !dbg !7547
+  %1 = load i32, ptr %v, align 4, !dbg !7548
+    #dbg_value(i32 %1, !7542, !DIExpression(), !7548)
+  ret i32 %1, !dbg !7549
+}
+
+; Function Attrs: nounwind uwtable(sync)
+define noundef i32 @handle_exec(ptr captures(none) %ctx) #2 !dbg !7550 {
+entry:
+    #dbg_value(ptr %ctx, !7552, !DIExpression(), !7590)
+  %pid = call align 4 ptr @runtime.alloc(i64 4, ptr inttoptr (i64 3 to ptr), ptr undef), !dbg !7591
+  %0 = call i64 @"github.com/kyleseneker/tinybpf/bpf.GetCurrentPidTgid"(ptr undef), !dbg !7592
+  %1 = lshr i64 %0, 32, !dbg !7593
+  %shift.result = select i1 false, i64 0, i64 %1, !dbg !7593
+  %2 = trunc i64 %shift.result to i32, !dbg !7594
+  store i32 %2, ptr %pid, align 4, !dbg !7591
+    #dbg_value(i32 %2, !7553, !DIExpression(), !7591)
+  %ts = call align 8 ptr @runtime.alloc(i64 8, ptr inttoptr (i64 3 to ptr), ptr undef), !dbg !7595
+  %3 = call i64 @"github.com/kyleseneker/tinybpf/bpf.KtimeGetNs"(ptr undef), !dbg !7596
+  store i64 %3, ptr %ts, align 8, !dbg !7595
+    #dbg_value(i64 %3, !7554, !DIExpression(), !7595)
+  %4 = call i64 @"(*github.com/kyleseneker/tinybpf/bpf.Map[K, V]).Update[basic:uint32,basic:uint64]"(ptr @main.execStart, ptr %pid, ptr %ts, i64 0, ptr undef), !dbg !7597
+  %5 = load i64, ptr @main.minDurationNs, align 8, !dbg !7598
+    #dbg_value(i64 %5, !7555, !DIExpression(), !7598)
+  %6 = icmp ne i64 %5, 0, !dbg !7599
+  br i1 %6, label %if.then, label %if.done, !dbg !7600
 
 if.then:                                          ; preds = %entry
-  ret i32 0, !dbg !7578
+  ret i32 0, !dbg !7601
 
 if.done:                                          ; preds = %entry
-  %7 = call ptr @"github.com/kyleseneker/tinybpf/bpf.RingbufReserve"(ptr @main.rb, i64 168, i64 0, ptr undef), !dbg !7579
-    #dbg_value(ptr %7, !7533, !DIExpression(), !7580)
-    #dbg_value(ptr %7, !7533, !DIExpression(), !7581)
-  %8 = icmp eq ptr %7, null, !dbg !7582
-  br i1 %8, label %if.then1, label %if.done2, !dbg !7577
+  %7 = call ptr @"github.com/kyleseneker/tinybpf/bpf.RingbufReserve"(ptr @main.rb, i64 168, i64 0, ptr undef), !dbg !7602
+    #dbg_value(ptr %7, !7556, !DIExpression(), !7603)
+    #dbg_value(ptr %7, !7556, !DIExpression(), !7604)
+  %8 = icmp eq ptr %7, null, !dbg !7605
+  br i1 %8, label %if.then1, label %if.done2, !dbg !7600
 
 if.then1:                                         ; preds = %if.done
-  ret i32 0, !dbg !7583
+  ret i32 0, !dbg !7606
 
 if.done2:                                         ; preds = %if.done
-    #dbg_value(ptr %7, !7533, !DIExpression(), !7584)
-    #dbg_value(ptr %7, !7534, !DIExpression(), !7585)
-  %9 = call i64 @"github.com/kyleseneker/tinybpf/bpf.GetCurrentTask"(ptr undef), !dbg !7586
-  %10 = inttoptr i64 %9 to ptr, !dbg !7587
-    #dbg_value(ptr %10, !7555, !DIExpression(), !7588)
-    #dbg_value(ptr %7, !7534, !DIExpression(), !7589)
-  %11 = getelementptr inbounds %"github.com/kyleseneker/tinybpf/examples/bootstrap/internal/bootstrap.Event", ptr %7, i32 0, i32 7, !dbg !7590
-  %12 = icmp eq ptr %11, null, !dbg !7590
-  br i1 %12, label %store.throw, label %store.next, !dbg !7590
+    #dbg_value(ptr %7, !7556, !DIExpression(), !7607)
+    #dbg_value(ptr %7, !7557, !DIExpression(), !7608)
+  %9 = call i64 @"github.com/kyleseneker/tinybpf/bpf.GetCurrentTask"(ptr undef), !dbg !7609
+  %10 = inttoptr i64 %9 to ptr, !dbg !7610
+    #dbg_value(ptr %10, !7578, !DIExpression(), !7611)
+    #dbg_value(ptr %7, !7557, !DIExpression(), !7612)
+  %11 = getelementptr inbounds %"github.com/kyleseneker/tinybpf/examples/bootstrap/internal/bootstrap.Event", ptr %7, i32 0, i32 7, !dbg !7613
+  %12 = icmp eq ptr %11, null, !dbg !7613
+  br i1 %12, label %store.throw, label %store.next, !dbg !7613
 
 store.next:                                       ; preds = %if.done2
-  store i1 false, ptr %11, align 1, !dbg !7590
-    #dbg_value(i1 false, !7556, !DIExpression(), !7590)
-    #dbg_value(ptr %7, !7534, !DIExpression(), !7591)
-  %13 = load i32, ptr %pid, align 4, !dbg !7592
-    #dbg_value(i32 %13, !7530, !DIExpression(), !7592)
-  %14 = getelementptr inbounds %"github.com/kyleseneker/tinybpf/examples/bootstrap/internal/bootstrap.Event", ptr %7, i32 0, i32 1, !dbg !7593
-  %15 = icmp eq ptr %14, null, !dbg !7593
-  br i1 %15, label %store.throw, label %store.next3, !dbg !7593
+  store i1 false, ptr %11, align 1, !dbg !7613
+    #dbg_value(i1 false, !7579, !DIExpression(), !7613)
+    #dbg_value(ptr %7, !7557, !DIExpression(), !7614)
+  %13 = load i32, ptr %pid, align 4, !dbg !7615
+    #dbg_value(i32 %13, !7553, !DIExpression(), !7615)
+  %14 = getelementptr inbounds %"github.com/kyleseneker/tinybpf/examples/bootstrap/internal/bootstrap.Event", ptr %7, i32 0, i32 1, !dbg !7616
+  %15 = icmp eq ptr %14, null, !dbg !7616
+  br i1 %15, label %store.throw, label %store.next3, !dbg !7616
 
 store.next3:                                      ; preds = %store.next
-  store i32 %13, ptr %14, align 4, !dbg !7593
-    #dbg_value(i32 %13, !7558, !DIExpression(), !7593)
-    #dbg_value(ptr %7, !7534, !DIExpression(), !7594)
-    #dbg_value(ptr %10, !7555, !DIExpression(), !7595)
-  %16 = call i32 @main.parentTgid(ptr %10, ptr undef), !dbg !7596
-  %17 = getelementptr inbounds %"github.com/kyleseneker/tinybpf/examples/bootstrap/internal/bootstrap.Event", ptr %7, i32 0, i32 2, !dbg !7597
-  %18 = icmp eq ptr %17, null, !dbg !7597
-  br i1 %18, label %store.throw, label %store.next4, !dbg !7597
+  store i32 %13, ptr %14, align 4, !dbg !7616
+    #dbg_value(i32 %13, !7581, !DIExpression(), !7616)
+    #dbg_value(ptr %7, !7557, !DIExpression(), !7617)
+    #dbg_value(ptr %10, !7578, !DIExpression(), !7618)
+  %16 = call i32 @main.parentTgid(ptr %10, ptr undef), !dbg !7619
+  %17 = getelementptr inbounds %"github.com/kyleseneker/tinybpf/examples/bootstrap/internal/bootstrap.Event", ptr %7, i32 0, i32 2, !dbg !7620
+  %18 = icmp eq ptr %17, null, !dbg !7620
+  br i1 %18, label %store.throw, label %store.next4, !dbg !7620
 
 store.next4:                                      ; preds = %store.next3
-  store i32 %16, ptr %17, align 4, !dbg !7597
-    #dbg_value(i32 %16, !7559, !DIExpression(), !7597)
-    #dbg_value(ptr %7, !7534, !DIExpression(), !7598)
-  %19 = getelementptr inbounds %"github.com/kyleseneker/tinybpf/examples/bootstrap/internal/bootstrap.Event", ptr %7, i32 0, i32 5, !dbg !7599
-  %20 = call i64 @"github.com/kyleseneker/tinybpf/bpf.GetCurrentComm"(ptr %19, i32 16, ptr undef), !dbg !7600
-    #dbg_value(ptr %ctx, !7529, !DIExpression(), !7601)
-    #dbg_value(ptr %ctx, !7560, !DIExpression(), !7602)
-    #dbg_value(ptr %ctx, !7560, !DIExpression(), !7603)
-  %21 = getelementptr inbounds %"internal/task.pseudoAtomic[uint32]", ptr %ctx, i32 0, i32 0, !dbg !7604
-  %22 = icmp eq ptr %21, null, !dbg !7604
-  br i1 %22, label %store.throw, label %deref.next, !dbg !7604
+  store i32 %16, ptr %17, align 4, !dbg !7620
+    #dbg_value(i32 %16, !7582, !DIExpression(), !7620)
+    #dbg_value(ptr %7, !7557, !DIExpression(), !7621)
+  %19 = getelementptr inbounds %"github.com/kyleseneker/tinybpf/examples/bootstrap/internal/bootstrap.Event", ptr %7, i32 0, i32 5, !dbg !7622
+  %20 = call i64 @"github.com/kyleseneker/tinybpf/bpf.GetCurrentComm"(ptr %19, i32 16, ptr undef), !dbg !7623
+    #dbg_value(ptr %ctx, !7552, !DIExpression(), !7624)
+    #dbg_value(ptr %ctx, !7583, !DIExpression(), !7625)
+    #dbg_value(ptr %ctx, !7583, !DIExpression(), !7626)
+  %21 = getelementptr inbounds %"internal/task.pseudoAtomic[uint32]", ptr %ctx, i32 0, i32 0, !dbg !7627
+  %22 = icmp eq ptr %21, null, !dbg !7627
+  br i1 %22, label %store.throw, label %deref.next, !dbg !7627
 
 deref.next:                                       ; preds = %store.next4
-  %23 = load i32, ptr %21, align 4, !dbg !7604
-  %24 = and i32 %23, 65535, !dbg !7605
-  %25 = zext i32 %24 to i64, !dbg !7606
-    #dbg_value(i64 %25, !7566, !DIExpression(), !7607)
-    #dbg_value(ptr %7, !7534, !DIExpression(), !7608)
-  %26 = getelementptr inbounds %"github.com/kyleseneker/tinybpf/examples/bootstrap/internal/bootstrap.Event", ptr %7, i32 0, i32 6, !dbg !7609
-    #dbg_value(ptr %ctx, !7529, !DIExpression(), !7610)
-  %27 = ptrtoint ptr %ctx to i64, !dbg !7611
-    #dbg_value(i64 %25, !7566, !DIExpression(), !7612)
-  %28 = add i64 %27, %25, !dbg !7613
-  %29 = inttoptr i64 %28 to ptr, !dbg !7614
-  %30 = call i64 @"github.com/kyleseneker/tinybpf/bpf.ProbeReadKernelStr"(ptr %26, i32 127, ptr %29, ptr undef), !dbg !7615
-    #dbg_value(ptr %7, !7533, !DIExpression(), !7616)
-  call void @"github.com/kyleseneker/tinybpf/bpf.RingbufSubmit"(ptr %7, i64 0, ptr undef), !dbg !7617
-  ret i32 0, !dbg !7618
+  %23 = load i32, ptr %21, align 4, !dbg !7627
+  %24 = and i32 %23, 65535, !dbg !7628
+  %25 = zext i32 %24 to i64, !dbg !7629
+    #dbg_value(i64 %25, !7589, !DIExpression(), !7630)
+    #dbg_value(ptr %7, !7557, !DIExpression(), !7631)
+  %26 = getelementptr inbounds %"github.com/kyleseneker/tinybpf/examples/bootstrap/internal/bootstrap.Event", ptr %7, i32 0, i32 6, !dbg !7632
+    #dbg_value(ptr %ctx, !7552, !DIExpression(), !7633)
+  %27 = ptrtoint ptr %ctx to i64, !dbg !7634
+    #dbg_value(i64 %25, !7589, !DIExpression(), !7635)
+  %28 = add i64 %27, %25, !dbg !7636
+  %29 = inttoptr i64 %28 to ptr, !dbg !7637
+  %30 = call i64 @"github.com/kyleseneker/tinybpf/bpf.ProbeReadKernelStr"(ptr %26, i32 127, ptr %29, ptr undef), !dbg !7638
+    #dbg_value(ptr %7, !7556, !DIExpression(), !7639)
+  call void @"github.com/kyleseneker/tinybpf/bpf.RingbufSubmit"(ptr %7, i64 0, ptr undef), !dbg !7640
+  ret i32 0, !dbg !7641
 
 store.throw:                                      ; preds = %store.next4, %store.next3, %store.next, %if.done2
-  call void @runtime.nilPanic(ptr undef), !dbg !7590
-  unreachable, !dbg !7590
+  call void @runtime.nilPanic(ptr undef), !dbg !7613
+  unreachable, !dbg !7613
 }
 
 declare i64 @"github.com/kyleseneker/tinybpf/bpf.GetCurrentPidTgid"(ptr) #1
@@ -1629,18 +1649,18 @@ declare i64 @"github.com/kyleseneker/tinybpf/bpf.GetCurrentPidTgid"(ptr) #1
 declare i64 @"github.com/kyleseneker/tinybpf/bpf.KtimeGetNs"(ptr) #1
 
 ; Function Attrs: nounwind uwtable(sync)
-define internal i64 @"(*github.com/kyleseneker/tinybpf/bpf.Map[K, V]).Update[basic:uint32,basic:uint64]"(ptr dereferenceable_or_null(32) %m, ptr dereferenceable_or_null(4) %key, ptr dereferenceable_or_null(8) %value, i64 %flags, ptr readnone captures(none) %context) unnamed_addr #2 !dbg !7619 {
+define internal i64 @"(*github.com/kyleseneker/tinybpf/bpf.Map[K, V]).Update[basic:uint32,basic:uint64]"(ptr dereferenceable_or_null(32) %m, ptr dereferenceable_or_null(4) %key, ptr dereferenceable_or_null(8) %value, i64 %flags, ptr readnone captures(none) %context) unnamed_addr #2 !dbg !7642 {
 entry:
-    #dbg_value(ptr %m, !7625, !DIExpression(), !7629)
-    #dbg_value(ptr %key, !7626, !DIExpression(), !7629)
-    #dbg_value(ptr %value, !7627, !DIExpression(), !7629)
-    #dbg_value(i64 %flags, !7628, !DIExpression(), !7629)
-    #dbg_value(ptr %m, !7625, !DIExpression(), !7630)
-    #dbg_value(ptr %key, !7626, !DIExpression(), !7631)
-    #dbg_value(ptr %value, !7627, !DIExpression(), !7632)
-    #dbg_value(i64 %flags, !7628, !DIExpression(), !7633)
-  %0 = call i64 @"github.com/kyleseneker/tinybpf/bpf.MapUpdateElem"(ptr %m, ptr %key, ptr %value, i64 %flags, ptr undef), !dbg !7634
-  ret i64 %0, !dbg !7635
+    #dbg_value(ptr %m, !7648, !DIExpression(), !7652)
+    #dbg_value(ptr %key, !7649, !DIExpression(), !7652)
+    #dbg_value(ptr %value, !7650, !DIExpression(), !7652)
+    #dbg_value(i64 %flags, !7651, !DIExpression(), !7652)
+    #dbg_value(ptr %m, !7648, !DIExpression(), !7653)
+    #dbg_value(ptr %key, !7649, !DIExpression(), !7654)
+    #dbg_value(ptr %value, !7650, !DIExpression(), !7655)
+    #dbg_value(i64 %flags, !7651, !DIExpression(), !7656)
+  %0 = call i64 @"github.com/kyleseneker/tinybpf/bpf.MapUpdateElem"(ptr %m, ptr %key, ptr %value, i64 %flags, ptr undef), !dbg !7657
+  ret i64 %0, !dbg !7658
 }
 
 declare ptr @"github.com/kyleseneker/tinybpf/bpf.RingbufReserve"(ptr, i64, i64, ptr) #1
@@ -1656,178 +1676,175 @@ declare void @"github.com/kyleseneker/tinybpf/bpf.RingbufSubmit"(ptr, i64, ptr) 
 declare i64 @"github.com/kyleseneker/tinybpf/bpf.MapUpdateElem"(ptr, ptr, ptr, i64, ptr) #1
 
 ; Function Attrs: nounwind uwtable(sync)
-define noundef i32 @handle_exit(ptr readnone captures(none) %ctx) #2 !dbg !7636 {
+define noundef i32 @handle_exit(ptr readnone captures(none) %ctx) #2 !dbg !7659 {
 entry:
-    #dbg_value(ptr %ctx, !7638, !DIExpression(), !7654)
-  %0 = call i64 @"github.com/kyleseneker/tinybpf/bpf.GetCurrentPidTgid"(ptr undef), !dbg !7655
-    #dbg_value(i64 %0, !7639, !DIExpression(), !7656)
-  %pid = call align 4 ptr @runtime.alloc(i64 4, ptr inttoptr (i64 3 to ptr), ptr undef), !dbg !7657
-    #dbg_value(i64 %0, !7639, !DIExpression(), !7658)
-  %1 = lshr i64 %0, 32, !dbg !7659
-  %shift.result = select i1 false, i64 0, i64 %1, !dbg !7659
-  %2 = trunc i64 %shift.result to i32, !dbg !7660
-  store i32 %2, ptr %pid, align 4, !dbg !7657
-    #dbg_value(i32 %2, !7640, !DIExpression(), !7657)
-    #dbg_value(i64 %0, !7639, !DIExpression(), !7661)
-  %3 = trunc i64 %0 to i32, !dbg !7662
-    #dbg_value(i32 %3, !7641, !DIExpression(), !7663)
-  %4 = load i32, ptr %pid, align 4, !dbg !7664
-    #dbg_value(i32 %4, !7640, !DIExpression(), !7664)
-    #dbg_value(i32 %3, !7641, !DIExpression(), !7665)
-  %5 = icmp ne i32 %4, %3, !dbg !7666
-  br i1 %5, label %if.then, label %if.done, !dbg !7667
+    #dbg_value(ptr %ctx, !7661, !DIExpression(), !7676)
+  %0 = call i64 @"github.com/kyleseneker/tinybpf/bpf.GetCurrentPidTgid"(ptr undef), !dbg !7677
+    #dbg_value(i64 %0, !7662, !DIExpression(), !7678)
+  %pid = call align 4 ptr @runtime.alloc(i64 4, ptr inttoptr (i64 3 to ptr), ptr undef), !dbg !7679
+    #dbg_value(i64 %0, !7662, !DIExpression(), !7680)
+  %1 = lshr i64 %0, 32, !dbg !7681
+  %shift.result = select i1 false, i64 0, i64 %1, !dbg !7681
+  %2 = trunc i64 %shift.result to i32, !dbg !7682
+  store i32 %2, ptr %pid, align 4, !dbg !7679
+    #dbg_value(i32 %2, !7663, !DIExpression(), !7679)
+    #dbg_value(i64 %0, !7662, !DIExpression(), !7683)
+  %3 = trunc i64 %0 to i32, !dbg !7684
+    #dbg_value(i32 %3, !7664, !DIExpression(), !7685)
+  %4 = load i32, ptr %pid, align 4, !dbg !7686
+    #dbg_value(i32 %4, !7663, !DIExpression(), !7686)
+    #dbg_value(i32 %3, !7664, !DIExpression(), !7687)
+  %5 = icmp ne i32 %4, %3, !dbg !7688
+  br i1 %5, label %if.then, label %if.done, !dbg !7689
 
 if.then:                                          ; preds = %entry
-  ret i32 0, !dbg !7668
-
-if.done:                                          ; preds = %entry
-    #dbg_value(i64 0, !7642, !DIExpression(), !7669)
-  %6 = call ptr @"(*github.com/kyleseneker/tinybpf/bpf.Map[K, V]).Lookup[basic:uint32,basic:uint64]"(ptr @main.execStart, ptr %pid, ptr undef), !dbg !7670
-    #dbg_value(ptr %6, !7643, !DIExpression(), !7671)
-    #dbg_value(ptr %6, !7643, !DIExpression(), !7672)
-  %7 = icmp ne ptr %6, null, !dbg !7673
-  br i1 %7, label %if.then1, label %if.else, !dbg !7667
-
-if.then1:                                         ; preds = %if.done
-  %8 = call i64 @"github.com/kyleseneker/tinybpf/bpf.KtimeGetNs"(ptr undef), !dbg !7674
-    #dbg_value(ptr %6, !7643, !DIExpression(), !7675)
-  %9 = icmp eq ptr %6, null, !dbg !7676
-  br i1 %9, label %deref.throw, label %deref.next, !dbg !7676
-
-deref.next:                                       ; preds = %if.then1
-  %10 = load i64, ptr %6, align 8, !dbg !7676
-  %11 = sub i64 %8, %10, !dbg !7677
-    #dbg_value(i64 %11, !7642, !DIExpression(), !7678)
-  br label %if.done2, !dbg !7667
-
-if.done2:                                         ; preds = %if.else, %deref.next
-  %12 = phi i64 [ %11, %deref.next ], [ 0, %if.else ], !dbg !7669
-  %13 = call i64 @"(*github.com/kyleseneker/tinybpf/bpf.Map[K, V]).Delete[basic:uint32,basic:uint64]"(ptr @main.execStart, ptr %pid, ptr undef), !dbg !7679
-  %14 = load i64, ptr @main.minDurationNs, align 8, !dbg !7680
-    #dbg_value(i64 %14, !7644, !DIExpression(), !7680)
-  %15 = icmp ne i64 %14, 0, !dbg !7681
-  br i1 %15, label %cond.true, label %if.done4, !dbg !7667
-
-cond.true:                                        ; preds = %if.done2
-    #dbg_value(i64 %12, !7642, !DIExpression(), !7682)
-  %16 = load i64, ptr @main.minDurationNs, align 8, !dbg !7683
-    #dbg_value(i64 %16, !7644, !DIExpression(), !7683)
-  %17 = icmp ult i64 %12, %16, !dbg !7684
-  br i1 %17, label %if.then3, label %if.done4, !dbg !7667
-
-if.then3:                                         ; preds = %cond.true
-  ret i32 0, !dbg !7685
-
-if.done4:                                         ; preds = %cond.true, %if.done2
-  %18 = call ptr @"github.com/kyleseneker/tinybpf/bpf.RingbufReserve"(ptr @main.rb, i64 168, i64 0, ptr undef), !dbg !7686
-    #dbg_value(ptr %18, !7645, !DIExpression(), !7687)
-    #dbg_value(ptr %18, !7645, !DIExpression(), !7688)
-  %19 = icmp eq ptr %18, null, !dbg !7689
-  br i1 %19, label %if.then5, label %if.done6, !dbg !7667
-
-if.then5:                                         ; preds = %if.done4
   ret i32 0, !dbg !7690
 
+if.done:                                          ; preds = %entry
+    #dbg_value(i64 0, !7665, !DIExpression(), !7691)
+  %6 = call ptr @"(*github.com/kyleseneker/tinybpf/bpf.Map[K, V]).Lookup[basic:uint32,basic:uint64]"(ptr @main.execStart, ptr %pid, ptr undef), !dbg !7692
+    #dbg_value(ptr %6, !7666, !DIExpression(), !7693)
+    #dbg_value(ptr %6, !7666, !DIExpression(), !7694)
+  %7 = icmp ne ptr %6, null, !dbg !7695
+  br i1 %7, label %if.then1, label %if.else, !dbg !7689
+
+if.then1:                                         ; preds = %if.done
+  %8 = call i64 @"github.com/kyleseneker/tinybpf/bpf.KtimeGetNs"(ptr undef), !dbg !7696
+    #dbg_value(ptr %6, !7666, !DIExpression(), !7697)
+  %9 = icmp eq ptr %6, null, !dbg !7698
+  br i1 %9, label %deref.throw, label %deref.next, !dbg !7698
+
+deref.next:                                       ; preds = %if.then1
+  %10 = load i64, ptr %6, align 8, !dbg !7698
+  %11 = sub i64 %8, %10, !dbg !7699
+    #dbg_value(i64 %11, !7665, !DIExpression(), !7700)
+  br label %if.done2, !dbg !7689
+
+if.done2:                                         ; preds = %if.else, %deref.next
+  %12 = phi i64 [ %11, %deref.next ], [ 0, %if.else ], !dbg !7691
+  %13 = call i64 @"(*github.com/kyleseneker/tinybpf/bpf.Map[K, V]).Delete[basic:uint32,basic:uint64]"(ptr @main.execStart, ptr %pid, ptr undef), !dbg !7701
+  %14 = load i64, ptr @main.minDurationNs, align 8, !dbg !7702
+    #dbg_value(i64 %14, !7667, !DIExpression(), !7702)
+  %15 = icmp ne i64 %14, 0, !dbg !7703
+  br i1 %15, label %cond.true, label %if.done4, !dbg !7689
+
+cond.true:                                        ; preds = %if.done2
+    #dbg_value(i64 %12, !7665, !DIExpression(), !7704)
+  %16 = load i64, ptr @main.minDurationNs, align 8, !dbg !7705
+    #dbg_value(i64 %16, !7667, !DIExpression(), !7705)
+  %17 = icmp ult i64 %12, %16, !dbg !7706
+  br i1 %17, label %if.then3, label %if.done4, !dbg !7689
+
+if.then3:                                         ; preds = %cond.true
+  ret i32 0, !dbg !7707
+
+if.done4:                                         ; preds = %cond.true, %if.done2
+  %18 = call ptr @"github.com/kyleseneker/tinybpf/bpf.RingbufReserve"(ptr @main.rb, i64 168, i64 0, ptr undef), !dbg !7708
+    #dbg_value(ptr %18, !7668, !DIExpression(), !7709)
+    #dbg_value(ptr %18, !7668, !DIExpression(), !7710)
+  %19 = icmp eq ptr %18, null, !dbg !7711
+  br i1 %19, label %if.then5, label %if.done6, !dbg !7689
+
+if.then5:                                         ; preds = %if.done4
+  ret i32 0, !dbg !7712
+
 if.done6:                                         ; preds = %if.done4
-    #dbg_value(ptr %18, !7645, !DIExpression(), !7691)
-    #dbg_value(ptr %18, !7646, !DIExpression(), !7692)
-  %20 = call i64 @"github.com/kyleseneker/tinybpf/bpf.GetCurrentTask"(ptr undef), !dbg !7693
-  %21 = inttoptr i64 %20 to ptr, !dbg !7694
-    #dbg_value(ptr %21, !7647, !DIExpression(), !7695)
-    #dbg_value(ptr %18, !7646, !DIExpression(), !7696)
-  %22 = getelementptr inbounds %"github.com/kyleseneker/tinybpf/examples/bootstrap/internal/bootstrap.Event", ptr %18, i32 0, i32 7, !dbg !7697
-  %23 = icmp eq ptr %22, null, !dbg !7697
-  br i1 %23, label %deref.throw, label %store.next, !dbg !7697
+    #dbg_value(ptr %18, !7668, !DIExpression(), !7713)
+    #dbg_value(ptr %18, !7669, !DIExpression(), !7714)
+  %20 = call i64 @"github.com/kyleseneker/tinybpf/bpf.GetCurrentTask"(ptr undef), !dbg !7715
+  %21 = inttoptr i64 %20 to ptr, !dbg !7716
+    #dbg_value(ptr %21, !7670, !DIExpression(), !7717)
+    #dbg_value(ptr %18, !7669, !DIExpression(), !7718)
+  %22 = getelementptr inbounds %"github.com/kyleseneker/tinybpf/examples/bootstrap/internal/bootstrap.Event", ptr %18, i32 0, i32 7, !dbg !7719
+  %23 = icmp eq ptr %22, null, !dbg !7719
+  br i1 %23, label %deref.throw, label %store.next, !dbg !7719
 
 store.next:                                       ; preds = %if.done6
-  store i1 true, ptr %22, align 1, !dbg !7697
-    #dbg_value(i1 true, !7648, !DIExpression(), !7697)
-    #dbg_value(ptr %18, !7646, !DIExpression(), !7698)
-    #dbg_value(i64 %12, !7642, !DIExpression(), !7699)
-  %24 = getelementptr inbounds %"github.com/kyleseneker/tinybpf/examples/bootstrap/internal/bootstrap.Event", ptr %18, i32 0, i32 4, !dbg !7700
-  %25 = icmp eq ptr %24, null, !dbg !7700
-  br i1 %25, label %deref.throw, label %store.next8, !dbg !7700
+  store i1 true, ptr %22, align 1, !dbg !7719
+    #dbg_value(i1 true, !7671, !DIExpression(), !7719)
+    #dbg_value(ptr %18, !7669, !DIExpression(), !7720)
+    #dbg_value(i64 %12, !7665, !DIExpression(), !7721)
+  %24 = getelementptr inbounds %"github.com/kyleseneker/tinybpf/examples/bootstrap/internal/bootstrap.Event", ptr %18, i32 0, i32 4, !dbg !7722
+  %25 = icmp eq ptr %24, null, !dbg !7722
+  br i1 %25, label %deref.throw, label %store.next8, !dbg !7722
 
 store.next8:                                      ; preds = %store.next
-  store i64 %12, ptr %24, align 8, !dbg !7700
-    #dbg_value(i64 %12, !7649, !DIExpression(), !7700)
-    #dbg_value(ptr %18, !7646, !DIExpression(), !7701)
-  %26 = load i32, ptr %pid, align 4, !dbg !7702
-    #dbg_value(i32 %26, !7640, !DIExpression(), !7702)
-  %27 = getelementptr inbounds %"github.com/kyleseneker/tinybpf/examples/bootstrap/internal/bootstrap.Event", ptr %18, i32 0, i32 1, !dbg !7703
-  %28 = icmp eq ptr %27, null, !dbg !7703
-  br i1 %28, label %deref.throw, label %store.next9, !dbg !7703
+  store i64 %12, ptr %24, align 8, !dbg !7722
+    #dbg_value(i64 %12, !7672, !DIExpression(), !7722)
+    #dbg_value(ptr %18, !7669, !DIExpression(), !7723)
+  %26 = load i32, ptr %pid, align 4, !dbg !7724
+    #dbg_value(i32 %26, !7663, !DIExpression(), !7724)
+  %27 = getelementptr inbounds %"github.com/kyleseneker/tinybpf/examples/bootstrap/internal/bootstrap.Event", ptr %18, i32 0, i32 1, !dbg !7725
+  %28 = icmp eq ptr %27, null, !dbg !7725
+  br i1 %28, label %deref.throw, label %store.next9, !dbg !7725
 
 store.next9:                                      ; preds = %store.next8
-  store i32 %26, ptr %27, align 4, !dbg !7703
-    #dbg_value(i32 %26, !7650, !DIExpression(), !7703)
-    #dbg_value(ptr %18, !7646, !DIExpression(), !7704)
-    #dbg_value(ptr %21, !7647, !DIExpression(), !7705)
-  %29 = call i32 @main.parentTgid(ptr %21, ptr undef), !dbg !7706
-  %30 = getelementptr inbounds %"github.com/kyleseneker/tinybpf/examples/bootstrap/internal/bootstrap.Event", ptr %18, i32 0, i32 2, !dbg !7707
-  %31 = icmp eq ptr %30, null, !dbg !7707
-  br i1 %31, label %deref.throw, label %store.next10, !dbg !7707
+  store i32 %26, ptr %27, align 4, !dbg !7725
+    #dbg_value(i32 %26, !7673, !DIExpression(), !7725)
+    #dbg_value(ptr %18, !7669, !DIExpression(), !7726)
+    #dbg_value(ptr %21, !7670, !DIExpression(), !7727)
+  %29 = call i32 @main.parentTgid(ptr %21, ptr undef), !dbg !7728
+  %30 = getelementptr inbounds %"github.com/kyleseneker/tinybpf/examples/bootstrap/internal/bootstrap.Event", ptr %18, i32 0, i32 2, !dbg !7729
+  %31 = icmp eq ptr %30, null, !dbg !7729
+  br i1 %31, label %deref.throw, label %store.next10, !dbg !7729
 
 store.next10:                                     ; preds = %store.next9
-  store i32 %29, ptr %30, align 4, !dbg !7707
-    #dbg_value(i32 %29, !7651, !DIExpression(), !7707)
-  %exitCode = call align 4 ptr @runtime.alloc(i64 4, ptr inttoptr (i64 3 to ptr), ptr undef), !dbg !7708
-    #dbg_value(ptr %21, !7647, !DIExpression(), !7709)
-  %32 = getelementptr inbounds %main.bpfCoreTaskStruct, ptr %21, i32 0, i32 0, !dbg !7710
-  %33 = call i64 @"github.com/kyleseneker/tinybpf/bpf.ProbeReadKernel"(ptr %exitCode, i32 4, ptr %32, ptr undef), !dbg !7711
-    #dbg_value(ptr %18, !7646, !DIExpression(), !7712)
-  %34 = load i32, ptr %exitCode, align 4, !dbg !7713
-    #dbg_value(i32 %34, !7652, !DIExpression(), !7713)
-  %35 = ashr i32 %34, 8, !dbg !7714
-  %36 = and i32 %35, 255, !dbg !7715
-  %37 = getelementptr inbounds %"github.com/kyleseneker/tinybpf/examples/bootstrap/internal/bootstrap.Event", ptr %18, i32 0, i32 3, !dbg !7716
-  %38 = icmp eq ptr %37, null, !dbg !7716
-  br i1 %38, label %deref.throw, label %store.next11, !dbg !7716
+  store i32 %29, ptr %30, align 4, !dbg !7729
+    #dbg_value(i32 %29, !7674, !DIExpression(), !7729)
+    #dbg_value(ptr %18, !7669, !DIExpression(), !7730)
+    #dbg_value(ptr %21, !7670, !DIExpression(), !7731)
+  %32 = getelementptr inbounds %main.bpfCoreTaskStruct, ptr %21, i32 0, i32 0, !dbg !7732
+  %33 = call i32 @"github.com/kyleseneker/tinybpf/bpf.CoreRead[basic:int32]"(ptr %32, ptr undef), !dbg !7733
+  %34 = ashr i32 %33, 8, !dbg !7734
+  %35 = and i32 %34, 255, !dbg !7735
+  %36 = getelementptr inbounds %"github.com/kyleseneker/tinybpf/examples/bootstrap/internal/bootstrap.Event", ptr %18, i32 0, i32 3, !dbg !7736
+  %37 = icmp eq ptr %36, null, !dbg !7736
+  br i1 %37, label %deref.throw, label %store.next11, !dbg !7736
 
 store.next11:                                     ; preds = %store.next10
-  store i32 %36, ptr %37, align 4, !dbg !7716
-    #dbg_value(i32 %36, !7653, !DIExpression(), !7716)
-    #dbg_value(ptr %18, !7646, !DIExpression(), !7717)
-  %39 = getelementptr inbounds %"github.com/kyleseneker/tinybpf/examples/bootstrap/internal/bootstrap.Event", ptr %18, i32 0, i32 5, !dbg !7718
-  %40 = call i64 @"github.com/kyleseneker/tinybpf/bpf.GetCurrentComm"(ptr %39, i32 16, ptr undef), !dbg !7719
-    #dbg_value(ptr %18, !7645, !DIExpression(), !7720)
-  call void @"github.com/kyleseneker/tinybpf/bpf.RingbufSubmit"(ptr %18, i64 0, ptr undef), !dbg !7721
-  ret i32 0, !dbg !7722
+  store i32 %35, ptr %36, align 4, !dbg !7736
+    #dbg_value(i32 %35, !7675, !DIExpression(), !7736)
+    #dbg_value(ptr %18, !7669, !DIExpression(), !7737)
+  %38 = getelementptr inbounds %"github.com/kyleseneker/tinybpf/examples/bootstrap/internal/bootstrap.Event", ptr %18, i32 0, i32 5, !dbg !7738
+  %39 = call i64 @"github.com/kyleseneker/tinybpf/bpf.GetCurrentComm"(ptr %38, i32 16, ptr undef), !dbg !7739
+    #dbg_value(ptr %18, !7668, !DIExpression(), !7740)
+  call void @"github.com/kyleseneker/tinybpf/bpf.RingbufSubmit"(ptr %18, i64 0, ptr undef), !dbg !7741
+  ret i32 0, !dbg !7742
 
 if.else:                                          ; preds = %if.done
-  %41 = load i64, ptr @main.minDurationNs, align 8, !dbg !7723
-    #dbg_value(i64 %41, !7644, !DIExpression(), !7723)
-  %42 = icmp ne i64 %41, 0, !dbg !7724
-  br i1 %42, label %if.then7, label %if.done2, !dbg !7667
+  %40 = load i64, ptr @main.minDurationNs, align 8, !dbg !7743
+    #dbg_value(i64 %40, !7667, !DIExpression(), !7743)
+  %41 = icmp ne i64 %40, 0, !dbg !7744
+  br i1 %41, label %if.then7, label %if.done2, !dbg !7689
 
 if.then7:                                         ; preds = %if.else
-  ret i32 0, !dbg !7725
+  ret i32 0, !dbg !7745
 
 deref.throw:                                      ; preds = %store.next10, %store.next9, %store.next8, %store.next, %if.done6, %if.then1
-  call void @runtime.nilPanic(ptr undef), !dbg !7676
-  unreachable, !dbg !7676
+  call void @runtime.nilPanic(ptr undef), !dbg !7698
+  unreachable, !dbg !7698
 }
 
 ; Function Attrs: nounwind uwtable(sync)
-define internal ptr @"(*github.com/kyleseneker/tinybpf/bpf.Map[K, V]).Lookup[basic:uint32,basic:uint64]"(ptr dereferenceable_or_null(32) %m, ptr dereferenceable_or_null(4) %key, ptr readnone captures(none) %context) unnamed_addr #2 !dbg !7726 {
+define internal ptr @"(*github.com/kyleseneker/tinybpf/bpf.Map[K, V]).Lookup[basic:uint32,basic:uint64]"(ptr dereferenceable_or_null(32) %m, ptr dereferenceable_or_null(4) %key, ptr readnone captures(none) %context) unnamed_addr #2 !dbg !7746 {
 entry:
-    #dbg_value(ptr %m, !7730, !DIExpression(), !7732)
-    #dbg_value(ptr %key, !7731, !DIExpression(), !7732)
-    #dbg_value(ptr %m, !7730, !DIExpression(), !7733)
-    #dbg_value(ptr %key, !7731, !DIExpression(), !7734)
-  %0 = call ptr @"github.com/kyleseneker/tinybpf/bpf.MapLookupElem"(ptr %m, ptr %key, ptr undef), !dbg !7735
-  ret ptr %0, !dbg !7736
+    #dbg_value(ptr %m, !7750, !DIExpression(), !7752)
+    #dbg_value(ptr %key, !7751, !DIExpression(), !7752)
+    #dbg_value(ptr %m, !7750, !DIExpression(), !7753)
+    #dbg_value(ptr %key, !7751, !DIExpression(), !7754)
+  %0 = call ptr @"github.com/kyleseneker/tinybpf/bpf.MapLookupElem"(ptr %m, ptr %key, ptr undef), !dbg !7755
+  ret ptr %0, !dbg !7756
 }
 
 ; Function Attrs: nounwind uwtable(sync)
-define internal i64 @"(*github.com/kyleseneker/tinybpf/bpf.Map[K, V]).Delete[basic:uint32,basic:uint64]"(ptr dereferenceable_or_null(32) %m, ptr dereferenceable_or_null(4) %key, ptr readnone captures(none) %context) unnamed_addr #2 !dbg !7737 {
+define internal i64 @"(*github.com/kyleseneker/tinybpf/bpf.Map[K, V]).Delete[basic:uint32,basic:uint64]"(ptr dereferenceable_or_null(32) %m, ptr dereferenceable_or_null(4) %key, ptr readnone captures(none) %context) unnamed_addr #2 !dbg !7757 {
 entry:
-    #dbg_value(ptr %m, !7739, !DIExpression(), !7741)
-    #dbg_value(ptr %key, !7740, !DIExpression(), !7741)
-    #dbg_value(ptr %m, !7739, !DIExpression(), !7742)
-    #dbg_value(ptr %key, !7740, !DIExpression(), !7743)
-  %0 = call i64 @"github.com/kyleseneker/tinybpf/bpf.MapDeleteElem"(ptr %m, ptr %key, ptr undef), !dbg !7744
-  ret i64 %0, !dbg !7745
+    #dbg_value(ptr %m, !7759, !DIExpression(), !7761)
+    #dbg_value(ptr %key, !7760, !DIExpression(), !7761)
+    #dbg_value(ptr %m, !7759, !DIExpression(), !7762)
+    #dbg_value(ptr %key, !7760, !DIExpression(), !7763)
+  %0 = call i64 @"github.com/kyleseneker/tinybpf/bpf.MapDeleteElem"(ptr %m, ptr %key, ptr undef), !dbg !7764
+  ret i64 %0, !dbg !7765
 }
 
 declare i64 @"github.com/kyleseneker/tinybpf/bpf.MapDeleteElem"(ptr, ptr, ptr) #1
@@ -9367,237 +9384,257 @@ attributes #15 = { nounwind "target-cpu"="x86-64" "target-features"="+cmov,+cx8,
 !7509 = !DIDerivedType(tag: DW_TAG_member, name: "ExitCode", baseType: !90, size: 32, align: 32)
 !7510 = !DIDerivedType(tag: DW_TAG_member, name: "Tgid", baseType: !90, size: 32, align: 32, offset: 32)
 !7511 = !DIDerivedType(tag: DW_TAG_member, name: "RealParent", baseType: !7505, size: 64, align: 64, offset: 64)
-!7512 = !{!7513, !7514, !7515}
+!7512 = !{!7513}
 !7513 = !DILocalVariable(name: "task", arg: 1, scope: !7502, file: !157, line: 52, type: !7505)
-!7514 = !DILocalVariable(name: "parent", scope: !7502, file: !157, line: 53, type: !7505)
-!7515 = !DILocalVariable(name: "tgid", scope: !7502, file: !157, line: 54, type: !90)
-!7516 = !DILocation(line: 52, column: 6, scope: !7502)
-!7517 = !DILocation(line: 53, column: 6, scope: !7502)
-!7518 = !DILocation(line: 54, column: 6, scope: !7502)
-!7519 = !DILocation(line: 55, column: 66, scope: !7502)
-!7520 = !DILocation(line: 55, column: 71, scope: !7502)
-!7521 = !DILocation(line: 55, column: 21, scope: !7502)
-!7522 = !DILocation(line: 56, column: 64, scope: !7502)
-!7523 = !DILocation(line: 56, column: 71, scope: !7502)
-!7524 = !DILocation(line: 56, column: 21, scope: !7502)
-!7525 = !DILocation(line: 57, column: 9, scope: !7502)
-!7526 = !DILocation(line: 57, column: 2, scope: !7502)
-!7527 = distinct !DISubprogram(name: "main.handle_exec", linkageName: "handle_exec", scope: !157, file: !157, line: 63, type: !7382, flags: DIFlagPrototyped, spFlags: DISPFlagLocalToUnit | DISPFlagDefinition | DISPFlagOptimized, unit: !6701, retainedNodes: !7528)
-!7528 = !{!7529, !7530, !7531, !7532, !7533, !7534, !7555, !7556, !7558, !7559, !7560, !7566}
-!7529 = !DILocalVariable(name: "ctx", arg: 1, scope: !7527, file: !157, line: 63, type: !26)
-!7530 = !DILocalVariable(name: "pid", scope: !7527, file: !157, line: 64, type: !31)
-!7531 = !DILocalVariable(name: "ts", scope: !7527, file: !157, line: 65, type: !9)
-!7532 = !DILocalVariable(name: "minDurationNs", scope: !7527, file: !157, line: 37, type: !9)
-!7533 = !DILocalVariable(name: "p", scope: !7527, file: !157, line: 72, type: !26)
-!7534 = !DILocalVariable(name: "e", scope: !7527, file: !157, line: 76, type: !7535)
-!7535 = !DIDerivedType(tag: DW_TAG_pointer_type, baseType: !7536, size: 64, align: 64, dwarfAddressSpace: 0)
-!7536 = !DIDerivedType(tag: DW_TAG_typedef, name: "github.com/kyleseneker/tinybpf/examples/bootstrap/internal/bootstrap.Event", baseType: !7537)
-!7537 = !DICompositeType(tag: DW_TAG_structure_type, size: 1344, align: 64, elements: !7538)
-!7538 = !{!7539, !7545, !7546, !7547, !7548, !7549, !7550, !7554}
-!7539 = !DIDerivedType(tag: DW_TAG_member, name: "_", baseType: !7540, align: 8)
-!7540 = !DIDerivedType(tag: DW_TAG_typedef, name: "structs.HostLayout", baseType: !7541)
-!7541 = !DICompositeType(tag: DW_TAG_structure_type, align: 8, elements: !7542)
-!7542 = !{!7543}
-!7543 = !DIDerivedType(tag: DW_TAG_member, name: "_", baseType: !7544, align: 8)
-!7544 = !DIDerivedType(tag: DW_TAG_typedef, name: "structs.hostLayout", baseType: !12)
-!7545 = !DIDerivedType(tag: DW_TAG_member, name: "Pid", baseType: !90, size: 32, align: 32)
-!7546 = !DIDerivedType(tag: DW_TAG_member, name: "Ppid", baseType: !90, size: 32, align: 32, offset: 32)
-!7547 = !DIDerivedType(tag: DW_TAG_member, name: "ExitCode", baseType: !31, size: 32, align: 32, offset: 64)
-!7548 = !DIDerivedType(tag: DW_TAG_member, name: "DurationNs", baseType: !9, size: 64, align: 64, offset: 128)
-!7549 = !DIDerivedType(tag: DW_TAG_member, name: "Comm", baseType: !7019, size: 128, align: 8, offset: 192)
-!7550 = !DIDerivedType(tag: DW_TAG_member, name: "Filename", baseType: !7551, size: 1016, align: 8, offset: 320)
-!7551 = !DICompositeType(tag: DW_TAG_array_type, baseType: !189, size: 1016, align: 8, elements: !7552)
-!7552 = !{!7553}
-!7553 = !DISubrange(count: 127, lowerBound: 0)
-!7554 = !DIDerivedType(tag: DW_TAG_member, name: "ExitEvent", baseType: !19, size: 8, align: 8, offset: 1336)
-!7555 = !DILocalVariable(name: "task", scope: !7527, file: !157, line: 77, type: !7505)
-!7556 = !DILocalVariable(name: "ExitEvent", scope: !7527, file: !7557, line: 29, type: !19)
-!7557 = !DIFile(filename: "bootstrap.go", directory: "/src/examples/bootstrap/internal/bootstrap")
-!7558 = !DILocalVariable(name: "Pid", scope: !7527, file: !7557, line: 23, type: !90)
-!7559 = !DILocalVariable(name: "Ppid", scope: !7527, file: !7557, line: 24, type: !90)
-!7560 = !DILocalVariable(name: "tp", scope: !7527, file: !157, line: 84, type: !7561)
-!7561 = !DIDerivedType(tag: DW_TAG_pointer_type, baseType: !7562, size: 64, align: 64, dwarfAddressSpace: 0)
-!7562 = !DIDerivedType(tag: DW_TAG_typedef, name: "main.bpfCoreTraceEventRawSchedProcessExec", baseType: !7563)
-!7563 = !DICompositeType(tag: DW_TAG_structure_type, size: 32, align: 32, elements: !7564)
-!7564 = !{!7565}
-!7565 = !DIDerivedType(tag: DW_TAG_member, name: "__data_loc_filename", baseType: !31, size: 32, align: 32)
-!7566 = !DILocalVariable(name: "fnameOff", scope: !7527, file: !157, line: 85, type: !53)
-!7567 = !DILocation(line: 63, column: 6, scope: !7527)
-!7568 = !DILocation(line: 64, column: 2, scope: !7527)
-!7569 = !DILocation(line: 64, column: 37, scope: !7527)
-!7570 = !DILocation(line: 64, column: 40, scope: !7527)
-!7571 = !DILocation(line: 64, column: 15, scope: !7527)
-!7572 = !DILocation(line: 65, column: 2, scope: !7527)
-!7573 = !DILocation(line: 65, column: 22, scope: !7527)
-!7574 = !DILocation(line: 66, column: 18, scope: !7527)
-!7575 = !DILocation(line: 68, column: 5, scope: !7527)
-!7576 = !DILocation(line: 68, column: 19, scope: !7527)
-!7577 = !DILocation(line: 0, scope: !7527)
-!7578 = !DILocation(line: 69, column: 3, scope: !7527)
-!7579 = !DILocation(line: 72, column: 25, scope: !7527)
-!7580 = !DILocation(line: 72, column: 2, scope: !7527)
-!7581 = !DILocation(line: 73, column: 5, scope: !7527)
-!7582 = !DILocation(line: 73, column: 7, scope: !7527)
-!7583 = !DILocation(line: 74, column: 3, scope: !7527)
-!7584 = !DILocation(line: 76, column: 26, scope: !7527)
-!7585 = !DILocation(line: 76, column: 2, scope: !7527)
-!7586 = !DILocation(line: 77, column: 72, scope: !7527)
-!7587 = !DILocation(line: 77, column: 45, scope: !7527)
-!7588 = !DILocation(line: 77, column: 2, scope: !7527)
-!7589 = !DILocation(line: 79, column: 2, scope: !7527)
-!7590 = !DILocation(line: 79, column: 4, scope: !7527)
-!7591 = !DILocation(line: 80, column: 2, scope: !7527)
-!7592 = !DILocation(line: 80, column: 16, scope: !7527)
-!7593 = !DILocation(line: 80, column: 4, scope: !7527)
-!7594 = !DILocation(line: 81, column: 2, scope: !7527)
-!7595 = !DILocation(line: 81, column: 22, scope: !7527)
-!7596 = !DILocation(line: 81, column: 21, scope: !7527)
-!7597 = !DILocation(line: 81, column: 4, scope: !7527)
-!7598 = !DILocation(line: 82, column: 37, scope: !7527)
-!7599 = !DILocation(line: 82, column: 39, scope: !7527)
-!7600 = !DILocation(line: 82, column: 20, scope: !7527)
-!7601 = !DILocation(line: 84, column: 48, scope: !7527)
-!7602 = !DILocation(line: 84, column: 2, scope: !7527)
-!7603 = !DILocation(line: 85, column: 22, scope: !7527)
-!7604 = !DILocation(line: 85, column: 25, scope: !7527)
-!7605 = !DILocation(line: 85, column: 45, scope: !7527)
-!7606 = !DILocation(line: 85, column: 21, scope: !7527)
-!7607 = !DILocation(line: 85, column: 2, scope: !7527)
-!7608 = !DILocation(line: 86, column: 41, scope: !7527)
-!7609 = !DILocation(line: 86, column: 43, scope: !7527)
-!7610 = !DILocation(line: 86, column: 103, scope: !7527)
-!7611 = !DILocation(line: 86, column: 102, scope: !7527)
-!7612 = !DILocation(line: 86, column: 108, scope: !7527)
-!7613 = !DILocation(line: 86, column: 107, scope: !7527)
-!7614 = !DILocation(line: 86, column: 94, scope: !7527)
-!7615 = !DILocation(line: 86, column: 24, scope: !7527)
-!7616 = !DILocation(line: 88, column: 20, scope: !7527)
-!7617 = !DILocation(line: 88, column: 19, scope: !7527)
-!7618 = !DILocation(line: 89, column: 2, scope: !7527)
-!7619 = distinct !DISubprogram(name: "(*github.com/kyleseneker/tinybpf/bpf.Map[uint32, uint64]).Update", linkageName: "(*github.com/kyleseneker/tinybpf/bpf.Map[K, V]).Update[basic:uint32,basic:uint64]", scope: !7620, file: !7620, line: 31, type: !7621, flags: DIFlagPrototyped, spFlags: DISPFlagLocalToUnit | DISPFlagDefinition | DISPFlagOptimized, unit: !6701, retainedNodes: !7624)
-!7620 = !DIFile(filename: "map.go", directory: "/src/bpf")
-!7621 = !DISubroutineType(types: !7622)
-!7622 = !{!7623, !166, !168, !9}
-!7623 = !DIDerivedType(tag: DW_TAG_pointer_type, baseType: !158, size: 64, align: 64, dwarfAddressSpace: 0)
-!7624 = !{!7625, !7626, !7627, !7628}
-!7625 = !DILocalVariable(name: "m", arg: 1, scope: !7619, file: !7620, line: 31, type: !7623)
-!7626 = !DILocalVariable(name: "key", arg: 2, scope: !7619, file: !7620, line: 31, type: !166)
-!7627 = !DILocalVariable(name: "value", arg: 3, scope: !7619, file: !7620, line: 31, type: !168)
-!7628 = !DILocalVariable(name: "flags", arg: 4, scope: !7619, file: !7620, line: 31, type: !9)
-!7629 = !DILocation(line: 31, column: 21, scope: !7619)
-!7630 = !DILocation(line: 32, column: 38, scope: !7619)
-!7631 = !DILocation(line: 32, column: 57, scope: !7619)
-!7632 = !DILocation(line: 32, column: 78, scope: !7619)
-!7633 = !DILocation(line: 32, column: 86, scope: !7619)
-!7634 = !DILocation(line: 32, column: 22, scope: !7619)
-!7635 = !DILocation(line: 32, column: 2, scope: !7619)
-!7636 = distinct !DISubprogram(name: "main.handle_exit", linkageName: "handle_exit", scope: !157, file: !157, line: 95, type: !7382, flags: DIFlagPrototyped, spFlags: DISPFlagLocalToUnit | DISPFlagDefinition | DISPFlagOptimized, unit: !6701, retainedNodes: !7637)
-!7637 = !{!7638, !7639, !7640, !7641, !7642, !7643, !7644, !7645, !7646, !7647, !7648, !7649, !7650, !7651, !7652, !7653}
-!7638 = !DILocalVariable(name: "ctx", arg: 1, scope: !7636, file: !157, line: 95, type: !26)
-!7639 = !DILocalVariable(name: "id", scope: !7636, file: !157, line: 96, type: !9)
-!7640 = !DILocalVariable(name: "pid", scope: !7636, file: !157, line: 97, type: !31)
-!7641 = !DILocalVariable(name: "tid", scope: !7636, file: !157, line: 98, type: !31)
-!7642 = !DILocalVariable(name: "durationNs", scope: !7636, file: !157, line: 103, type: !9)
-!7643 = !DILocalVariable(name: "start", scope: !7636, file: !157, line: 104, type: !168)
-!7644 = !DILocalVariable(name: "minDurationNs", scope: !7636, file: !157, line: 37, type: !9)
-!7645 = !DILocalVariable(name: "p", scope: !7636, file: !157, line: 115, type: !26)
-!7646 = !DILocalVariable(name: "e", scope: !7636, file: !157, line: 119, type: !7535)
-!7647 = !DILocalVariable(name: "task", scope: !7636, file: !157, line: 120, type: !7505)
-!7648 = !DILocalVariable(name: "ExitEvent", scope: !7636, file: !7557, line: 29, type: !19)
-!7649 = !DILocalVariable(name: "DurationNs", scope: !7636, file: !7557, line: 26, type: !9)
-!7650 = !DILocalVariable(name: "Pid", scope: !7636, file: !7557, line: 23, type: !90)
-!7651 = !DILocalVariable(name: "Ppid", scope: !7636, file: !7557, line: 24, type: !90)
-!7652 = !DILocalVariable(name: "exitCode", scope: !7636, file: !157, line: 126, type: !90)
-!7653 = !DILocalVariable(name: "ExitCode", scope: !7636, file: !7557, line: 25, type: !31)
-!7654 = !DILocation(line: 95, column: 6, scope: !7636)
-!7655 = !DILocation(line: 96, column: 29, scope: !7636)
-!7656 = !DILocation(line: 96, column: 2, scope: !7636)
-!7657 = !DILocation(line: 97, column: 2, scope: !7636)
-!7658 = !DILocation(line: 97, column: 16, scope: !7636)
-!7659 = !DILocation(line: 97, column: 19, scope: !7636)
-!7660 = !DILocation(line: 97, column: 15, scope: !7636)
-!7661 = !DILocation(line: 98, column: 16, scope: !7636)
-!7662 = !DILocation(line: 98, column: 15, scope: !7636)
-!7663 = !DILocation(line: 98, column: 2, scope: !7636)
-!7664 = !DILocation(line: 99, column: 5, scope: !7636)
-!7665 = !DILocation(line: 99, column: 12, scope: !7636)
-!7666 = !DILocation(line: 99, column: 9, scope: !7636)
-!7667 = !DILocation(line: 0, scope: !7636)
-!7668 = !DILocation(line: 100, column: 3, scope: !7636)
-!7669 = !DILocation(line: 103, column: 6, scope: !7636)
-!7670 = !DILocation(line: 104, column: 30, scope: !7636)
-!7671 = !DILocation(line: 104, column: 5, scope: !7636)
-!7672 = !DILocation(line: 104, column: 38, scope: !7636)
-!7673 = !DILocation(line: 104, column: 44, scope: !7636)
-!7674 = !DILocation(line: 105, column: 30, scope: !7636)
-!7675 = !DILocation(line: 105, column: 36, scope: !7636)
-!7676 = !DILocation(line: 105, column: 35, scope: !7636)
-!7677 = !DILocation(line: 105, column: 33, scope: !7636)
-!7678 = !DILocation(line: 105, column: 3, scope: !7636)
-!7679 = !DILocation(line: 109, column: 18, scope: !7636)
-!7680 = !DILocation(line: 111, column: 5, scope: !7636)
-!7681 = !DILocation(line: 111, column: 19, scope: !7636)
-!7682 = !DILocation(line: 111, column: 27, scope: !7636)
-!7683 = !DILocation(line: 111, column: 40, scope: !7636)
-!7684 = !DILocation(line: 111, column: 38, scope: !7636)
-!7685 = !DILocation(line: 112, column: 3, scope: !7636)
-!7686 = !DILocation(line: 115, column: 25, scope: !7636)
-!7687 = !DILocation(line: 115, column: 2, scope: !7636)
-!7688 = !DILocation(line: 116, column: 5, scope: !7636)
-!7689 = !DILocation(line: 116, column: 7, scope: !7636)
-!7690 = !DILocation(line: 117, column: 3, scope: !7636)
-!7691 = !DILocation(line: 119, column: 26, scope: !7636)
-!7692 = !DILocation(line: 119, column: 2, scope: !7636)
-!7693 = !DILocation(line: 120, column: 72, scope: !7636)
-!7694 = !DILocation(line: 120, column: 45, scope: !7636)
-!7695 = !DILocation(line: 120, column: 2, scope: !7636)
-!7696 = !DILocation(line: 122, column: 2, scope: !7636)
-!7697 = !DILocation(line: 122, column: 4, scope: !7636)
-!7698 = !DILocation(line: 123, column: 2, scope: !7636)
-!7699 = !DILocation(line: 123, column: 17, scope: !7636)
-!7700 = !DILocation(line: 123, column: 4, scope: !7636)
-!7701 = !DILocation(line: 124, column: 2, scope: !7636)
-!7702 = !DILocation(line: 124, column: 16, scope: !7636)
-!7703 = !DILocation(line: 124, column: 4, scope: !7636)
-!7704 = !DILocation(line: 125, column: 2, scope: !7636)
-!7705 = !DILocation(line: 125, column: 22, scope: !7636)
-!7706 = !DILocation(line: 125, column: 21, scope: !7636)
-!7707 = !DILocation(line: 125, column: 4, scope: !7636)
-!7708 = !DILocation(line: 126, column: 6, scope: !7636)
-!7709 = !DILocation(line: 127, column: 68, scope: !7636)
-!7710 = !DILocation(line: 127, column: 73, scope: !7636)
-!7711 = !DILocation(line: 127, column: 21, scope: !7636)
-!7712 = !DILocation(line: 128, column: 2, scope: !7636)
-!7713 = !DILocation(line: 128, column: 22, scope: !7636)
-!7714 = !DILocation(line: 128, column: 30, scope: !7636)
-!7715 = !DILocation(line: 128, column: 35, scope: !7636)
-!7716 = !DILocation(line: 128, column: 4, scope: !7636)
-!7717 = !DILocation(line: 129, column: 37, scope: !7636)
-!7718 = !DILocation(line: 129, column: 39, scope: !7636)
-!7719 = !DILocation(line: 129, column: 20, scope: !7636)
-!7720 = !DILocation(line: 131, column: 20, scope: !7636)
-!7721 = !DILocation(line: 131, column: 19, scope: !7636)
-!7722 = !DILocation(line: 132, column: 2, scope: !7636)
-!7723 = !DILocation(line: 106, column: 12, scope: !7636)
-!7724 = !DILocation(line: 106, column: 26, scope: !7636)
-!7725 = !DILocation(line: 107, column: 3, scope: !7636)
-!7726 = distinct !DISubprogram(name: "(*github.com/kyleseneker/tinybpf/bpf.Map[uint32, uint64]).Lookup", linkageName: "(*github.com/kyleseneker/tinybpf/bpf.Map[K, V]).Lookup[basic:uint32,basic:uint64]", scope: !7620, file: !7620, line: 25, type: !7727, flags: DIFlagPrototyped, spFlags: DISPFlagLocalToUnit | DISPFlagDefinition | DISPFlagOptimized, unit: !6701, retainedNodes: !7729)
-!7727 = !DISubroutineType(types: !7728)
-!7728 = !{!7623, !166}
-!7729 = !{!7730, !7731}
-!7730 = !DILocalVariable(name: "m", arg: 1, scope: !7726, file: !7620, line: 25, type: !7623)
-!7731 = !DILocalVariable(name: "key", arg: 2, scope: !7726, file: !7620, line: 25, type: !166)
-!7732 = !DILocation(line: 25, column: 21, scope: !7726)
-!7733 = !DILocation(line: 26, column: 43, scope: !7726)
-!7734 = !DILocation(line: 26, column: 62, scope: !7726)
-!7735 = !DILocation(line: 26, column: 27, scope: !7726)
-!7736 = !DILocation(line: 26, column: 2, scope: !7726)
-!7737 = distinct !DISubprogram(name: "(*github.com/kyleseneker/tinybpf/bpf.Map[uint32, uint64]).Delete", linkageName: "(*github.com/kyleseneker/tinybpf/bpf.Map[K, V]).Delete[basic:uint32,basic:uint64]", scope: !7620, file: !7620, line: 36, type: !7727, flags: DIFlagPrototyped, spFlags: DISPFlagLocalToUnit | DISPFlagDefinition | DISPFlagOptimized, unit: !6701, retainedNodes: !7738)
-!7738 = !{!7739, !7740}
-!7739 = !DILocalVariable(name: "m", arg: 1, scope: !7737, file: !7620, line: 36, type: !7623)
-!7740 = !DILocalVariable(name: "key", arg: 2, scope: !7737, file: !7620, line: 36, type: !166)
-!7741 = !DILocation(line: 36, column: 21, scope: !7737)
-!7742 = !DILocation(line: 37, column: 38, scope: !7737)
-!7743 = !DILocation(line: 37, column: 57, scope: !7737)
-!7744 = !DILocation(line: 37, column: 22, scope: !7737)
-!7745 = !DILocation(line: 37, column: 2, scope: !7737)
+!7514 = !DILocation(line: 52, column: 6, scope: !7502)
+!7515 = !DILocation(line: 53, column: 37, scope: !7502)
+!7516 = !DILocation(line: 53, column: 42, scope: !7502)
+!7517 = !DILocation(line: 53, column: 35, scope: !7502)
+!7518 = !DILocation(line: 53, column: 54, scope: !7502)
+!7519 = !DILocation(line: 53, column: 21, scope: !7502)
+!7520 = !DILocation(line: 53, column: 2, scope: !7502)
+!7521 = distinct !DISubprogram(name: "github.com/kyleseneker/tinybpf/bpf.CoreRead[*main.bpfCoreTaskStruct]", linkageName: "github.com/kyleseneker/tinybpf/bpf.CoreRead[pointer:named:main.bpfCoreTaskStruct]", scope: !7522, file: !7522, line: 24, type: !7523, flags: DIFlagPrototyped, spFlags: DISPFlagLocalToUnit | DISPFlagDefinition | DISPFlagOptimized, unit: !6701, retainedNodes: !7526)
+!7522 = !DIFile(filename: "core.go", directory: "/src/bpf")
+!7523 = !DISubroutineType(types: !7524)
+!7524 = !{!7525}
+!7525 = !DIDerivedType(tag: DW_TAG_pointer_type, baseType: !7505, size: 64, align: 64, dwarfAddressSpace: 0)
+!7526 = !{!7527, !7528}
+!7527 = !DILocalVariable(name: "field", arg: 1, scope: !7521, file: !7522, line: 24, type: !7525)
+!7528 = !DILocalVariable(name: "v", scope: !7521, file: !7522, line: 25, type: !5951)
+!7529 = !DILocation(line: 24, column: 6, scope: !7521)
+!7530 = !DILocation(line: 25, column: 6, scope: !7521)
+!7531 = !DILocation(line: 26, column: 59, scope: !7521)
+!7532 = !DILocation(line: 26, column: 79, scope: !7521)
+!7533 = !DILocation(line: 26, column: 17, scope: !7521)
+!7534 = !DILocation(line: 27, column: 9, scope: !7521)
+!7535 = !DILocation(line: 27, column: 2, scope: !7521)
+!7536 = distinct !DISubprogram(name: "github.com/kyleseneker/tinybpf/bpf.CoreRead[int32]", linkageName: "github.com/kyleseneker/tinybpf/bpf.CoreRead[basic:int32]", scope: !7522, file: !7522, line: 24, type: !7537, flags: DIFlagPrototyped, spFlags: DISPFlagLocalToUnit | DISPFlagDefinition | DISPFlagOptimized, unit: !6701, retainedNodes: !7540)
+!7537 = !DISubroutineType(types: !7538)
+!7538 = !{!7539}
+!7539 = !DIDerivedType(tag: DW_TAG_pointer_type, baseType: !90, size: 64, align: 64, dwarfAddressSpace: 0)
+!7540 = !{!7541, !7542}
+!7541 = !DILocalVariable(name: "field", arg: 1, scope: !7536, file: !7522, line: 24, type: !7539)
+!7542 = !DILocalVariable(name: "v", scope: !7536, file: !7522, line: 25, type: !5951)
+!7543 = !DILocation(line: 24, column: 6, scope: !7536)
+!7544 = !DILocation(line: 25, column: 6, scope: !7536)
+!7545 = !DILocation(line: 26, column: 59, scope: !7536)
+!7546 = !DILocation(line: 26, column: 79, scope: !7536)
+!7547 = !DILocation(line: 26, column: 17, scope: !7536)
+!7548 = !DILocation(line: 27, column: 9, scope: !7536)
+!7549 = !DILocation(line: 27, column: 2, scope: !7536)
+!7550 = distinct !DISubprogram(name: "main.handle_exec", linkageName: "handle_exec", scope: !157, file: !157, line: 59, type: !7382, flags: DIFlagPrototyped, spFlags: DISPFlagLocalToUnit | DISPFlagDefinition | DISPFlagOptimized, unit: !6701, retainedNodes: !7551)
+!7551 = !{!7552, !7553, !7554, !7555, !7556, !7557, !7578, !7579, !7581, !7582, !7583, !7589}
+!7552 = !DILocalVariable(name: "ctx", arg: 1, scope: !7550, file: !157, line: 59, type: !26)
+!7553 = !DILocalVariable(name: "pid", scope: !7550, file: !157, line: 60, type: !31)
+!7554 = !DILocalVariable(name: "ts", scope: !7550, file: !157, line: 61, type: !9)
+!7555 = !DILocalVariable(name: "minDurationNs", scope: !7550, file: !157, line: 37, type: !9)
+!7556 = !DILocalVariable(name: "p", scope: !7550, file: !157, line: 68, type: !26)
+!7557 = !DILocalVariable(name: "e", scope: !7550, file: !157, line: 72, type: !7558)
+!7558 = !DIDerivedType(tag: DW_TAG_pointer_type, baseType: !7559, size: 64, align: 64, dwarfAddressSpace: 0)
+!7559 = !DIDerivedType(tag: DW_TAG_typedef, name: "github.com/kyleseneker/tinybpf/examples/bootstrap/internal/bootstrap.Event", baseType: !7560)
+!7560 = !DICompositeType(tag: DW_TAG_structure_type, size: 1344, align: 64, elements: !7561)
+!7561 = !{!7562, !7568, !7569, !7570, !7571, !7572, !7573, !7577}
+!7562 = !DIDerivedType(tag: DW_TAG_member, name: "_", baseType: !7563, align: 8)
+!7563 = !DIDerivedType(tag: DW_TAG_typedef, name: "structs.HostLayout", baseType: !7564)
+!7564 = !DICompositeType(tag: DW_TAG_structure_type, align: 8, elements: !7565)
+!7565 = !{!7566}
+!7566 = !DIDerivedType(tag: DW_TAG_member, name: "_", baseType: !7567, align: 8)
+!7567 = !DIDerivedType(tag: DW_TAG_typedef, name: "structs.hostLayout", baseType: !12)
+!7568 = !DIDerivedType(tag: DW_TAG_member, name: "Pid", baseType: !90, size: 32, align: 32)
+!7569 = !DIDerivedType(tag: DW_TAG_member, name: "Ppid", baseType: !90, size: 32, align: 32, offset: 32)
+!7570 = !DIDerivedType(tag: DW_TAG_member, name: "ExitCode", baseType: !31, size: 32, align: 32, offset: 64)
+!7571 = !DIDerivedType(tag: DW_TAG_member, name: "DurationNs", baseType: !9, size: 64, align: 64, offset: 128)
+!7572 = !DIDerivedType(tag: DW_TAG_member, name: "Comm", baseType: !7019, size: 128, align: 8, offset: 192)
+!7573 = !DIDerivedType(tag: DW_TAG_member, name: "Filename", baseType: !7574, size: 1016, align: 8, offset: 320)
+!7574 = !DICompositeType(tag: DW_TAG_array_type, baseType: !189, size: 1016, align: 8, elements: !7575)
+!7575 = !{!7576}
+!7576 = !DISubrange(count: 127, lowerBound: 0)
+!7577 = !DIDerivedType(tag: DW_TAG_member, name: "ExitEvent", baseType: !19, size: 8, align: 8, offset: 1336)
+!7578 = !DILocalVariable(name: "task", scope: !7550, file: !157, line: 73, type: !7505)
+!7579 = !DILocalVariable(name: "ExitEvent", scope: !7550, file: !7580, line: 29, type: !19)
+!7580 = !DIFile(filename: "bootstrap.go", directory: "/src/examples/bootstrap/internal/bootstrap")
+!7581 = !DILocalVariable(name: "Pid", scope: !7550, file: !7580, line: 23, type: !90)
+!7582 = !DILocalVariable(name: "Ppid", scope: !7550, file: !7580, line: 24, type: !90)
+!7583 = !DILocalVariable(name: "tp", scope: !7550, file: !157, line: 80, type: !7584)
+!7584 = !DIDerivedType(tag: DW_TAG_pointer_type, baseType: !7585, size: 64, align: 64, dwarfAddressSpace: 0)
+!7585 = !DIDerivedType(tag: DW_TAG_typedef, name: "main.bpfCoreTraceEventRawSchedProcessExec", baseType: !7586)
+!7586 = !DICompositeType(tag: DW_TAG_structure_type, size: 32, align: 32, elements: !7587)
+!7587 = !{!7588}
+!7588 = !DIDerivedType(tag: DW_TAG_member, name: "__data_loc_filename", baseType: !31, size: 32, align: 32)
+!7589 = !DILocalVariable(name: "fnameOff", scope: !7550, file: !157, line: 81, type: !53)
+!7590 = !DILocation(line: 59, column: 6, scope: !7550)
+!7591 = !DILocation(line: 60, column: 2, scope: !7550)
+!7592 = !DILocation(line: 60, column: 37, scope: !7550)
+!7593 = !DILocation(line: 60, column: 40, scope: !7550)
+!7594 = !DILocation(line: 60, column: 15, scope: !7550)
+!7595 = !DILocation(line: 61, column: 2, scope: !7550)
+!7596 = !DILocation(line: 61, column: 22, scope: !7550)
+!7597 = !DILocation(line: 62, column: 18, scope: !7550)
+!7598 = !DILocation(line: 64, column: 5, scope: !7550)
+!7599 = !DILocation(line: 64, column: 19, scope: !7550)
+!7600 = !DILocation(line: 0, scope: !7550)
+!7601 = !DILocation(line: 65, column: 3, scope: !7550)
+!7602 = !DILocation(line: 68, column: 25, scope: !7550)
+!7603 = !DILocation(line: 68, column: 2, scope: !7550)
+!7604 = !DILocation(line: 69, column: 5, scope: !7550)
+!7605 = !DILocation(line: 69, column: 7, scope: !7550)
+!7606 = !DILocation(line: 70, column: 3, scope: !7550)
+!7607 = !DILocation(line: 72, column: 26, scope: !7550)
+!7608 = !DILocation(line: 72, column: 2, scope: !7550)
+!7609 = !DILocation(line: 73, column: 72, scope: !7550)
+!7610 = !DILocation(line: 73, column: 45, scope: !7550)
+!7611 = !DILocation(line: 73, column: 2, scope: !7550)
+!7612 = !DILocation(line: 75, column: 2, scope: !7550)
+!7613 = !DILocation(line: 75, column: 4, scope: !7550)
+!7614 = !DILocation(line: 76, column: 2, scope: !7550)
+!7615 = !DILocation(line: 76, column: 16, scope: !7550)
+!7616 = !DILocation(line: 76, column: 4, scope: !7550)
+!7617 = !DILocation(line: 77, column: 2, scope: !7550)
+!7618 = !DILocation(line: 77, column: 22, scope: !7550)
+!7619 = !DILocation(line: 77, column: 21, scope: !7550)
+!7620 = !DILocation(line: 77, column: 4, scope: !7550)
+!7621 = !DILocation(line: 78, column: 37, scope: !7550)
+!7622 = !DILocation(line: 78, column: 39, scope: !7550)
+!7623 = !DILocation(line: 78, column: 20, scope: !7550)
+!7624 = !DILocation(line: 80, column: 48, scope: !7550)
+!7625 = !DILocation(line: 80, column: 2, scope: !7550)
+!7626 = !DILocation(line: 81, column: 22, scope: !7550)
+!7627 = !DILocation(line: 81, column: 25, scope: !7550)
+!7628 = !DILocation(line: 81, column: 45, scope: !7550)
+!7629 = !DILocation(line: 81, column: 21, scope: !7550)
+!7630 = !DILocation(line: 81, column: 2, scope: !7550)
+!7631 = !DILocation(line: 82, column: 41, scope: !7550)
+!7632 = !DILocation(line: 82, column: 43, scope: !7550)
+!7633 = !DILocation(line: 82, column: 103, scope: !7550)
+!7634 = !DILocation(line: 82, column: 102, scope: !7550)
+!7635 = !DILocation(line: 82, column: 108, scope: !7550)
+!7636 = !DILocation(line: 82, column: 107, scope: !7550)
+!7637 = !DILocation(line: 82, column: 94, scope: !7550)
+!7638 = !DILocation(line: 82, column: 24, scope: !7550)
+!7639 = !DILocation(line: 84, column: 20, scope: !7550)
+!7640 = !DILocation(line: 84, column: 19, scope: !7550)
+!7641 = !DILocation(line: 85, column: 2, scope: !7550)
+!7642 = distinct !DISubprogram(name: "(*github.com/kyleseneker/tinybpf/bpf.Map[uint32, uint64]).Update", linkageName: "(*github.com/kyleseneker/tinybpf/bpf.Map[K, V]).Update[basic:uint32,basic:uint64]", scope: !7643, file: !7643, line: 31, type: !7644, flags: DIFlagPrototyped, spFlags: DISPFlagLocalToUnit | DISPFlagDefinition | DISPFlagOptimized, unit: !6701, retainedNodes: !7647)
+!7643 = !DIFile(filename: "map.go", directory: "/src/bpf")
+!7644 = !DISubroutineType(types: !7645)
+!7645 = !{!7646, !166, !168, !9}
+!7646 = !DIDerivedType(tag: DW_TAG_pointer_type, baseType: !158, size: 64, align: 64, dwarfAddressSpace: 0)
+!7647 = !{!7648, !7649, !7650, !7651}
+!7648 = !DILocalVariable(name: "m", arg: 1, scope: !7642, file: !7643, line: 31, type: !7646)
+!7649 = !DILocalVariable(name: "key", arg: 2, scope: !7642, file: !7643, line: 31, type: !166)
+!7650 = !DILocalVariable(name: "value", arg: 3, scope: !7642, file: !7643, line: 31, type: !168)
+!7651 = !DILocalVariable(name: "flags", arg: 4, scope: !7642, file: !7643, line: 31, type: !9)
+!7652 = !DILocation(line: 31, column: 21, scope: !7642)
+!7653 = !DILocation(line: 32, column: 38, scope: !7642)
+!7654 = !DILocation(line: 32, column: 57, scope: !7642)
+!7655 = !DILocation(line: 32, column: 78, scope: !7642)
+!7656 = !DILocation(line: 32, column: 86, scope: !7642)
+!7657 = !DILocation(line: 32, column: 22, scope: !7642)
+!7658 = !DILocation(line: 32, column: 2, scope: !7642)
+!7659 = distinct !DISubprogram(name: "main.handle_exit", linkageName: "handle_exit", scope: !157, file: !157, line: 91, type: !7382, flags: DIFlagPrototyped, spFlags: DISPFlagLocalToUnit | DISPFlagDefinition | DISPFlagOptimized, unit: !6701, retainedNodes: !7660)
+!7660 = !{!7661, !7662, !7663, !7664, !7665, !7666, !7667, !7668, !7669, !7670, !7671, !7672, !7673, !7674, !7675}
+!7661 = !DILocalVariable(name: "ctx", arg: 1, scope: !7659, file: !157, line: 91, type: !26)
+!7662 = !DILocalVariable(name: "id", scope: !7659, file: !157, line: 92, type: !9)
+!7663 = !DILocalVariable(name: "pid", scope: !7659, file: !157, line: 93, type: !31)
+!7664 = !DILocalVariable(name: "tid", scope: !7659, file: !157, line: 94, type: !31)
+!7665 = !DILocalVariable(name: "durationNs", scope: !7659, file: !157, line: 99, type: !9)
+!7666 = !DILocalVariable(name: "start", scope: !7659, file: !157, line: 100, type: !168)
+!7667 = !DILocalVariable(name: "minDurationNs", scope: !7659, file: !157, line: 37, type: !9)
+!7668 = !DILocalVariable(name: "p", scope: !7659, file: !157, line: 111, type: !26)
+!7669 = !DILocalVariable(name: "e", scope: !7659, file: !157, line: 115, type: !7558)
+!7670 = !DILocalVariable(name: "task", scope: !7659, file: !157, line: 116, type: !7505)
+!7671 = !DILocalVariable(name: "ExitEvent", scope: !7659, file: !7580, line: 29, type: !19)
+!7672 = !DILocalVariable(name: "DurationNs", scope: !7659, file: !7580, line: 26, type: !9)
+!7673 = !DILocalVariable(name: "Pid", scope: !7659, file: !7580, line: 23, type: !90)
+!7674 = !DILocalVariable(name: "Ppid", scope: !7659, file: !7580, line: 24, type: !90)
+!7675 = !DILocalVariable(name: "ExitCode", scope: !7659, file: !7580, line: 25, type: !31)
+!7676 = !DILocation(line: 91, column: 6, scope: !7659)
+!7677 = !DILocation(line: 92, column: 29, scope: !7659)
+!7678 = !DILocation(line: 92, column: 2, scope: !7659)
+!7679 = !DILocation(line: 93, column: 2, scope: !7659)
+!7680 = !DILocation(line: 93, column: 16, scope: !7659)
+!7681 = !DILocation(line: 93, column: 19, scope: !7659)
+!7682 = !DILocation(line: 93, column: 15, scope: !7659)
+!7683 = !DILocation(line: 94, column: 16, scope: !7659)
+!7684 = !DILocation(line: 94, column: 15, scope: !7659)
+!7685 = !DILocation(line: 94, column: 2, scope: !7659)
+!7686 = !DILocation(line: 95, column: 5, scope: !7659)
+!7687 = !DILocation(line: 95, column: 12, scope: !7659)
+!7688 = !DILocation(line: 95, column: 9, scope: !7659)
+!7689 = !DILocation(line: 0, scope: !7659)
+!7690 = !DILocation(line: 96, column: 3, scope: !7659)
+!7691 = !DILocation(line: 99, column: 6, scope: !7659)
+!7692 = !DILocation(line: 100, column: 30, scope: !7659)
+!7693 = !DILocation(line: 100, column: 5, scope: !7659)
+!7694 = !DILocation(line: 100, column: 38, scope: !7659)
+!7695 = !DILocation(line: 100, column: 44, scope: !7659)
+!7696 = !DILocation(line: 101, column: 30, scope: !7659)
+!7697 = !DILocation(line: 101, column: 36, scope: !7659)
+!7698 = !DILocation(line: 101, column: 35, scope: !7659)
+!7699 = !DILocation(line: 101, column: 33, scope: !7659)
+!7700 = !DILocation(line: 101, column: 3, scope: !7659)
+!7701 = !DILocation(line: 105, column: 18, scope: !7659)
+!7702 = !DILocation(line: 107, column: 5, scope: !7659)
+!7703 = !DILocation(line: 107, column: 19, scope: !7659)
+!7704 = !DILocation(line: 107, column: 27, scope: !7659)
+!7705 = !DILocation(line: 107, column: 40, scope: !7659)
+!7706 = !DILocation(line: 107, column: 38, scope: !7659)
+!7707 = !DILocation(line: 108, column: 3, scope: !7659)
+!7708 = !DILocation(line: 111, column: 25, scope: !7659)
+!7709 = !DILocation(line: 111, column: 2, scope: !7659)
+!7710 = !DILocation(line: 112, column: 5, scope: !7659)
+!7711 = !DILocation(line: 112, column: 7, scope: !7659)
+!7712 = !DILocation(line: 113, column: 3, scope: !7659)
+!7713 = !DILocation(line: 115, column: 26, scope: !7659)
+!7714 = !DILocation(line: 115, column: 2, scope: !7659)
+!7715 = !DILocation(line: 116, column: 72, scope: !7659)
+!7716 = !DILocation(line: 116, column: 45, scope: !7659)
+!7717 = !DILocation(line: 116, column: 2, scope: !7659)
+!7718 = !DILocation(line: 118, column: 2, scope: !7659)
+!7719 = !DILocation(line: 118, column: 4, scope: !7659)
+!7720 = !DILocation(line: 119, column: 2, scope: !7659)
+!7721 = !DILocation(line: 119, column: 17, scope: !7659)
+!7722 = !DILocation(line: 119, column: 4, scope: !7659)
+!7723 = !DILocation(line: 120, column: 2, scope: !7659)
+!7724 = !DILocation(line: 120, column: 16, scope: !7659)
+!7725 = !DILocation(line: 120, column: 4, scope: !7659)
+!7726 = !DILocation(line: 121, column: 2, scope: !7659)
+!7727 = !DILocation(line: 121, column: 22, scope: !7659)
+!7728 = !DILocation(line: 121, column: 21, scope: !7659)
+!7729 = !DILocation(line: 121, column: 4, scope: !7659)
+!7730 = !DILocation(line: 122, column: 2, scope: !7659)
+!7731 = !DILocation(line: 122, column: 36, scope: !7659)
+!7732 = !DILocation(line: 122, column: 41, scope: !7659)
+!7733 = !DILocation(line: 122, column: 34, scope: !7659)
+!7734 = !DILocation(line: 122, column: 50, scope: !7659)
+!7735 = !DILocation(line: 122, column: 55, scope: !7659)
+!7736 = !DILocation(line: 122, column: 4, scope: !7659)
+!7737 = !DILocation(line: 123, column: 37, scope: !7659)
+!7738 = !DILocation(line: 123, column: 39, scope: !7659)
+!7739 = !DILocation(line: 123, column: 20, scope: !7659)
+!7740 = !DILocation(line: 125, column: 20, scope: !7659)
+!7741 = !DILocation(line: 125, column: 19, scope: !7659)
+!7742 = !DILocation(line: 126, column: 2, scope: !7659)
+!7743 = !DILocation(line: 102, column: 12, scope: !7659)
+!7744 = !DILocation(line: 102, column: 26, scope: !7659)
+!7745 = !DILocation(line: 103, column: 3, scope: !7659)
+!7746 = distinct !DISubprogram(name: "(*github.com/kyleseneker/tinybpf/bpf.Map[uint32, uint64]).Lookup", linkageName: "(*github.com/kyleseneker/tinybpf/bpf.Map[K, V]).Lookup[basic:uint32,basic:uint64]", scope: !7643, file: !7643, line: 25, type: !7747, flags: DIFlagPrototyped, spFlags: DISPFlagLocalToUnit | DISPFlagDefinition | DISPFlagOptimized, unit: !6701, retainedNodes: !7749)
+!7747 = !DISubroutineType(types: !7748)
+!7748 = !{!7646, !166}
+!7749 = !{!7750, !7751}
+!7750 = !DILocalVariable(name: "m", arg: 1, scope: !7746, file: !7643, line: 25, type: !7646)
+!7751 = !DILocalVariable(name: "key", arg: 2, scope: !7746, file: !7643, line: 25, type: !166)
+!7752 = !DILocation(line: 25, column: 21, scope: !7746)
+!7753 = !DILocation(line: 26, column: 43, scope: !7746)
+!7754 = !DILocation(line: 26, column: 62, scope: !7746)
+!7755 = !DILocation(line: 26, column: 27, scope: !7746)
+!7756 = !DILocation(line: 26, column: 2, scope: !7746)
+!7757 = distinct !DISubprogram(name: "(*github.com/kyleseneker/tinybpf/bpf.Map[uint32, uint64]).Delete", linkageName: "(*github.com/kyleseneker/tinybpf/bpf.Map[K, V]).Delete[basic:uint32,basic:uint64]", scope: !7643, file: !7643, line: 36, type: !7747, flags: DIFlagPrototyped, spFlags: DISPFlagLocalToUnit | DISPFlagDefinition | DISPFlagOptimized, unit: !6701, retainedNodes: !7758)
+!7758 = !{!7759, !7760}
+!7759 = !DILocalVariable(name: "m", arg: 1, scope: !7757, file: !7643, line: 36, type: !7646)
+!7760 = !DILocalVariable(name: "key", arg: 2, scope: !7757, file: !7643, line: 36, type: !166)
+!7761 = !DILocation(line: 36, column: 21, scope: !7757)
+!7762 = !DILocation(line: 37, column: 38, scope: !7757)
+!7763 = !DILocation(line: 37, column: 57, scope: !7757)
+!7764 = !DILocation(line: 37, column: 22, scope: !7757)
+!7765 = !DILocation(line: 37, column: 2, scope: !7757)

@@ -15,6 +15,7 @@ func TestCoreStub(t *testing.T) {
 		{"CoreFieldExists", func() { CoreFieldExists(nil) }},
 		{"CoreFieldSize", func() { CoreFieldSize(nil) }},
 		{"CoreFieldOffset", func() { CoreFieldOffset(nil) }},
+		{"CoreRead", func() { CoreRead(new(int32)) }},
 		{"CoreReadBitfield", func() { CoreReadBitfield(nil) }},
 		{"CoreTypeExists", func() { CoreTypeExists[struct{ Pid int32 }]() }},
 		{"CoreTypeSize", func() { CoreTypeSize[struct{ Pid int32 }]() }},

@@ -43,6 +43,9 @@ func rewriteCoreAccessModule(m *ir.Module) error {
 		errs = append(errs, accessErrs...)
 		for _, block := range fn.Blocks {
 			for _, inst := range block.Instructions {
+				if err := checkCoreRead(m, inst); err != nil {
+					errs = append(errs, err)
+				}
 				ok, err := rewriteCoreGEPInst(inst, fn, accesses)
 				if err != nil {
 					errs = append(errs, err)
@@ -65,6 +68,33 @@ func rewriteCoreAccessModule(m *ir.Module) error {
 
 	m.AddDeclaration(coreIntrinsicDecl)
 	return nil
+}
+
+// checkCoreRead returns an error if inst, an instruction of m, calls bpf.CoreRead for a whole kernel struct, a bpfCore
+// one or an anonymous one that a bpfCore struct embeds, or for an array of them: the copy would have the Go struct's
+// layout, not the kernel's. TinyGo spells the type it reads in the name of the instance it calls.
+func checkCoreRead(m *ir.Module, inst *ir.Instruction) error {
+	arg, ok := strings.CutPrefix(inst.CalleeName(), bpfPackage+".CoreRead[")
+	if !ok {
+		return nil
+	}
+	for {
+		array, isArray := strings.CutPrefix(arg, "array:")
+		if !isArray {
+			break
+		}
+		_, arg, _ = strings.Cut(array, ":")
+	}
+	what := "an anonymous struct"
+	if !strings.HasPrefix(arg, "struct:") {
+		typeName, named := strings.CutPrefix(strings.TrimSuffix(arg, "]"), "named:")
+		if !named || !isCoreTypeName(typeName) {
+			return nil
+		}
+		what = "a " + goName(typeName)
+	}
+	return fmt.Errorf("bpf.CoreRead reads the whole of %s, whose layout is Go's, not the kernel's%s", what,
+		goLine(sourceLoc(m, inst)))
 }
 
 // selectorUse identifies a field selector on a variable, as in n.Field: the SSA value the variable holds, and the

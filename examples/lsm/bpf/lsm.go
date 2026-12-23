@@ -21,36 +21,19 @@ const (
 	maxErrno = 4095 // MAX_ERRNO
 )
 
-// bpfHookArgs is the context of the bpf hook before Linux 6.15: its arguments, then the verdict of the programs
-// before this one on the hook.
-type bpfHookArgs struct {
-	Cmd  int64
-	Attr unsafe.Pointer
-	Size uint64
-	Ret  int64
-}
-
-// bpfHookArgsKernel is the context of the bpf hook since Linux 6.15, which added the kernel argument.
-type bpfHookArgsKernel struct {
-	Cmd    int64
-	Attr   unsafe.Pointer
-	Size   uint64
-	Kernel uint64
-	Ret    int64
-}
-
-// lsm_bpf denies bpf() on kernels before 6.15.
+// lsm_bpf denies bpf() on kernels before 6.15. The hook's arguments are the call's command, attributes, and their
+// size, then the verdict of the programs before this one on the hook.
 //
 //export lsm_bpf
-func lsm_bpf(ctx unsafe.Pointer) int32 { //nolint:revive
-	return deny(int32((*bpfHookArgs)(ctx).Ret))
+func lsm_bpf(_ unsafe.Pointer, _ int32, _ unsafe.Pointer, _ uint32, ret int32) int32 { //nolint:revive
+	return deny(ret)
 }
 
-// lsm_bpf_kernel denies bpf() on kernels since 6.15.
+// lsm_bpf_kernel denies bpf() on kernels since 6.15, where the hook also takes whether the kernel made the call.
 //
 //export lsm_bpf_kernel
-func lsm_bpf_kernel(ctx unsafe.Pointer) int32 { //nolint:revive
-	return deny(int32((*bpfHookArgsKernel)(ctx).Ret))
+func lsm_bpf_kernel(_ unsafe.Pointer, _ int32, _ unsafe.Pointer, _ uint32, _ bool, ret int32) int32 { //nolint:revive
+	return deny(ret)
 }
 
 // deny denies the bpf() call, unless a program before this one on the hook already returned an error, which it

@@ -50,11 +50,7 @@ type bpfCoreTraceEventRawSchedProcessExec struct {
 
 // parentTgid reads task->real_parent->tgid.
 func parentTgid(task *bpfCoreTaskStruct) int32 {
-	var parent *bpfCoreTaskStruct
-	var tgid int32
-	bpf.ProbeReadKernel(unsafe.Pointer(&parent), 8, unsafe.Pointer(&task.RealParent))
-	bpf.ProbeReadKernel(unsafe.Pointer(&tgid), 4, unsafe.Pointer(&parent.Tgid))
-	return tgid
+	return bpf.CoreRead(&bpf.CoreRead(&task.RealParent).Tgid)
 }
 
 // handle_exec records the exec time and, unless a minimum duration is set, reports the exec.
@@ -123,9 +119,7 @@ func handle_exit(ctx unsafe.Pointer) int32 { //nolint:revive
 	e.DurationNs = durationNs
 	e.Pid = int32(pid)
 	e.Ppid = parentTgid(task)
-	var exitCode int32
-	bpf.ProbeReadKernel(unsafe.Pointer(&exitCode), 4, unsafe.Pointer(&task.ExitCode))
-	e.ExitCode = uint32(exitCode>>8) & 0xff
+	e.ExitCode = uint32(bpf.CoreRead(&task.ExitCode)>>8) & 0xff
 	bpf.GetCurrentComm(unsafe.Pointer(&e.Comm), bootstrap.TaskCommLen)
 
 	bpf.RingbufSubmit(p, 0)

@@ -17,6 +17,16 @@ func CoreFieldSize(field unsafe.Pointer) uint32
 // loaded on, as libbpf's bpf_core_field_offset does. field is as CoreFieldExists takes it.
 func CoreFieldOffset(field unsafe.Pointer) uint32
 
+// CoreRead returns the value of the field field addresses, read with bpf_probe_read_kernel at its offset in the kernel
+// the program is loaded on, or a zero value if it cannot be read, as libbpf's BPF_CORE_READ does. field is the address
+// of a field of a bpfCore struct read through a typed pointer, and a call can read through the result of another:
+// CoreRead(&CoreRead(&task.RealParent).Tgid) is BPF_CORE_READ(task, real_parent, tgid).
+func CoreRead[T any](field *T) T {
+	var v T
+	ProbeReadKernel(unsafe.Pointer(&v), uint32(unsafe.Sizeof(v)), unsafe.Pointer(field))
+	return v
+}
+
 // CoreReadBitfield returns the value of the field field addresses, which the kernel may declare as a bit field, read
 // with bpf_probe_read_kernel at its offset and size in the kernel the program is loaded on and extended by its sign,
 // as libbpf's BPF_CORE_READ_BITFIELD_PROBED does. field is as CoreFieldExists takes it, such as

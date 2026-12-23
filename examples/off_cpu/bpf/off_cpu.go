@@ -205,38 +205,28 @@ var offcpuThreshNs uint64
 // getTaskState reads task->__state, or task->state on kernels before it was renamed.
 func getTaskState(t *bpfCoreTaskStruct) int32 {
 	tNew := (*bpfCoreTaskStruct___new)(unsafe.Pointer(t))
-	var state int64
 	if bpf.CoreFieldExists(unsafe.Pointer(&tNew.__state)) != 0 {
-		bpf.ProbeReadKernel(unsafe.Pointer(&state), 8, unsafe.Pointer(&tNew.__state))
-		return int32(state)
+		return int32(bpf.CoreRead(&tNew.__state))
 	}
 	tOld := (*bpfCoreTaskStruct___old)(unsafe.Pointer(t))
-	bpf.ProbeReadKernel(unsafe.Pointer(&state), 8, unsafe.Pointer(&tOld.State))
-	return int32(state)
+	return int32(bpf.CoreRead(&tOld.State))
 }
 
 // getCgroupID returns the id of the task's cgroup: its cgroup v2 cgroup, task->cgroups->dfl_cgrp->kn->id, or with
 // usesCgroupV1 its cgroup in the perf_event controller's v1 hierarchy,
 // task->cgroups->subsys[perf_event_cgrp_id]->cgroup->kn->id.
 func getCgroupID(t *bpfCoreTaskStruct) uint64 {
-	var cgroups *bpfCoreCssSet
+	cgroups := bpf.CoreRead(&t.Cgroups)
 	var cgrp *bpfCoreCgroup
-	var kn *bpfCoreKernfsNode
-	var id uint64
-	bpf.ProbeReadKernel(unsafe.Pointer(&cgroups), 8, unsafe.Pointer(&t.Cgroups))
 	if usesCgroupV1 {
 		if perfSubsysID == -1 {
 			perfSubsysID = int32(bpf.CoreEnumValue[bpfCoreCgroupSubsysID]("perf_event_cgrp_id"))
 		}
-		var css *bpfCoreCgroupSubsysState
-		bpf.ProbeReadKernel(unsafe.Pointer(&css), 8, unsafe.Pointer(&cgroups.Subsys[perfSubsysID]))
-		bpf.ProbeReadKernel(unsafe.Pointer(&cgrp), 8, unsafe.Pointer(&css.Cgroup))
+		cgrp = bpf.CoreRead(&bpf.CoreRead(&cgroups.Subsys[perfSubsysID]).Cgroup)
 	} else {
-		bpf.ProbeReadKernel(unsafe.Pointer(&cgrp), 8, unsafe.Pointer(&cgroups.DflCgrp))
+		cgrp = bpf.CoreRead(&cgroups.DflCgrp)
 	}
-	bpf.ProbeReadKernel(unsafe.Pointer(&kn), 8, unsafe.Pointer(&cgrp.Kn))
-	bpf.ProbeReadKernel(unsafe.Pointer(&id), 8, unsafe.Pointer(&kn.ID))
-	return id
+	return bpf.CoreRead(&bpf.CoreRead(&cgrp.Kn).ID)
 }
 
 // canRecord reports whether a task leaving the CPU in state is one to record.
@@ -369,20 +359,16 @@ func offCPUStat(ctx unsafe.Pointer, prev, next *bpfCoreTaskStruct, state int32) 
 // on_newtask adds a new process to taskFilter when its parent is in it, so that filtering by process follows forks.
 //
 //export on_newtask
-func on_newtask(ctx unsafe.Pointer) int32 { //nolint:revive
+func on_newtask(_ unsafe.Pointer, task *bpfCoreTaskStruct, cloneFlags uint64) int32 { //nolint:revive
 	if usesTgid == 0 {
 		return 0
 	}
 
-	task := (*bpfCoreTaskStruct)(unsafe.Pointer(uintptr(bpf.GetCurrentTask())))
-	var pid uint32
-	bpf.ProbeReadKernel(unsafe.Pointer(&pid), 4, unsafe.Pointer(&task.Tgid))
+	parent := (*bpfCoreTaskStruct)(unsafe.Pointer(uintptr(bpf.GetCurrentTask())))
+	pid := uint32(bpf.CoreRead(&parent.Tgid))
 	if bpf.MapLookupElem(unsafe.Pointer(&taskFilter), unsafe.Pointer(&pid)) == nil {
 		return 0
 	}
-
-	task = *(**bpfCoreTaskStruct)(ctx)
-	cloneFlags := *(*uint64)(unsafe.Add(ctx, 8))
 
 	pid = uint32(task.Tgid)
 	if cloneFlags&cloneThread == 0 {
@@ -395,16 +381,14 @@ func on_newtask(ctx unsafe.Pointer) int32 { //nolint:revive
 // on_switch records the task leaving the CPU and the one taking it.
 //
 //export on_switch
-func on_switch(ctx unsafe.Pointer) int32 { //nolint:revive
+func on_switch(ctx unsafe.Pointer, _ bool, prev, next *bpfCoreTaskStruct) int32 { //nolint:revive
 	if enabled == 0 {
 		return 0
 	}
 
-	prev := *(**bpfCoreTaskStruct)(unsafe.Add(ctx, 8))
-	next := *(**bpfCoreTaskStruct)(unsafe.Add(ctx, 16))
-
 	var prevState int32
 	if hasPrevState {
+		// The state is a fourth argument only on the kernels that have it, so it is no parameter.
 		prevState = int32(*(*uint64)(unsafe.Add(ctx, 24)))
 	} else {
 		prevState = getTaskState(prev)

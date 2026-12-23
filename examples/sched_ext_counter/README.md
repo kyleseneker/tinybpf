@@ -44,7 +44,7 @@ tasks started running: 3911 (last pid 4242)
 
 `countingSched` is a struct_ops map, declared with `bpf.StructOps` as in [sched_ext](../sched_ext/), of `bpfCoreSchedExtOps`, which tinybpf names `struct sched_ext_ops` in BTF. Its `Running` member is a Go function, `countRunning`. tinybpf makes the function a struct_ops program in section `struct_ops/countRunning` and the member a pointer to it, as a C scheduler sets `.running = (void *)count_running`. cilium/ebpf loads the program for the kernel's `running` operation, which it finds by the member's name, and puts the program in the map.
 
-The program's context holds the operation's arguments, here only `struct task_struct *p`, one 8-byte slot each, as an fentry program's does. `countRunning` reads `p->pid` directly through the typed pointer, with the offset relocated by CO-RE, and updates the counts in an array map with `sync/atomic`, since the operation runs on every CPU.
+The program takes the operation's arguments, here only `struct task_struct *p`, as parameters after its context. `countRunning` reads `p->pid` directly through the typed pointer, with the offset relocated by CO-RE, and updates the counts in an array map with `sync/atomic`, since the operation runs on every CPU.
 
 The struct lists only the members the scheduler sets: its `name` and the `running` operation. sched_ext's defaults handle the rest, including choosing CPUs and dispatching tasks.
 

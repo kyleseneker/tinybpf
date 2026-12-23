@@ -3,6 +3,12 @@ program countRunning
 	type StructOps
 	helpers FnMapLookupElem
 	maps Hits
+	core CORERelocation(byte_off, Struct:"task_struct"[0:0])
+program fexit_open
+	section fexit/do_sys_openat2
+	type Tracing
+	maps .bss
+	core CORERelocation(byte_off, Struct:"open_how"[0:0])
 program handle_exec
 	section tracepoint/sched/sched_process_exec
 	type TracePoint
@@ -29,8 +35,23 @@ program handle_exec
 program kprobe_open
 	section kprobe/do_sys_openat2
 	type Kprobe
+	helpers FnProbeReadKernel
 	maps .bss .data .kconfig
 	ksyms bpf_prog_active
+	core CORERelocation(byte_off, Struct:"open_how"[0:0])
+program ksyscall_kill
+	section ksyscall/kill
+	type Kprobe
+	helpers FnGetCurrentTask FnProbeReadKernel
+	maps .bss
+	core CORERelocation(byte_off, Struct:"task_struct"[0:1])
+	core CORERelocation(byte_off, Struct:"task_struct"[0:2])
+program replace_weigh
+	section freplace/weigh
+	type Extension
+	calls packet_len
+	core CORERelocation(byte_off, Struct:"xdp_md"[0:0])
+	core CORERelocation(byte_off, Struct:"xdp_md"[0:1])
 program tail_target
 	section tracepoint/sched/sched_process_exec
 	type TracePoint

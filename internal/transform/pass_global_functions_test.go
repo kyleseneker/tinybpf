@@ -73,6 +73,19 @@ func TestGlobalFunctionsModule(t *testing.T) {
 			want:    []string{other, `define internal i32 @hook(ptr readnone captures(none) %ctx) #0 section ".text" !dbg !1 {`},
 		},
 		{
+			name:    "freplace program",
+			replace: []string{"define weak i32 @hook", "define i32 @hook", "#0 section \".text\" !dbg", "#0 section \"freplace/f\" !dbg", "name: \"unsafe.Pointer\", baseType: null", "baseType: !7", "!4 =", "!7 = !DICompositeType(tag: DW_TAG_structure_type, name: \"main.bpfCoreXdpMd\", elements: !{})\n!4 ="},
+			want: []string{
+				`define i32 @hook(ptr readnone captures(none) %ctx) #0 section "freplace/f" !dbg !1 {`, "types: !{!4, !6})",
+			},
+		},
+		{
+			name:    "freplace program the kernel would refuse",
+			replace: []string{"define weak i32 @hook", "define i32 @hook", "#0 section \".text\" !dbg", "#0 section \"freplace/f\" !dbg"},
+			wantErr: "program hook cannot replace a function: its parameter ctx points to no struct, by which the kernel " +
+				"matches it to the function's (probe.go:7)",
+		},
+		{
 			name:    "function the kernel would refuse",
 			replace: []string{"define weak i32", "define weak ptr"},
 			wantErr: "function hook cannot be global: it returns a pointer (probe.go:7)",
@@ -180,6 +193,17 @@ entry:
 	}
 }
 
+// replacementTypes describes a function of an integer, a pointer to a context's bpfCore struct, and one to another.
+const replacementTypes = `!1 = distinct !DISubprogram(name: "main.replacement", type: !2)
+!2 = !DISubroutineType(types: !{!3, !3, !4, !5})
+!3 = !DIBasicType(name: "int32", size: 32, encoding: DW_ATE_signed)
+!4 = !DIDerivedType(tag: DW_TAG_pointer_type, baseType: !6, size: 64)
+!5 = !DIDerivedType(tag: DW_TAG_pointer_type, baseType: !7, size: 64)
+!6 = !DIDerivedType(tag: DW_TAG_typedef, name: "main.bpfCoreXdpMd", baseType: !8)
+!7 = !DIDerivedType(tag: DW_TAG_typedef, name: "main.bpfCoreTaskStruct", baseType: !8)
+!8 = !DICompositeType(tag: DW_TAG_structure_type, size: 32, elements: !{})
+`
+
 func TestContextParams(t *testing.T) {
 	tests := []struct {
 		name string
@@ -198,6 +222,7 @@ func TestContextParams(t *testing.T) {
 		{"given to a helper", "%v = call i32 inttoptr (i64 25 to ptr)(ptr %ctx)", map[string][]int{"prog": {0}}},
 	}
 	for _, tt := range tests {
+		tt.want["replacement"], tt.want["main.replaced"] = []int{1}, []int{0}
 		t.Run(tt.name, func(t *testing.T) {
 			m, err := ir.Parse(`define i32 @prog(ptr %ctx) section "xdp" {
 entry:
@@ -226,7 +251,19 @@ define i32 @bare() section "syscall" {
 entry:
   ret i32 0
 }
-`)
+
+define i32 @replacement(i32 %n, ptr %ctx, ptr %p) section "freplace/f" !dbg !1 {
+entry:
+  %v = call i32 @main.replaced(ptr %ctx, ptr %p)
+  ret i32 %v
+}
+
+define internal i32 @main.replaced(ptr %ctx, ptr %p) section ".text" {
+entry:
+  ret i32 0
+}
+
+` + replacementTypes)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -235,6 +272,93 @@ entry:
 				if params := slices.Sorted(maps.Keys(got[fn])); !slices.Equal(params, tt.want[fn.Name]) {
 					t.Errorf("contextParams()[%s] = %v, want %v", fn.Name, params, tt.want[fn.Name])
 				}
+			}
+		})
+	}
+}
+
+// parseReplacement returns the module of @replacement, in section, with the types of replacementTypes, and @bare,
+// which has none.
+func parseReplacement(t *testing.T, section string) *ir.Module {
+	t.Helper()
+	m, err := ir.Parse(`define i32 @replacement(i32 %n, ptr %ctx, ptr %p, ptr %undescribed) section "` + section + `" !dbg !1 {
+entry:
+  ret i32 0
+}
+
+define i32 @bare(ptr %ctx) section "` + section + `" {
+entry:
+  ret i32 0
+}
+
+` + replacementTypes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return m
+}
+
+func TestProgramContext(t *testing.T) {
+	tests := []struct {
+		name    string
+		section string
+		fn      int // its index in the module
+		want    string
+	}{
+		{"its type's", "tc", 0, "__sk_buff"},
+		{"none", "fentry/do_unlinkat", 0, ""},
+		{"freplace program's parameter", "freplace/hook", 0, "xdp_md"},
+		{"freplace program without debug information", "freplace/hook", 1, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m := parseReplacement(t, tt.section)
+			if got := programContext(m, m.Functions[tt.fn]); got != tt.want {
+				t.Errorf("programContext(%s) = %q, want %q", m.Functions[tt.fn].Name, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestParamContext(t *testing.T) {
+	m := parseReplacement(t, "freplace/hook")
+	tests := []struct {
+		name  string
+		fn    int // its index in the module
+		param int
+		want  string
+	}{
+		{"integer", 0, 0, ""},
+		{"pointer to a context", 0, 1, "xdp_md"},
+		{"pointer to another struct", 0, 2, ""},
+		{"parameter its debug information lacks", 0, 3, ""},
+		{"function without debug information", 1, 0, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := paramContext(m, m.Functions[tt.fn], tt.param); got != tt.want {
+				t.Errorf("paramContext(%s, %d) = %q, want %q", m.Functions[tt.fn].Name, tt.param, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestCoreContext(t *testing.T) {
+	named := func(name string) *ir.MetadataNode { return &ir.MetadataNode{Fields: map[string]string{"name": name}} }
+	tests := []struct {
+		name string
+		typ  *ir.MetadataNode
+		want string
+	}{
+		{"none", nil, ""},
+		{"context", named("main.bpfCore__skBuff"), "__sk_buff"},
+		{"kernel struct that is none", named("main.bpfCoreTaskStruct"), ""},
+		{"struct of the program's own", named("main.xdpMd"), ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := coreContext(tt.typ); got != tt.want {
+				t.Errorf("coreContext() = %q, want %q", got, tt.want)
 			}
 		})
 	}
@@ -262,7 +386,7 @@ func TestContextStruct(t *testing.T) {
 			for _, section := range tt.sections {
 				fns = append(fns, &ir.Function{Section: section})
 			}
-			if got := contextStruct(fns); got != tt.want {
+			if got := contextStruct(&ir.Module{}, fns); got != tt.want {
 				t.Errorf("contextStruct(%q) = %q, want %q", tt.sections, got, tt.want)
 			}
 		})
@@ -317,6 +441,10 @@ const globalFuncTypes = `!10 = !DIBasicType(name: "int32", size: 32, encoding: D
 func TestDescribeGlobalFunc(t *testing.T) {
 	// In a row whose context has a struct, !24 is the copy of !14 that bpfCoreTaskStruct gets as its own.
 	const (
+		// xdpMDTypes are !18, a bpfCoreXdpMd, and !19, a pointer to it.
+		xdpMDTypes = `!18 = !DIDerivedType(tag: DW_TAG_typedef, name: "main.bpfCoreXdpMd", baseType: !14)
+!19 = !DIDerivedType(tag: DW_TAG_pointer_type, name: "*main.bpfCoreXdpMd", baseType: !18, size: 64)
+`
 		variable = "!DILocalVariable(name: \"a\", arg: 1, scope: !1, type: "
 		xdpMD    = `!25 = !DICompositeType(tag: DW_TAG_structure_type, name: "xdp_md", elements: !{})`
 		toXDPMD  = "!26 = !DIDerivedType(tag: DW_TAG_pointer_type, baseType: !25, size: 64)"
@@ -328,6 +456,7 @@ func TestDescribeGlobalFunc(t *testing.T) {
 		ret     string   // the result's type in the IR, i32 if empty
 		types   []string // the parameters' types
 		noDebug bool
+		section string // .text if empty
 		context string
 		// contexts holds the indexes of the parameters given the programs' context.
 		contexts map[int]bool
@@ -352,20 +481,27 @@ func TestDescribeGlobalFunc(t *testing.T) {
 			absent: []string{"btf_decl_tag", "xdp_md"}},
 		{name: "pointer to kernel memory", types: []string{"!17"}, context: "xdp_md",
 			want: []string{`!24 = !{!"btf_decl_tag", !"arg:trusted"}`, variable + "!17, annotations: !25)", "types: !{!10, !17})"}},
+		{name: "pointer to a context, given anything else", types: []string{"!19"}, want: []string{"types: !{!10, !19})"},
+			absent: []string{"btf_decl_tag"}},
+		{name: "freplace program's context and kernel memory", section: "freplace/f", types: []string{"!19", "!17", "!10"},
+			want: []string{`!{!"btf_decl_tag", !"arg:trusted"}`, "types: !{!10, !19, !17, !10})"}, absent: []string{"arg:ctx"}},
+		{name: "freplace program's untyped pointer", section: "freplace/f", types: []string{"!12"},
+			wantErr: "its parameter a points to no struct, by which the kernel matches it to the function's"},
 		{name: "five parameters", types: []string{"!10", "!10", "!10", "!10", "!10"},
 			want: []string{"types: !{!10, !10, !10, !10, !10, !10})"}},
 		{name: "six parameters", types: []string{"!10", "!10", "!10", "!10", "!10", "!10"}, wantErr: "it has 6 parameters"},
 		{name: "struct", types: []string{"!10", "!13"}, wantErr: "its parameter b is a stat, not an integer or a pointer"},
 		{name: "array", types: []string{"!22"}, wantErr: "its parameter a is an array, not an integer or a pointer"},
 		{name: "map", types: []string{"!21"}, wantErr: "its parameter a is a map"},
-		{name: "no result", ret: "void", wantErr: "it returns nothing"},
-		{name: "pointer result", ret: "ptr", wantErr: "it returns a pointer"},
-		{name: "several results", ret: "{ i32, i1 }", wantErr: "it returns a struct or several values"},
+		{name: "no integer result", ret: "void", wantErr: "it returns nothing"},
 		{name: "no debug information", noDebug: true, wantErr: "it has no debug information"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			ret, dbg := tt.ret, " !dbg !1"
+			ret, dbg, section := tt.ret, " !dbg !1", tt.section
+			if section == "" {
+				section = ".text"
+			}
 			if ret == "" {
 				ret = "i32"
 			}
@@ -373,7 +509,7 @@ func TestDescribeGlobalFunc(t *testing.T) {
 				dbg = ""
 			}
 			var vars []string
-			src := "define weak " + ret + ` @hook() section ".text"` + dbg + " {\nentry:\n  unreachable\n}\n\n"
+			src := "define weak " + ret + ` @hook() section "` + section + `"` + dbg + " {\nentry:\n  unreachable\n}\n\n"
 			for i, typ := range tt.types {
 				ref := "!" + string(rune('3'+i))
 				vars = append(vars, ref)
@@ -382,6 +518,9 @@ func TestDescribeGlobalFunc(t *testing.T) {
 			}
 			src += `!1 = distinct !DISubprogram(name: "main.hook", type: !2, retainedNodes: !{` + strings.Join(vars, ", ") + "})\n" +
 				"!2 = !DISubroutineType(types: !{" + strings.Join(append([]string{"!10"}, tt.types...), ", ") + "})\n" + globalFuncTypes
+			if slices.Contains(tt.types, "!19") {
+				src += xdpMDTypes
+			}
 			m, err := ir.Parse(src)
 			if err != nil {
 				t.Fatal(err)
@@ -399,59 +538,56 @@ func TestDescribeGlobalFunc(t *testing.T) {
 	}
 }
 
-func TestParamVariables(t *testing.T) {
-	m, err := ir.Parse(`!1 = distinct !DISubprogram(name: "main.hook", retainedNodes: !{!5, !4, !3, !2})
-!2 = !DILocalVariable(name: "ctx", arg: 1, scope: !1)
-!3 = !DILocalVariable(name: "n", arg: 2, scope: !1)
-!4 = !DILocalVariable(name: "sum", scope: !1)
-!5 = !DILabel(scope: !1, name: "retry", line: 9)
-!6 = distinct !DISubprogram(name: "main.none")
-`)
-	if err != nil {
-		t.Fatal(err)
-	}
+func TestCheckIntegerResult(t *testing.T) {
 	tests := []struct {
-		name string
-		sp   string
-		want map[int]string
+		name, ret, wantErr string
 	}{
-		{"parameters beside a local variable and a label", "!1", map[int]string{1: "ctx", 2: "n"}},
-		{"no parameter", "!6", nil},
+		{"integer", "i32", ""},
+		{"bool", "i1", ""},
+		{"none", "void", "it returns nothing"},
+		{"pointer", "ptr", "it returns a pointer"},
+		{"several", "{ i32, i1 }", "it returns a struct or several values"},
+		{"array", "[2 x i32]", "it returns a struct or several values"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := paramVariables(m, m.Meta(tt.sp))
-			if len(got) != len(tt.want) {
-				t.Errorf("paramVariables() has %d variables, want %d", len(got), len(tt.want))
+			got := ""
+			if err := checkIntegerResult(&ir.Function{RetType: tt.ret}); err != nil {
+				got = err.Error()
 			}
-			for arg, want := range tt.want {
-				if v := got[arg]; v == nil || v.Fields["name"] != want {
-					t.Errorf("paramVariables()[%d] = %v, want %s", arg, v, want)
-				}
+			if got != tt.wantErr {
+				t.Errorf("checkIntegerResult(%s) = %q, want %q", tt.ret, got, tt.wantErr)
 			}
 		})
 	}
 }
 
-func TestDescribeType(t *testing.T) {
-	m, err := ir.Parse(globalFuncTypes)
-	if err != nil {
-		t.Fatal(err)
-	}
+func TestContextPointer(t *testing.T) {
+	const variable = `!1 = !DILocalVariable(name: "ctx", arg: 1`
 	tests := []struct {
-		name string
-		ref  string
-		want string
+		name, context string
+		want, absent  []string
 	}{
-		{"struct", "!13", "a stat"},
-		{"array", "!22", "an array"},
-		{"function", "!23", "a function"},
+		{"to a struct", "xdp_md", []string{
+			`!2 = !DICompositeType(tag: DW_TAG_structure_type, name: "xdp_md", elements: !{})`,
+			"!3 = !DIDerivedType(tag: DW_TAG_pointer_type, baseType: !2, size: 64)", variable + ")",
+		}, []string{"btf_decl_tag"}},
+		{"to none", "", []string{
+			`!2 = !{!"btf_decl_tag", !"arg:ctx"}`, "!4 = !DIDerivedType(tag: DW_TAG_pointer_type, baseType: null, size: 64)",
+			variable + ", annotations: !3)",
+		}, nil},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := describeType(m, tt.ref); got != tt.want {
-				t.Errorf("describeType(%s) = %q, want %q", tt.ref, got, tt.want)
+			m, err := ir.Parse(variable + ")\n")
+			if err != nil {
+				t.Fatal(err)
 			}
+			got := contextPointer(m, m.Meta("!1"), tt.context)
+			if typ := m.Meta(got); typ == nil || typ.Fields["tag"] != "DW_TAG_pointer_type" {
+				t.Errorf("contextPointer = %s, want a pointer type", got)
+			}
+			requireText(t, ir.Serialize(m), tt.want, tt.absent)
 		})
 	}
 }

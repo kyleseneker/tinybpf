@@ -194,3 +194,21 @@ func identReferencedElsewhere(refs map[string][]int, name string, defIdx int) bo
 	}
 	return false
 }
+
+// functionUsers returns the functions of m that refer to each symbol, by its name.
+func functionUsers(m *ir.Module) map[string]map[*ir.Function]bool {
+	users := make(map[string]map[*ir.Function]bool)
+	for _, fn := range m.Functions {
+		for _, block := range fn.Blocks {
+			for _, inst := range block.Instructions {
+				for _, name := range append(ir.GlobalRefs(strings.Join(inst.Values(), " ")), inst.CalleeName()) {
+					if users[name] == nil {
+						users[name] = make(map[*ir.Function]bool)
+					}
+					users[name][fn] = true
+				}
+			}
+		}
+	}
+	return users
+}

@@ -2,9 +2,9 @@
 // that have broken builds: a panic path the transform keeps, a kfunc of five parameters, a program array, a map of
 // maps, a map and a kfunc in another package, CO-RE checks and a bit field read, kconfig variables, a kernel symbol
 // and a kfunc checked with KsymExists, a spin lock, a timer, a work queue, callbacks that capture variables,
-// struct_ops, packet bounds checks, an allocation of size zero, and global functions, which are no programs. make
-// fixtures regenerates it, for linux/amd64 with a pinned TinyGo image, and the pipeline tests build it into an object
-// and compare it with kitchensink.manifest.
+// struct_ops, packet bounds checks, an allocation of size zero, global functions, which are no programs, and programs
+// that take the arguments of the functions they run on. make fixtures regenerates it, for linux/amd64 with a pinned
+// TinyGo image, and the pipeline tests build it into an object and compare it with kitchensink.manifest.
 
 //go:build tinygo
 
@@ -37,8 +37,13 @@ type bpfCoreCgroupSubsysID int32
 
 // bpfCoreSchedExtOps is struct sched_ext_ops, with the members the scheduler sets.
 type bpfCoreSchedExtOps struct {
-	Running func(ctx unsafe.Pointer) int32
+	Running func(ctx unsafe.Pointer, task *bpfCoreTaskStruct) int32
 	Name    [128]byte
+}
+
+// bpfCoreOpenHow is struct open_how, how a file is opened.
+type bpfCoreOpenHow struct {
+	Flags uint64
 }
 
 // bpfCoreXdpMd is struct xdp_md, the context of an XDP program.
@@ -231,17 +236,49 @@ func tail_target(ctx unsafe.Pointer) int32 {
 	return 0
 }
 
+// kprobe_open takes the arguments of the function it is on, which its registers hold, beside the registers.
+//
 //export kprobe_open
-func kprobe_open(ctx unsafe.Pointer) int32 {
-	regs := (*bpf.PtRegs)(ctx)
-	if regs.Parm2() > uint64(threshold) {
-		lastPid = uint32(regs.Parm1())
+func kprobe_open(regs *bpf.PtRegs, dfd int32, _ *byte, how *bpfCoreOpenHow) int32 {
+	if regs.Parm2() > uint64(threshold) && dfd >= 0 {
+		lastPid = uint32(bpf.CoreRead(&how.Flags))
 	}
 	marker = unsafe.Pointer(new(struct{}))
 	if kernelVersion >= 6<<16 && hasJIT && bpf.KsymExists(&progActive) {
 		lastPid++
 	}
 	return 0
+}
+
+// ksyscall_kill takes a system call's arguments, which are read from the registers it was made with.
+//
+//export ksyscall_kill
+func ksyscall_kill(_ unsafe.Pointer, pid int32, sig int32) int32 {
+	task := (*bpfCoreTaskStruct)(unsafe.Pointer(uintptr(bpf.GetCurrentTask())))
+	if sig == 9 && bpf.CoreRead(&bpf.CoreRead(&task.RealParent).Tgid) != pid {
+		lastPid = uint32(pid)
+	}
+	return 0
+}
+
+// fexit_open takes a function's arguments and its result, which its context holds in slots.
+//
+//export fexit_open
+func fexit_open(_ unsafe.Pointer, _ int32, _ *byte, how *bpfCoreOpenHow, ret int64) int32 {
+	if ret < 0 {
+		lastPid = uint32(how.Flags)
+	}
+	return 0
+}
+
+// replace_weigh replaces a global function, with its parameters.
+//
+//export replace_weigh
+func replace_weigh(md *bpfCoreXdpMd, n uint32, ok bool) int32 {
+	if !ok {
+		return 0
+	}
+	return int32(packet_len(md) * n)
 }
 
 //export xdp_count
@@ -314,9 +351,9 @@ func tc_callbacks(ctx unsafe.Pointer) int32 {
 }
 
 // countRunning is the scheduler's running operation.
-func countRunning(ctx unsafe.Pointer) int32 {
+func countRunning(_ unsafe.Pointer, task *bpfCoreTaskStruct) int32 {
 	key := uint32(0)
-	if v := shared.Hits.Lookup(&key); v != nil {
+	if v := shared.Hits.Lookup(&key); v != nil && task.Pid != 0 {
 		atomic.AddUint64(v, 1)
 	}
 	return 0

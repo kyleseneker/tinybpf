@@ -3,113 +3,143 @@ package progtype
 
 import "strings"
 
-// Contexts maps each BPF program type tinybpf builds to the name of its context's struct, by which the kernel
-// recognizes the context among a global function's parameters, or to "" for a type whose context has none. The types'
-// names are libbpf's section names, without what follows a "/" (a section "kprobe/do_unlinkat" has type "kprobe"),
-// except where libbpf's name includes it, and only those cilium/ebpf, which generated loaders load objects with, gives
-// a type: it skips a program of no type. The structs are those of the kernel's include/linux/bpf_types.h, and a
-// kprobe's bpf_user_pt_regs_t is its typedef of the architecture's registers.
-var Contexts = map[string]string{
-	"socket":                  "__sk_buff",
-	"sk_reuseport":            "sk_reuseport_md",
-	"kprobe":                  "bpf_user_pt_regs_t",
-	"kretprobe":               "bpf_user_pt_regs_t",
-	"kprobe.multi":            "bpf_user_pt_regs_t",
-	"kretprobe.multi":         "bpf_user_pt_regs_t",
-	"kprobe.session":          "bpf_user_pt_regs_t",
-	"ksyscall":                "bpf_user_pt_regs_t",
-	"kretsyscall":             "bpf_user_pt_regs_t",
-	"uprobe":                  "bpf_user_pt_regs_t",
-	"uretprobe":               "bpf_user_pt_regs_t",
-	"uprobe.s":                "bpf_user_pt_regs_t",
-	"uretprobe.s":             "bpf_user_pt_regs_t",
-	"uprobe.multi":            "bpf_user_pt_regs_t",
-	"uretprobe.multi":         "bpf_user_pt_regs_t",
-	"uprobe.multi.s":          "bpf_user_pt_regs_t",
-	"uretprobe.multi.s":       "bpf_user_pt_regs_t",
-	"uprobe.session":          "bpf_user_pt_regs_t",
-	"uprobe.session.s":        "bpf_user_pt_regs_t",
-	"usdt":                    "bpf_user_pt_regs_t",
-	"usdt.s":                  "bpf_user_pt_regs_t",
-	"tracepoint":              "",
-	"tp":                      "",
-	"raw_tracepoint":          "bpf_raw_tracepoint_args",
-	"raw_tp":                  "bpf_raw_tracepoint_args",
-	"raw_tracepoint.w":        "bpf_raw_tracepoint_args",
-	"raw_tp.w":                "bpf_raw_tracepoint_args",
-	"tp_btf":                  "",
-	"fentry":                  "",
-	"fexit":                   "",
-	"fmod_ret":                "",
-	"fentry.s":                "",
-	"fexit.s":                 "",
-	"fmod_ret.s":              "",
-	"fsession":                "",
-	"fsession.s":              "",
-	"freplace":                "",
-	"lsm":                     "",
-	"lsm.s":                   "",
-	"lsm_cgroup":              "",
-	"syscall":                 "",
-	"xdp":                     "xdp_md",
-	"xdp.frags":               "xdp_md",
-	"perf_event":              "bpf_perf_event_data",
-	"tc":                      "__sk_buff",
-	"classifier":              "__sk_buff",
-	"action":                  "__sk_buff",
-	"tcx":                     "__sk_buff",
-	"netkit/primary":          "__sk_buff",
-	"netkit/peer":             "__sk_buff",
-	"lwt_in":                  "__sk_buff",
-	"lwt_out":                 "__sk_buff",
-	"lwt_xmit":                "__sk_buff",
-	"lwt_seg6local":           "__sk_buff",
-	"sockops":                 "bpf_sock_ops",
-	"sk_skb":                  "__sk_buff",
-	"sk_skb/stream_parser":    "__sk_buff",
-	"sk_skb/stream_verdict":   "__sk_buff",
-	"sk_skb/verdict":          "__sk_buff",
-	"sk_msg":                  "sk_msg_md",
-	"sk_lookup":               "bpf_sk_lookup",
-	"lirc_mode2":              "",
-	"flow_dissector":          "__sk_buff",
-	"netfilter":               "bpf_nf_ctx",
-	"cgroup_skb/ingress":      "__sk_buff",
-	"cgroup_skb/egress":       "__sk_buff",
-	"cgroup/skb":              "__sk_buff",
-	"cgroup/sock":             "bpf_sock",
-	"cgroup/sock_create":      "bpf_sock",
-	"cgroup/sock_release":     "bpf_sock",
-	"cgroup/post_bind4":       "bpf_sock",
-	"cgroup/post_bind6":       "bpf_sock",
-	"cgroup/bind4":            "bpf_sock_addr",
-	"cgroup/bind6":            "bpf_sock_addr",
-	"cgroup/connect4":         "bpf_sock_addr",
-	"cgroup/connect6":         "bpf_sock_addr",
-	"cgroup/connect_unix":     "bpf_sock_addr",
-	"cgroup/sendmsg4":         "bpf_sock_addr",
-	"cgroup/sendmsg6":         "bpf_sock_addr",
-	"cgroup/sendmsg_unix":     "bpf_sock_addr",
-	"cgroup/recvmsg4":         "bpf_sock_addr",
-	"cgroup/recvmsg6":         "bpf_sock_addr",
-	"cgroup/recvmsg_unix":     "bpf_sock_addr",
-	"cgroup/getpeername4":     "bpf_sock_addr",
-	"cgroup/getpeername6":     "bpf_sock_addr",
-	"cgroup/getpeername_unix": "bpf_sock_addr",
-	"cgroup/getsockname4":     "bpf_sock_addr",
-	"cgroup/getsockname6":     "bpf_sock_addr",
-	"cgroup/getsockname_unix": "bpf_sock_addr",
-	"cgroup/sysctl":           "bpf_sysctl",
-	"cgroup/getsockopt":       "bpf_sockopt",
-	"cgroup/setsockopt":       "bpf_sockopt",
-	"cgroup/dev":              "bpf_cgroup_dev_ctx",
+// Arguments says where a program finds the arguments of the function it runs on, which it can declare as parameters
+// after its context.
+type Arguments int
+
+const (
+	// NoArguments is a program's that has only its context.
+	NoArguments Arguments = iota
+	// Slots are 8 bytes each in the array that is the context, as C's BPF_PROG reads them.
+	Slots
+	// Registers are those a C function's arguments are passed in, which the context holds, as BPF_KPROBE reads them.
+	Registers
+	// SyscallRegisters are those a system call was made with, to which the only argument of the function a kprobe on
+	// it runs on points, as BPF_KSYSCALL reads them.
+	SyscallRegisters
+	// Result is the one argument of a program that runs as the function returns: the register of its result, which
+	// the context holds, as BPF_KRETPROBE reads it.
+	Result
+	// Parameters are the program's own, all of them: those of the function it replaces, of which one may be a context.
+	Parameters
+)
+
+// Type is a BPF program type.
+type Type struct {
+	// Context names the struct of its context, by which the kernel recognizes the context among a global function's
+	// parameters, or is "" if it has none. The structs are those of the kernel's include/linux/bpf_types.h, and a
+	// kprobe's bpf_user_pt_regs_t is its typedef of the architecture's registers.
+	Context   string
+	Arguments Arguments
+}
+
+// structOps is the type of a struct_ops program, whose section tinybpf names, so that no build can.
+const structOps = "struct_ops"
+
+// Types holds the BPF program types tinybpf builds, by name. The names are libbpf's section names, without what
+// follows a "/" (a section "kprobe/do_unlinkat" has type "kprobe"), except where libbpf's name includes it, and only
+// those cilium/ebpf, which generated loaders load objects with, gives a type: it skips a program of no type.
+var Types = map[string]Type{
+	"socket":                  {Context: "__sk_buff"},
+	"sk_reuseport":            {Context: "sk_reuseport_md"},
+	"kprobe":                  {Context: "bpf_user_pt_regs_t", Arguments: Registers},
+	"kretprobe":               {Context: "bpf_user_pt_regs_t", Arguments: Result},
+	"kprobe.multi":            {Context: "bpf_user_pt_regs_t", Arguments: Registers},
+	"kretprobe.multi":         {Context: "bpf_user_pt_regs_t", Arguments: Result},
+	"kprobe.session":          {Context: "bpf_user_pt_regs_t", Arguments: Registers},
+	"ksyscall":                {Context: "bpf_user_pt_regs_t", Arguments: SyscallRegisters},
+	"kretsyscall":             {Context: "bpf_user_pt_regs_t", Arguments: Result},
+	"uprobe":                  {Context: "bpf_user_pt_regs_t", Arguments: Registers},
+	"uretprobe":               {Context: "bpf_user_pt_regs_t", Arguments: Result},
+	"uprobe.s":                {Context: "bpf_user_pt_regs_t", Arguments: Registers},
+	"uretprobe.s":             {Context: "bpf_user_pt_regs_t", Arguments: Result},
+	"uprobe.multi":            {Context: "bpf_user_pt_regs_t", Arguments: Registers},
+	"uretprobe.multi":         {Context: "bpf_user_pt_regs_t", Arguments: Result},
+	"uprobe.multi.s":          {Context: "bpf_user_pt_regs_t", Arguments: Registers},
+	"uretprobe.multi.s":       {Context: "bpf_user_pt_regs_t", Arguments: Result},
+	"uprobe.session":          {Context: "bpf_user_pt_regs_t", Arguments: Registers},
+	"uprobe.session.s":        {Context: "bpf_user_pt_regs_t", Arguments: Registers},
+	"usdt":                    {Context: "bpf_user_pt_regs_t"},
+	"usdt.s":                  {Context: "bpf_user_pt_regs_t"},
+	"tracepoint":              {},
+	"tp":                      {},
+	"raw_tracepoint":          {Context: "bpf_raw_tracepoint_args", Arguments: Slots},
+	"raw_tp":                  {Context: "bpf_raw_tracepoint_args", Arguments: Slots},
+	"raw_tracepoint.w":        {Context: "bpf_raw_tracepoint_args", Arguments: Slots},
+	"raw_tp.w":                {Context: "bpf_raw_tracepoint_args", Arguments: Slots},
+	"tp_btf":                  {Arguments: Slots},
+	"fentry":                  {Arguments: Slots},
+	"fexit":                   {Arguments: Slots},
+	"fmod_ret":                {Arguments: Slots},
+	"fentry.s":                {Arguments: Slots},
+	"fexit.s":                 {Arguments: Slots},
+	"fmod_ret.s":              {Arguments: Slots},
+	"fsession":                {Arguments: Slots},
+	"fsession.s":              {Arguments: Slots},
+	"freplace":                {Arguments: Parameters},
+	"lsm":                     {Arguments: Slots},
+	"lsm.s":                   {Arguments: Slots},
+	"lsm_cgroup":              {Arguments: Slots},
+	"syscall":                 {},
+	"xdp":                     {Context: "xdp_md"},
+	"xdp.frags":               {Context: "xdp_md"},
+	"perf_event":              {Context: "bpf_perf_event_data"},
+	"tc":                      {Context: "__sk_buff"},
+	"classifier":              {Context: "__sk_buff"},
+	"action":                  {Context: "__sk_buff"},
+	"tcx":                     {Context: "__sk_buff"},
+	"netkit/primary":          {Context: "__sk_buff"},
+	"netkit/peer":             {Context: "__sk_buff"},
+	"lwt_in":                  {Context: "__sk_buff"},
+	"lwt_out":                 {Context: "__sk_buff"},
+	"lwt_xmit":                {Context: "__sk_buff"},
+	"lwt_seg6local":           {Context: "__sk_buff"},
+	"sockops":                 {Context: "bpf_sock_ops"},
+	"sk_skb":                  {Context: "__sk_buff"},
+	"sk_skb/stream_parser":    {Context: "__sk_buff"},
+	"sk_skb/stream_verdict":   {Context: "__sk_buff"},
+	"sk_skb/verdict":          {Context: "__sk_buff"},
+	"sk_msg":                  {Context: "sk_msg_md"},
+	"sk_lookup":               {Context: "bpf_sk_lookup"},
+	"lirc_mode2":              {},
+	"flow_dissector":          {Context: "__sk_buff"},
+	"netfilter":               {Context: "bpf_nf_ctx"},
+	"cgroup_skb/ingress":      {Context: "__sk_buff"},
+	"cgroup_skb/egress":       {Context: "__sk_buff"},
+	"cgroup/skb":              {Context: "__sk_buff"},
+	"cgroup/sock":             {Context: "bpf_sock"},
+	"cgroup/sock_create":      {Context: "bpf_sock"},
+	"cgroup/sock_release":     {Context: "bpf_sock"},
+	"cgroup/post_bind4":       {Context: "bpf_sock"},
+	"cgroup/post_bind6":       {Context: "bpf_sock"},
+	"cgroup/bind4":            {Context: "bpf_sock_addr"},
+	"cgroup/bind6":            {Context: "bpf_sock_addr"},
+	"cgroup/connect4":         {Context: "bpf_sock_addr"},
+	"cgroup/connect6":         {Context: "bpf_sock_addr"},
+	"cgroup/connect_unix":     {Context: "bpf_sock_addr"},
+	"cgroup/sendmsg4":         {Context: "bpf_sock_addr"},
+	"cgroup/sendmsg6":         {Context: "bpf_sock_addr"},
+	"cgroup/sendmsg_unix":     {Context: "bpf_sock_addr"},
+	"cgroup/recvmsg4":         {Context: "bpf_sock_addr"},
+	"cgroup/recvmsg6":         {Context: "bpf_sock_addr"},
+	"cgroup/recvmsg_unix":     {Context: "bpf_sock_addr"},
+	"cgroup/getpeername4":     {Context: "bpf_sock_addr"},
+	"cgroup/getpeername6":     {Context: "bpf_sock_addr"},
+	"cgroup/getpeername_unix": {Context: "bpf_sock_addr"},
+	"cgroup/getsockname4":     {Context: "bpf_sock_addr"},
+	"cgroup/getsockname6":     {Context: "bpf_sock_addr"},
+	"cgroup/getsockname_unix": {Context: "bpf_sock_addr"},
+	"cgroup/sysctl":           {Context: "bpf_sysctl"},
+	"cgroup/getsockopt":       {Context: "bpf_sockopt"},
+	"cgroup/setsockopt":       {Context: "bpf_sockopt"},
+	"cgroup/dev":              {Context: "bpf_cgroup_dev_ctx"},
 }
 
 // Of returns the program type section names, such as "kprobe" for "kprobe/sys_open", preferring the longest
 // ("sk_skb/stream_parser" over "sk_skb"), or "" if it names none.
 func Of(section string) string {
 	best := ""
-	for name := range Contexts {
+	for name := range Types {
 		if Matches(section, name) && len(name) > len(best) {
 			best = name
 		}
@@ -120,4 +150,13 @@ func Of(section string) string {
 // Matches reports whether section is programType's, or a child of it.
 func Matches(section, programType string) bool {
 	return section == programType || strings.HasPrefix(section, programType+"/")
+}
+
+// ArgumentsOf returns where a program in section, one of a type tinybpf builds or a struct_ops program's, finds its
+// arguments.
+func ArgumentsOf(section string) Arguments {
+	if Matches(section, structOps) {
+		return Slots
+	}
+	return Types[Of(section)].Arguments
 }

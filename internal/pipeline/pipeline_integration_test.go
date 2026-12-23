@@ -240,7 +240,7 @@ func fallthroughBackEdge(insns asm.Instructions) int {
 
 func TestRunCORERelocations(t *testing.T) {
 	output := filepath.Join(t.TempDir(), "core.o")
-	cfg := testConfig(output, testutil.Fixture("tinygo_core.ll"))
+	cfg := testConfig(output, transformtest.Core(t))
 	cfg.Programs = map[string]string{
 		"handle_exec": "tracepoint/sched/sched_process_exec",
 		"handle_exit": "tracepoint/sched/sched_process_exit",
