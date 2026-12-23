@@ -79,7 +79,7 @@ func TestStructOpsModule(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			err = structOpsModule(m, make(programSet))
+			err = structOpsModule(m, nil, make(programSet))
 			if tt.wantErr != "" {
 				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
 					t.Fatalf("err = %v, want it to contain %q", err, tt.wantErr)
@@ -182,13 +182,14 @@ attributes #0 = { nounwind }
 
 func TestStructOpsModuleFunctions(t *testing.T) {
 	tests := []struct {
-		name    string
-		fn      string
-		params  string
-		other   string // the other variable main declares, or "" to declare the same one again
-		ir      string // the other variable's IR
-		want    []string
-		wantErr string
+		name     string
+		fn       string
+		params   string
+		other    string // the other variable main declares, or "" to declare the same one again
+		ir       string // the other variable's IR
+		sections map[string]string
+		want     []string
+		wantErr  string
 	}{
 		{
 			name:   "function member",
@@ -216,6 +217,26 @@ func TestStructOpsModuleFunctions(t *testing.T) {
 			want: []string{
 				`define i32 @countRunning(ptr %ctx) unnamed_addr #0 section "struct_ops/countRunning" !dbg !20 {`,
 				`call void @main.helper(ptr undef)`,
+			},
+		},
+		{
+			name:     "function mapped to a sleepable program's section",
+			fn:       "@main.countRunning",
+			params:   "ptr %context",
+			sections: map[string]string{"countRunning": "struct_ops.s/running"},
+			want: []string{
+				`@main.ops = internal global { ptr, ptr, [8 x i8] } { ptr @countRunning, ptr null, [8 x i8] c"a,b}\00\00\00\00" }, section ".struct_ops.link"`,
+				`define i32 @countRunning(ptr %ctx) unnamed_addr #0 section "struct_ops.s/running" !dbg !20 {`,
+			},
+		},
+		{
+			// extract-programs rejects the mapping, since the program is in another section.
+			name:     "function mapped to the section of another type",
+			fn:       "@main.countRunning",
+			params:   "ptr %context",
+			sections: map[string]string{"countRunning": "xdp"},
+			want: []string{
+				`define i32 @countRunning(ptr %ctx) unnamed_addr #0 section "struct_ops/countRunning" !dbg !20 {`,
 			},
 		},
 		{
@@ -306,7 +327,7 @@ entry:
 				t.Fatal(err)
 			}
 			programs := make(programSet)
-			err = structOpsModule(m, programs)
+			err = structOpsModule(m, tt.sections, programs)
 			if tt.wantErr != "" {
 				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
 					t.Fatalf("err = %v, want it to contain %q", err, tt.wantErr)

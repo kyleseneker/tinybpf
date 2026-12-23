@@ -31,8 +31,8 @@ type Config struct {
 	Arch string `json:"arch,omitempty"`
 
 	// Programs maps the names of the functions that are the object's programs to their sections, such as
-	// "tracepoint/syscalls/sys_enter_connect", or to "" for a program whose section comes from elsewhere, as a
-	// struct_ops program's comes from the variable that holds it. Defaults to the package's exported functions.
+	// "tracepoint/syscalls/sys_enter_connect", or to "" for a struct_ops program, whose section is struct_ops/<name>
+	// unless Programs gives it a sleepable one, struct_ops.s/<name>. Defaults to the package's exported functions.
 	Programs map[string]string `json:"programs,omitempty"`
 
 	// ProgramType is a BPF program type, such as "kprobe" or "xdp", that each section in Programs must be of.

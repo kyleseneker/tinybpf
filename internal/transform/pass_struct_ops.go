@@ -10,6 +10,7 @@ import (
 	"github.com/kyleseneker/tinybpf/diag"
 	"github.com/kyleseneker/tinybpf/internal/fail"
 	"github.com/kyleseneker/tinybpf/internal/ir"
+	"github.com/kyleseneker/tinybpf/internal/progtype"
 )
 
 // structOpsSection is the section of struct_ops maps that are attached through a BPF link, as libbpf's
@@ -23,8 +24,9 @@ const structOpsCallee = bpfPackage + ".StructOps"
 // and removes the calls. TinyGo emits a package-level variable only if code takes its address, which no BPF program
 // does for a struct_ops map, so main, which tinybpf discards, declares it with the call. The variable's debug type
 // is pointed past its typedef to the struct, which libbpf and cilium/ebpf match with the kernel's by name, and which
-// variables of one type share. The functions the variables hold become programs, which it adds to programs.
-func structOpsModule(m *ir.Module, programs programSet) error {
+// variables of one type share. The functions the variables hold become programs, which it adds to programs, in the
+// sections lowerStructOpsVar gives them from sections, the build's.
+func structOpsModule(m *ir.Module, sections map[string]string, programs programSet) error {
 	globals := m.GlobalsByName()
 	var errs []error
 	var types []*ir.MetadataNode // the variables' struct types, in order of their first variables
@@ -65,7 +67,7 @@ func structOpsModule(m *ir.Module, programs programSet) error {
 	}
 	var renames []symbolRename
 	for _, comp := range types {
-		r, lowerErrs := lowerStructOpsType(m, comp, varsOf[comp], programs)
+		r, lowerErrs := lowerStructOpsType(m, comp, varsOf[comp], sections, programs)
 		renames = append(renames, r...)
 		errs = append(errs, lowerErrs...)
 	}
@@ -98,8 +100,8 @@ func funcValue(val string) string {
 // lowerStructOpsType gives each function member of comp, the struct type of struct_ops variables vars, one pointer, to
 // the function, as a C struct_ops type has, in place of TinyGo's closure context and function, in the type and in each
 // variable. It returns the renames of the functions' symbols, and an error for each variable it can't lower.
-func lowerStructOpsType(m *ir.Module, comp *ir.MetadataNode, vars []*ir.Global, programs programSet) ([]symbolRename,
-	[]error) {
+func lowerStructOpsType(m *ir.Module, comp *ir.MetadataNode, vars []*ir.Global, sections map[string]string,
+	programs programSet) ([]symbolRename, []error) {
 	members := structMembers(m, comp)
 	if isFuncFree(m, members) {
 		return nil, nil
@@ -108,7 +110,7 @@ func lowerStructOpsType(m *ir.Module, comp *ir.MetadataNode, vars []*ir.Global, 
 	var renames []symbolRename
 	var errs []error
 	for _, g := range vars {
-		r, err := lowerStructOpsVar(m, g, members, protos, programs)
+		r, err := lowerStructOpsVar(m, g, members, protos, sections, programs)
 		if err != nil {
 			errs = append(errs, structOpsVarError(m, g, err))
 		}
@@ -120,13 +122,14 @@ func lowerStructOpsType(m *ir.Module, comp *ir.MetadataNode, vars []*ir.Global, 
 	return renames, errs
 }
 
-// lowerStructOpsVar makes each function that struct_ops variable g holds a struct_ops program, in section
-// struct_ops/<name>, which it adds to programs, and gives the variable a pointer to it in place of TinyGo's value.
+// lowerStructOpsVar makes each function that struct_ops variable g holds a struct_ops program, which it adds to
+// programs, and gives the variable a pointer to it in place of TinyGo's value. The program's section is
+// struct_ops/<name>, or the struct_ops section that sections maps it to, such as struct_ops.s/<name> for a sleepable one.
 // members are those of the variable's type, as TinyGo describes them, and lowerStructOpsVar sets the element of protos
 // for each that holds a function to the function's debug type. It returns the renames of the functions' symbols, which
 // drop the main. prefix.
 func lowerStructOpsVar(m *ir.Module, g *ir.Global, members []*ir.MetadataNode, protos []string,
-	programs programSet) ([]symbolRename, error) {
+	sections map[string]string, programs programSet) ([]symbolRename, error) {
 	init := strings.TrimSpace(g.Initializer)
 	if !strings.HasPrefix(init, "{") || !strings.HasSuffix(init, "}") {
 		return nil, errors.New("its initializer is not a struct constant")
@@ -158,6 +161,9 @@ func lowerStructOpsVar(m *ir.Module, g *ir.Global, members []*ir.MetadataNode, p
 			return nil, err
 		}
 		fn.Section = "struct_ops/" + name
+		if progtype.IsStructOps(sections[name]) {
+			fn.Section = sections[name]
+		}
 		renames = append(renames, symbolRename{old: fn.Name, new: name})
 		elems[i] = "ptr " + ir.Ref(name)
 		if sp := subprogram(m, fn); sp != nil {

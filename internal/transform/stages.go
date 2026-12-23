@@ -18,7 +18,7 @@ func preOptStages(opts Options) []moduleStage {
 		{"module-rewrite", moduleRewriteModule},
 		{"atomics", infallible(atomicsModule)},
 		{"func-btf", infallible(funcBTFModule)},
-		{"struct-ops", func(m *ir.Module) error { return structOpsModule(m, programs) }},
+		{"struct-ops", func(m *ir.Module) error { return structOpsModule(m, opts.Programs, programs) }},
 		{"prog-arrays", func(m *ir.Module) error { return progArraysModule(m, programs) }},
 		{"initializers", initializersModule},
 		{"core-enum-value", rewriteCoreEnumValueModule},

@@ -324,6 +324,10 @@ func TestAssignProgramSection(t *testing.T) {
 			name: "mapped to a section other than the one it has", section: "xdp", sec: "xdp/other", wantSection: "xdp",
 			wantErr: "program prog is in section xdp, so it cannot be mapped to xdp/other",
 		},
+		{
+			name: "mapped to a struct_ops section without a variable that holds it", sec: "struct_ops.s/prog",
+			wantErr: "program prog is mapped to section struct_ops.s/prog, but no bpf.StructOps variable holds it",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

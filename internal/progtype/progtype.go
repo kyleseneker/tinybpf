@@ -33,9 +33,6 @@ type Type struct {
 	Arguments Arguments
 }
 
-// structOps is the type of a struct_ops program, whose section tinybpf names, so that no build can.
-const structOps = "struct_ops"
-
 // Types holds the BPF program types tinybpf builds, by name. The names are libbpf's section names, without what
 // follows a "/" (a section "kprobe/do_unlinkat" has type "kprobe"), except where libbpf's name includes it, and only
 // those cilium/ebpf, which generated loaders load objects with, gives a type: it skips a program of no type.
@@ -82,6 +79,8 @@ var Types = map[string]Type{
 	"lsm_cgroup":              {Arguments: Slots},
 	"iter":                    {Arguments: Slots},
 	"iter.s":                  {Arguments: Slots},
+	"struct_ops":              {Arguments: Slots},
+	"struct_ops.s":            {Arguments: Slots},
 	"syscall":                 {},
 	"xdp":                     {Context: "xdp_md"},
 	"xdp.frags":               {Context: "xdp_md"},
@@ -165,11 +164,13 @@ func ContextOf(section string) string {
 	return Types[typ].Context
 }
 
-// ArgumentsOf returns where a program in section, one of a type tinybpf builds or a struct_ops program's, finds its
-// arguments.
+// ArgumentsOf returns where a program in section, one of a type tinybpf builds, finds its arguments.
 func ArgumentsOf(section string) Arguments {
-	if Matches(section, structOps) {
-		return Slots
-	}
 	return Types[Of(section)].Arguments
+}
+
+// IsStructOps reports whether section is a struct_ops program's, which may be sleepable.
+func IsStructOps(section string) bool {
+	typ := Of(section)
+	return typ == "struct_ops" || typ == "struct_ops.s"
 }

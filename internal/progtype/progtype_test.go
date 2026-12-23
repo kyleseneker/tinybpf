@@ -43,6 +43,7 @@ var kernelContexts = map[ebpf.ProgramType]string{
 	ebpf.SkLookup:              "bpf_sk_lookup",
 	ebpf.Extension:             "",
 	ebpf.LSM:                   "",
+	ebpf.StructOps:             "",
 	ebpf.Syscall:               "",
 	ebpf.Netfilter:             "bpf_nf_ctx",
 }
@@ -109,6 +110,8 @@ func TestOf(t *testing.T) {
 		{"iter/task", "iter"},
 		{"iter.s/task_file", "iter.s"},
 		{"xdp.frags/devmap", "xdp.frags"},
+		{"struct_ops/running", "struct_ops"},
+		{"struct_ops.s/init", "struct_ops.s"},
 		{"sk_skb/stream_parser", "sk_skb/stream_parser"},
 		{"sk_skb", "sk_skb"},
 		{"unknown_thing", ""},
@@ -181,6 +184,7 @@ func TestArgumentsOf(t *testing.T) {
 		{"lsm/bpf", Slots},
 		{"iter/task", Slots},
 		{"struct_ops/running", Slots},
+		{"struct_ops.s/init", Slots},
 		{"kprobe/do_unlinkat", Registers},
 		{"uprobe.multi.s//bin/sh:main", Registers},
 		{"ksyscall/execve", SyscallRegisters},
@@ -193,6 +197,27 @@ func TestArgumentsOf(t *testing.T) {
 		t.Run(tt.section, func(t *testing.T) {
 			if got := ArgumentsOf(tt.section); got != tt.want {
 				t.Errorf("ArgumentsOf(%q) = %d, want %d", tt.section, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestIsStructOps(t *testing.T) {
+	tests := []struct {
+		section string
+		want    bool
+	}{
+		{"struct_ops/running", true},
+		{"struct_ops.s/init", true},
+		{"struct_ops.s", true},
+		{".struct_ops.link", false},
+		{"fentry.s/do_unlinkat", false},
+		{"", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.section, func(t *testing.T) {
+			if got := IsStructOps(tt.section); got != tt.want {
+				t.Errorf("IsStructOps(%q) = %v, want %v", tt.section, got, tt.want)
 			}
 		})
 	}

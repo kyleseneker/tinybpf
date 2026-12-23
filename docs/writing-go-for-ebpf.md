@@ -766,7 +766,21 @@ func main() {
 }
 ```
 
-Each function a member holds becomes a struct_ops program in section `struct_ops/<name>`. It takes the operation's [arguments](#program-arguments) after its context, and returns the operation's result, or 0 for one without. Sleepable `struct_ops.s` programs aren't supported. The generated loader has the map in `Maps`; attach it with cilium/ebpf's `link.AttachStructOps`. See [`examples/sched_ext`](../examples/sched_ext/) and [`examples/sched_ext_counter`](../examples/sched_ext_counter/).
+Each function a member holds becomes a struct_ops program in section `struct_ops/<name>`. It takes the operation's [arguments](#program-arguments) after its context, and returns the operation's result, or 0 for one without. The generated loader has the map in `Maps`; attach it with cilium/ebpf's `link.AttachStructOps`. See [`examples/sched_ext`](../examples/sched_ext/) and [`examples/sched_ext_counter`](../examples/sched_ext_counter/).
+
+An operation that sleeps, as a scheduler's `init` does to create a dispatch queue with `scx_bpf_create_dsq`, needs its function in a `struct_ops.s` section, which [`programs`](config-reference.md#programs) in `tinybpf.json` gives it:
+
+```json
+{
+  "build": {
+    "programs": {
+      "initSched": "struct_ops.s/init"
+    }
+  }
+}
+```
+
+The kernel rejects a sleepable program for an operation that can't sleep, such as `running`.
 
 ## kfuncs
 
@@ -861,7 +875,6 @@ The build makes the symbol weak, as C's `__weak` does, so the program loads on a
 
 ## Not supported
 
-- Sleepable struct_ops programs (`struct_ops.s/`).
 - kconfig options that can be `m`, which C reads into libbpf's `enum libbpf_tristate`.
 - Typed `__ksym` variables, such as `runqueues` for `bpf_per_cpu_ptr`: a `//go:extern` kernel symbol has no type.
 - Objects a program allocates and the lists and trees that hold them, such as `bpf_obj_new` and `bpf_rbtree_add`: Go has no `__contains` tag.

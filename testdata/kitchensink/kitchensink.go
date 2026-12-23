@@ -2,10 +2,11 @@
 // that have broken builds: a panic path the transform keeps, a kfunc of five parameters, a program array, a map of
 // maps, a map and a kfunc in another package, CO-RE checks and a bit field read, kconfig variables, a kernel symbol
 // and a kfunc checked with KsymExists, a spin lock, a timer, a work queue, callbacks that capture variables,
-// struct_ops, packet bounds checks, an allocation of size zero, global functions, which are no programs, programs
-// that take the arguments of the functions they run on, and an iterator program with a loop over one of the kernel's
-// iterators, whose body can panic. make fixtures regenerates it, for linux/amd64 with a pinned
-// TinyGo image, and the pipeline tests build it into an object and compare it with kitchensink.manifest.
+// struct_ops, with a sleepable operation that reads an enum field, packet bounds checks, an allocation of size zero,
+// global functions, which are no programs, programs that take the arguments of the functions they run on, and an
+// iterator program with a loop over one of the kernel's iterators, whose body can panic. make fixtures regenerates it,
+// for linux/amd64 with a pinned TinyGo image, and the pipeline tests build it into an object and compare it with
+// kitchensink.manifest.
 
 //go:build tinygo
 
@@ -39,7 +40,16 @@ type bpfCoreCgroupSubsysID int32
 // bpfCoreSchedExtOps is struct sched_ext_ops, with the members the scheduler sets.
 type bpfCoreSchedExtOps struct {
 	Running func(ctx unsafe.Pointer, task *bpfCoreTaskStruct) int32
+	Exit    func(ctx unsafe.Pointer, info *bpfCoreScxExitInfo) int32
 	Name    [128]byte
+}
+
+// bpfCoreScxExitKind is enum scx_exit_kind, why a scheduler exited.
+type bpfCoreScxExitKind int32
+
+// bpfCoreScxExitInfo is struct scx_exit_info, with a member of an enum type.
+type bpfCoreScxExitInfo struct {
+	Kind bpfCoreScxExitKind
 }
 
 // bpfCoreOpenHow is struct open_how, how a file is opened.
@@ -387,8 +397,18 @@ func countRunning(_ unsafe.Pointer, task *bpfCoreTaskStruct) int32 {
 	return 0
 }
 
+// exitSched is the scheduler's exit operation, which is sleepable.
+func exitSched(_ unsafe.Pointer, info *bpfCoreScxExitInfo) int32 {
+	key := uint32(0)
+	if v := shared.Hits.Lookup(&key); v != nil {
+		*v = uint64(info.Kind)
+	}
+	return 0
+}
+
 var sched = bpfCoreSchedExtOps{
 	Running: countRunning,
+	Exit:    exitSched,
 	Name:    [128]byte{'k', 's'},
 }
 

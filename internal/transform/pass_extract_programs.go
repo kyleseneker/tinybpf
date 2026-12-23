@@ -11,6 +11,7 @@ import (
 	"github.com/kyleseneker/tinybpf/diag"
 	"github.com/kyleseneker/tinybpf/internal/fail"
 	"github.com/kyleseneker/tinybpf/internal/ir"
+	"github.com/kyleseneker/tinybpf/internal/progtype"
 )
 
 // extractProgramsModule keeps the BPF programs and what they reference, and removes the rest, with LLVM's dead-code
@@ -114,15 +115,18 @@ func placeFunctions(m *ir.Module, programs programSet, sections map[string]strin
 	}
 	return subprograms, fail.WrapErrors(diag.StageTransform, errs,
 		"a program's section, such as kprobe/<function> or xdp, comes from Config.Programs, which a bpf.ProgArray's "+
-			"programs need too; a struct_ops program's comes from the bpf.StructOps variable that holds it; a function "+
-			"that is no program stays in .text")
+			"programs need too; a struct_ops program is a function that a bpf.StructOps variable holds, and needs one only "+
+			"to be sleepable, struct_ops.s/<name>; a function that is no program stays in .text")
 }
 
-// assignProgramSection places program fn in sec, the section it is mapped to, or keeps the section it has.
+// assignProgramSection places program fn in sec, the section it is mapped to, or keeps the section it has, as a
+// struct_ops program does, which a bpf.StructOps variable must hold.
 func assignProgramSection(fn *ir.Function, sec string) error {
 	switch {
 	case fn.Section == "" && sec == "":
 		return fmt.Errorf("program %s has no section", fn.Name)
+	case fn.Section == "" && progtype.IsStructOps(sec):
+		return fmt.Errorf("program %s is mapped to section %s, but no bpf.StructOps variable holds it", fn.Name, sec)
 	case fn.Section == "":
 		fn.Section = sec
 	case sec != "" && sec != fn.Section:

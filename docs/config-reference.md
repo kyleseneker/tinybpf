@@ -69,7 +69,7 @@ Maps exported Go function names to ELF section names. The section name determine
 }
 ```
 
-When omitted, every exported function is a program. When given, the programs it names are the only ones, with those a `bpf.ProgArray` or `bpf.StructOps` variable holds. Every program needs a section, except a struct_ops program, whose section comes from the `bpf.StructOps` variable that holds it. A program without a section, or one that isn't an exported function of the package, fails the build.
+When omitted, every exported function is a program. When given, the programs it names are the only ones, with those a `bpf.ProgArray` or `bpf.StructOps` variable holds. Every program needs a section, except one a `bpf.StructOps` variable holds, whose section is `struct_ops/<name>` unless `programs` maps it to a [sleepable](writing-go-for-ebpf.md#struct_ops) one, `struct_ops.s/<name>`. A program without a section, or a name that is neither an exported function of the package nor one such a variable holds, fails the build.
 
 ### Custom passes
 

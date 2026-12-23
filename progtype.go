@@ -10,22 +10,11 @@ import (
 	"github.com/kyleseneker/tinybpf/internal/suggest"
 )
 
-// rejectedSections maps prefixes of sections that tinybpf rejects to the reason, so users know the boundary rather
-// than hitting an obscure failure later. A struct_ops program's section comes from the bpf.StructOps variable that
-// holds it, not from a mapping.
-var rejectedSections = map[string]string{
-	"struct_ops/":   "a struct_ops program's section comes from the bpf.StructOps variable that holds it, so it takes no mapping",
-	"struct_ops.s/": "sleepable struct_ops programs are not supported",
-}
-
 // checkPrograms returns an error for programType, if it is not a program type tinybpf builds, and for each program of
 // programs whose section is not the section of one, or not of programType, if it is set.
 func checkPrograms(programs map[string]string, programType string) []error {
 	var errs []error
-	if reason, ok := rejectedSectionReason(programType); ok {
-		errs = append(errs, fmt.Errorf("Config.ProgramType %q: %s", programType, reason))
-		programType = ""
-	} else if programType != "" && !isKnownType(programType) {
+	if programType != "" && !isKnownType(programType) {
 		errs = append(errs, fmt.Errorf("Config.ProgramType %q is not a BPF program type; the types are %s", programType,
 			knownTypeList()))
 		programType = ""
@@ -47,9 +36,6 @@ func checkSection(fn, section, programType string) error {
 	if section == fn {
 		return fmt.Errorf("program %q is placed in a section of the same name, which llc cannot emit; use the section "+
 			"of its BPF type, such as kprobe/<function> or tracepoint/<category>/<event>", fn)
-	}
-	if reason, ok := rejectedSectionReason(section); ok {
-		return fmt.Errorf("section %q for program %q: %s", section, fn, reason)
 	}
 	if progtype.Of(section) == "" {
 		return fmt.Errorf("section %q for program %q is not the section of a BPF program type%s",
@@ -80,17 +66,6 @@ func suggestSection(section string) string {
 		return ""
 	}
 	return fmt.Sprintf("; did you mean %q?", best)
-}
-
-// rejectedSectionReason reports whether s is a section, or program type, that tinybpf rejects, returning the reason.
-func rejectedSectionReason(s string) (string, bool) {
-	for prefix, reason := range rejectedSections {
-		bare := strings.TrimSuffix(prefix, "/")
-		if s == bare || strings.HasPrefix(s, prefix) {
-			return reason, true
-		}
-	}
-	return "", false
 }
 
 // isKnownType reports whether pt matches a recognized BPF program type.

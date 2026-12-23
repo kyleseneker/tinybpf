@@ -97,6 +97,7 @@ var KitchenSinkSections = map[string]string{
 	"tc_callbacks":  "tc",
 	"xdp_count":     "xdp",
 	"iter_task":     "iter/task",
+	"exitSched":     "struct_ops.s/exit",
 }
 
 // WriteFile writes data to the file name in dir, making the directories name needs, and returns its path.
