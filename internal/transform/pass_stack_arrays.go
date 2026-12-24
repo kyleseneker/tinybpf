@@ -68,7 +68,7 @@ type stackStore struct {
 	stackElement
 	pieces []piece // what each instruction that it is compiled to writes
 	value  ir.Operand
-	fill   int // the byte that an llvm.memset stores
+	fill   byte // the byte that an llvm.memset stores
 }
 
 // mayBeOr reports whether gep is the address of e, a variable element of an array on the stack, that llc may compute with
@@ -93,8 +93,8 @@ func (w *arrayWriter) storeOf(inst *ir.Instruction) (stackStore, bool) {
 	case inst.Op == "store" && len(inst.Flags) == 0:
 		s.value, to, size = inst.Operands[0], inst.Operands[1], intBits(inst.Operands[0].Type)/8
 	case strings.HasPrefix(inst.CalleeName(), "llvm.memset.") && inst.Call.Arg(3).Value == "false":
-		var err error
-		if s.fill, err = strconv.Atoi(inst.Call.Arg(1).Value); err == nil {
+		var ok bool
+		if s.fill, ok = filledByte(inst); ok {
 			to = inst.Call.Arg(0)
 			size, _ = strconv.Atoi(inst.Call.Arg(2).Value)
 		}

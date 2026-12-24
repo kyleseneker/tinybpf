@@ -92,6 +92,12 @@ func copy_large(unsafe.Pointer) int32 { return run(shared.CopyLarge) }
 //export clear_length
 func clear_length(unsafe.Pointer) int32 { return run(shared.ClearLength) }
 
+//export fill_large
+func fill_large(unsafe.Pointer) int32 { return run(shared.FillLarge) }
+
+//export fill_local
+func fill_local(unsafe.Pointer) int32 { return run(shared.FillLocal) }
+
 //export loop_fill
 func loop_fill(unsafe.Pointer) int32 { return run(shared.LoopFill) }
 

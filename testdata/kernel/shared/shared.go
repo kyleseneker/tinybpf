@@ -253,6 +253,23 @@ func ClearLength(_, out *Record, k, n uint32) uint32 {
 	return n
 }
 
+// ones are bytes that are negative numbers to LLVM.
+const ones = "\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff"
+
+// FillLarge fills more bytes than llc makes stores for, at an address of no alignment.
+func FillLarge(_, out *Record, _, n uint32) uint32 {
+	copy(out.Path[1:], ones+ones+ones+ones+ones+ones+ones+ones+ones+ones)
+	return uint32(out.Path[n])
+}
+
+// FillLocal fills a part of a local array at a variable index.
+func FillLocal(_, out *Record, k, n uint32) uint32 {
+	buf := out.Data
+	copy(buf[n&31:], ones)
+	out.Data = buf
+	return uint32(buf[k&63])
+}
+
 // LoopFill fills and copies arrays in loops, which opt could make a memset and a memcpy of.
 func LoopFill(in, out *Record, k, n uint32) uint32 {
 	n = min(n, 64)

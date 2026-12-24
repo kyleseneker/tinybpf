@@ -210,8 +210,8 @@ func (w *copyWriter) copyString(dst, src address, size int) bool {
 
 // fill writes what inst is compiled to, and reports whether it is an llvm.memset that llc cannot compile.
 func (w *copyWriter) fill(inst *ir.Instruction) bool {
-	fill, err := strconv.Atoi(inst.Call.Args[1].Value)
-	if err != nil {
+	fill, ok := filledByte(inst)
+	if !ok {
 		return false
 	}
 	value := func(_ offset, width int) string { return splat(fill, width) }
@@ -229,9 +229,16 @@ func (w *copyWriter) fill(inst *ir.Instruction) bool {
 	return true
 }
 
+// filledByte returns the byte that memset, an llvm.memset, stores, and whether it is a constant. LLVM writes one above 127
+// as a negative number.
+func filledByte(memset *ir.Instruction) (byte, bool) {
+	fill, err := strconv.Atoi(memset.Call.Arg(1).Value)
+	return byte(fill), err == nil //nolint:gosec // the same bits
+}
+
 // splat returns the integer of width bytes that are each fill.
-func splat(fill, width int) string {
-	return strconv.FormatInt(int64(fill)*0x0101010101010101>>(64-8*width), 10)
+func splat(fill byte, width int) string {
+	return strconv.FormatUint(uint64(fill)*0x0101010101010101>>(64-8*width), 10)
 }
 
 // pieces returns the pieces that size bytes at addrs take, each as wide as its alignment at all of them allows.

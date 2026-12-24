@@ -58,6 +58,8 @@ var language = map[string]func(in, out *shared.Record, k, n uint32) uint32{
 	"copy_array":        shared.CopyArray,
 	"copy_large":        shared.CopyLarge,
 	"clear_length":      shared.ClearLength,
+	"fill_large":        shared.FillLarge,
+	"fill_local":        shared.FillLocal,
 	"loop_fill":         shared.LoopFill,
 	"compare_arrays":    shared.CompareArrays,
 	"compare_structs":   shared.CompareStructs,

@@ -1,7 +1,9 @@
 package transform
 
 import (
+	"bytes"
 	"fmt"
+	"math/big"
 	"regexp"
 	"slices"
 	"strconv"
@@ -205,6 +207,11 @@ func TestCopiesModule(t *testing.T) {
 			}()...),
 		},
 		{
+			name: "a fill of a byte that is a negative number",
+			body: "  call void @llvm.memset.p0.i64(ptr %p, i8 -2, i64 129, i1 false)\n",
+			want: loop + "  %copy.5 = getelementptr i8, ptr %p, i64 %copy.1\n  store i8 254, ptr %copy.5, align 1\n" + next(1, 128),
+		},
+		{
 			name: "a length known only at run time, in words and then in what is left",
 			body: call("memcpy", "align 2 %p", "align 4 %q", "%n"),
 			want: unlink(0, "%n") + words(1, "%entry", "0", "%copy.0", 2, up(2)) +
@@ -283,6 +290,17 @@ func TestCopiesModule(t *testing.T) {
 				t.Errorf("got:\n%s\nwant:\n%s", got, want)
 			}
 		})
+	}
+}
+
+func TestSplat(t *testing.T) {
+	for fill := range 256 {
+		for _, width := range []int{1, 2, 4, 8} {
+			want := new(big.Int).SetBytes(bytes.Repeat([]byte{byte(fill)}, width)).String()
+			if got := splat(byte(fill), width); got != want {
+				t.Errorf("splat(%d, %d) = %s, want %s", fill, width, got, want)
+			}
+		}
 	}
 }
 

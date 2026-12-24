@@ -58,6 +58,11 @@ func TestStackArraysModule(t *testing.T) {
 			body: byN + "  call void @llvm.memset.p0.i64(ptr align 4 %a, i8 1, i64 6, i1 false)\n",
 			want: byN + store(0, "%s", "%n", 4, "16843009") + "  %array.4 = add i64 %n, 4\n" + store(5, "%s", "%array.4", 2, "257"),
 		},
+		{
+			name: "a fill of a byte that is a negative number",
+			body: byN + "  call void @llvm.memset.p0.i64(ptr align 4 %a, i8 -1, i64 6, i1 false)\n",
+			want: byN + store(0, "%s", "%n", 4, "4294967295") + "  %array.4 = add i64 %n, 4\n" + store(5, "%s", "%array.4", 2, "65535"),
+		},
 		{name: "whole words", body: load + "  %a = getelementptr i64, ptr %s, i64 %n\n  store i64 1, ptr %a, align 8\n"},
 		{
 			name: "an array of bytes, which it aligns",
