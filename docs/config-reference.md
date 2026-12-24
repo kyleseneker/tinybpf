@@ -2,7 +2,7 @@
 
 `tinybpf.json` stores project-level build settings. The CLI auto-discovers this file by walking parent directories from the current working directory (like `go.mod`). CLI flags override config values for one-off invocations.
 
-## Auto-discovery
+## Auto-Discovery
 
 When `--config` is not set, `tinybpf` searches for `tinybpf.json` starting from the working directory and walking upward. If no file is found, built-in defaults and CLI flags apply.
 
@@ -39,7 +39,7 @@ All fields are optional.
 
 Relative paths are relative to the directory of `tinybpf.json`, not the working directory, so a build run from anywhere in the project writes the same file: `build.output`, `toolchain.llvm_dir`, and each tool path that has a `/`. A tool given by name alone, such as `"llc": "llc-22"`, is looked up on `PATH`.
 
-## Build fields
+## Build Fields
 
 | Field | JSON key | Type | Default | Description |
 |-------|----------|------|---------|-------------|
@@ -71,7 +71,7 @@ Maps exported Go function names to ELF section names. The section name determine
 
 When omitted, every exported function is a program. When given, the programs it names are the only ones, with those a `bpf.ProgArray` or `bpf.StructOps` variable holds. Every program needs a section, except one a `bpf.StructOps` variable holds, whose section is `struct_ops/<name>` unless `programs` maps it to a [sleepable](writing-go-for-ebpf.md#struct_ops) one, `struct_ops.s/<name>`. A program without a section, or a name that is neither an exported function of the package nor one such a variable holds, fails the build.
 
-### Custom passes
+### Custom Passes
 
 LLVM function passes `opt` runs after the optimization pipeline, each with
 its parameters, if any, as in `simplifycfg<bonus-inst-threshold=4>`. A pass
@@ -88,7 +88,7 @@ of another kind, such as the call-graph pass `inline`, belongs in `pass_pipeline
 Custom passes run after the pipeline of `opt_profile` or `pass_pipeline`.
 To replace the entire pipeline, use `pass_pipeline` instead.
 
-### Optimization profiles
+### Optimization Profiles
 
 | Profile | LLVM pipeline | Description |
 |---------|--------------|-------------|
@@ -113,7 +113,7 @@ function(sroa, early-cse<memssa>, instcombine<no-verify-fixpoint>,
 
 `default<O0>` optimizes nothing: it lowers CO-RE accesses, which LLVM does only in a `default<...>` pipeline, and inlines the functions that must be. `inline` inlines small functions, as the verifier restricts what a function called by a BPF call can do: it can't return a pointer to its caller's stack or, on older kernels, leave a spin lock held. `loop-rotate` moves a loop's condition to its end, as Linux 6.1 and older reject a loop whose body falls through to a condition at its start. `memcpyopt` removes a copy of an array through another, each of which takes stack. `opt` runs the pipeline with `-passes-ep-pipeline-start=always-inline`, which lets inlined functions share stack, and with `-bpf-disable-serialize-icmp` and `-bpf-disable-avoid-speculation`, which let it remove a bounds check that the program's own makes redundant. A `pass_pipeline` without a `default<...>` runs after a `default<O0>` with these flags.
 
-## Toolchain fields
+## Toolchain Fields
 
 | Field | JSON key | Type | Default | Description |
 |-------|----------|------|---------|-------------|
@@ -124,7 +124,7 @@ function(sroa, early-cse<memssa>, instcombine<no-verify-fixpoint>,
 | llvm-ar | `llvm_ar` | string | | Path to `llvm-ar` |
 | TinyGo | `tinygo` | string | | Path to `tinygo` (not prefixed by `llvm_dir`) |
 
-### Tool resolution
+### Tool Resolution
 
 For each LLVM tool, the resolution order is:
 

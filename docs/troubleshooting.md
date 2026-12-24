@@ -1,8 +1,8 @@
 # Troubleshooting
 
-## Setup issues
+## Setup Issues
 
-### LLVM version mismatch
+### LLVM Version Mismatch
 
 **Symptom:** a package build fails with `llvm-link is LLVM 18's, older than TinyGo's LLVM 22`, which `tinybpf doctor` warns of; a build of IR files fails at the `llvm-link` or `opt` stage with parse errors.
 
@@ -36,7 +36,7 @@ brew install llvm
 
 tinybpf finds Homebrew's LLVM, which is keg-only and not on `PATH`.
 
-### TinyGo rejects your Go version
+### TinyGo Rejects Your Go Version
 
 **Symptom:** the `tinygo-compile` stage fails with `requires go version 1.19 through 1.25, got go1.26` (or similar).
 
@@ -44,7 +44,7 @@ tinybpf finds Homebrew's LLVM, which is keg-only and not on `PATH`.
 
 **Fix:** upgrade to the latest TinyGo (0.45 accepts Go 1.26 through 1.27), or put a Go version the installed TinyGo supports first on `PATH`. See [Support Matrix](support-matrix.md) for tested versions.
 
-### TinyGo not found
+### TinyGo Not Found
 
 **Symptom:** `tinybpf doctor` reports `tinygo: (not found, needed for package builds)`.
 
@@ -54,15 +54,15 @@ tinybpf finds Homebrew's LLVM, which is keg-only and not on `PATH`.
 tinygo version
 ```
 
-### `tinybpf doctor` reports failures
+### `tinybpf doctor` Reports Failures
 
 Run `tinybpf doctor`; each tool lists its resolved path and version. If a required tool (`llvm-link`, `opt`, `llc`) is missing, install LLVM or pass the path explicitly (`--llvm-link`, `--opt`, `--llc`).
 
-## Build errors
+## Build Errors
 
 `tinybpf` prints `error:` and what went wrong. When an external tool failed, it adds the command it ran and the tool's output, and most errors end with a `hint:` that says what to do. `--verbose` prints each step as it runs.
 
-### A Go construct is not supported
+### A Go Construct Is Not Supported
 
 ```
 error: Go maps are not supported in BPF programs (probe.go:20)
@@ -77,7 +77,7 @@ error: strings.Repeat is not supported in BPF programs: it needs append at build
 
 **Fix:** [Writing Go for eBPF](writing-go-for-ebpf.md#unsupported) lists the constructs, and what to use instead of each.
 
-### Program sections
+### Program Sections
 
 ```
 error: program prog has no section
@@ -108,7 +108,7 @@ TinyGo could not compile the Go package. When TinyGo reports a Go error, such as
    ```
 3. Run `tinybpf doctor` to check your full toolchain.
 
-### An LLVM tool is not found
+### An LLVM Tool Is Not Found
 
 ```
 error: finding llvm-link: exec: "llvm-link": executable file not found in $PATH
@@ -117,7 +117,7 @@ hint: install LLVM tools or pass --llvm-link explicitly
 
 **Fix:** Install LLVM or provide explicit paths. See [LLVM version mismatch](#llvm-version-mismatch) above.
 
-### Input files
+### Input Files
 
 `tinybpf link` could not read an input file: it reads a `.ll` / `.bc` as it is, takes the bitcode a `.o` holds, and reads each member of a `.a` archive as an input. It names every input it could not read, and an archive's member as `lib.a(prog.o)`.
 
@@ -143,7 +143,7 @@ The input IR modules could not be linked together.
 
 **Fix:** Verify the input was produced by TinyGo (`tinygo build -o program.ll ...`), and check LLVM version compatibility.
 
-### Errors from the IR transform
+### Errors from the IR Transform
 
 The transform turns TinyGo's IR into BPF IR. Most of its errors are about the program and say what to change, such as an unknown helper (with a "did you mean?" suggestion), a function that can panic marked `//go:noinline`, or a kernel struct field read that cannot be relocated. An error whose hint calls it a tinybpf bug is one: please report it with the Go source.
 
@@ -178,7 +178,7 @@ BPF code generation failed. llc reports the Go file and line, and the hint says 
 
 **Fix:** For any other error, inspect the optimized IR (`03-optimized.ll` with `--keep-temp`) and file an issue if the IR looks correct but `llc` rejects it.
 
-### Writing the output
+### Writing the Output
 
 `tinybpf` could not write the object to the output path.
 
@@ -189,13 +189,13 @@ BPF code generation failed. llc reports the Go file and line, and the hint says 
 
 **Fix:** Check `--output` / `build.output`.
 
-### ELF validation
+### ELF Validation
 
 The output file is not a valid BPF ELF object, or its BTF has names the kernel rejects.
 
 [`tinybpf verify`](cli-reference.md#verify) lists the checks. **Fix:** This usually indicates a problem in an earlier step; an error that calls itself a tinybpf bug is one. Use `--keep-temp --verbose` and inspect each intermediate file. The output should be `ELF 64-bit LSB relocatable, eBPF`.
 
-### A kfunc fails to load
+### A kfunc Fails to Load
 
 The loader matches each kfunc's prototype, which the build takes from its Go declaration, to the kernel's, and fails the load when they differ:
 
@@ -209,11 +209,11 @@ libbpf reports the same as `extern (func ksym) 'bpf_task_from_pid': func_proto [
 
 A loader that can't find the kfunc at all, as `kfunc "bpf_task_from_pid": not supported`, runs on a kernel without it, or the name is wrong: the `bpfKfunc` prefix is stripped and the rest converted to snake_case, so `bpfKfuncBpfTaskFromPid` is `bpf_task_from_pid`. [`bpf.KsymExists`](writing-go-for-ebpf.md#checking-for-a-symbol) lets a program load without it.
 
-## Verifier issues
+## Verifier Issues
 
 After `tinybpf` produces an object, the kernel's BPF verifier must accept it at load time. Its checks depend on the kernel version, the program type, and the values it can prove. [Debugging verifier rejections](verifier-debugging.md) shows how to get its log, trace a rejection to the Go line, and fix the common ones, and which BPF CPU version each kernel supports.
 
-## Platform-specific
+## Platform-Specific
 
 ### macOS
 
@@ -228,7 +228,7 @@ sudo make setup  # install toolchain
 sudo make e2e    # the e2e checks: minimal by hand, then every example run
 ```
 
-### Syscall entry tracepoint programs only run on CPU 0
+### Syscall Entry Tracepoint Programs Only Run on CPU 0
 
 **Symptom:** a program on a `syscalls/sys_enter_*` tracepoint (for example `sys_enter_execve`, `sys_enter_openat`, or `sys_enter_connect`) misses most events, while `sys_exit_*` programs see them all. Pinning the traced process to CPU 0 (`taskset -c 0 ...`) makes the events appear.
 
@@ -240,6 +240,6 @@ sudo make e2e    # the e2e checks: minimal by hand, then every example run
 
 Ubuntu 24.04 ships LLVM 18, older than TinyGo's. See [LLVM version mismatch](#llvm-version-mismatch) to install TinyGo's.
 
-## Debugging summary
+## Debugging Summary
 
 `--verbose`, `--keep-temp`, `--tmpdir`, and `--dump-ir` show what a build did; the [CLI Reference](cli-reference.md#shared-pipeline-flags) says what each does. `tinybpf doctor` checks the toolchain, and `tinybpf verify` an object.

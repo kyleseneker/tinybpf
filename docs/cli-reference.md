@@ -27,7 +27,7 @@ tinybpf build [flags] <package>
 
 **Positional argument:** Exactly one Go package path (e.g. `./bpf`).
 
-### Build-specific flags
+### Build-Specific Flags
 
 | Flag | Default | Description |
 |------|---------|-------------|
@@ -50,7 +50,7 @@ Link pre-compiled LLVM inputs into a BPF ELF object. Skips the TinyGo compilatio
 tinybpf link --input <file> [flags]
 ```
 
-### Link-specific flags
+### Link-Specific Flags
 
 | Flag | Short | Default | Description |
 |------|-------|---------|-------------|
@@ -199,7 +199,7 @@ Also available as `--version` or `-version`. No additional flags. Release binari
 
 ---
 
-## Shared pipeline flags
+## Shared Pipeline Flags
 
 These flags are accepted by both `build` and `link`. Every command also
 accepts `-h` / `--help`.
@@ -222,14 +222,14 @@ accepts `-h` / `--help`.
 | `--keep-temp` | | `false` | Preserve intermediate files |
 | `--tmpdir` | | | Directory for intermediate files |
 
-### Flag behavior notes
+### Flag Behavior Notes
 
 - **`--program`** and **`--section`**: Repeatable. Each names a program; `--section` gives it its section, as `name=section` (e.g. `handle_connect=tracepoint/syscalls/sys_enter_connect`), which determines the program type and kernel attachment point. When neither is given, every exported function is a program. When either is, only the programs they name are kept in the output, and they replace `build.programs`. A section that isn't a BPF program type's, such as a misspelled one, fails the build.
 - **`--program-type`**: Optional. When set, every section must belong to that type. When omitted, sections of different types, such as a `kprobe`/`kretprobe` or `fentry`/`fexit` pair, are allowed.
 - **`--opt-profile`**: See [Config Reference](config-reference.md#optimization-profiles) for what each profile does.
 - **`--pass-pipeline`**: Overrides `--opt-profile` entirely. Uses the raw `opt` pass pipeline string.
 
-## Tool path overrides
+## Tool Path Overrides
 
 Accepted by `build`, `link`, and `doctor`. Each overrides automatic tool discovery for a single binary, except `--llvm-dir`, which names the directory of all the LLVM tools.
 

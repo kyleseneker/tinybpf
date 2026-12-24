@@ -1,7 +1,6 @@
 site_name: tinybpf
 site_description: Write eBPF programs in Go, compile them with TinyGo and load them with generated Go code
 site_url: https://kyle.seneker.io/tinybpf/
-site_dir: build/site
 
 theme:
   name: material
@@ -43,13 +42,21 @@ extra:
 copyright: <a href="https://kyle.seneker.io/">Kyle Seneker</a> · <a href="https://kyle.seneker.io/projects/#tinybpf">Why I built it</a>
 
 markdown_extensions:
+  - admonition
   - footnotes
+  - pymdownx.details
   - pymdownx.superfences:
       custom_fences:
         - name: mermaid
           class: mermaid
           format: !!python/name:pymdownx.superfences.fence_code_format
+  - pymdownx.tabbed:
+      alternate_style: true
+  - pymdownx.tasklist:
+      custom_checkbox: true
   - tables
+  - attr_list
+  - md_in_html
   - toc:
       permalink: true
 
@@ -58,18 +65,23 @@ validation:
     anchors: warn
     unrecognized_links: warn
 
+# Notes kept out of git
+exclude_docs: |
+  /[A-Z]*.md
+
 nav:
   - Home: index.md
-  - Guides:
-      - Toolchain install: getting-started.md
+  - Getting Started:
+      - Toolchain Install: getting-started.md
       - Tutorial: tutorial.md
+  - Guides:
       - Writing Go for eBPF: writing-go-for-ebpf.md
-      - Debugging verifier rejections: verifier-debugging.md
+      - Debugging Verifier Rejections: verifier-debugging.md
       - Troubleshooting: troubleshooting.md
   - Reference:
-      - CLI: cli-reference.md
-      - Config: config-reference.md
-      - Support matrix: support-matrix.md
+      - CLI Reference: cli-reference.md
+      - Config Reference: config-reference.md
+      - Support Matrix: support-matrix.md
   - Internals:
       - Architecture: architecture.md
-      - Project layout: project-layout.md
+      - Project Layout: project-layout.md

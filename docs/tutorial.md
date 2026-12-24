@@ -1,4 +1,4 @@
-# Tutorial: count the programs a machine starts
+# Tutorial: Count the Programs a Machine Starts
 
 This tutorial builds `execcount`, a command that counts the programs started on a Linux machine, by name, and prints
 the most started every two seconds. Its BPF program runs in the kernel each time a program starts, and counts it in a
@@ -9,7 +9,7 @@ You need the toolchain from [Toolchain Install](getting-started.md), or its [con
 Every step up to running the program works on macOS, building the command with `GOOS=linux go build`; running it needs
 Linux and root.
 
-## Create the project
+## Create the Project
 
 ```bash
 mkdir execcount && cd execcount
@@ -33,7 +33,7 @@ loads it and prints them.
 `bpf/` is the BPF program, a `main` package that TinyGo compiles. `bpf/execcount_stub.go` gives the standard Go tools
 an empty `main` to load. The rest is the command that loads the program.
 
-## Write the program
+## Write the Program
 
 Replace `bpf/execcount.go` with a program that counts each program started:
 
@@ -106,7 +106,7 @@ wrote build/execcount.bpf.o
 
 `build/execcount.bpf.o` is a BPF object that cilium/ebpf, libbpf, and bpftool all load.
 
-## Generate the loader
+## Generate the Loader
 
 ```bash
 make generate
@@ -120,7 +120,7 @@ wrote execcount_bpf.go (1 programs, 1 maps, 0 variables, 0 types)
 `execcount_bpf.go` embeds the object, and its `Load` loads it into the kernel and returns the program and the map as
 fields named after them: `Execcount`, an `*ebpf.Program`, and `Execs`, an `*ebpf.Map`.
 
-## Write the command
+## Write the Command
 
 Replace `main.go` with a command that attaches the program and prints the map:
 
@@ -197,7 +197,7 @@ func run() error {
 The map's keys and values are the Go types the program declared, `[16]byte` and `uint64`, so the command reads them
 as they are.
 
-## Run it
+## Run It
 
 ```bash
 go mod tidy   # the loader imports cilium/ebpf
@@ -218,7 +218,7 @@ and `execcount` prints the most started:
 
 Press Ctrl+C to stop it. The program and the map go away when `execcount` exits.
 
-## When the verifier says no
+## When the Verifier Says No
 
 The kernel's verifier checks every program before it runs. Drop the nil check, so the program adds to whatever
 `Lookup` returns:

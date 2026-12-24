@@ -19,6 +19,10 @@
 coverage.txt
 coverage.html
 
+# Docs site
+/site/
+/.docs-venv/
+
 # Go workspace
 go.work.sum
 

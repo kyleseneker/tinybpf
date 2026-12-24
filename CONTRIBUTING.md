@@ -95,7 +95,8 @@ make docs        # build it; a broken link fails
 make docs-serve  # preview it
 ```
 
-In `docs/`, link to files outside it by their GitHub URL, which CI checks as it does a relative link.
+Titles and headings in `docs/` use title case. Link to files outside it by their GitHub URL, which CI checks as it does
+a relative link.
 
 ## Makefile targets
 

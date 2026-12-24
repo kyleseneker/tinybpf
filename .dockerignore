@@ -2,6 +2,8 @@
 .claude
 build
 dist
+site
+.docs-venv
 docs/ROADMAP.md
 docs/ARCHITECTURE-REVIEW.md
 examples/*/build

@@ -1,6 +1,6 @@
 # Architecture
 
-## Pipeline overview
+## Pipeline Overview
 
 `tinybpf` transforms TinyGo-emitted LLVM IR into a valid eBPF ELF object through a fixed sequence of stages. Each stage either invokes a standard LLVM binary or performs in-process IR rewriting, failing fast with a structured diagnostic on error.
 
@@ -19,7 +19,7 @@ graph TD
     I --> J["bpf.o"]
 ```
 
-### Stage details
+### Stage Details
 
 | Stage | Input | Output | Cached | Error stage |
 |-------|-------|--------|--------|-------------|
@@ -70,7 +70,7 @@ holds what they use of it, the types and the line information, which names
 each line's source file and holds its text, so the verifier's log and
 `llvm-objdump -S` show Go lines without the source. tinybpf rewrites the ELF itself (`internal/object/rewrite.go`).
 
-### Cache keys
+### Cache Keys
 
 Each cached stage computes a SHA-256 key from its inputs and tool configuration. A stage first removes its output, which a reused `--tmpdir` may hold from another build, and stores it only when the stage succeeds. A cancelled or timed-out tool gets SIGTERM, which lets it remove the output it was writing, and is killed five seconds later.
 
@@ -85,13 +85,13 @@ Every key holds the stage's name and input files' contents, the `--version` outp
 
 Cache is stored under `$XDG_CACHE_HOME/tinybpf/v1/` in two-character hex shard directories. A build that finds an entry marks it used, and evicts the entries no build has stored or used in 30 days.
 
-## IR transformation pipeline
+## IR Transformation Pipeline
 
 TinyGo emits valid LLVM IR, but it targets the host architecture and carries Go runtime artifacts that the BPF verifier would reject. The transform's stages bridge this gap, including automatic CO-RE (Compile Once -- Run Everywhere) support for `bpfCore`-prefixed struct types. `internal/transform/stages.go` declares them, in order, and each stage is the file `pass_<name>.go`; a test holds the tables below to that list. `--dump-ir` writes the module after each stage, numbered in this order.
 
 Errors are **collect-all** where a stage checks each item of the module on its own, so the user sees every error at once, and **fail-fast** where a failure would leave a partly rewritten module the next stages can't work on.
 
-### Pre-opt stages
+### Pre-opt Stages
 
 `transform.Run` runs these on `01-linked.ll`, writing `02-transformed.ll`.
 
@@ -136,7 +136,7 @@ Errors are **collect-all** where a stage checks each item of the module on its o
 | 37 | **license** | Keep the module's license through `opt`, failing for one that is no text and for two; add a `license` section with `"GPL"` if it has none | Fail-fast |
 | 38 | **cleanup** | Remove what the stages left unreferenced, such as the declarations of calls they rewrote, with LLVM's `globaldce` and `strip-dead-prototypes` | None |
 
-### Post-opt stages
+### Post-opt Stages
 
 `transform.RunPostOpt` runs these on opt's output, `03-optimized.ll`, in place.
 
@@ -157,7 +157,7 @@ Errors are **collect-all** where a stage checks each item of the module on its o
 
 Each stage receives a parsed `*ir.Module` and modifies the AST in place.
 
-### Fail loud on partial match
+### Fail Loud on Partial Match
 
 The most-important rule for transform authors: if a pass recognizes *what* a
 construct is but cannot parse *how*, return an error rather than silently
@@ -166,7 +166,7 @@ A construct that looks structurally like a helper call, map global, or CO-RE
 intrinsic but does not match the expected shape is almost always a
 TinyGo-output drift the user needs to know about.
 
-## Design notes
+## Design Notes
 
 - **Shell out to LLVM.** The pipeline invokes `llvm-link`, `opt`, `llc` as
   subprocesses rather than linking against `libLLVM`. No CGo; the Go binary

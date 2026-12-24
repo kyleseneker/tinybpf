@@ -17,7 +17,7 @@ Import as:
 import "github.com/kyleseneker/tinybpf"
 ```
 
-## Supporting public packages
+## Supporting Public Packages
 
 ```
 bpf/                       For BPF programs: helpers, map definitions, register layouts (bpf_helpers.h + bpf_tracing.h)
@@ -49,11 +49,11 @@ internal/
   cli/                     The command table and its dispatch, flags over tinybpf.json, settings named by flag or key
 ```
 
-## Internal implementation
+## Internal Implementation
 
 Everything below `internal/` is hidden from external consumers.
 
-### Core pipeline
+### Core Pipeline
 
 ```
 internal/
@@ -64,7 +64,7 @@ internal/
     pipelinetest/          The kitchen sink built into an object, for the tests of packages that read objects
 ```
 
-### IR processing
+### IR Processing
 
 ```
 internal/
@@ -100,7 +100,7 @@ internal/
     transformtest/         The fixtures described by their Go source, as a package build compiles them
 ```
 
-### LLVM tooling
+### LLVM Tooling
 
 ```
 internal/
@@ -111,7 +111,7 @@ internal/
     llvmtest/              LLVM's tools, found as a build finds them, run for the tests, which fail without them
 ```
 
-### Other internal packages
+### Other Internal Packages
 
 ```
 internal/
@@ -129,7 +129,7 @@ internal/
   testutil/                Test helpers: fake tools, files, ELF objects, BTF, the fixtures, and golden manifests
 ```
 
-## Test fixtures
+## Test Fixtures
 
 ```
 testdata/
@@ -198,7 +198,7 @@ into a privileged dev container that mounts tracefs, so programs load in it.
 `mkdocs.yml` and `overrides/` build `docs/` into the site at <https://kyle.seneker.io/tinybpf/>, which
 `.github/workflows/docs.yml` publishes from `main`. A new page goes in `mkdocs.yml`'s `nav`.
 
-## Key files for common tasks
+## Key Files for Common Tasks
 
 | Task | Start here |
 |------|-----------|

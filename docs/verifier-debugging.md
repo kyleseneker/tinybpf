@@ -1,10 +1,10 @@
-# Debugging verifier rejections
+# Debugging Verifier Rejections
 
 The kernel's verifier checks every path through a program when it is loaded and rejects one it cannot prove safe. `tinybpf` checks what it can when it builds, but the verifier's checks depend on the kernel, the program type, and the values it can prove, so some problems show only at load. Every object `tinybpf` builds maps each instruction to the Go line it came from, so a rejection can be traced to the Go code.
 
-## Get the log
+## Get the Log
 
-### With cilium/ebpf or a generated loader
+### With cilium/ebpf or a Generated Loader
 
 cilium/ebpf loads a program without the verifier's log and, if the load fails, loads it again with the log, so the error carries it. The error's message has only the log's last lines; print all of it with `%+v`:
 
@@ -38,7 +38,7 @@ sudo bpftool -d prog load build/probe.bpf.o /sys/fs/bpf/probe  # adds libbpf's d
 
 `bpftool prog load` loads every program in the object and pins the first.
 
-## Find the Go line
+## Find the Go Line
 
 In the log, the kernel prints each Go line before the instructions it compiled to, after a `;`, and on recent kernels with its file and line. The rejection is at the last instruction the log shows.
 
@@ -67,7 +67,7 @@ The object's BTF holds the text of each line, with its file named by import path
 
 The numbers on the left are the instruction numbers the verifier uses for the program's own instructions. For a loaded program, `bpftool prog dump xlated id <id> linum` shows the instructions the kernel runs with their Go file and line.
 
-## Common rejections
+## Common Rejections
 
 The wording varies across kernel versions; match on the keywords.
 
@@ -83,7 +83,7 @@ The wording varies across kernel versions; match on the keywords.
 | `unknown func` | A helper the program type cannot call | Use a helper that program type allows, or another program type |
 | `cannot call GPL-restricted function from non-GPL compatible program` | A license the helper does not allow | `tinybpf` adds a `GPL` license unless the program declares its own with `//go:section license`; keep it GPL-compatible |
 
-## BPF CPU version
+## BPF CPU Version
 
 If the verifier rejects an instruction the kernel does not have, build for an older BPF CPU version. Each adds instructions, and the kernel must support them:
 
@@ -99,6 +99,6 @@ tinybpf build --cpu v2 ./bpf   # more conservative instruction set
 tinybpf build --cpu v4 ./bpf   # signed division; requires kernel 6.6+
 ```
 
-## Inspect what tinybpf produced
+## Inspect What tinybpf Produced
 
 `--keep-temp --tmpdir ./debug` keeps the IR after each step, and `--dump-ir` the IR after each transform pass; see the [CLI Reference](cli-reference.md#shared-pipeline-flags).

@@ -11,7 +11,7 @@ import (
 
 func TestPreOptStages(t *testing.T) {
 	stages := preOptStages(Options{})
-	checkStages(t, stages, "### Pre-opt stages")
+	checkStages(t, stages, "### Pre-opt Stages")
 
 	// Every pass file is a stage of one list or the other.
 	files, err := filepath.Glob("pass_*.go")
@@ -30,7 +30,7 @@ func TestPreOptStages(t *testing.T) {
 }
 
 func TestPostOptStages(t *testing.T) {
-	checkStages(t, postOptStages(Options{}), "### Post-opt stages")
+	checkStages(t, postOptStages(Options{}), "### Post-opt Stages")
 }
 
 // reStageRow matches a row of a stage table in docs/architecture.md, capturing the stage's name.

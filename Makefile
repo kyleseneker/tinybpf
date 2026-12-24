@@ -95,7 +95,7 @@ check: lint test
 
 clean:
 	rm -f $(BIN) coverage.out
-	rm -rf build/ dist/
+	rm -rf build/ dist/ site/ .docs-venv/
 
 doctor: build
 	./$(BIN) doctor
@@ -107,7 +107,7 @@ vm:
 	@./scripts/create-vm.sh
 
 sync:
-	tar czf /tmp/tinybpf.tar.gz --exclude=.git --exclude=build --exclude=dist .
+	tar czf /tmp/tinybpf.tar.gz --exclude=.git --exclude=build --exclude=dist --exclude=site --exclude=.docs-venv .
 	scp -P 2222 /tmp/tinybpf.tar.gz ubuntu@localhost:/tmp/
 	ssh -p 2222 ubuntu@localhost 'export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"; mkdir -p ~/tinybpf && cd ~/tinybpf && tar xzf /tmp/tinybpf.tar.gz'
 
@@ -115,12 +115,12 @@ e2e:
 	sudo ./scripts/e2e.sh
 	sudo ./scripts/smoke-examples.sh
 
-# MkDocs gets its own environment, since Homebrew's Python and Debian's refuse pip install.
-MKDOCS := build/docs-venv/bin/mkdocs
+MKDOCS := .docs-venv/bin/mkdocs
 
+# MkDocs gets its own environment, since Homebrew's Python refuses pip install. Needs Python 3.11.
 $(MKDOCS): docs-requirements.txt
-	python3 -m venv --clear build/docs-venv
-	build/docs-venv/bin/pip install -q --disable-pip-version-check -r docs-requirements.txt
+	python3 -m venv --clear .docs-venv
+	.docs-venv/bin/pip install -q --disable-pip-version-check -r docs-requirements.txt
 	@touch $@
 
 docs: $(MKDOCS)

@@ -36,7 +36,7 @@ cd my_probe
 docker run --rm -v "$PWD:/work" tinybpf tinybpf build ./bpf
 ```
 
-### CLI only
+### CLI Only
 
 In a project, add tinybpf as a Go tool, as the
 [quick start](https://github.com/kyleseneker/tinybpf#quick-start) does. The CLI then has the
@@ -67,7 +67,7 @@ anything is missing or too old, or if TinyGo refuses the Go on your `PATH`.
 LLVM doesn't have to be on your `PATH`: Homebrew's keg-only `llvm` and
 apt.llvm.org's `/usr/lib/llvm-22/bin` are found as they are installed.
 
-## Editor setup
+## Editor Setup
 
 A BPF program's files start with `//go:build tinygo`, so gopls skips them unless the `tinygo` tag is set: it shows no errors and completes nothing in them. Set the tag for gopls; in VS Code's `settings.json`:
 

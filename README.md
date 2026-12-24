@@ -14,6 +14,13 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="License"></a>
 </p>
 
+<p align="center">
+  <a href="https://kyle.seneker.io/tinybpf/">Documentation</a> ·
+  <a href="docs/tutorial.md">Tutorial</a> ·
+  <a href="#examples">Examples</a> ·
+  <a href="docs/cli-reference.md">CLI reference</a>
+</p>
+
 ---
 
 > **Status:** Experimental 0.x project, solo-maintained. Expect breaking changes to the CLI, config schema, public API, and generated code between minor versions. Pin a specific version if you depend on it. Only the latest TinyGo release is supported; see the [support policy](docs/support-matrix.md#support-policy).
@@ -220,12 +227,10 @@ See the [`Config`](https://pkg.go.dev/github.com/kyleseneker/tinybpf#Config) doc
 | [CLI Reference](docs/cli-reference.md) | Every command, flag, and default |
 | [Config Reference](docs/config-reference.md) | `tinybpf.json` schema and merge rules |
 | [Troubleshooting](docs/troubleshooting.md) | Setup issues and build errors |
-| [Debugging verifier rejections](docs/verifier-debugging.md) | The verifier's log, from a rejection to the Go line |
+| [Debugging Verifier Rejections](docs/verifier-debugging.md) | The verifier's log, from a rejection to the Go line |
 | [Architecture](docs/architecture.md) | Pipeline design and the 16-pass IR transformation |
 | [Project Layout](docs/project-layout.md) | Package map |
 | [Support Matrix](docs/support-matrix.md) | Tested toolchain versions and platforms |
-
-These pages are also at [kyle.seneker.io/tinybpf](https://kyle.seneker.io/tinybpf/).
 
 ## License
 

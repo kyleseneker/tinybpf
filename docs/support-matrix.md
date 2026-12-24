@@ -2,7 +2,7 @@
 
 Tested versions for `tinybpf`. This page is the canonical prerequisites list; other docs link here.
 
-## Support policy
+## Support Policy
 
 tinybpf follows upstream releases rather than keeping old toolchains working.
 "Supported" means tested in CI on every change to `main` and every pull request, and weekly, and fixed when it breaks. There are no
