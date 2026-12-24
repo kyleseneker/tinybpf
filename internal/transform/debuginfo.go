@@ -120,7 +120,11 @@ func sourceLoc(m *ir.Module, inst *ir.Instruction) string {
 // funcLoc returns the file and line where fn, a function of m, is declared, such as "prog.go:12", from its debug
 // information, or "" without it.
 func funcLoc(m *ir.Module, fn *ir.Function) string {
-	sp := subprogram(m, fn)
+	return subprogramLoc(m, subprogram(m, fn))
+}
+
+// subprogramLoc returns the file and line of sp, a DISubprogram of m or nil, or "" if it has none.
+func subprogramLoc(m *ir.Module, sp *ir.MetadataNode) string {
 	if sp == nil || sp.Fields["line"] == "" {
 		return ""
 	}

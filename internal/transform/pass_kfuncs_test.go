@@ -8,6 +8,24 @@ import (
 )
 
 func TestStripKfuncPrefixModule(t *testing.T) {
+	const (
+		twoPackages = `declare !dbg !10 ptr @"example.com/kfuncs.bpfKfuncBpfTaskFromPid"(i32, ptr)
+declare !dbg !11 ptr @main.bpfKfuncBpfTaskFromPid(i32, ptr)
+`
+		prototypes = `
+!10 = !DISubprogram(name: "bpf_task_from_pid", file: !18, line: 7, type: !12)
+!11 = !DISubprogram(name: "bpf_task_from_pid", file: !19, line: 9, type: !14)
+!12 = !DISubroutineType(types: !{!17, !16})
+!13 = !{!17, !16}
+!14 = distinct !DISubroutineType(types: !13)
+!15 = !DIDerivedType(tag: DW_TAG_pointer_type, baseType: null, size: 64)
+!16 = !DIBasicType(name: "int32", size: 32, encoding: DW_ATE_signed)
+!17 = !DIDerivedType(tag: DW_TAG_pointer_type, baseType: !20, size: 64)
+!18 = !DIFile(filename: "kfuncs.go", directory: "/src")
+!19 = !DIFile(filename: "main.go", directory: "/src")
+!20 = !DICompositeType(tag: DW_TAG_structure_type, name: "task_struct", size: 32, elements: !{})
+`
+	)
 	tests := []struct {
 		name       string
 		ir         string
@@ -45,12 +63,16 @@ func TestStripKfuncPrefixModule(t *testing.T) {
 			wantAbsent: []string{"bpfKfunc", "undef", `declare !dbg !5 ptr`},
 		},
 		{
+			name:       "kfunc that two packages declare with the same types",
+			ir:         twoPackages + prototypes,
+			want:       []string{`declare !dbg !10 ptr @bpf_task_from_pid(i32) section ".ksyms"`},
+			wantAbsent: []string{"bpfKfunc", "declare !dbg !11"},
+		},
+		{
 			name: "kfunc that two packages declare with other types",
-			ir: `declare !dbg !5 i32 @"example.com/kfuncs.bpfKfuncBpfIterNumNew"(ptr, i32, i32, ptr)` + "\n" +
-				"declare !dbg !5 i64 @main.bpfKfuncBpfIterNumNew(ptr, i32, i32, ptr)\n\n" +
-				"define i32 @prog(ptr %ctx) {\nentry:\n  ret i32 0\n}\n",
-			wantErr: "kfunc main.bpfKfuncBpfIterNumNew and example.com/kfuncs.bpfKfuncBpfIterNumNew would both be named " +
-				"bpf_iter_num_new in the object",
+			ir:   twoPackages + strings.Replace(prototypes, "types: !13)", "types: !{!15, !16})", 1),
+			wantErr: "kfunc bpf_task_from_pid is declared as struct task_struct * (int32) (kfuncs.go:7) and as void * (int32) " +
+				"(main.go:9)",
 		},
 		{
 			name: "kfunc of five parameters",

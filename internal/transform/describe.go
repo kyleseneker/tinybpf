@@ -98,8 +98,8 @@ func (d *describer) debugType(t types.Type) (string, error) {
 
 // pointee returns a debug type of d's module for t, what a kfunc's pointer parameter or result points to: TinyGo's
 // typedef of a named struct, or, if TinyGo describes none, a struct of t's size with no members, which a loader matches
-// a kernel struct by, with the kernel's name of a bpfCore struct or of one of bpfKernelStructs; or the debug type of any
-// other type a kfunc takes.
+// a kernel struct by, with the kernel's name of a bpfCore struct or of one of bpfKernelStructs, or a typedef of it like
+// TinyGo's; or the debug type of any other type a kfunc takes.
 func (d *describer) pointee(t types.Type) (string, error) {
 	named, ok := types.Unalias(t).(*types.Named)
 	if !ok {
@@ -112,13 +112,17 @@ func (d *describer) pointee(t types.Type) (string, error) {
 	if ref, ok := d.typedefs[name]; ok {
 		return ref, nil
 	}
-	if kernelName, ok := bpfKernelStructs[name]; ok {
-		name = kernelName
-	} else if isCoreTypeName(name) {
-		name = kernelTypeName(name)
+	size := d.sizes.Sizeof(named) * 8
+	kernelName, ok := bpfKernelStructs[name]
+	if !ok && isCoreTypeName(name) {
+		kernelName, ok = kernelTypeName(name), true
+	}
+	if !ok {
+		return d.m.AddMetadata(fmt.Sprintf(`!DIDerivedType(tag: DW_TAG_typedef, name: %q, baseType: %s)`, name,
+			d.m.AddMetadata(fmt.Sprintf(`!DICompositeType(tag: DW_TAG_structure_type, size: %d, elements: !{})`, size)))), nil
 	}
 	return d.m.AddMetadata(fmt.Sprintf(`!DICompositeType(tag: DW_TAG_structure_type, name: %q, size: %d, elements: !{})`,
-		name, d.sizes.Sizeof(named)*8)), nil
+		kernelName, size)), nil
 }
 
 // goSymbolName returns the name of o, a type or variable a package declares, as TinyGo writes it: main.bpfCoreTaskStruct

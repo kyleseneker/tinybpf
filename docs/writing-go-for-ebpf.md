@@ -883,7 +883,7 @@ func bpfKfuncBpfTaskRelease(task *bpfCoreTaskStruct)
 
 A run of capitals is one word, so `bpfKfuncBpfTaskFromPID` also names `bpf_task_from_pid`; underscores are kept, for names camel case can't express (`bpfKfuncBpf_x_y` names `bpf_x_y`).
 
-A package the program imports can declare kfuncs too, as a C header does. Go keeps an unexported name in its package, so the package calls each one from an exported function, such as `func TaskRelease(task unsafe.Pointer) { bpfKfuncBpfTaskRelease((*bpfCoreTaskStruct)(task)) }`.
+A package the program imports can declare kfuncs too, as a C header does. Go keeps an unexported name in its package, so the package calls each one from an exported function, such as `func TaskRelease(task unsafe.Pointer) { bpfKfuncBpfTaskRelease((*bpfCoreTaskStruct)(task)) }`. Several packages can declare the same kfunc, with the same types: the build fails if they differ.
 
 The build gives each kfunc its declaration's prototype, as clang gives a kfunc its C prototype, and the loader matches it to the kernel's, so build on any machine. The types it matches are:
 

@@ -201,13 +201,13 @@ extern bpf_ct_release
 	type void (struct nf_conn *)
 extern bpf_iter_num_destroy
 	section .ksyms
-	type void (struct bpf_iterNum *)
+	type void (struct {...} *)
 extern bpf_iter_num_new
 	section .ksyms
-	type int32 (struct bpf_iterNum *, int32, int32)
+	type int32 (struct {...} *, int32, int32)
 extern bpf_iter_num_next
 	section .ksyms
-	type int32 *(struct bpf_iterNum *)
+	type int32 *(struct {...} *)
 extern bpf_prog_active
 	section .ksyms
 	type Void

@@ -33,7 +33,7 @@ All notable changes to tinybpf are documented in this file. Format follows [Keep
 ### Fixed
 - A function that returns or stores the address of a variable, or returns a function literal, compiles to what it says
 - Each pass of a loop has its own `&v`, as in `ps[i] = &point{}`
-- Packages of one program can declare the same kfunc
+- Packages of one program can declare the same kfunc, with the same types
 - A program can use the variables of other packages
 - A program whose context parameter is named `context` keeps its body
 - A program's BTF function is global, as clang's is, without which the kernel rejects an `freplace` program

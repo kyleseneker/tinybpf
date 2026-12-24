@@ -185,3 +185,47 @@ func TestDescriberParamType(t *testing.T) {
 		})
 	}
 }
+
+func TestCType(t *testing.T) {
+	m, err := ir.Parse(`!0 = !DIBasicType(name: "int32", size: 32, encoding: DW_ATE_signed)
+!1 = !DIBasicType(name: "byte", size: 8, encoding: DW_ATE_unsigned)
+!2 = !DIBasicType(name: "char", size: 8, encoding: DW_ATE_signed_char)
+!3 = !DIBasicType(name: "bool", size: 8, encoding: DW_ATE_boolean)
+!4 = !DICompositeType(tag: DW_TAG_structure_type, name: "task_struct", size: 32, elements: !{})
+!5 = !DIDerivedType(tag: DW_TAG_typedef, name: "main.bpfCoreTaskStruct", baseType: !4)
+!6 = !DIDerivedType(tag: DW_TAG_pointer_type, baseType: !5, size: 64)
+!7 = !DIDerivedType(tag: DW_TAG_pointer_type, baseType: !6, size: 64)
+!8 = !DIDerivedType(tag: DW_TAG_pointer_type, baseType: null, size: 64)
+!9 = !DICompositeType(tag: DW_TAG_structure_type, size: 32, elements: !{})
+!10 = !DIDerivedType(tag: DW_TAG_typedef, name: "main.options", baseType: !9)
+!11 = !DISubroutineType(types: !{!0, !8, !6})
+!12 = !DIDerivedType(tag: DW_TAG_pointer_type, baseType: !11, size: 64)
+!13 = !DISubroutineType(types: !{null, !12, !1})
+!14 = !DISubroutineType(types: !{!3})
+!15 = !DICompositeType(tag: DW_TAG_union_type, name: "bpf_attr", size: 32, elements: !{})
+`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tests := []struct{ ref, want string }{
+		{"null", "void"},
+		{"!0", "int32"},
+		{"!1", "uint8"},
+		{"!2", "int8"},
+		{"!3", "bool"},
+		{"!6", "struct task_struct *"},
+		{"!7", "struct task_struct **"},
+		{"!8", "void *"},
+		{"!10", "struct"},
+		{"!13", "void (int32 (void *, struct task_struct *) *, uint8)"},
+		{"!14", "bool (void)"},
+		{"!15", "union bpf_attr"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.want, func(t *testing.T) {
+			if got := cType(m, tt.ref); got != tt.want {
+				t.Errorf("cType(%s) = %q, want %q", tt.ref, got, tt.want)
+			}
+		})
+	}
+}

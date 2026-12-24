@@ -97,3 +97,44 @@ func (d *describer) paramType(t types.Type) (string, error) {
 	}
 	return d.m.AddMetadata(fmt.Sprintf("!DIDerivedType(tag: DW_TAG_pointer_type, baseType: %s, size: 64)", proto)), nil
 }
+
+// cType returns the debug type ref of m, or void if it is null, as C writes a type, with what a loader and the kernel know
+// a kfunc's prototype by: an integer's size and sign, a pointer's target, and a kernel struct's name, which a struct of
+// the program's own, a typedef of one without a name, doesn't have.
+func cType(m *ir.Module, ref string) string {
+	t := m.Meta(ref)
+	if t == nil {
+		return "void"
+	}
+	switch t.Kind {
+	case "DIBasicType":
+		switch encoding := t.Fields["encoding"]; {
+		case encoding == "DW_ATE_boolean":
+			return "bool"
+		case strings.HasPrefix(encoding, "DW_ATE_unsigned"):
+			return "uint" + t.Fields["size"]
+		}
+		return "int" + t.Fields["size"]
+	case "DISubroutineType":
+		types, _ := m.Tuple(t.Fields["types"])
+		if len(types) < 2 {
+			types = append(types, "", "")[:2]
+		}
+		params := make([]string, len(types)-1)
+		for i, param := range types[1:] {
+			params[i] = cType(m, param)
+		}
+		return cType(m, types[0]) + " (" + strings.Join(params, ", ") + ")"
+	case "DICompositeType":
+		kind := strings.TrimSuffix(strings.TrimPrefix(t.Fields["tag"], "DW_TAG_"), "_type")
+		return strings.TrimSuffix(strings.Replace(kind, "structure", "struct", 1)+" "+t.Fields["name"], " ")
+	}
+	target := cType(m, t.Fields["baseType"])
+	switch {
+	case t.Fields["tag"] != "DW_TAG_pointer_type":
+		return target // of a typedef or a qualifier
+	case strings.HasSuffix(target, "*"):
+		return target + "*"
+	}
+	return target + " *"
+}

@@ -22,7 +22,10 @@ func kernelKfuncName(goName string) string {
 // (ptr undef), which the kfunc does not take and a kfunc of five parameters has no register for. It puts each in
 // .ksyms, as C's __ksym does, where llc lists its prototype, which Describe gave it, in the object's BTF.
 func stripKfuncPrefixModule(m *ir.Module) error {
-	mergeKfuncs(m)
+	if err := fail.WrapErrors(diag.StageTransform, mergeKfuncs(m), "declare the kfunc with the same types in each "+
+		"package, those of the kernel's prototype"); err != nil {
+		return err
+	}
 	var renames []symbolRename
 	var errs []error
 	for i := range m.Entries {
@@ -50,43 +53,50 @@ func stripKfuncPrefixModule(m *ir.Module) error {
 	errs = applyRenames(m, renames, "kfunc")
 	applyKfuncRenames(m, renames)
 	return fail.WrapErrors(diag.StageTransform, errs,
-		"a kfunc is named for the kernel function it calls in the object: rename the other symbol, or declare the "+
-			"kfunc with the same types in each package")
+		"a kfunc is named for the kernel function it calls in the object: rename the other symbol")
 }
 
-// mergeKfuncs leaves one declaration of each kfunc that several packages of the program declare with the same types, as
-// C's headers can: the first, which is weak, as ksym-exists makes a kfunc, if any of them is.
-func mergeKfuncs(m *ir.Module) {
-	first := make(map[string]*ir.Declare) // the first declaration, by the kfunc's name and the types it is declared with
+// mergeKfuncs leaves one declaration of each kfunc that several packages of the program declare, as C's headers can: the
+// first, which is weak, as ksym-exists makes a kfunc, if any of them is. It returns an error for each one whose prototype
+// is not that of the first.
+func mergeKfuncs(m *ir.Module) []error {
+	first := make(map[string]*ir.Declare) // the first declaration, by the kfunc's name
 	merged := make(map[string]string)     // the first declaration's name, by each later one's
+	var errs []error
 	m.Entries = slices.DeleteFunc(m.Entries, func(e ir.TopLevelEntry) bool {
 		if e.Declare == nil {
 			return false
 		}
 		kind, goName := declOf(e.Declare.Name)
-		if kind != kfuncDecl {
+		sp := m.Meta(e.Declare.Metadata.Get("dbg"))
+		if kind != kfuncDecl || sp == nil {
 			return false
 		}
-		key := kernelKfuncName(goName) + " " + e.Declare.RetType
-		for _, param := range ir.SplitOperands(e.Declare.Params) {
-			key += " " + ir.ParseOperand(param).Type
-		}
-		if first[key] == nil {
-			first[key] = e.Declare
+		name := kernelKfuncName(goName)
+		decl := first[name]
+		if decl == nil {
+			first[name] = e.Declare
 			return false
 		}
-		merged[e.Declare.Name] = first[key].Name
+		firstSP := m.Meta(decl.Metadata.Get("dbg"))
+		if was, is := cType(m, firstSP.Fields["type"]), cType(m, sp.Fields["type"]); was != is {
+			errs = append(errs, fmt.Errorf("kfunc %s is declared as %s%s and as %s%s", name, was,
+				goLine(subprogramLoc(m, firstSP)), is, goLine(subprogramLoc(m, sp))))
+			return false
+		}
+		merged[e.Declare.Name] = decl.Name
 		if strings.HasPrefix(e.Declare.RetAttrs, "extern_weak") {
-			first[key].RetAttrs = e.Declare.RetAttrs
+			decl.RetAttrs = e.Declare.RetAttrs
 		}
 		return true
 	})
-	if len(merged) == 0 {
-		return
+	if len(errs) > 0 || len(merged) == 0 {
+		return errs
 	}
 	for _, fn := range m.Functions {
 		renameInFunction(fn, merged)
 	}
+	return nil
 }
 
 // applyKfuncRenames strips the trailing TinyGo context pointer from kfunc call arguments.
