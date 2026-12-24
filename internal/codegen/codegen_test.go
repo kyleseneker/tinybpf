@@ -206,11 +206,65 @@ func TestTypes(t *testing.T) {
 			wantErr: `package name "my-loader" is not a Go identifier`,
 		},
 		{
-			name:      "an embed path with a line break",
+			name:      "an embed path that Go can't embed",
 			pkg:       "loader",
 			obj:       &object.Contents{Programs: []string{"handler"}},
 			embedPath: "probe.o\nvar x int",
-			wantErr:   "has a line break",
+			wantErr:   "go:embed can't embed the object, so rename it: malformed file path",
+		},
+		{
+			name:      "an embed path with a space and a pattern's characters",
+			pkg:       "loader",
+			obj:       &object.Contents{Programs: []string{"handler"}},
+			embedPath: "object files/probe[1].bpf.o",
+			test: `package loader
+
+import "testing"
+
+func TestEmbed(t *testing.T) {
+	if string(_bpfBytes) != "object" {
+		t.Errorf("the loader embeds %q", _bpfBytes)
+	}
+}
+`,
+		},
+		{
+			name: "programs, maps, and variables named for the loader's own types",
+			pkg:  "loader",
+			obj: &object.Contents{
+				Programs:  []string{"program_specs", "probe_program_specs", "programs", "objects"},
+				Maps:      []string{"map_specs", "maps", "specs"},
+				Variables: []string{"variable_specs", "variables"},
+			},
+			alongside: "Probe",
+			test: `package loader
+
+import (
+	"testing"
+
+	"github.com/cilium/ebpf"
+)
+
+func TestConfigureSpec(t *testing.T) {
+	program, m, v := &ebpf.ProgramSpec{}, &ebpf.MapSpec{}, &ebpf.VariableSpec{}
+	spec := &ebpf.CollectionSpec{
+		Programs: map[string]*ebpf.ProgramSpec{
+			"program_specs": program, "probe_program_specs": program, "programs": program, "objects": program,
+		},
+		Maps:      map[string]*ebpf.MapSpec{"map_specs": m, "maps": m, "specs": m},
+		Variables: map[string]*ebpf.VariableSpec{"variable_specs": v, "variables": v},
+	}
+	if err := configureSpec(spec, func(s *Specs) error {
+		s.ProgramSpecs.ProgramSpecs = nil
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if spec.Programs["program_specs"] != nil || spec.Programs["probe_program_specs"] == nil {
+		t.Errorf("programs = %v, want all but program_specs", spec.Programs)
+	}
+}
+`,
 		},
 		{
 			name:   "a skipped program leaves the program array slots that held it empty",
@@ -270,7 +324,7 @@ func TestConfigureSpec(t *testing.T) {
 				"opts = &ebpf.CollectionOptions{}",
 				"coll, err := ebpf.NewCollectionWithOptions(spec, *opts)",
 				"spec.Assign(&specs)",
-				`"execve_enter": specs.ExecveEnter,`,
+				`"execve_enter": specs.ProgramSpecs.ExecveEnter,`,
 				"delete(spec.Programs, name)",
 				`ExecveEnter: coll.DetachProgram("execve_enter"),`,
 			},
@@ -477,6 +531,9 @@ func TestConfigureSpec(t *testing.T) {
 					}
 					files["alongside_bpf.go"] = other
 				}
+				if tt.embedPath != "" {
+					files[tt.embedPath] = []byte("object")
+				}
 				runLoaderTest(t, files, tt.test, path)
 			}
 		})
@@ -666,6 +723,40 @@ func TestDeclaredType(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			if got := declaredType(tt.t); got != tt.want {
 				t.Errorf("declaredType() = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestEmbedPattern(t *testing.T) {
+	tests := []struct {
+		name    string
+		path    string
+		want    string
+		wantErr string
+	}{
+		{name: "no object to embed"},
+		{name: "a plain path", path: "build/my-probe_1.bpf.o", want: "build/my-probe_1.bpf.o"},
+		{name: "a hidden file", path: ".probe.o", want: ".probe.o"},
+		{name: "letters of any script", path: "caf\u00e9.o", want: "caf\u00e9.o"},
+		{name: "a space", path: "object files/probe.o", want: `"object files/probe.o"`},
+		{name: "brackets", path: "probe[1].o", want: "probe[[]1].o"},
+		{name: "a quote", path: "it's.o", wantErr: `rename it: malformed file path "it's.o": invalid char '\''`},
+		{name: "a wildcard", path: "probe*.o", wantErr: "invalid char '*'"},
+		{name: "a line break", path: "probe.o\nvar x int", wantErr: "invalid char '\\n'"},
+		{name: "a name Windows reserves", path: "build/aux.o", wantErr: "disallowed as path element component on Windows"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := embedPattern(tt.path)
+			if tt.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+					t.Fatalf("embedPattern(%q) error = %v, want %q", tt.path, err, tt.wantErr)
+				}
+				return
+			}
+			if err != nil || got != tt.want {
+				t.Errorf("embedPattern(%q) = %q, %v; want %q", tt.path, got, err, tt.want)
 			}
 		})
 	}

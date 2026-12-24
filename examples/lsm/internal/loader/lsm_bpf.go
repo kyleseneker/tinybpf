@@ -111,8 +111,8 @@ func configureSpec(spec *ebpf.CollectionSpec, configure func(*Specs) error) erro
 		return fmt.Errorf("configure specs: %w", err)
 	}
 	for name, prog := range map[string]*ebpf.ProgramSpec{
-		"lsm_bpf":        specs.LsmBpf,
-		"lsm_bpf_kernel": specs.LsmBpfKernel,
+		"lsm_bpf":        specs.ProgramSpecs.LsmBpf,
+		"lsm_bpf_kernel": specs.ProgramSpecs.LsmBpfKernel,
 	} {
 		if prog != nil {
 			continue

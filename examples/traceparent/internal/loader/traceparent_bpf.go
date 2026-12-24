@@ -175,9 +175,9 @@ func configureSpec(spec *ebpf.CollectionSpec, configure func(*Specs) error) erro
 		return fmt.Errorf("configure specs: %w", err)
 	}
 	for name, prog := range map[string]*ebpf.ProgramSpec{
-		"obi_kprobe_tcp_close":      specs.ObiKprobeTcpClose,
-		"obi_kprobe_tcp_recvmsg":    specs.ObiKprobeTcpRecvmsg,
-		"obi_kretprobe_tcp_recvmsg": specs.ObiKretprobeTcpRecvmsg,
+		"obi_kprobe_tcp_close":      specs.ProgramSpecs.ObiKprobeTcpClose,
+		"obi_kprobe_tcp_recvmsg":    specs.ProgramSpecs.ObiKprobeTcpRecvmsg,
+		"obi_kretprobe_tcp_recvmsg": specs.ProgramSpecs.ObiKretprobeTcpRecvmsg,
 	} {
 		if prog != nil {
 			continue

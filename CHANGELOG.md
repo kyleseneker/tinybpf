@@ -6,6 +6,8 @@ All notable changes to tinybpf are documented in this file. Format follows [Keep
 
 ### Fixed
 - `--program-type` checks every program's section, including those from `link` inputs and struct_ops variables
+- Loaders compile for an object path with a space or a bracket, and for a program named `program_specs`
+- `generate` rejects an object path that `//go:embed` can't take
 
 ## [0.13.0] - 2026-12-24
 

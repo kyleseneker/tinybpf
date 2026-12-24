@@ -158,7 +158,7 @@ object in the work directory.
 | Symptom | What to Do |
 |---------|------------|
 | `undefined: Load` | Run `make generate`, then `go build .` to include the generated file. Check its package and architecture build tag. |
-| `pattern ...: no matching files found` | Rebuild an embedded object after cleaning. Avoid spaces and glob characters in its relative path. |
+| `pattern ...: no matching files found` | Rebuild an embedded object after cleaning. |
 | Too many or too few arguments to `Load` | Check [where the object sits](cli-reference.md#example) relative to the generated file. Only an external loader takes a path. |
 | Field or type name conflict | Check for names that collide after conversion to exported Go fields or overlap generated types. For multiple objects use `--ident`. |
 | Missing or stale fields | Rebuild the BPF package, regenerate the loader, and recompile the command in that order. |

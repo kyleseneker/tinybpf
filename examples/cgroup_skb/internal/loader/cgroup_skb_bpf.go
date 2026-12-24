@@ -112,7 +112,7 @@ func configureSpec(spec *ebpf.CollectionSpec, configure func(*Specs) error) erro
 		return fmt.Errorf("configure specs: %w", err)
 	}
 	for name, prog := range map[string]*ebpf.ProgramSpec{
-		"count_egress_packets": specs.CountEgressPackets,
+		"count_egress_packets": specs.ProgramSpecs.CountEgressPackets,
 	} {
 		if prog != nil {
 			continue

@@ -112,7 +112,7 @@ func configureSpec(spec *ebpf.CollectionSpec, configure func(*Specs) error) erro
 		return fmt.Errorf("configure specs: %w", err)
 	}
 	for name, prog := range map[string]*ebpf.ProgramSpec{
-		"profile": specs.Profile,
+		"profile": specs.ProgramSpecs.Profile,
 	} {
 		if prog != nil {
 			continue

@@ -127,12 +127,12 @@ func configureSpec(spec *ebpf.CollectionSpec, configure func(*Specs) error) erro
 		return fmt.Errorf("configure specs: %w", err)
 	}
 	for name, prog := range map[string]*ebpf.ProgramSpec{
-		"fentry_bprm_check":   specs.FentryBprmCheck,
-		"kprobe_bprm_check":   specs.KprobeBprmCheck,
-		"kprobe_sys_execve":   specs.KprobeSysExecve,
-		"raw_tp_exec":         specs.RawTpExec,
-		"tp_btf_exec":         specs.TpBtfExec,
-		"tp_sys_enter_execve": specs.TpSysEnterExecve,
+		"fentry_bprm_check":   specs.ProgramSpecs.FentryBprmCheck,
+		"kprobe_bprm_check":   specs.ProgramSpecs.KprobeBprmCheck,
+		"kprobe_sys_execve":   specs.ProgramSpecs.KprobeSysExecve,
+		"raw_tp_exec":         specs.ProgramSpecs.RawTpExec,
+		"tp_btf_exec":         specs.ProgramSpecs.TpBtfExec,
+		"tp_sys_enter_execve": specs.ProgramSpecs.TpSysEnterExecve,
 	} {
 		if prog != nil {
 			continue

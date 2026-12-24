@@ -125,8 +125,8 @@ func configureSpec(spec *ebpf.CollectionSpec, configure func(*Specs) error) erro
 		return fmt.Errorf("configure specs: %w", err)
 	}
 	for name, prog := range map[string]*ebpf.ProgramSpec{
-		"dns_response_tracker": specs.DnsResponseTracker,
-		"parse_dns_response":   specs.ParseDnsResponse,
+		"dns_response_tracker": specs.ProgramSpecs.DnsResponseTracker,
+		"parse_dns_response":   specs.ProgramSpecs.ParseDnsResponse,
 	} {
 		if prog != nil {
 			continue

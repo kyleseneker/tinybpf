@@ -182,8 +182,8 @@ func configureSpec(spec *ebpf.CollectionSpec, configure func(*Specs) error) erro
 		return fmt.Errorf("configure specs: %w", err)
 	}
 	for name, prog := range map[string]*ebpf.ProgramSpec{
-		"obi_egress_flow_parse":  specs.ObiEgressFlowParse,
-		"obi_ingress_flow_parse": specs.ObiIngressFlowParse,
+		"obi_egress_flow_parse":  specs.ProgramSpecs.ObiEgressFlowParse,
+		"obi_ingress_flow_parse": specs.ProgramSpecs.ObiIngressFlowParse,
 	} {
 		if prog != nil {
 			continue

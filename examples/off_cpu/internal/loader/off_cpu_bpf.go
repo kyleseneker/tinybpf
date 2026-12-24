@@ -179,8 +179,8 @@ func configureSpec(spec *ebpf.CollectionSpec, configure func(*Specs) error) erro
 		return fmt.Errorf("configure specs: %w", err)
 	}
 	for name, prog := range map[string]*ebpf.ProgramSpec{
-		"on_newtask": specs.OnNewtask,
-		"on_switch":  specs.OnSwitch,
+		"on_newtask": specs.ProgramSpecs.OnNewtask,
+		"on_switch":  specs.ProgramSpecs.OnSwitch,
 	} {
 		if prog != nil {
 			continue

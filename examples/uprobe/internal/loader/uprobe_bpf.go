@@ -117,10 +117,10 @@ func configureSpec(spec *ebpf.CollectionSpec, configure func(*Specs) error) erro
 		return fmt.Errorf("configure specs: %w", err)
 	}
 	for name, prog := range map[string]*ebpf.ProgramSpec{
-		"uprobe_add":    specs.UprobeAdd,
-		"uprobe_sub":    specs.UprobeSub,
-		"uretprobe_add": specs.UretprobeAdd,
-		"uretprobe_sub": specs.UretprobeSub,
+		"uprobe_add":    specs.ProgramSpecs.UprobeAdd,
+		"uprobe_sub":    specs.ProgramSpecs.UprobeSub,
+		"uretprobe_add": specs.ProgramSpecs.UretprobeAdd,
+		"uretprobe_sub": specs.ProgramSpecs.UretprobeSub,
 	} {
 		if prog != nil {
 			continue

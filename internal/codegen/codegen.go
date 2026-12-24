@@ -8,12 +8,15 @@ import (
 	"go/format"
 	"go/token"
 	"slices"
+	"strconv"
 	"strings"
 	"text/template"
 	"unicode"
 
 	"github.com/cilium/ebpf"
 	"github.com/cilium/ebpf/btf"
+	"golang.org/x/mod/module"
+
 	"github.com/kyleseneker/tinybpf/internal/object"
 )
 
@@ -99,7 +102,7 @@ var loaderTemplate = template.Must(template.New("loader").Parse(loaderSource))
 // loader is what loaderTemplate executes with.
 type loader struct {
 	Package      string
-	Embed        string
+	Embed        string // the go:embed pattern of the object the loader embeds; empty if it takes the object's path
 	What         string // the object the loader loads, as its comments name it
 	N            names
 	Programs     []field
@@ -132,15 +135,16 @@ func Generate(c *object.Contents, opts Options) ([]byte, error) {
 	if opts.Ident != "" && !token.IsIdentifier(opts.Ident) {
 		return nil, fmt.Errorf("identifier prefix %q is not a Go identifier", opts.Ident)
 	}
-	if strings.ContainsAny(opts.EmbedPath, "\n\r") {
-		return nil, fmt.Errorf("embed path %q has a line break", opts.EmbedPath)
+	pattern, err := embedPattern(opts.EmbedPath)
+	if err != nil {
+		return nil, err
 	}
 	if err := CheckNames(c); err != nil {
 		return nil, err
 	}
 	data := loader{
 		Package:   opts.Package,
-		Embed:     opts.EmbedPath,
+		Embed:     pattern,
 		What:      "the BPF object from objectPath",
 		N:         names{opts.Ident},
 		Programs:  fields(c.Programs),
@@ -152,7 +156,6 @@ func Generate(c *object.Contents, opts Options) ([]byte, error) {
 		// The embedded object is for one architecture, while one a loader takes the path of can be for any.
 		data.Arch = c.Arch
 	}
-	var err error
 	if data.Types, data.NeedsStructs, err = typeDeclarations(opts.Types, data.N, opts.EmbedPath != ""); err != nil {
 		return nil, err
 	}
@@ -165,6 +168,22 @@ func Generate(c *object.Contents, opts Options) ([]byte, error) {
 		return nil, fmt.Errorf("format generated source: %w", err)
 	}
 	return src, nil
+}
+
+// embedPattern returns the go:embed pattern that matches the file at path alone, or "" if path is. It fails for a path
+// that Go can't embed, one that a module can't hold.
+func embedPattern(path string) (string, error) {
+	if path == "" {
+		return "", nil
+	}
+	if err := module.CheckFilePath(path); err != nil {
+		return "", fmt.Errorf("go:embed can't embed the object, so rename it: %w", err)
+	}
+	pattern := strings.ReplaceAll(path, "[", "[[]") // the only character of such a path that patterns give a meaning
+	if strings.Contains(pattern, " ") {
+		pattern = strconv.Quote(pattern)
+	}
+	return pattern, nil
 }
 
 // typeDeclarations returns the Go declarations of types, each named for its BTF name after the stem of n, as bpf2go

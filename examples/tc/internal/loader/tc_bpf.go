@@ -108,7 +108,7 @@ func configureSpec(spec *ebpf.CollectionSpec, configure func(*Specs) error) erro
 		return fmt.Errorf("configure specs: %w", err)
 	}
 	for name, prog := range map[string]*ebpf.ProgramSpec{
-		"tc_ingress": specs.TcIngress,
+		"tc_ingress": specs.ProgramSpecs.TcIngress,
 	} {
 		if prog != nil {
 			continue

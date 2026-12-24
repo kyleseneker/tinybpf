@@ -127,7 +127,7 @@ func configureSpec(spec *ebpf.CollectionSpec, configure func(*Specs) error) erro
 		return fmt.Errorf("configure specs: %w", err)
 	}
 	for name, prog := range map[string]*ebpf.ProgramSpec{
-		"get_tasks": specs.GetTasks,
+		"get_tasks": specs.ProgramSpecs.GetTasks,
 	} {
 		if prog != nil {
 			continue

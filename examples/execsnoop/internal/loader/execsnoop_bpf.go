@@ -144,8 +144,8 @@ func configureSpec(spec *ebpf.CollectionSpec, configure func(*Specs) error) erro
 		return fmt.Errorf("configure specs: %w", err)
 	}
 	for name, prog := range map[string]*ebpf.ProgramSpec{
-		"execve_enter": specs.ExecveEnter,
-		"execve_exit":  specs.ExecveExit,
+		"execve_enter": specs.ProgramSpecs.ExecveEnter,
+		"execve_exit":  specs.ProgramSpecs.ExecveExit,
 	} {
 		if prog != nil {
 			continue

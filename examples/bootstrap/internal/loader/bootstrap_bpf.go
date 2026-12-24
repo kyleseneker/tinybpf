@@ -122,8 +122,8 @@ func configureSpec(spec *ebpf.CollectionSpec, configure func(*Specs) error) erro
 		return fmt.Errorf("configure specs: %w", err)
 	}
 	for name, prog := range map[string]*ebpf.ProgramSpec{
-		"handle_exec": specs.HandleExec,
-		"handle_exit": specs.HandleExit,
+		"handle_exec": specs.ProgramSpecs.HandleExec,
+		"handle_exit": specs.ProgramSpecs.HandleExit,
 	} {
 		if prog != nil {
 			continue

@@ -112,7 +112,7 @@ func configureSpec(spec *ebpf.CollectionSpec, configure func(*Specs) error) erro
 		return fmt.Errorf("configure specs: %w", err)
 	}
 	for name, prog := range map[string]*ebpf.ProgramSpec{
-		"socket_handler": specs.SocketHandler,
+		"socket_handler": specs.ProgramSpecs.SocketHandler,
 	} {
 		if prog != nil {
 			continue

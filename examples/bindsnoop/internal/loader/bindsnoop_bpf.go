@@ -143,10 +143,10 @@ func configureSpec(spec *ebpf.CollectionSpec, configure func(*Specs) error) erro
 		return fmt.Errorf("configure specs: %w", err)
 	}
 	for name, prog := range map[string]*ebpf.ProgramSpec{
-		"ipv4_bind_entry": specs.Ipv4BindEntry,
-		"ipv4_bind_exit":  specs.Ipv4BindExit,
-		"ipv6_bind_entry": specs.Ipv6BindEntry,
-		"ipv6_bind_exit":  specs.Ipv6BindExit,
+		"ipv4_bind_entry": specs.ProgramSpecs.Ipv4BindEntry,
+		"ipv4_bind_exit":  specs.ProgramSpecs.Ipv4BindExit,
+		"ipv6_bind_entry": specs.ProgramSpecs.Ipv6BindEntry,
+		"ipv6_bind_exit":  specs.ProgramSpecs.Ipv6BindExit,
 	} {
 		if prog != nil {
 			continue

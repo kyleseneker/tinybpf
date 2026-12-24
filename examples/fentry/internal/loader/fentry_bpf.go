@@ -115,8 +115,8 @@ func configureSpec(spec *ebpf.CollectionSpec, configure func(*Specs) error) erro
 		return fmt.Errorf("configure specs: %w", err)
 	}
 	for name, prog := range map[string]*ebpf.ProgramSpec{
-		"do_unlinkat":      specs.DoUnlinkat,
-		"do_unlinkat_exit": specs.DoUnlinkatExit,
+		"do_unlinkat":      specs.ProgramSpecs.DoUnlinkat,
+		"do_unlinkat_exit": specs.ProgramSpecs.DoUnlinkatExit,
 	} {
 		if prog != nil {
 			continue

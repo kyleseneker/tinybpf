@@ -122,7 +122,7 @@ func configureSpec(spec *ebpf.CollectionSpec, configure func(*Specs) error) erro
 		return fmt.Errorf("configure specs: %w", err)
 	}
 	for name, prog := range map[string]*ebpf.ProgramSpec{
-		"countRunning": specs.CountRunning,
+		"countRunning": specs.ProgramSpecs.CountRunning,
 	} {
 		if prog != nil {
 			continue
