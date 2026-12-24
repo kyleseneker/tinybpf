@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unsafe"
 
 	"github.com/cilium/ebpf"
 	"github.com/cilium/ebpf/link"
@@ -152,23 +153,35 @@ func (l *loaded) run(name string, want uint32) {
 	}
 }
 
-// compare runs the program that name names, which runs f, and checks that it gives and writes what f does here.
+// inverse returns r with every byte inverted.
+func inverse(r shared.Record) shared.Record {
+	bytes := unsafe.Slice((*byte)(unsafe.Pointer(&r)), unsafe.Sizeof(r))
+	for i := range bytes {
+		bytes[i] ^= 0xff
+	}
+	return r
+}
+
+// compare runs the program that name names, which runs f, and checks that it gives and writes what f does here, to a
+// record like the one it reads and to one of which every byte is another.
 func (l *loaded) compare(name string, f func(in, out *shared.Record, k, n uint32) uint32, k, n uint32) {
 	l.t.Helper()
-	in, out := record(k), record(k)
-	l.set("in", in)
-	l.set("out", out)
-	l.give(k, n)
-	l.run(name, 0)
-	want := f(&in, &out, k, n)
-	var got uint32
-	var gotIn, gotOut shared.Record
-	l.get("result", &got)
-	l.get("in", &gotIn)
-	l.get("out", &gotOut)
-	if got != want || gotIn != in || gotOut != out {
-		l.t.Fatalf("for k = %d and n = %d, it returns %d and leaves\n%v\n%v\nwant %d and\n%v\n%v", k, n, got, gotIn, gotOut,
-			want, in, out)
+	for _, out := range []shared.Record{record(k), inverse(record(k))} {
+		in := record(k)
+		l.set("in", in)
+		l.set("out", out)
+		l.give(k, n)
+		l.run(name, 0)
+		want := f(&in, &out, k, n)
+		var got uint32
+		var gotIn, gotOut shared.Record
+		l.get("result", &got)
+		l.get("in", &gotIn)
+		l.get("out", &gotOut)
+		if got != want || gotIn != in || gotOut != out {
+			l.t.Fatalf("for k = %d and n = %d, it returns %d and leaves\n%v\n%v\nwant %d and\n%v\n%v", k, n, got, gotIn,
+				gotOut, want, in, out)
+		}
 	}
 }
 
