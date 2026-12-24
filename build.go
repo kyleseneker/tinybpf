@@ -104,6 +104,7 @@ func (c Config) pipelineConfig(tools llvm.Tools) pipeline.Config {
 		Output:       c.Output,
 		CPU:          c.CPU,
 		Programs:     c.Programs,
+		ProgramType:  c.ProgramType,
 		OptProfile:   c.OptProfile,
 		PassPipeline: c.PassPipeline,
 		CustomPasses: c.CustomPasses,

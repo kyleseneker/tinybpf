@@ -757,22 +757,19 @@ func TestRunCache(t *testing.T) {
 		return cfg.Stdout.(*bytes.Buffer).String()
 	}
 
-	stages := []string{"llvm-link", "transform", "opt", "llc"}
-	first := run(filepath.Join(env.Dir, "work1"))
-	for _, s := range stages {
-		if !strings.Contains(first, "[cache] miss stage="+s) {
-			t.Errorf("first run: expected miss for %s:\n%s", s, first)
+	checkStages := func(name, log, want string) {
+		t.Helper()
+		for _, s := range []string{"llvm-link", "transform", "opt", "llc"} {
+			if !strings.Contains(log, "[cache] "+want+" stage="+s) {
+				t.Errorf("%s: expected %s for %s:\n%s", name, want, s, log)
+			}
 		}
 	}
+	checkStages("first run", run(filepath.Join(env.Dir, "work1")), "miss")
 
 	// Another work directory: no stage's key holds the work directory's path.
 	workDir := filepath.Join(env.Dir, "work2")
-	second := run(workDir)
-	for _, s := range stages {
-		if !strings.Contains(second, "[cache] hit stage="+s) {
-			t.Errorf("second run, in another work directory: expected hit for %s:\n%s", s, second)
-		}
-	}
+	checkStages("second run, in another work directory", run(workDir), "hit")
 	if _, err := os.Stat(env.Output); err != nil {
 		t.Fatalf("cached run produced no output: %v", err)
 	}
@@ -789,6 +786,13 @@ func TestRunCache(t *testing.T) {
 		}
 		return nil
 	})
+
+	// A build that takes only programs of one type can't use the transform cached for one that takes any.
+	typed := env.cfg()
+	typed.Cache, typed.ProgramType = true, "xdp"
+	if _, err := Run(context.Background(), typed); !diag.IsStage(err, diag.StageTransform) {
+		t.Errorf("build of only xdp programs, after one of any: error = %v, want one of the transform", err)
+	}
 
 	if err := os.WriteFile(env.Input, []byte(atomicIR+"\n; changed\n"), 0o600); err != nil {
 		t.Fatal(err)

@@ -264,6 +264,7 @@ func TestPlaceFunctions(t *testing.T) {
 		name            string
 		funcs           []*ir.Function
 		sections        map[string]string
+		programType     string
 		wantSections    []string
 		wantSubprograms []string
 		wantErr         string
@@ -292,11 +293,20 @@ func TestPlaceFunctions(t *testing.T) {
 			sections: map[string]string{"prog": "xdp"},
 			wantErr:  "function main.hot is in section .text.hot, but it is no program",
 		},
+		{
+			name: "every program that is not of the program type",
+			funcs: []*ir.Function{
+				{Name: "prog", Section: "xdp"}, {Name: "running", Section: "struct_ops/running"}, {Name: "main.helper"},
+			},
+			programType: "tc",
+			wantErr: "2 problems:\n  program prog is in section xdp, which is not of Config.ProgramType \"tc\"\n" +
+				"  program running is in section struct_ops/running, which is not of Config.ProgramType \"tc\"",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			m := &ir.Module{Functions: tt.funcs}
-			got, err := placeFunctions(m, programSet{"prog": true, "running": true}, tt.sections)
+			got, err := placeFunctions(m, programSet{"prog": true, "running": true}, tt.sections, tt.programType)
 			if tt.wantErr != "" || err != nil {
 				if err == nil || tt.wantErr == "" || !strings.Contains(err.Error(), tt.wantErr) {
 					t.Fatalf("placeFunctions error = %v, want %q", err, tt.wantErr)
@@ -320,6 +330,7 @@ func TestAssignProgramSection(t *testing.T) {
 		name        string
 		section     string
 		sec         string
+		programType string
 		wantSection string
 		wantErr     string
 	}{
@@ -335,11 +346,17 @@ func TestAssignProgramSection(t *testing.T) {
 			name: "mapped to a struct_ops section without a variable that holds it", sec: "struct_ops.s/prog",
 			wantErr: "program prog is mapped to section struct_ops.s/prog, but no bpf.StructOps variable holds it",
 		},
+		{name: "section from map, of the type", sec: "kprobe/sys_connect", programType: "kprobe", wantSection: "kprobe/sys_connect"},
+		{name: "its own section, of the type", section: "xdp", programType: "xdp", wantSection: "xdp"},
+		{
+			name: "its own section, not of the type", section: "xdp", programType: "tc", wantSection: "xdp",
+			wantErr: `program prog is in section xdp, which is not of Config.ProgramType "tc"`,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			fn := &ir.Function{Name: "prog", Section: tt.section}
-			err := assignProgramSection(fn, tt.sec)
+			err := assignProgramSection(fn, tt.sec, tt.programType)
 			if tt.wantErr == "" && err != nil || tt.wantErr != "" && (err == nil || !strings.Contains(err.Error(), tt.wantErr)) {
 				t.Fatalf("assignProgramSection error = %v, want %q", err, tt.wantErr)
 			}

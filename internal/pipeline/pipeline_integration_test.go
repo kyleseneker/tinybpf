@@ -124,6 +124,7 @@ done:
 		name      string
 		input     func(tb testing.TB) string // the path of the IR to build
 		programs  map[string]string
+		progType  string
 		profile   string // the default one if ""
 		pipeline  string
 		wantErr   bool
@@ -133,6 +134,9 @@ done:
 	}{
 		{name: "smoke", input: fixture("minimal.ll")},
 		{name: "invalid IR", input: fixture("invalid.ll"), wantErr: true, wantStage: diag.StageLink},
+		{name: "a program of the program type", input: fixture("minimal.ll"), progType: "xdp"},
+		{name: "a program of another type", input: fixture("minimal.ll"), progType: "tc", wantErr: true,
+			wantStage: diag.StageTransform},
 		{
 			name:     "every feature of the bpf package",
 			input:    transformtest.KitchenSink,
@@ -195,7 +199,7 @@ done:
 		t.Run(tt.name, func(t *testing.T) {
 			output := filepath.Join(t.TempDir(), "prog.o")
 			cfg := testConfig(output, tt.input(t))
-			cfg.Programs, cfg.Tools = tt.programs, llvmtest.Tools(t)
+			cfg.Programs, cfg.ProgramType, cfg.Tools = tt.programs, tt.progType, llvmtest.Tools(t)
 			cfg.OptProfile, cfg.PassPipeline = cmp.Or(tt.profile, cfg.OptProfile), tt.pipeline
 			artifacts, err := Run(context.Background(), cfg)
 			if tt.wantErr {

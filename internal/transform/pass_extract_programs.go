@@ -43,7 +43,7 @@ func extractProgramsModule(m *ir.Module, opts Options, programs programSet) erro
 			fn.Linkage = "weak" // a global function
 		}
 	}
-	subprograms, err := placeFunctions(m, programs, opts.Programs)
+	subprograms, err := placeFunctions(m, programs, opts.Programs, opts.ProgramType)
 	if err != nil {
 		return err
 	}
@@ -95,15 +95,17 @@ func logProgramSelection(w io.Writer, detected bool, programSet, subprograms map
 }
 
 // placeFunctions places each program of m in its section, the one sections maps it to or the one it has, and each
-// other function in .text, and returns the names of those other functions. It fails for a program without a section,
-// and for another function in a section of its own, which a loader would take for a program.
-func placeFunctions(m *ir.Module, programs programSet, sections map[string]string) (map[string]bool, error) {
+// other function in .text, and returns the names of those other functions. It fails for a program without a section, or
+// in one that is not of programType, if it is set, and for another function in a section of its own, which a loader would
+// take for a program.
+func placeFunctions(m *ir.Module, programs programSet, sections map[string]string,
+	programType string) (map[string]bool, error) {
 	subprograms := make(map[string]bool)
 	var errs []error
 	for _, fn := range m.Functions {
 		switch {
 		case programs[fn.Name]:
-			if err := assignProgramSection(fn, sections[fn.Name]); err != nil {
+			if err := assignProgramSection(fn, sections[fn.Name], programType); err != nil {
 				errs = append(errs, fmt.Errorf("%w%s", err, goLine(funcLoc(m, fn))))
 			}
 		case fn.Section == "" || fn.Section == ".text":
@@ -121,8 +123,8 @@ func placeFunctions(m *ir.Module, programs programSet, sections map[string]strin
 }
 
 // assignProgramSection places program fn in sec, the section it is mapped to, or keeps the section it has, as a
-// struct_ops program does, which a bpf.StructOps variable must hold.
-func assignProgramSection(fn *ir.Function, sec string) error {
+// struct_ops program does, which a bpf.StructOps variable must hold. It fails for one not of programType, if it is set.
+func assignProgramSection(fn *ir.Function, sec, programType string) error {
 	switch {
 	case fn.Section == "" && sec == "":
 		return fmt.Errorf("program %s has no section", fn.Name)
@@ -132,6 +134,10 @@ func assignProgramSection(fn *ir.Function, sec string) error {
 		fn.Section = sec
 	case sec != "" && sec != fn.Section:
 		return fmt.Errorf("program %s is in section %s, so it cannot be mapped to %s", fn.Name, fn.Section, sec)
+	}
+	if programType != "" && !progtype.Matches(fn.Section, programType) {
+		return fmt.Errorf("program %s is in section %s, which is not of Config.ProgramType %q", fn.Name, fn.Section,
+			programType)
 	}
 	return nil
 }

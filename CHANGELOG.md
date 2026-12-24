@@ -4,6 +4,9 @@ All notable changes to tinybpf are documented in this file. Format follows [Keep
 
 ## [Unreleased]
 
+### Fixed
+- `--program-type` checks every program's section, including those from `link` inputs and struct_ops variables
+
 ## [0.13.0] - 2026-12-24
 
 ### Added

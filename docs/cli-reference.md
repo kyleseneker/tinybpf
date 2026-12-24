@@ -297,7 +297,7 @@ accepts `-h` / `--help`.
 | `--timeout` | | `30s` | Timeout for each tool invocation |
 | `--dump-ir` | | `false` | Write the IR after each transform stage, before and after opt, into `dump-ir/` in the intermediates directory, which is kept |
 | `--cache` | | `true` | Enable content-addressed build cache |
-| `--program-type` | | | Check explicitly mapped sections against a type such as `kprobe`, `xdp`, or `tc` |
+| `--program-type` | | | Fail unless every program is of this type, such as `kprobe`, `xdp`, or `tc` |
 | `--keep-temp` | | `false` | Preserve intermediate files |
 | `--tmpdir` | | | Directory for intermediate files. Implies `--keep-temp`. |
 
@@ -306,8 +306,8 @@ accepts `-h` / `--help`.
 - `--section name=section` both selects a program and assigns a section. `--program name` selects one without
   assigning a section. When either is present, their combined entries **replace** `build.programs`.
   Repeat `--section` for every mapping you want to keep. See [Programs](config-reference.md#programs).
-- `--program-type` checks explicit section mappings. It does not check a section inherited from an IR input.
-  Omit the flag to combine program types.
+- `--program-type` checks the section of every program in the object, whether a mapping, a struct_ops
+  variable, or an IR input gives it. Omit the flag to combine program types.
 - `--pass-pipeline` overrides the [optimization profile](config-reference.md#optimization-profiles).
   `--custom-pass` appends function passes to the selected pipeline.
 - `--dump-ir` bypasses the transform cache and keeps snapshots in `dump-ir/` under the work directory.

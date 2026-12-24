@@ -34,6 +34,7 @@ type Config struct {
 	Output       string
 	CPU          string
 	Programs     map[string]string
+	ProgramType  string
 	OptProfile   string
 	PassPipeline string
 	CustomPasses []string
@@ -171,15 +172,16 @@ func (rc *runContext) transform() error {
 	in, out := rc.artifacts.LinkedLL, rc.artifacts.TransformedLL
 	var key string
 	if dumpDir == "" {
-		key = rc.stageKey(diag.StageTransform, []string{in}, rc.cfg.Programs)
+		key = rc.stageKey(diag.StageTransform, []string{in}, rc.cfg.Programs, rc.cfg.ProgramType)
 	}
 	return rc.cachedStage(diag.StageTransform, key, out, func() error {
 		return transform.Run(rc.ctx, in, out, transform.Options{
-			Programs: rc.cfg.Programs,
-			Verbose:  rc.cfg.Verbose,
-			Stdout:   rc.cfg.Stdout,
-			DumpDir:  dumpDir,
-			Opt:      rc.transformOpt,
+			Programs:    rc.cfg.Programs,
+			ProgramType: rc.cfg.ProgramType,
+			Verbose:     rc.cfg.Verbose,
+			Stdout:      rc.cfg.Stdout,
+			DumpDir:     dumpDir,
+			Opt:         rc.transformOpt,
 		})
 	})
 }

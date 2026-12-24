@@ -42,7 +42,7 @@ machine-specific tool paths out of shared config unless the paths are the same f
 | CPU | `cpu` | string | `"v3"` | BPF CPU version for `llc -mcpu`: `generic`, `probe`, `v1`, `v2`, `v3`, or `v4` |
 | Architecture | `arch` | string | `$GOARCH`, or the host's | Architecture of the kernels the object is for: `"amd64"` or `"arm64"`. Used by `tinybpf build` |
 | Programs | `programs` | map[string]string | every exported function | Each program, an exported function, and its ELF section |
-| Program type | `program_type` | string | | Check explicit section mappings against one type, such as `kprobe`, `xdp`, or `tc` |
+| Program type | `program_type` | string | | Fail unless every program is of this type, such as `kprobe`, `xdp`, or `tc` |
 | Optimization profile | `opt_profile` | string | `"default"` | Named optimization profile |
 | Pass pipeline | `pass_pipeline` | string | | `opt` pass pipeline to run in place of the profile's |
 | Custom passes | `custom_passes` | []string | | LLVM function passes to append |

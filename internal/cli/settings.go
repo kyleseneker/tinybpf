@@ -51,7 +51,7 @@ func registerBuildFlags(fs *flag.FlagSet, cfg *tinybpf.Config) {
 	fs.Var(optionalBoolFlag{&cfg.Cache}, "cache",
 		"Enable content-addressed build cache for intermediate artifacts (default true).")
 	fs.StringVar(&cfg.ProgramType, "program-type", "",
-		"BPF program type (e.g. kprobe, xdp, tracepoint) every --section must belong to.")
+		"BPF program type (e.g. kprobe, xdp, tracepoint) every program must be of.")
 	fs.Var((*programFlag)(&cfg.Programs), "program",
 		"Program function name to keep. Repeat for multiple programs. Auto-detected if omitted.")
 	fs.Var((*sectionFlag)(&cfg.Programs), "section",

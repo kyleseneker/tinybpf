@@ -18,10 +18,11 @@ import (
 
 // Options configures the IR transformation pass.
 type Options struct {
-	Programs map[string]string // each program the build names, and its section, or "" for none
-	Verbose  bool
-	Stdout   io.Writer
-	DumpDir  string
+	Programs    map[string]string // each program the build names, and its section, or "" for none
+	ProgramType string            // the program type that every program's section must be of, or "" for any
+	Verbose     bool
+	Stdout      io.Writer
+	DumpDir     string
 	// Opt runs LLVM's opt with args, which name no files, on the module text ir, and returns the text of the module
 	// it writes. extract-programs and cleanup run fixed pipelines of LLVM's dead-code passes with it, and
 	// inline-remaining runs OptRuns.

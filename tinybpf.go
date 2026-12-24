@@ -35,7 +35,8 @@ type Config struct {
 	// unless Programs gives it a sleepable one, struct_ops.s/<name>. Defaults to the package's exported functions.
 	Programs map[string]string `json:"programs,omitempty"`
 
-	// ProgramType is a BPF program type, such as "kprobe" or "xdp", that each section in Programs must be of.
+	// ProgramType is a BPF program type, such as "kprobe" or "xdp", that the section of each of the object's programs
+	// must be of, whether Programs, a struct_ops variable, or one of Inputs gives it.
 	ProgramType string `json:"program_type,omitempty"`
 
 	// OptProfile is the optimization profile: "conservative", "default", "aggressive", or "verifier-safe". Defaults

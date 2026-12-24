@@ -77,7 +77,7 @@ For a local build it comes from the executable, so local edits that change the b
 | Stage | Additional Inputs |
 |-------|-------------------|
 | Link | `llvm-link` path and arguments |
-| Pre-opt transformations | Program names and section mappings |
+| Pre-opt transformations | Program names, section mappings, and the program type |
 | Optimize | `opt` path, passes, and flags |
 | Code generation | `llc` path and arguments including `-mcpu` |
 
