@@ -1,3 +1,4 @@
+license GPL
 program lsm_bpf
 	section lsm/bpf
 	type LSM

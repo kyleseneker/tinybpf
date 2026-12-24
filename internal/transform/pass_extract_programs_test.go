@@ -224,21 +224,22 @@ func TestExportKeptGlobals(t *testing.T) {
 @"main$string" = internal unnamed_addr constant [2 x i8] c"hi"
 @"example.com/pkg.unused" = internal global i32 7
 @main.extern = external global i32
+@license = internal global [4 x i8] c"MIT\00", section "license"
 `)
 	if err != nil {
 		t.Fatal(err)
 	}
 	kept, internal := exportKeptGlobals(m)
-	if want := []string{"main.count", "main.events", "example.com/pkg.counts", "main.ops", "main.handlers"}; !slices.Equal(kept, want) {
+	if want := []string{"main.count", "main.events", "example.com/pkg.counts", "main.ops", "main.handlers", "license"}; !slices.Equal(kept, want) {
 		t.Errorf("exportKeptGlobals() kept = %q, want %q", kept, want)
 	}
-	if want := []string{"main.count", "main.events", "example.com/pkg.counts", "main.ops"}; !slices.Equal(internal, want) {
+	if want := []string{"main.count", "main.events", "example.com/pkg.counts", "main.ops", "license"}; !slices.Equal(internal, want) {
 		t.Errorf("exportKeptGlobals() internal = %q, want %q", internal, want)
 	}
 	wantLinkage := map[string]string{
 		"main.count": "global", "main.events": "global", "example.com/pkg.counts": "global", "main.ops": "global",
 		"main.handlers": "global", "main$string": "internal unnamed_addr constant",
-		"example.com/pkg.unused": "internal global", "main.extern": "external global",
+		"example.com/pkg.unused": "internal global", "main.extern": "external global", "license": "global",
 	}
 	for _, g := range m.Globals {
 		if g.Linkage != wantLinkage[g.Name] {

@@ -52,12 +52,13 @@ func extractProgramsModule(m *ir.Module, opts Options, programs programSet) erro
 }
 
 // exportKeptGlobals returns kept, the names of the globals a loader sees whether or not a program uses them: the maps,
-// which it creates, the struct_ops variables, which it registers, and package main's variables, which it can set. It
-// gives those of them with internal linkage, whose names it returns as internal, external linkage, so that globaldce
-// keeps them.
+// which it creates, the struct_ops variables, which it registers, the license, and package main's variables, which it can
+// set. It gives those of them with internal linkage, whose names it returns as internal, external linkage, so that
+// globaldce keeps them.
 func exportKeptGlobals(m *ir.Module) (kept, internal []string) {
 	for _, g := range m.Globals {
-		if g.Initializer == "" || !isMapType(g.Type) && g.Section != structOpsSection && !isMainVariable(g.Name) {
+		if g.Initializer == "" || !isMapType(g.Type) && g.Section != structOpsSection && g.Section != licenseSection &&
+			!isMainVariable(g.Name) {
 			continue
 		}
 		kept = append(kept, g.Name)

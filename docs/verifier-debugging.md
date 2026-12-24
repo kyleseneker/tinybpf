@@ -81,7 +81,7 @@ The wording varies across kernel versions; match on the keywords.
 | `back-edge`, `infinite loop detected`, `The sequence of 8193 jumps is too complex`, or `BPF program is too large` | A loop whose bound the verifier cannot prove | A constant bound, a variable bound capped by one (`i < n && i < 64`), `bpf.For`, or `bpf.CanLoop` |
 | `combined stack size of N calls is ... Too large` | Functions on one call path that together use over 512 bytes of stack | Move large variables into a per-CPU array map |
 | `unknown func` | A helper the program type cannot call | Use a helper that program type allows, or another program type |
-| `cannot call GPL-restricted function from non-GPL compatible program` | A license the helper does not allow | `tinybpf` adds a `GPL` license unless the program declares its own; keep it GPL-compatible |
+| `cannot call GPL-restricted function from non-GPL compatible program` | A license the helper does not allow | `tinybpf` adds a `GPL` license unless the program declares its own with `//go:section license`; keep it GPL-compatible |
 
 ## BPF CPU version
 

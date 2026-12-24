@@ -1,3 +1,4 @@
+license GPL
 program xdp_prog_func
 	section xdp
 	type XDP

@@ -69,6 +69,20 @@ entry:
 }
 `)
 	}
+	// dualLicense is a program with a license, as clang declares C's.
+	dualLicense := func(tb testing.TB) string {
+		tb.Helper()
+		return testutil.WriteFile(tb, tb.TempDir(), "prog.ll", `target triple = "bpf"
+
+@LICENSE = dso_local global [13 x i8] c"Dual MIT/GPL\00", section "license", align 1
+@llvm.compiler.used = appending global [1 x ptr] [ptr @LICENSE], section "llvm.metadata"
+
+define dso_local i32 @xdp_prog(ptr %ctx) section "xdp" {
+entry:
+  ret i32 2
+}
+`)
+	}
 	// branchingLoop is a program with a loop, its condition at its start, whose body branches.
 	branchingLoop := func(tb testing.TB) string {
 		tb.Helper()
@@ -157,6 +171,16 @@ done:
 				insns := spec.Programs["kprobe_prog"].Instructions
 				if i := fallthroughBackEdge(insns); i >= 0 {
 					t.Errorf("instruction %d falls through to the start of its loop, which Linux 6.1 rejects:\n%v", i, insns)
+				}
+			},
+		},
+		{
+			name:  "a license",
+			input: dualLicense,
+			check: func(t *testing.T, spec *ebpf.CollectionSpec) {
+				t.Helper()
+				if got := spec.Programs["xdp_prog"].License; got != "Dual MIT/GPL" {
+					t.Errorf("license = %q, want Dual MIT/GPL", got)
 				}
 			},
 		},

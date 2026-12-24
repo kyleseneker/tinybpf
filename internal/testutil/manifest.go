@@ -37,13 +37,17 @@ func Golden(tb testing.TB, golden, got string) {
 // types, or to the order LLVM gives them, renumbers.
 var reLocalID = regexp.MustCompile(`, local_id=\d+`)
 
-// Manifest describes what spec holds, as testdata records it for each example and the kitchen sink: each program's
-// section and type, the helpers, kfuncs, and functions it calls, the maps and kernel symbols it uses, and its CO-RE
-// relocations; each global function's prototype and its parameters' tags; each map's type, key and value with their BTF types, maximum entries, flags, pinning, inner map, and
-// contents; each variable's section, size, and type; and each extern's section and type.
+// Manifest describes what spec holds, as testdata records it for each example and the kitchen sink: its programs'
+// license; each program's section and type, the helpers, kfuncs, and functions it calls, the maps and kernel symbols it
+// uses, and its CO-RE relocations; each global function's prototype and its parameters' tags; each map's type, key and
+// value with their BTF types, maximum entries, flags, pinning, inner map, and contents; each variable's section, size,
+// and type; and each extern's section and type.
 func Manifest(spec *ebpf.CollectionSpec) string {
 	var b strings.Builder
 	for _, name := range slices.Sorted(maps.Keys(spec.Programs)) {
+		if b.Len() == 0 {
+			fmt.Fprintf(&b, "license %s\n", spec.Programs[name].License)
+		}
 		writeProgramSpec(&b, name, spec.Programs[name])
 	}
 	writeGlobalFuncs(&b, spec)

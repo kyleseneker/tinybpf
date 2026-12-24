@@ -50,7 +50,9 @@ so after TinyGo compiles a package, the compile step type-checks it with
 and gives each kfunc declaration in `00-compiled.ll` a `DISubprogram` of its Go
 signature (`internal/transform/kfunc_prototype.go`, `internal/gosrc`). It first
 fails on a directive TinyGo ignored, such as `//go:section` in a `var` block,
-which would leave the variable as if it had none. The
+which would leave the variable as if it had none. It also adds the license a
+`//go:section license` variable declares, as TinyGo leaves out a variable the
+program doesn't use. The
 loader matches the prototype to the kernel's, so the object depends on no
 machine's kernel. IR given as input must describe its kfuncs itself, as clang's
 does; the kfuncs stage fails for one without a prototype.
@@ -131,7 +133,7 @@ Errors are **collect-all** where a stage checks each item of the module on its o
 | 34 | **btf-names** | Name the debug subprogram of each program and global function after its symbol, and make it global, as clang does; name each type, and each variable of another package, as package main's source does, as C names a struct (`main.stat` -> `stat`, `example.com/shared.Event` -> `shared_Event`), with `_` for characters BTF rejects; fail when two variables share a name | Collect-all |
 | 35 | **closed-world** | Fail the build at each call to a function without a body that is not a helper, a kfunc, or an LLVM intrinsic, such as a misspelled CO-RE intrinsic or a helper of another `bpf` package, naming it and its Go line; llc would leave it a call loaders look up as a kfunc. Fail it, too, for each variable that holds maps without being one, such as an array of maps, naming it and its Go line | Collect-all |
 | 36 | **kfuncs** | Rename `@main.bpfKfuncXxx` declarations and call sites to the kernel kfunc name, one that several packages declare with the same types to one declaration, without the context parameter TinyGo gives Go functions, and place each in `.ksyms`, as clang does, where llc lists it from its prototype, failing for a declaration without one and when another symbol has the name | Collect-all |
-| 37 | **license** | Add a `license` section with `"GPL"` if the module has none | None |
+| 37 | **license** | Keep the module's license through `opt`, failing for one that is no text and for two; add a `license` section with `"GPL"` if it has none | Fail-fast |
 | 38 | **cleanup** | Remove what the stages left unreferenced, such as the declarations of calls they rewrote, with LLVM's `globaldce` and `strip-dead-prototypes` | None |
 
 ### Post-opt stages

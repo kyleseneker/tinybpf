@@ -102,7 +102,7 @@ func kconfigType(m *ir.Module, typ string) (string, bool) {
 func checkVariableSection(m *ir.Module, g *ir.Global) error {
 	at := goLine(globalLoc(m, g))
 	switch {
-	case object.IsDataSection(g.Section) || g.Section == "license" || g.Section == ".maps" || g.Section == structOpsSection:
+	case object.IsDataSection(g.Section) || g.Section == licenseSection || g.Section == ".maps" || g.Section == structOpsSection:
 		return nil
 	case strings.HasPrefix(g.Section, ".bss."):
 		return fmt.Errorf("variable %s is in section %s%s; cilium/ebpf reads variables from .bss, but not from "+

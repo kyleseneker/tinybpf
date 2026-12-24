@@ -14,7 +14,8 @@ import (
 
 // Describe gives the IR at path, TinyGo's, the debug info the transform reads that TinyGo leaves out, from the
 // program's Go source: the type of each struct a program that reads a bpfCore struct reads through a pointer, and the
-// prototype of each kfunc. prog is the program, type-checked for arch, the GOARCH TinyGo compiled it for.
+// prototype of each kfunc; and the program's license. prog is the program, type-checked for arch, the GOARCH TinyGo
+// compiled it for.
 func Describe(path, arch string, prog *gosrc.Program) error {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -29,6 +30,9 @@ func Describe(path, arch string, prog *gosrc.Program) error {
 		return fail.Wrap(diag.StageCompile, err, fail.BugHint)
 	}
 	if err := d.describeKfuncs(); err != nil {
+		return err
+	}
+	if err := d.describeLicense(); err != nil {
 		return err
 	}
 	if err := files.Write(path, []byte(ir.Serialize(m))); err != nil {
@@ -104,7 +108,7 @@ func (d *describer) pointee(t types.Type) (string, error) {
 	if _, ok := named.Underlying().(*types.Struct); !ok {
 		return d.debugType(t)
 	}
-	name := goTypeName(named)
+	name := goSymbolName(named.Obj())
 	if ref, ok := d.typedefs[name]; ok {
 		return ref, nil
 	}
@@ -117,12 +121,11 @@ func (d *describer) pointee(t types.Type) (string, error) {
 		name, d.sizes.Sizeof(named)*8)), nil
 }
 
-// goTypeName returns the name of t, a type a package declares, as TinyGo writes it in debug info: main.bpfCoreTaskStruct
-// for a type of the program's own package, the only one named main, and the import path and name for one of another.
-func goTypeName(t *types.Named) string {
-	pkg := t.Obj().Pkg()
-	if pkg.Name() == "main" {
-		return "main." + t.Obj().Name()
+// goSymbolName returns the name of o, a type or variable a package declares, as TinyGo writes it: main.bpfCoreTaskStruct
+// for one of the program's own package, the only one named main, and the import path and name for one of another.
+func goSymbolName(o types.Object) string {
+	if o.Pkg().Name() == "main" {
+		return "main." + o.Name()
 	}
-	return pkg.Path() + "." + t.Obj().Name()
+	return o.Pkg().Path() + "." + o.Name()
 }

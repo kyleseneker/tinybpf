@@ -1,3 +1,4 @@
+license GPL
 program execve_enter
 	section tracepoint/syscalls/sys_enter_execve
 	type TracePoint

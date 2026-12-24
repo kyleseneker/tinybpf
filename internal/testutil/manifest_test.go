@@ -78,20 +78,20 @@ func TestManifest(t *testing.T) {
 			name: "a program that looks up a map and calls a kfunc",
 			spec: &ebpf.CollectionSpec{
 				Maps: map[string]*ebpf.MapSpec{"m": hash},
-				Programs: map[string]*ebpf.ProgramSpec{"p": {SectionName: "xdp", Type: ebpf.XDP, Instructions: asm.Instructions{
+				Programs: map[string]*ebpf.ProgramSpec{"p": {License: "GPL", SectionName: "xdp", Type: ebpf.XDP, Instructions: asm.Instructions{
 					asm.LoadMapPtr(asm.R1, 0).WithReference("m"),
 					asm.FnMapLookupElem.Call(),
 					asm.Call.Label("bpf_kfunc"),
 					asm.Return(),
 				}}},
 			},
-			want: "program p\n\tsection xdp\n\ttype XDP\n\thelpers FnMapLookupElem\n\tkfuncs bpf_kfunc\n\tmaps m\n" +
+			want: "license GPL\nprogram p\n\tsection xdp\n\ttype XDP\n\thelpers FnMapLookupElem\n\tkfuncs bpf_kfunc\n\tmaps m\n" +
 				"map m\n\ttype Hash\n\tkey 4\n\tvalue 8\n\tmax entries 1\n",
 		},
 		{
 			name: "a program that reads a kconfig variable and a kernel symbol's address",
 			spec: &ebpf.CollectionSpec{
-				Programs: map[string]*ebpf.ProgramSpec{"p": {SectionName: "kprobe/f", Type: ebpf.Kprobe, Instructions: asm.Instructions{
+				Programs: map[string]*ebpf.ProgramSpec{"p": {License: "GPL", SectionName: "kprobe/f", Type: ebpf.Kprobe, Instructions: asm.Instructions{
 					asm.LoadMapValue(asm.R1, 0, 0),
 					asm.LoadImm(asm.R2, 0, asm.DWord).WithReference("bpf_prog_active"),
 					asm.Return(),
@@ -104,7 +104,7 @@ func TestManifest(t *testing.T) {
 						{Type: &btf.Func{Name: "bpf_kfunc", Type: &btf.FuncProto{Return: &btf.Void{}}, Linkage: btf.ExternFunc}},
 					}}),
 			},
-			want: "program p\n\tsection kprobe/f\n\ttype Kprobe\n\tmaps .kconfig\n\tksyms bpf_prog_active\n" +
+			want: "license GPL\nprogram p\n\tsection kprobe/f\n\ttype Kprobe\n\tmaps .kconfig\n\tksyms bpf_prog_active\n" +
 				"extern LINUX_KERNEL_VERSION\n\tsection .kconfig\n\ttype Int:\"uint32\"[unsigned size=4]\n" +
 				"extern bpf_kfunc\n\tsection .ksyms\n\ttype void (void)\n" +
 				"extern bpf_prog_active\n\tsection .ksyms\n\ttype Void\n",
@@ -112,14 +112,14 @@ func TestManifest(t *testing.T) {
 		{
 			name: "a global function, beside a program and a function that is not",
 			spec: &ebpf.CollectionSpec{
-				Programs: map[string]*ebpf.ProgramSpec{"p": {SectionName: "xdp", Type: ebpf.XDP}},
+				Programs: map[string]*ebpf.ProgramSpec{"p": {License: "GPL", SectionName: "xdp", Type: ebpf.XDP}},
 				Types: BTFSpec(t,
 					&btf.Func{Name: "p", Type: &btf.FuncProto{Return: u32}, Linkage: btf.GlobalFunc},
 					&btf.Func{Name: "main.f", Type: &btf.FuncProto{Return: u32}, Linkage: btf.StaticFunc},
 					&btf.Func{Name: "g", Linkage: btf.GlobalFunc, ParamTags: [][]string{nil, {"arg:ctx"}}, Type: &btf.FuncProto{
 						Return: u32, Params: []btf.FuncParam{{Name: "n", Type: u32}, {Name: "ctx", Type: &btf.Pointer{Target: &btf.Void{}}}}}}),
 			},
-			want: "program p\n\tsection xdp\n\ttype XDP\nfunction g\n\ttype uint32 (uint32, void *)\n\tparameter 2 arg:ctx\n",
+			want: "license GPL\nprogram p\n\tsection xdp\n\ttype XDP\nfunction g\n\ttype uint32 (uint32, void *)\n\tparameter 2 arg:ctx\n",
 		},
 		{
 			name: "a map of maps, pinned",

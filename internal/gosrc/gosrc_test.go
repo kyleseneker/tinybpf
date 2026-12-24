@@ -154,6 +154,59 @@ func main() {
 	}
 }
 
+func TestProgramLicense(t *testing.T) {
+	tests := []struct {
+		name     string
+		source   string // the declarations of package main
+		wantVar  string // or "" if there is none
+		wantText string
+		wantErr  string
+	}{
+		{name: "none", source: "//go:section .rodata\nvar a uint32\n\n// license is no license.\nvar license = \"MIT\"\n"},
+		{name: "a string", source: "//go:section license\nvar l = \"MIT\" + \"/\" + gpl\n\nconst gpl = \"GPL\"\n", wantVar: "l",
+			wantText: "MIT/GPL"},
+		{name: "a string that ends as C's do", source: "//go:section license\nvar l = \"GPL\\x00\"\n", wantVar: "l", wantText: "GPL"},
+		{name: "an array", source: "// l is the license.\n//\n//go:section license\nvar l = [...]byte{'G', p, 76, 0}\n\nconst p = 80\n",
+			wantVar: "l", wantText: "GPL"},
+		{name: "an array with indexes", source: "//go:section license\nvar l = [8]uint8{1: 'P', 'L', 0: 'G'}\n", wantVar: "l",
+			wantText: "GPL"},
+		{name: "a block of one var", source: "//go:section license\nvar (\n\tl = \"MIT\"\n)\n", wantVar: "l", wantText: "MIT"},
+		{name: "no value", source: "//go:section license\nvar l string\n", wantErr: "license var l holds no constant text (main.go:4)"},
+		{name: "a call", source: "//go:section license\nvar l = f()\n\nfunc f() string { return \"GPL\" }\n",
+			wantErr: "license var l holds no constant text (main.go:4)"},
+		{name: "an array of a variable", source: "//go:section license\nvar l = [1]byte{b}\n\nvar b byte\n",
+			wantErr: "license var l holds no constant text (main.go:4)"},
+		{name: "an array of numbers", source: "//go:section license\nvar l = [1]uint32{'G'}\n",
+			wantErr: "license var l holds no constant text (main.go:4)"},
+		{name: "a slice", source: "//go:section license\nvar l = []byte(\"GPL\")\n",
+			wantErr: "license var l holds no constant text (main.go:4)"},
+		{name: "two", source: "//go:section license\nvar l = \"GPL\"\n\n//go:section license\nvar m = \"MIT\"\n",
+			wantErr: "the program has two licenses, var l (main.go:4) and var m (main.go:7)"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			testutil.WriteFile(t, dir, "go.mod", "module m\n\ngo 1.26\n")
+			testutil.WriteFile(t, dir, "main.go", "package main\n\n"+tt.source)
+			p, err := Load(context.Background(), dir, ".", []string{"GOOS=linux", "GOARCH=amd64", "GOWORK=off"}, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			license, text, err := p.License()
+			gotVar, gotErr := "", ""
+			if license != nil {
+				gotVar = license.Name()
+			}
+			if err != nil {
+				gotErr = strings.ReplaceAll(err.Error(), dir+string(filepath.Separator), "")
+			}
+			if gotVar != tt.wantVar || text != tt.wantText || gotErr != tt.wantErr {
+				t.Errorf("License = %q, %q, %q, want %q, %q, %q", gotVar, text, gotErr, tt.wantVar, tt.wantText, tt.wantErr)
+			}
+		})
+	}
+}
+
 func TestProgramIgnoredDirectives(t *testing.T) {
 	tests := []struct {
 		name   string

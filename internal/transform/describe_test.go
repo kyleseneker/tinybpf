@@ -1,6 +1,7 @@
 package transform
 
 import (
+	"cmp"
 	"context"
 	"go/token"
 	"go/types"
@@ -31,7 +32,7 @@ func TestDescribe(t *testing.T) {
 	tests := []struct {
 		name    string
 		ir      string
-		source  string // the program's Go; none if empty
+		source  string // the program's Go, if it matters
 		want    []string
 		wantErr string
 	}{
@@ -65,6 +66,18 @@ func TestDescribe(t *testing.T) {
 			wantErr: "kfunc bpfKfuncBpfName: its parameter s is a string, which has no C type a loader can match (",
 		},
 		{
+			name:   "a license",
+			ir:     "target triple = \"bpf\"\n",
+			source: "package main\n\n//go:section license\nvar license = \"Dual MIT/GPL\"\n",
+			want:   []string{licenseGlobal("Dual MIT/GPL")},
+		},
+		{
+			name:    "a license that is no text",
+			ir:      "target triple = \"bpf\"\n",
+			source:  "package main\n\n//go:section license\nvar license = 1\n",
+			wantErr: "license var license holds no constant text",
+		},
+		{
 			name:    "IR that does not parse",
 			ir:      "declare\n",
 			wantErr: "parse TinyGo's output",
@@ -74,10 +87,7 @@ func TestDescribe(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "prog.ll")
 			testutil.WriteFile(t, filepath.Dir(path), "prog.ll", tt.ir)
-			var prog *gosrc.Program
-			if tt.source != "" {
-				prog = loadProgram(t, tt.source)
-			}
+			prog := loadProgram(t, cmp.Or(tt.source, "package main\n"))
 			err := Describe(path, "amd64", prog)
 			if tt.wantErr != "" {
 				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
@@ -198,7 +208,7 @@ func TestDescriberPointee(t *testing.T) {
 	}
 }
 
-func TestGoTypeName(t *testing.T) {
+func TestGoSymbolName(t *testing.T) {
 	tests := []struct {
 		pkg  *types.Package
 		want string
@@ -209,8 +219,8 @@ func TestGoTypeName(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.want, func(t *testing.T) {
 			typ := types.NewNamed(types.NewTypeName(token.NoPos, tt.pkg, "T", nil), types.NewStruct(nil, nil), nil)
-			if got := goTypeName(typ); got != tt.want {
-				t.Errorf("goTypeName = %q, want %q", got, tt.want)
+			if got := goSymbolName(typ.Obj()); got != tt.want {
+				t.Errorf("goSymbolName = %q, want %q", got, tt.want)
 			}
 		})
 	}

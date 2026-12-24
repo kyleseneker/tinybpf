@@ -43,7 +43,7 @@ A BPF program in Go is a `main` package that `tinybpf build` compiles to a BPF o
 | `extern u32 LINUX_KERNEL_VERSION __kconfig;` | `//go:extern LINUX_KERNEL_VERSION` on `var kernelVersion uint32` | [Kernel configuration and symbols](#kernel-configuration-and-symbols) |
 | `extern const void bpf_prog_active __ksym;` | `//go:extern bpf_prog_active` on `var progActive byte` | [Kernel configuration and symbols](#kernel-configuration-and-symbols) |
 | `bpf_ksym_exists(bpf_task_from_pid)` | `bpf.KsymExists(bpfKfuncBpfTaskFromPid)` | [Checking for a symbol](#checking-for-a-symbol) |
-| `char LICENSE[] SEC("license") = "GPL";` | Nothing: `tinybpf` adds it | |
+| `char LICENSE[] SEC("license") = "GPL";` | Nothing: `tinybpf` adds it. For another license, `//go:section license` on `var license = "Dual MIT/GPL"` | |
 
 ## Programs
 
@@ -535,7 +535,7 @@ A variable can't hold an address, as a string, a slice, or a pointer does: a loa
 
 A variable's initial value has to be one TinyGo computes at build time, because a BPF program has no start-up code to set it. TinyGo computes a package's variables at build time only if it can compute all of them: one initializer that calls a BPF helper or computes with an address, such as `uintptr(unsafe.Pointer(&buf[0]))`, leaves the whole package's to run at start-up, and the build fails, naming each variable and its line.
 
-These variables stay writable, so unlike libbpf's `const volatile` options the verifier doesn't treat their values as constants: it checks both sides of a branch on one, and a loop bound or array size must be a Go `const`. `//go:section .rodata` makes a variable read-only once loaded, and a constant to the verifier; `//go:section .data.<name>` gives it a map of its own. Any other section fails the build.
+These variables stay writable, so unlike libbpf's `const volatile` options the verifier doesn't treat their values as constants: it checks both sides of a branch on one, and a loop bound or array size must be a Go `const`. `//go:section .rodata` makes a variable read-only once loaded, and a constant to the verifier; `//go:section .data.<name>` gives it a map of its own. Any other section fails the build, except `license`, which declares the program's license.
 
 ```go
 //go:section .rodata

@@ -248,6 +248,20 @@ entry:
 			contains: []string{`section "license"`, `c"GPL\00"`},
 		},
 		{
+			name: "license kept",
+			input: `target triple = "x86_64-unknown-linux-gnu"
+
+@LICENSE = internal global [13 x i8] c"Dual MIT/GPL\00", section "license", align 1
+
+define i32 @my_func(ptr %ctx) {
+entry:
+  ret i32 0
+}`,
+			opts:     Options{Programs: myFuncSections},
+			contains: []string{`@LICENSE = global [13 x i8] c"Dual MIT/GPL\00", section "license"`},
+			absent:   []string{`c"GPL\00"`},
+		},
+		{
 			name: "runtime functions removed",
 			input: `target triple = "x86_64-unknown-linux-gnu"
 

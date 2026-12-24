@@ -1,3 +1,4 @@
+license GPL
 program countRunning
 	section struct_ops/countRunning
 	type StructOps

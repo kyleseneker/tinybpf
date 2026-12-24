@@ -53,7 +53,7 @@ func preOptStages(opts Options) []moduleStage {
 		{"btf-names", sanitizeBTFNamesModule},
 		{"closed-world", closedWorldModule},
 		{"kfuncs", stripKfuncPrefixModule},
-		{"license", infallible(addLicenseModule)},
+		{"license", licenseModule},
 		{"cleanup", func(m *ir.Module) error { return cleanupModule(m, opts.Opt) }},
 	}
 }

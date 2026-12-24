@@ -1,3 +1,4 @@
+license GPL
 program fentry_bprm_check
 	section fentry/security_bprm_check
 	type Tracing

@@ -454,3 +454,6 @@ var sched = bpfCoreSchedExtOps{
 func main() {
 	bpf.StructOps(unsafe.Pointer(&sched))
 }
+
+//go:section license
+var license = "Dual MIT/GPL"

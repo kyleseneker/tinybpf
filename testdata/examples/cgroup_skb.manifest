@@ -1,3 +1,4 @@
+license GPL
 program count_egress_packets
 	section cgroup_skb/egress
 	type CGroupSKB

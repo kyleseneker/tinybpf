@@ -1,3 +1,4 @@
+license GPL
 program obi_egress_flow_parse
 	section tc
 	type SchedCLS

@@ -111,7 +111,7 @@ func (d *describer) pointeeRecord(access *ir.Instruction, t types.Type, layout i
 func (d *describer) structType(t types.Type, irType *ir.Type, layout irLayout) (string, error) {
 	var name string
 	if named, ok := types.Unalias(t).(*types.Named); ok {
-		name = goTypeName(named)
+		name = goSymbolName(named.Obj())
 		// A function's own type can have the name of another function's.
 		if ref, ok := d.typedefs[name]; ok && named.Obj().Parent() == named.Obj().Pkg().Scope() {
 			return ref, nil
@@ -181,5 +181,5 @@ func (d *describer) memberType(t types.Type, irType *ir.Type, layout irLayout) (
 // isCoreType reports whether t is a bpfCore type.
 func isCoreType(t types.Type) bool {
 	named, ok := types.Unalias(t).(*types.Named)
-	return ok && isCoreTypeName(goTypeName(named))
+	return ok && isCoreTypeName(goSymbolName(named.Obj()))
 }
