@@ -27,7 +27,7 @@ objs, err := loader.LoadWithOptions(objectPath, nil, &ebpf.CollectionOptions{
 })
 ```
 
-The [`attach-types`](../examples/attach-types/) example prints its programs' logs this way.
+The [`attach-types`](https://github.com/kyleseneker/tinybpf/tree/main/examples/attach-types) example prints its programs' logs this way.
 
 ### With bpftool
 

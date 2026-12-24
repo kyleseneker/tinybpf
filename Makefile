@@ -1,4 +1,4 @@
-.PHONY: help build test test-examples test-kernel fixtures generate bench cover vet fmt lint check clean doctor setup vm sync e2e
+.PHONY: help build test test-examples test-kernel fixtures generate bench cover vet fmt lint check clean doctor setup vm sync e2e docs docs-serve
 
 .DEFAULT_GOAL := build
 
@@ -31,6 +31,8 @@ help:
 	@echo "  vm                 Create and boot a QEMU VM (macOS only)"
 	@echo "  sync               Sync repo into the VM"
 	@echo "  e2e                Run e2e.sh and every example's smoke check (Linux, requires root)"
+	@echo "  docs               Build the docs site, failing on a broken link (needs Python 3.11)"
+	@echo "  docs-serve         Serve the docs site locally (needs Python 3.11)"
 	@echo "  clean              Remove build artifacts"
 
 build:
@@ -112,3 +114,17 @@ sync:
 e2e:
 	sudo ./scripts/e2e.sh
 	sudo ./scripts/smoke-examples.sh
+
+# MkDocs gets its own environment, since Homebrew's Python and Debian's refuse pip install.
+MKDOCS := build/docs-venv/bin/mkdocs
+
+$(MKDOCS): docs-requirements.txt
+	python3 -m venv --clear build/docs-venv
+	build/docs-venv/bin/pip install -q --disable-pip-version-check -r docs-requirements.txt
+	@touch $@
+
+docs: $(MKDOCS)
+	$(MKDOCS) build --strict
+
+docs-serve: $(MKDOCS)
+	$(MKDOCS) serve

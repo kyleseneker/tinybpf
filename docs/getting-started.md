@@ -1,7 +1,7 @@
 # Toolchain Install
 
 For the build flow (scaffold -> build -> generate -> load) see the
-[README quickstart](../README.md#quick-start) and the [tutorial](tutorial.md).
+[README quickstart](https://github.com/kyleseneker/tinybpf#quick-start) and the [tutorial](tutorial.md).
 This page covers toolchain installation only.
 
 ## Prerequisites
@@ -38,7 +38,8 @@ docker run --rm -v "$PWD:/work" tinybpf tinybpf build ./bpf
 
 ### CLI only
 
-In a project, add tinybpf as a Go tool, as the [quick start](../README.md#quick-start) does. The CLI then has the
+In a project, add tinybpf as a Go tool, as the
+[quick start](https://github.com/kyleseneker/tinybpf#quick-start) does. The CLI then has the
 same version as the project's `bpf` package, and `go tool tinybpf` runs it:
 
 ```bash

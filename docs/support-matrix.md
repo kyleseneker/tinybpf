@@ -23,7 +23,7 @@ deprecation periods or backports.
   produces must load with all three.
 - **tinybpf itself:** 0.x. The CLI, config schema, Go API, and generated code
   can change in any minor release, and every breaking change is listed in the
-  [CHANGELOG](../CHANGELOG.md). Pin a version if you depend on it.
+  [CHANGELOG](https://github.com/kyleseneker/tinybpf/blob/main/CHANGELOG.md). Pin a version if you depend on it.
 
 A canary job in the `compat` workflow builds against the newest TinyGo,
 Go, and LLVM releases as soon as they are published. A failing canary is the

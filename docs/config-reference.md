@@ -99,7 +99,7 @@ To replace the entire pipeline, use `pass_pipeline` instead.
 
 Every pipeline also runs with `-disable-loop-idiom-memset` and `-disable-loop-idiom-memcpy`, as `-fno-builtin` does for clang, so a loop that fills or copies memory stays a loop instead of becoming a call that BPF can't make.
 
-A program whose loops the verifier accepts only unrolled, such as [`examples/rdns`](../examples/rdns/), needs `default` or `aggressive`.
+A program whose loops the verifier accepts only unrolled, such as [`examples/rdns`](https://github.com/kyleseneker/tinybpf/tree/main/examples/rdns), needs `default` or `aggressive`.
 
 The `verifier-safe` pipeline is defined in `internal/llvm/passes.go` as:
 

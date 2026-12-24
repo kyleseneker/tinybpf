@@ -268,5 +268,5 @@ Debugging](verifier-debugging.md) covers reading the log and the common rejectio
 ## Next
 
 - [Writing Go for eBPF](writing-go-for-ebpf.md) covers each part of a program, with the C it replaces.
-- The [examples](../README.md#examples) are ports of libbpf-bootstrap, libbpf-tools, and other C programs, each run on
-  real kernels in CI.
+- The [examples](https://github.com/kyleseneker/tinybpf#examples) are ports of libbpf-bootstrap, libbpf-tools, and
+  other C programs, each run on real kernels in CI.

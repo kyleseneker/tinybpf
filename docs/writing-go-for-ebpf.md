@@ -1,6 +1,6 @@
 # Writing Go for eBPF
 
-A BPF program in Go is a `main` package that `tinybpf build` compiles to a BPF object. The `bpf` package, `github.com/kyleseneker/tinybpf/bpf`, has what `bpf_helpers.h`, `bpf_tracing.h`, and `bpf_core_read.h` give a C program. This guide covers each part of a program, with the C it replaces. For a first program, start with the [tutorial](tutorial.md); each construct here is used in one of the [examples](../examples/).
+A BPF program in Go is a `main` package that `tinybpf build` compiles to a BPF object. The `bpf` package, `github.com/kyleseneker/tinybpf/bpf`, has what `bpf_helpers.h`, `bpf_tracing.h`, and `bpf_core_read.h` give a C program. This guide covers each part of a program, with the C it replaces. For a first program, start with the [tutorial](tutorial.md); each construct here is used in one of the [examples](https://github.com/kyleseneker/tinybpf/tree/main/examples).
 
 ## C to Go
 
@@ -216,7 +216,7 @@ Pass a `bpf.MapDef` to helpers by address: `bpf.RingbufReserve(unsafe.Pointer(&e
 - `Type` is a `bpf.MapType` constant from `enum bpf_map_type`: `bpf.MapTypeHash`, `bpf.MapTypeArray`, `bpf.MapTypePerCPUArray`, `bpf.MapTypeLRUHash`, `bpf.MapTypeRingbuf`, and so on.
 - `MapFlags` takes flags such as `bpf.FNoPrealloc`. A loader can change `MaxEntries` before loading, through the generated `Specs`.
 - `Pinning: bpf.PinByName` pins the map at `/sys/fs/bpf/<name>`.
-- `TaskStorageGet` gets a task's value in a `bpf.MapTypeTaskStorage` map, creating it with `bpf.LocalStorageGetFCreate`; see [`examples/off_cpu`](../examples/off_cpu/).
+- `TaskStorageGet` gets a task's value in a `bpf.MapTypeTaskStorage` map, creating it with `bpf.LocalStorageGetFCreate`; see [`examples/off_cpu`](https://github.com/kyleseneker/tinybpf/tree/main/examples/off_cpu).
 
 ### Types shared with user space
 
@@ -238,7 +238,7 @@ var e event.Exec
 copy(unsafe.Slice((*byte)(unsafe.Pointer(&e)), unsafe.Sizeof(e)), record.RawSample)
 ```
 
-See [`examples/bootstrap`](../examples/bootstrap/). The generated loader declares the types of map keys and values and of global variables itself; see [`generate`](cli-reference.md#generate).
+See [`examples/bootstrap`](https://github.com/kyleseneker/tinybpf/tree/main/examples/bootstrap). The generated loader declares the types of map keys and values and of global variables itself; see [`generate`](cli-reference.md#generate).
 
 ### Atomics
 
@@ -277,7 +277,7 @@ if f := flows.Lookup(&id); f != nil {
 - The map must be a `bpf.Map`, and a value holds at most one lock.
 - While the lock is held, the verifier rejects any call but `Unlock`, and a function that returns holding it.
 - XDP, TC, cgroup, LSM, struct_ops, and fentry and fexit programs can use spin locks; kprobe, tracepoint, perf event, and socket filter programs can't.
-- Userspace reads a value under its lock with cilium/ebpf's `ebpf.LookupLock` flag. See [`examples/flows`](../examples/flows/).
+- Userspace reads a value under its lock with cilium/ebpf's `ebpf.LookupLock` flag. See [`examples/flows`](https://github.com/kyleseneker/tinybpf/tree/main/examples/flows).
 
 ### Timers
 
@@ -332,7 +332,7 @@ func parse_dns(ctx unsafe.Pointer) int32 {
 - It isn't marked `//export`: Go can't use an exported function as a value.
 - The loader puts each program in the array when it loads the object, as libbpf and cilium/ebpf do for C. Userspace can replace them through the map.
 - A `TailCall` with a constant index keeps it, as `bpf_tail_call_static` does, and the kernel compiles it to a direct jump.
-- `TailCall` returns only when it can't jump, such as to an index without a program. See [`examples/rdns`](../examples/rdns/).
+- `TailCall` returns only when it can't jump, such as to an index without a program. See [`examples/rdns`](https://github.com/kyleseneker/tinybpf/tree/main/examples/rdns).
 
 ### Maps of maps
 
@@ -389,7 +389,7 @@ counts.ForEach(func(_ *bpf.Map[uint32, uint64], pid *uint32, n *uint64) int64 {
 - The verifier doesn't take `bpf.Loop`'s index to be below the count, so check it before you index with it, as above. A callback that can panic fails the build.
 - The kernel takes only a pointer to the stack as a callback's context, so a method of a package-level variable or a map's value fails the build. Call it from a function literal: `func(i uint64) int64 { return v.step(i) }`.
 
-See [`examples/traceparent`](../examples/traceparent/).
+See [`examples/traceparent`](https://github.com/kyleseneker/tinybpf/tree/main/examples/traceparent).
 
 ## Kernel iterators
 
@@ -638,11 +638,11 @@ func do_unlinkat(ctx unsafe.Pointer, dfd int32, name *bpfCoreFilename) int32 {
 
 A program on a system call, in section `ksyscall/execve`, takes the call's arguments, though the kernel's function for the call has only a pointer to the registers the call was made with.
 
-The context itself is the probed function's registers, `struct pt_regs`. `bpf.PtRegs` has their layout for the architecture being built for, amd64 or arm64 (`--arch`, or `GOARCH`, or the host's), and accessors in place of libbpf's macros: `Parm1` through `Parm5` for the arguments, `Ret` for the return value, and `SyscallParm1` through `SyscallParm5` for a system call's arguments. Use them where one function serves several programs, or a program finds out as it runs which argument it needs. See [`examples/kprobe`](../examples/kprobe/) and [`examples/attach-types`](../examples/attach-types/).
+The context itself is the probed function's registers, `struct pt_regs`. `bpf.PtRegs` has their layout for the architecture being built for, amd64 or arm64 (`--arch`, or `GOARCH`, or the host's), and accessors in place of libbpf's macros: `Parm1` through `Parm5` for the arguments, `Ret` for the return value, and `SyscallParm1` through `SyscallParm5` for a system call's arguments. Use them where one function serves several programs, or a program finds out as it runs which argument it needs. See [`examples/kprobe`](https://github.com/kyleseneker/tinybpf/tree/main/examples/kprobe) and [`examples/attach-types`](https://github.com/kyleseneker/tinybpf/tree/main/examples/attach-types).
 
 ### Uprobes on Go functions
 
-A Go function takes its arguments in other registers than the C functions whose [arguments](#program-arguments) a uprobe declares, so take only the context, as a `*bpf.PtRegs`: `GoArg1` through `GoArg5` return the integer arguments and `GoResult` the first result. Don't put uretprobes on Go functions, since the kernel replaces the return address on the goroutine stack and Go's stack unwinding fails on it. Attach a uprobe at each of the function's return instructions instead, where `GoResult` holds the result. See [`examples/uprobe`](../examples/uprobe/).
+A Go function takes its arguments in other registers than the C functions whose [arguments](#program-arguments) a uprobe declares, so take only the context, as a `*bpf.PtRegs`: `GoArg1` through `GoArg5` return the integer arguments and `GoResult` the first result. Don't put uretprobes on Go functions, since the kernel replaces the return address on the goroutine stack and Go's stack unwinding fails on it. Attach a uprobe at each of the function's return instructions instead, where `GoResult` holds the result. See [`examples/uprobe`](https://github.com/kyleseneker/tinybpf/tree/main/examples/uprobe).
 
 ### fentry, fexit, and BTF tracepoints
 
@@ -658,9 +658,9 @@ func do_unlinkat(ctx unsafe.Pointer, dfd int32, name *bpfCoreFilename) int32 {
 
 The context holds the arguments in 8-byte slots. Read one from there if only some kernels have it, since a program reads the ones it declares as it starts, and the verifier rejects one that reads past the last slot: `*(*uint64)(unsafe.Add(ctx, 24))` is the fourth.
 
-See [`examples/fentry`](../examples/fentry/), and [`examples/off_cpu`](../examples/off_cpu/) for an argument only some kernels have.
+See [`examples/fentry`](https://github.com/kyleseneker/tinybpf/tree/main/examples/fentry), and [`examples/off_cpu`](https://github.com/kyleseneker/tinybpf/tree/main/examples/off_cpu) for an argument only some kernels have.
 
-To use fentry where the kernel can attach it and a kprobe where it can't, as libbpf-tools do, build both into one object and, in `LoadWith`, set the spec of the one the kernel can't attach to `nil`, which skips loading it, and the other's `AttachTo` to the function. See [`examples/fsdist`](../examples/fsdist/).
+To use fentry where the kernel can attach it and a kprobe where it can't, as libbpf-tools do, build both into one object and, in `LoadWith`, set the spec of the one the kernel can't attach to `nil`, which skips loading it, and the other's `AttachTo` to the function. See [`examples/fsdist`](https://github.com/kyleseneker/tinybpf/tree/main/examples/fsdist).
 
 ### Iterator programs
 
@@ -692,7 +692,7 @@ func dump_tasks(ctx *bpfCoreBpfIter__task) int32 {
 - A program can take the struct's members as [arguments](#program-arguments) instead: `func dump_tasks(_ unsafe.Pointer, meta *bpfCoreBpfIterMeta, task *bpfCoreTaskStruct) int32`.
 - Attach it with cilium/ebpf's `link.AttachIter`, which takes the map for `iter/bpf_map_elem`, and read the file its `Open` returns.
 
-See [`examples/task_iter`](../examples/task_iter/).
+See [`examples/task_iter`](https://github.com/kyleseneker/tinybpf/tree/main/examples/task_iter).
 
 ### Packets
 
@@ -709,7 +709,7 @@ ip := (*ipHdr)(unsafe.Pointer(l3))
 
 Go compares addresses as `uintptr`s, where C compares pointers. tinybpf compiles arithmetic and comparisons of addresses as clang compiles C's pointers, so each check reaches the verifier as written.
 
-See [`examples/xdp`](../examples/xdp/) and [`examples/tc`](../examples/tc/).
+See [`examples/xdp`](https://github.com/kyleseneker/tinybpf/tree/main/examples/xdp) and [`examples/tc`](https://github.com/kyleseneker/tinybpf/tree/main/examples/tc).
 
 ### User memory
 
@@ -772,7 +772,7 @@ A bit field, such as `struct sock_common`'s `skc_reuse:4`, is a field of any int
 reuse := bpf.CoreReadBitfield(unsafe.Pointer(&sk.__skCommon.SkcReuse))
 ```
 
-It reads a field that is a bit field on some kernels and not on others, such as `sk_protocol`, either way. See [`examples/bindsnoop`](../examples/bindsnoop/).
+It reads a field that is a bit field on some kernels and not on others, such as `sk_protocol`, either way. See [`examples/bindsnoop`](https://github.com/kyleseneker/tinybpf/tree/main/examples/bindsnoop).
 
 Don't copy a whole struct with one read (`bpf.CoreRead(&sk.__skCommon)` or `bpf.ProbeReadKernel(&local, size, task)`): the Go struct's layout isn't the kernel's. The build fails on a field read it has no type to relocate against.
 
@@ -827,7 +827,7 @@ if bpf.CoreFieldExists(unsafe.Pointer(&n.__state)) != 0 {
 }
 ```
 
-An inline conversion, such as `(*bpfCoreTaskStruct___old)(task).State`, reads the field as a variable does. See [`examples/off_cpu`](../examples/off_cpu/).
+An inline conversion, such as `(*bpfCoreTaskStruct___old)(task).State`, reads the field as a variable does. See [`examples/off_cpu`](https://github.com/kyleseneker/tinybpf/tree/main/examples/off_cpu).
 
 ## struct_ops
 
@@ -851,7 +851,7 @@ func main() {
 }
 ```
 
-Each function a member holds becomes a struct_ops program in section `struct_ops/<name>`. It takes the operation's [arguments](#program-arguments) after its context, and returns the operation's result, or 0 for one without. The generated loader has the map in `Maps`; attach it with cilium/ebpf's `link.AttachStructOps`. See [`examples/sched_ext`](../examples/sched_ext/) and [`examples/sched_ext_counter`](../examples/sched_ext_counter/).
+Each function a member holds becomes a struct_ops program in section `struct_ops/<name>`. It takes the operation's [arguments](#program-arguments) after its context, and returns the operation's result, or 0 for one without. The generated loader has the map in `Maps`; attach it with cilium/ebpf's `link.AttachStructOps`. See [`examples/sched_ext`](https://github.com/kyleseneker/tinybpf/tree/main/examples/sched_ext) and [`examples/sched_ext_counter`](https://github.com/kyleseneker/tinybpf/tree/main/examples/sched_ext_counter).
 
 An operation that sleeps, as a scheduler's `init` does to create a dispatch queue with `scx_bpf_create_dsq`, needs its function in a `struct_ops.s` section, which [`programs`](config-reference.md#programs) in `tinybpf.json` gives it:
 
@@ -892,7 +892,7 @@ The build gives each kfunc its declaration's prototype, as clang gives a kfunc i
 - `unsafe.Pointer` for `void *`.
 - A `func` of these types for a function; see [kfuncs that take a function](#kfuncs-that-take-a-function).
 
-The loader refuses a declaration that does not match: `unsafe.Pointer` for `struct task_struct *` fails the load with `kfunc "bpf_task_from_pid": type mismatch between Void and Struct:"task_struct"` in cilium/ebpf, and `func_proto [5] incompatible with kernel` in libbpf. A type that has no C equivalent, such as a string, fails the build. See [`examples/kfunc-task`](../examples/kfunc-task/).
+The loader refuses a declaration that does not match: `unsafe.Pointer` for `struct task_struct *` fails the load with `kfunc "bpf_task_from_pid": type mismatch between Void and Struct:"task_struct"` in cilium/ebpf, and `func_proto [5] incompatible with kernel` in libbpf. A type that has no C equivalent, such as a string, fails the build. See [`examples/kfunc-task`](https://github.com/kyleseneker/tinybpf/tree/main/examples/kfunc-task).
 
 ### kfuncs that take a function
 

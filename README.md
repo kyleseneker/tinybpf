@@ -225,6 +225,8 @@ See the [`Config`](https://pkg.go.dev/github.com/kyleseneker/tinybpf#Config) doc
 | [Project Layout](docs/project-layout.md) | Package map |
 | [Support Matrix](docs/support-matrix.md) | Tested toolchain versions and platforms |
 
+These pages are also at [kyle.seneker.io/tinybpf](https://kyle.seneker.io/tinybpf/).
+
 ## License
 
 [MIT](LICENSE)

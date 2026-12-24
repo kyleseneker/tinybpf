@@ -8,6 +8,12 @@ updates:
     schedule:
       interval: weekly
 
+  # docs-requirements.txt
+  - package-ecosystem: pip
+    directory: /
+    schedule:
+      interval: weekly
+
   - package-ecosystem: gomod
     directory: /
     schedule:

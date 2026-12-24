@@ -188,12 +188,15 @@ scripts/
   verify-examples.sh       Build, validate, and verifier-load every example (used by compat)
   scaffold-smoke.sh        Build and run a tinybpf init project; it must report a known exec (used by E2E)
   tutorial-smoke.sh        Build and run docs/tutorial.md's code; it must count a known program's execs (used by E2E)
-  check-doc-links.sh       Fail on broken relative Markdown links (used by CI)
+  check-doc-links.sh       Fail on broken Markdown links to the repository's files (used by CI)
 ```
 
 `toolchain.env` gives the toolchain's versions, which `setup.sh`, the Dockerfile, CI, and the Makefile read. The
 `Dockerfile` holds the toolchain, as `setup.sh` installs it, and tinybpf, and `.devcontainer/devcontainer.json` builds it
 into a privileged dev container that mounts tracefs, so programs load in it.
+
+`mkdocs.yml` and `overrides/` build `docs/` into the site at <https://kyle.seneker.io/tinybpf/>, which
+`.github/workflows/docs.yml` publishes from `main`. A new page goes in `mkdocs.yml`'s `nav`.
 
 ## Key files for common tasks
 

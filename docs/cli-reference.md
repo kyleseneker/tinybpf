@@ -85,7 +85,7 @@ Generates (in the current directory):
 - `main.go` -- a command that loads the program with the generated loader, attaches it to the tracepoint, and prints the pid of each exec it reports
 - `Makefile` -- defines `build`, `generate`, and `clean` targets that run `go tool tinybpf build` and `go tool tinybpf generate`; set `TINYBPF=tinybpf` to run a `tinybpf` on your `PATH` instead
 
-`init` writes into the current directory and refuses to overwrite an existing file. No additional flags. Run it in a Go module that has tinybpf as a tool (`go mod init`, then `go get -tool github.com/kyleseneker/tinybpf/cmd/tinybpf`), as the [quick start](../README.md#quick-start) does.
+`init` writes into the current directory and refuses to overwrite an existing file. No additional flags. Run it in a Go module that has tinybpf as a tool (`go mod init`, then `go get -tool github.com/kyleseneker/tinybpf/cmd/tinybpf`), as the [quick start](https://github.com/kyleseneker/tinybpf#quick-start) does.
 
 ---
 

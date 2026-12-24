@@ -1,0 +1,75 @@
+site_name: tinybpf
+site_description: Write eBPF programs in Go, compile them with TinyGo and load them with generated Go code
+site_url: https://kyle.seneker.io/tinybpf/
+site_dir: build/site
+
+theme:
+  name: material
+  custom_dir: overrides
+  font: false
+  logo: https://kyle.seneker.io/favicon.svg
+  favicon: https://kyle.seneker.io/favicon.svg
+  palette:
+    - scheme: slate
+      primary: custom
+      accent: custom
+      toggle:
+        icon: material/brightness-4
+        name: Switch to light mode
+    - scheme: default
+      primary: custom
+      accent: custom
+      toggle:
+        icon: material/brightness-7
+        name: Switch to dark mode
+  features:
+    - navigation.sections
+    - navigation.expand
+    - navigation.indexes
+    - navigation.top
+    - content.code.copy
+    - search.suggest
+    - search.highlight
+
+# Colors, fonts and header styles shared with kyle.seneker.io
+extra_css:
+  - https://kyle.seneker.io/shared/site.css
+  - https://kyle.seneker.io/shared/mkdocs.css
+
+extra:
+  homepage: https://kyle.seneker.io/
+  github: https://github.com/kyleseneker/tinybpf
+
+copyright: <a href="https://kyle.seneker.io/">Kyle Seneker</a> · <a href="https://kyle.seneker.io/projects/#tinybpf">Why I built it</a>
+
+markdown_extensions:
+  - footnotes
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
+  - tables
+  - toc:
+      permalink: true
+
+validation:
+  links:
+    anchors: warn
+    unrecognized_links: warn
+
+nav:
+  - Home: index.md
+  - Guides:
+      - Toolchain install: getting-started.md
+      - Tutorial: tutorial.md
+      - Writing Go for eBPF: writing-go-for-ebpf.md
+      - Debugging verifier rejections: verifier-debugging.md
+      - Troubleshooting: troubleshooting.md
+  - Reference:
+      - CLI: cli-reference.md
+      - Config: config-reference.md
+      - Support matrix: support-matrix.md
+  - Internals:
+      - Architecture: architecture.md
+      - Project layout: project-layout.md

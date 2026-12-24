@@ -90,12 +90,14 @@ Every program needs a section, from `build.programs` in `tinybpf.json` or from `
 TinyGo could not compile the Go package. When TinyGo reports a Go error, such as a type error, its message has the file and line, and the hint says to fix it.
 
 **Common causes:**
+
 - Syntax or type errors in the Go source
 - Missing build tags (`//go:build tinygo`)
 - Package path is wrong or not a valid Go package
 - A goroutine: a BPF program has no scheduler
 
 **Fix:**
+
 1. Verify the package compiles directly:
    ```bash
    tinygo build -gc=none -scheduler=none -panic=trap -opt=0 -o /dev/null ./bpf
@@ -120,6 +122,7 @@ hint: install LLVM tools or pass --llvm-link explicitly
 `tinybpf link` could not read an input file: it reads a `.ll` / `.bc` as it is, takes the bitcode a `.o` holds, and reads each member of a `.a` archive as an input. It names every input it could not read, and an archive's member as `lib.a(prog.o)`.
 
 **Common causes:**
+
 - Unsupported extension of an input or an archive's member (only `.ll`, `.bc`, `.o`, `.a` are accepted).
 - `.o` holds no bitcode: it is neither bitcode nor an object with a `.llvmbc` section.
 - `.a` archive is empty, or `llvm-ar` cannot read it.
@@ -133,6 +136,7 @@ hint: install LLVM tools or pass --llvm-link explicitly
 The input IR modules could not be linked together.
 
 **Common causes:**
+
 - Input file is not valid LLVM IR (wrong file passed to `--input`)
 - LLVM version mismatch (IR uses syntax the system LLVM cannot parse)
 - Corrupt or truncated `.ll` / `.bc` file
@@ -144,6 +148,7 @@ The input IR modules could not be linked together.
 The transform turns TinyGo's IR into BPF IR. Most of its errors are about the program and say what to change, such as an unknown helper (with a "did you mean?" suggestion), a function that can panic marked `//go:noinline`, or a kernel struct field read that cannot be relocated. An error whose hint calls it a tinybpf bug is one: please report it with the Go source.
 
 **Fix:**
+
 1. Check that BPF helper declarations use recognized names (see [Writing Go for eBPF](writing-go-for-ebpf.md#helpers)).
 2. For `tinybpf link`, ensure the IR was compiled with the flags `tinybpf build` uses:
    ```bash
@@ -178,6 +183,7 @@ BPF code generation failed. llc reports the Go file and line, and the hint says 
 `tinybpf` could not write the object to the output path.
 
 **Common causes:**
+
 - Output directory is not writable.
 - Output path collides with a directory.
 

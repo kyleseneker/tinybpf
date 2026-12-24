@@ -86,6 +86,17 @@ sudo make e2e  # e2e.sh, then every example's smoke check
 
 After local changes, re-run `make sync` and `make e2e` inside the VM.
 
+## Docs site
+
+`docs/` is published at <https://kyle.seneker.io/tinybpf/> on every push to `main`. MkDocs needs Python 3.11 or later:
+
+```bash
+make docs        # build it; a broken link fails
+make docs-serve  # preview it
+```
+
+In `docs/`, link to files outside it by their GitHub URL, which CI checks as it does a relative link.
+
 ## Makefile targets
 
 Run `make help` for the full target list. See
