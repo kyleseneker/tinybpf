@@ -5,7 +5,7 @@ a call in maps or globals. The [`bpf` package](https://github.com/kyleseneker/ti
 the helpers, types, and constants. Your userspace command can use ordinary Go.
 
 Start with the [tutorial](tutorial.md) for a complete program. This guide follows [main](getting-started.md#choosing-a-version).
-Typed program arguments, Go callbacks, `bpf.For`, and `bpf.CoreRead` require a version newer than `v0.12.0`.
+Typed program arguments, Go callbacks, `bpf.For`, and `bpf.CoreRead` require `v0.13.0` or later.
 After the first program, snippets show individual declarations or parts of a function.
 
 | Task | Start Here |
@@ -117,7 +117,7 @@ var license = "Dual MIT/GPL"
 ```
 
 The license section describes the BPF program. The [tinybpf tooling](https://github.com/kyleseneker/tinybpf/blob/main/LICENSE)
-has its own MIT license. When upgrading from `v0.12.0`, check the [license fix](https://github.com/kyleseneker/tinybpf/blob/main/CHANGELOG.md#unreleased)
+has its own MIT license. When upgrading from `v0.12.0`, check the [license fix](https://github.com/kyleseneker/tinybpf/blob/main/CHANGELOG.md#0130---2026-12-24)
 and inspect custom declarations with `llvm-objdump -s -j license build/count.bpf.o`.
 
 ## The Go a Program Can Use

@@ -54,7 +54,7 @@ graph LR
 ```bash
 mkdir my_probe && cd my_probe
 go mod init my_probe
-go get -tool github.com/kyleseneker/tinybpf/cmd/tinybpf@v0.12.0
+go get -tool github.com/kyleseneker/tinybpf/cmd/tinybpf@v0.13.0
 go tool tinybpf doctor
 go tool tinybpf init my_probe
 make generate

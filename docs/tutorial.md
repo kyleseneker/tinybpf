@@ -15,7 +15,7 @@ checkout. Building works on macOS too. Running the command needs Linux and privi
 ```bash
 mkdir execcount && cd execcount
 go mod init execcount
-go get -tool github.com/kyleseneker/tinybpf/cmd/tinybpf@v0.12.0
+go get -tool github.com/kyleseneker/tinybpf/cmd/tinybpf@v0.13.0
 go tool tinybpf init execcount
 ```
 

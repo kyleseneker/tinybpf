@@ -4,6 +4,8 @@ All notable changes to tinybpf are documented in this file. Format follows [Keep
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-24
+
 ### Added
 - Go functions, closures, and method values as the callbacks of `bpf.Loop`, `ForEachMapElem`, `FindVma`, and `UserRingbufDrain`
 - `Map.ForEach`, `bpf_for_each_map_elem` with typed keys and values

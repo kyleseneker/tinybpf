@@ -68,10 +68,10 @@ package at the same version.
 ```bash
 mkdir my_probe && cd my_probe
 go mod init my_probe
-go get -tool github.com/kyleseneker/tinybpf/cmd/tinybpf@v0.12.0
+go get -tool github.com/kyleseneker/tinybpf/cmd/tinybpf@v0.13.0
 ```
 
-If you prefer a standalone CLI, `go install github.com/kyleseneker/tinybpf/cmd/tinybpf@v0.12.0` installs it into
+If you prefer a standalone CLI, `go install github.com/kyleseneker/tinybpf/cmd/tinybpf@v0.13.0` installs it into
 `GOBIN` or `$(go env GOPATH)/bin`. You can also download a
 [release archive](https://github.com/kyleseneker/tinybpf/releases) and check its provenance with
 `gh attestation verify <archive> --repo kyleseneker/tinybpf`. The rest of this page uses the module tool.
@@ -129,9 +129,9 @@ and carries its architecture build tag. Copy just `my_probe` to the matching Lin
 
 ## Choosing a Version
 
-The quick start and [tutorial](tutorial.md) use `v0.12.0`. The site follows `main`. Features such as typed
-program arguments, `bpf.CoreRead`, and `bpf.For` were added after that tag. For the latest published release,
-use `@latest`. To try the unreleased code in a module that already has a probe, run the following.
+The quick start and [tutorial](tutorial.md) use `v0.13.0`. The site follows `main`, which can have
+[unreleased changes](https://github.com/kyleseneker/tinybpf/blob/main/CHANGELOG.md#unreleased). For the latest
+published release, use `@latest`. To try the unreleased code in a module that already has a probe, run the following.
 
 ```bash
 go get -tool github.com/kyleseneker/tinybpf/cmd/tinybpf@main
