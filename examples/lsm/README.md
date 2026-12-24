@@ -21,13 +21,23 @@ graph LR
 
 ## Build and run
 
+Use an isolated test VM. While the link is active, all processes on that kernel lose access to `bpf()`,
+including monitoring agents and administrative tools. Keep the first terminal open so you can detach the hook.
+
 ```bash
 make build
 go build -o build/ ./cmd/...
 sudo build/lsm
-# in another terminal, while it runs:
-sudo bpftool prog list  # Error: can't get next program: Operation not permitted
 ```
+
+In a second terminal, try listing programs while the hook is active.
+
+```bash
+sudo bpftool prog list
+```
+
+Expect `Operation not permitted` while the command is running. Press Ctrl+C in the first terminal,
+then repeat `sudo bpftool prog list` to confirm access has returned.
 
 `scripts/smoke.sh` (run in CI) checks that a `bpf()` call fails with `EPERM` while the command runs and works again after it exits.
 

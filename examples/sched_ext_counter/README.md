@@ -26,6 +26,10 @@ graph LR
 
 ## Build and run
 
+Use a test VM where `cat /sys/kernel/sched_ext/state` reports `disabled`. This example changes the
+system scheduler. Watch the counter grow, press Ctrl+C to close the link, and check that the state
+returns to `disabled`.
+
 ```bash
 make build
 go build -o build/ ./cmd/...

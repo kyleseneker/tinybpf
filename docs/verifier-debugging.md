@@ -1,104 +1,148 @@
 # Debugging Verifier Rejections
 
-The kernel's verifier checks every path through a program when it is loaded and rejects one it cannot prove safe. `tinybpf` checks what it can when it builds, but the verifier's checks depend on the kernel, the program type, and the values it can prove, so some problems show only at load. Every object `tinybpf` builds maps each instruction to the Go line it came from, so a rejection can be traced to the Go code.
+The Linux verifier runs during program load. It checks the possible paths through the BPF instructions,
+including register types, bounds, stack use, and outstanding references. [`tinybpf verify`](cli-reference.md#verify)
+checks the object offline. Both the working and broken versions of the [tutorial](tutorial.md#when-the-verifier-says-no)
+pass that check.
+
+First locate the failing operation. A missing object, a CO-RE relocation error, or a failed
+`link.Tracepoint` call needs a [different diagnosis](troubleshooting.md#load-and-attach-errors).
+A load failure that wraps `*ebpf.VerifierError` is the place to start reading the verifier log.
 
 ## Get the Log
 
 ### With cilium/ebpf or a Generated Loader
 
-cilium/ebpf loads a program without the verifier's log and, if the load fails, loads it again with the log, so the error carries it. The error's message has only the log's last lines; print all of it with `%+v`:
+By default, cilium/ebpf retries a failed program load with logging enabled. The error message contains a
+summary. Print the wrapped verifier error with `%+v` for the full log. In the scaffold's `run` function,
+use this block, adding `"errors"` and `"github.com/cilium/ebpf"` to the imports if needed.
 
 ```go
-objs, err := loader.Load(objectPath)
+objs, err := Load()
 if err != nil {
-    var ve *ebpf.VerifierError
-    if errors.As(err, &ve) {
-        fmt.Fprintf(os.Stderr, "%+v\n", ve) // the whole log; %-20v prints its last 20 lines
-    }
-    return err
+	var ve *ebpf.VerifierError
+	if errors.As(err, &ve) {
+		fmt.Fprintf(os.Stderr, "%+v\n", ve)
+	}
+	return err
 }
+defer objs.Close()
 ```
 
-To get the log of a program the verifier accepts, or more detail, set a log level with the `LoadWithOptions` that `tinybpf generate` emits. The program's log is then in its `VerifierLog` field:
+For a [loader that takes a path](cli-reference.md#using-the-loader), call `loader.Load(objectPath)`
+instead. The same error handling works with either loader. Use `%-20v` to print just the last 20 lines.
+
+To compare an accepted program with a rejected one, request a log on the first load. For the
+[tutorial](tutorial.md) command, use this in place of the load block.
 
 ```go
-objs, err := loader.LoadWithOptions(objectPath, nil, &ebpf.CollectionOptions{
-    Programs: ebpf.ProgramOptions{LogLevel: ebpf.LogLevelBranch}, // or ebpf.LogLevelInstruction for every instruction
+objs, err := LoadWithOptions(nil, &ebpf.CollectionOptions{
+	Programs: ebpf.ProgramOptions{LogLevel: ebpf.LogLevelBranch},
 })
+if err != nil {
+	return err
+}
+defer objs.Close()
+fmt.Fprintln(os.Stderr, objs.Execcount.VerifierLog)
 ```
 
-The [`attach-types`](https://github.com/kyleseneker/tinybpf/tree/main/examples/attach-types) example prints its programs' logs this way.
+The first argument is the optional configuration callback. An external loader takes the object path
+before that callback. Use `ebpf.LogLevelInstruction` for more detail. The
+[attach-types example](https://github.com/kyleseneker/tinybpf/tree/main/examples/attach-types)
+shows the logs for several hooks.
 
 ### With bpftool
 
+On Linux with bpffs mounted at `/sys/fs/bpf`, test the tutorial object independently of the Go command.
+`bpftool prog load` loads the programs and pins the first one on success. It does not attach the tracepoint.
+Use a fresh pin path and remove it after inspection.
+
 ```bash
-sudo bpftool prog load build/probe.bpf.o /sys/fs/bpf/probe     # prints the log if the verifier rejects a program
-sudo bpftool -d prog load build/probe.bpf.o /sys/fs/bpf/probe  # adds libbpf's debug output
+pin_dir=$(sudo mktemp -d /sys/fs/bpf/execcount_XXXXXX) || exit 1
+if sudo bpftool -d prog load build/execcount.bpf.o "$pin_dir/prog"; then
+    sudo bpftool prog dump xlated pinned "$pin_dir/prog" linum
+    sudo rm "$pin_dir/prog"
+fi
+sudo rmdir "$pin_dir"
 ```
 
-`bpftool prog load` loads every program in the object and pins the first.
+`-d` includes libbpf diagnostics, useful when loading fails before verification. If your Go loader skips
+programs, sets variables, or chooses attach targets, reproduce the error with that loader first. Loading the
+unmodified object can take a different path.
 
 ## Find the Go Line
 
-In the log, the kernel prints each Go line before the instructions it compiled to, after a `;`, and on recent kernels with its file and line. The rejection is at the last instruction the log shows.
+Read the last failing instruction and work backwards to the operation that produced the register in the
+error. Here is a shortened log from the tutorial without its nil check.
 
-To see the whole program the same way, disassemble the object with its source:
+```text
+11: (85) call bpf_map_lookup_elem#1   ; R0=map_value_or_null(id=1,map=execs,ks=16,vs=8)
+12: (b7) r1 = 1
+13: (db) lock *(u64 *)(r0 +0) += r1
+R0 invalid mem access 'map_value_or_null'
+```
+
+1. Instruction 13 writes through `R0`. The verifier still considers that register nullable.
+2. Instruction 11 put the result of `bpf_map_lookup_elem` into `R0`. It can return nil for a missing key.
+3. Check the result of `execs.Lookup(&comm)` before passing it to `atomic.AddUint64`. Use that same checked
+   pointer for the update. A second lookup would produce a new nullable value.
+
+Rebuild with `make generate` and `go build -o execcount .`. Inspect the fixed object on either build host.
 
 ```bash
-llvm-objdump -d -S --no-show-raw-insn build/minimal.bpf.o
+llvm-objdump -d -S --no-show-raw-insn build/execcount.bpf.o
 ```
 
-```
-0000000000000000 <handle_tp>:
-; 	pid := int32(bpf.GetCurrentPidTgid() >> 32)
-       0:	call 0xe
-; 	if pid != myPid {
-       1:	r1 = 0x0 ll
-       3:	w1 = *(u32 *)(r1 + 0x0)
-; 	pid := int32(bpf.GetCurrentPidTgid() >> 32)
-       4:	r2 = r0
-       5:	r2 >>= 0x20
-       6:	if w1 == w2 goto +0x2 <handle_tp+0x48>
-       7:	w0 = 0x0
-       8:	exit
+Look for the conditional jump between the helper and the add. On one build the relevant instructions were
+as follows.
+
+```text
+11: call 0x1
+12: if r0 == 0x0 goto +0x4 <execcount+0x88>
+13: r1 = 0x1
+14: lock *(u64 *)(r0 + 0x0) += r1
 ```
 
-The object's BTF holds the text of each line, with its file named by import path, such as `github.com/x/y/bpf/prog.go`, so this needs neither the source nor the machine that built the object.
-
-The numbers on the left are the instruction numbers the verifier uses for the program's own instructions. For a loaded program, `bpftool prog dump xlated id <id> linum` shows the instructions the kernel runs with their Go file and line.
+The object's BTF carries Go line text and import paths, including inlined helpers. Instruction numbers can
+change with optimization, relocation, and loading. Match the section, source, and operations. For a program
+already loaded, use `sudo bpftool prog dump xlated id <id> linum` to see the kernel's instructions.
 
 ## Common Rejections
 
-The wording varies across kernel versions; match on the keywords.
-
-| Rejection | Likely cause | Fix |
-|-----------|--------------|-----|
-| `invalid mem access 'map_value_or_null'` | A map lookup's result used without a nil check | `if p == nil { return 0 }` before using it |
-| `Unreleased reference` | A reserved ring buffer record, or another reference, not released on some path, such as one where a panic or Go's index check ends the program | Submit or discard it on every path, and check indexes yourself before reserving |
-| `unbounded memory access` or `min value is negative` | A length or an offset without a bound the verifier can prove | A [bound](writing-go-for-ebpf.md#bounds), such as `min(n, 64)` |
-| `invalid access to packet` | An XDP or TC program reading the packet past what it compared against `data_end` | Compare the end of each read against `data_end` first |
-| `dereference of modified ctx ptr` | The context read through a pointer computed from it | Read the context as a struct at its own address, as in `(*T)(ctx).Field` |
-| `back-edge`, `infinite loop detected`, `The sequence of 8193 jumps is too complex`, or `BPF program is too large` | A loop whose bound the verifier cannot prove | A constant bound, a variable bound capped by one (`i < n && i < 64`), `bpf.For`, or `bpf.CanLoop` |
-| `combined stack size of N calls is ... Too large` | Functions on one call path that together use over 512 bytes of stack | Move large variables into a per-CPU array map |
-| `unknown func` | A helper the program type cannot call | Use a helper that program type allows, or another program type |
-| `cannot call GPL-restricted function from non-GPL compatible program` | A license the helper does not allow | `tinybpf` adds a `GPL` license unless the program declares its own with `//go:section license`; keep it GPL-compatible |
+| Log Contains | What to Check |
+|--------------|---------------|
+| `map_value_or_null` | Branch on the lookup result before dereferencing it. |
+| `Unreleased reference` | Release a kfunc reference or submit or discard a reserved record on every path, including early returns. Check bounds before acquiring it. |
+| `unbounded memory access` or `min value is negative` | Check both [bounds](writing-go-for-ebpf.md#bounds) on the length or offset. A maximum alone cannot rule out a negative signed value. |
+| `invalid access to packet` | Compare the end of the entire [header](writing-go-for-ebpf.md#packets) with `data_end` before the read. |
+| `dereference of modified ctx ptr` | Read a field through the original context pointer at a fixed offset, such as `(*T)(ctx).Field`. |
+| `back-edge` or `infinite loop detected` | Give the loop a provable bound or use a supported [kernel iterator](writing-go-for-ebpf.md#kernel-iterators). |
+| `too complex` or `BPF program is too large` | Reduce branches inside loops, cap iteration counts, or isolate repeated work in a [global function](writing-go-for-ebpf.md#global-functions). |
+| `combined stack size` | Check stack use across the call chain. Move large buffers to per-CPU maps and access them through a checked pointer. |
+| `unknown func` | Check kernel support and whether the program type may call the helper or kfunc. |
+| `GPL-restricted function` | Inspect the [program license](writing-go-for-ebpf.md#program-license) and use helpers permitted for that license. |
 
 ## BPF CPU Version
 
-If the verifier rejects an instruction the kernel does not have, build for an older BPF CPU version. Each adds instructions, and the kernel must support them:
+`--cpu` selects the BPF instruction set. `--arch` selects the target's register layout and syscall constants.
+Neither option enables missing kernel features.
 
-| `--cpu` | Adds | Minimum kernel |
-|---------|------|----------------|
-| `v1` | base BPF instruction set | 3.18 |
-| `v2` | jump-with-immediate, signed compare | 4.14 |
-| `v3` (default) | ALU32, JMP32, zero-extension | 5.1 |
-| `v4` | signed division, bswap, sign-extension load/move, gotol | 6.6 |
+| `--cpu` | Instruction Examples |
+|---------|----------------------|
+| `v1` | Base instruction set |
+| `v2` | Additional comparison and branch instructions |
+| `v3` (default) | 32-bit ALU operations and jumps |
+| `v4` | Signed division and remainder, byte swapping, sign-extending loads and moves, long jumps |
 
-```bash
-tinybpf build --cpu v2 ./bpf   # more conservative instruction set
-tinybpf build --cpu v4 ./bpf   # signed division; requires kernel 6.6+
-```
+For an unsupported instruction, try a lower target such as `go tool tinybpf build --cpu v2 ./bpf`.
+If the program needs signed division, use unsigned values where appropriate or select `v4` on a suitable
+kernel (Linux 6.6+ for signed division). A particular instruction can require a newer kernel.
+Set [`build.cpu`](config-reference.md#build-fields) in the project before re-running `make generate` so
+the Makefile keeps your choice.
 
 ## Inspect What tinybpf Produced
 
-`--keep-temp --tmpdir ./debug` keeps the IR after each step, and `--dump-ir` the IR after each transform pass; see the [CLI Reference](cli-reference.md#shared-pipeline-flags).
+Use `go tool tinybpf build --dump-ir --tmpdir ./debug ./bpf` to keep the inputs to code generation and the
+numbered IR snapshots. [Inspecting a Build](architecture.md#inspecting-a-build) explains which files to compare.
+When reporting a rejection, include the kernel version, program section, exact build flags, and the relevant
+log with sensitive values removed.

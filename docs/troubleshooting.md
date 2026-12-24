@@ -1,232 +1,220 @@
 # Troubleshooting
 
+Start with the first command that failed. The examples below use `go tool tinybpf` from a project module.
+If you installed a standalone binary, replace it with `tinybpf`.
+
+| Symptom | Start Here |
+|---------|------------|
+| Missing tools, wrong LLVM, or TinyGo rejects Go | [Setup Issues](#setup-issues) |
+| `build` or `link` fails | [Build Errors](#build-errors) |
+| The object exists but the Go command won't compile | [Generated Loader Errors](#generated-loader-errors) |
+| `Load` fails or the hook is missing | [Load and Attach Errors](#load-and-attach-errors) |
+| A verifier error names a register or instruction | [Debugging Verifier Rejections](verifier-debugging.md) |
+| The command runs but prints nothing | [No Events](#no-events) |
+
 ## Setup Issues
-
-### LLVM Version Mismatch
-
-**Symptom:** a package build fails with `llvm-link is LLVM 18's, older than TinyGo's LLVM 22`, which `tinybpf doctor` warns of; a build of IR files fails at the `llvm-link` or `opt` stage with parse errors.
-
-**Cause:** LLVM must be no older than the LLVM TinyGo bundles, which `tinygo version` prints; the
-[Support Matrix](support-matrix.md) gives the versions.
-
-**Fix:**
-
-```bash
-# Check your LLVM version:
-llvm-link --version
-```
-
-On Debian or Ubuntu, whose LLVM may be older, install TinyGo's LLVM from [apt.llvm.org](https://apt.llvm.org), whose repositories are named for the release's codename:
-
-```bash
-v=$(tinygo version | sed -n 's/.*LLVM version \([0-9]*\).*/\1/p')
-codename=$(. /etc/os-release && echo "$VERSION_CODENAME")
-wget -qO- https://apt.llvm.org/llvm-snapshot.gpg.key | sudo tee /etc/apt/trusted.gpg.d/apt.llvm.org.asc > /dev/null
-echo "deb http://apt.llvm.org/$codename/ llvm-toolchain-$codename-$v main" | sudo tee /etc/apt/sources.list.d/llvm-$v.list
-sudo apt-get update && sudo apt-get install -y llvm-$v
-```
-
-tinybpf finds `/usr/lib/llvm-N/bin` when the LLVM tools aren't on `PATH`. An older LLVM on `PATH` comes first, so point tinybpf at the new one in `tinybpf.json`, as `{"toolchain": {"llvm_dir": "/usr/lib/llvm-22/bin"}}` does for LLVM 22.
-
-On macOS with Homebrew:
-
-```bash
-brew install llvm
-```
-
-tinybpf finds Homebrew's LLVM, which is keg-only and not on `PATH`.
-
-### TinyGo Rejects Your Go Version
-
-**Symptom:** the `tinygo-compile` stage fails with `requires go version 1.19 through 1.25, got go1.26` (or similar).
-
-**Cause:** each TinyGo release supports a fixed range of Go versions, and older TinyGo releases reject current Go.
-
-**Fix:** upgrade to the latest TinyGo (0.45 accepts Go 1.26 through 1.27), or put a Go version the installed TinyGo supports first on `PATH`. See [Support Matrix](support-matrix.md) for tested versions.
-
-### TinyGo Not Found
-
-**Symptom:** `tinybpf doctor` reports `tinygo: (not found, needed for package builds)`.
-
-**Fix:** Install TinyGo from [tinygo.org/getting-started/install](https://tinygo.org/getting-started/install/). Verify with:
-
-```bash
-tinygo version
-```
 
 ### `tinybpf doctor` Reports Failures
 
-Run `tinybpf doctor`; each tool lists its resolved path and version. If a required tool (`llvm-link`, `opt`, `llc`) is missing, install LLVM or pass the path explicitly (`--llvm-link`, `--opt`, `--llc`).
+Run these in the same directory as the failing command. That way `doctor` picks up the same config.
+
+```bash
+go version
+go tool tinybpf version
+go tool tinybpf doctor
+```
+
+If Go reports `no such tool "tinybpf"`, check `go env GOMOD GOWORK`. Use the module where you
+[added the tool](getting-started.md#cli-only). If your version lacks a symbol shown in these docs,
+check [Choosing a Version](getting-started.md#choosing-a-version).
+
+### LLVM Version Mismatch
+
+Compare the LLVM version in the TinyGo line with `llvm-link`, `opt`, and `llc`. An older LLVM on `PATH`
+wins over a newer package-manager installation. A package build rejects it before compiling, while a build
+from IR may report a parse error later.
+
+On Debian or Ubuntu, install a supported LLVM from [apt.llvm.org](https://apt.llvm.org/) or follow the
+[setup instructions](getting-started.md#automated). For an existing LLVM 22 installation, check it explicitly.
+
+```bash
+go tool tinybpf doctor --llvm-dir /usr/lib/llvm-22/bin
+go tool tinybpf build --llvm-dir /usr/lib/llvm-22/bin ./bpf
+```
+
+On macOS, try `go tool tinybpf doctor --llvm-dir "$(brew --prefix llvm)/bin"` if using Homebrew's
+unversioned formula. Save the LLVM directory that worked in [`toolchain.llvm_dir`](config-reference.md#toolchain-fields)
+if appropriate for the project. Individual tool paths override that directory.
+
+### TinyGo Rejects Your Go Version
+
+An error like `requires go version ...` means the selected TinyGo cannot compile against the Go installation
+it found. Compare `tinygo version` and `go version` with the [support matrix](support-matrix.md#toolchain).
+Check `command -v go` and the TinyGo path reported by `doctor` before changing either installation.
+
+### TinyGo Not Found
+
+`doctor` can warn about a missing TinyGo and still exit successfully. [Install TinyGo](https://tinygo.org/getting-started/install/)
+for Go package builds. If it is installed outside `PATH`, use `--tinygo /path/to/tinygo` with both `doctor`
+and `build`, or set `toolchain.tinygo`.
 
 ## Build Errors
 
-`tinybpf` prints `error:` and what went wrong. When an external tool failed, it adds the command it ran and the tool's output, and most errors end with a `hint:` that says what to do. `--verbose` prints each step as it runs.
+Run `go tool tinybpf build -v ./bpf`. Read the first diagnostic and its hint. A failed build can leave a
+previously built object in place, so check the exit status before using an existing file.
 
 ### A Go Construct Is Not Supported
 
-```
+```text
 error: Go maps are not supported in BPF programs (probe.go:20)
-hint: BPF programs have no Go runtime: use a bpf.Map for a Go map, ...
 ```
 
-TinyGo compiles such constructs to calls into the Go runtime, which a BPF program does not have. The error names the construct and its line. A use inside a library function is reported at your call to it:
-
-```
-error: strings.Repeat is not supported in BPF programs: it needs append at builder.go:114 (probe.go:22)
-```
-
-**Fix:** [Writing Go for eBPF](writing-go-for-ebpf.md#unsupported) lists the constructs, and what to use instead of each.
+A reachable operation needs the Go runtime. Replace a Go map with a [BPF map](writing-go-for-ebpf.md#maps)
+or move the work into the command. If the diagnostic points at a library call, follow the operation named in
+the error, such as `append` inside `strings.Repeat`. See [Unsupported](writing-go-for-ebpf.md#unsupported).
 
 ### Program Sections
 
-```
-error: program prog has no section
+For `program prog has no section`, ensure the `//export` name matches a key in `build.programs`. Check the
+config in the current directory and its parents. Supplying even one `--program` or `--section` replaces all
+the file's mappings. For the first probe, supply the full mapping to isolate config issues.
+
+```bash
+go tool tinybpf build --section my_probe=tracepoint/syscalls/sys_enter_execve ./bpf
 ```
 
-Every program needs a section, from `build.programs` in `tinybpf.json` or from `--section prog=<section>`. A section that isn't a BPF program type's fails with the nearest one suggested, and a section for a name that isn't a function of the package fails too. See [Config Reference](config-reference.md#programs).
+A valid section does not prove the target hook exists. See [Programs](config-reference.md#programs).
 
 ### `tinygo failed`
 
-TinyGo could not compile the Go package. When TinyGo reports a Go error, such as a type error, its message has the file and line, and the hint says to fix it.
+Check the first Go file and line in the diagnostic. Verify the package is a `main` package and its BPF
+source has `//go:build tinygo`. To reproduce just the compiler step, use the target architecture from the
+verbose log and request LLVM IR explicitly.
 
-**Common causes:**
+```bash
+GOOS=linux GOARCH=amd64 tinygo build -gc=none -scheduler=none -panic=trap -opt=0 -o program.ll ./bpf
+```
 
-- Syntax or type errors in the Go source
-- Missing build tags (`//go:build tinygo`)
-- Package path is wrong or not a valid Go package
-- A goroutine: a BPF program has no scheduler
-
-**Fix:**
-
-1. Verify the package compiles directly:
-   ```bash
-   tinygo build -gc=none -scheduler=none -panic=trap -opt=0 -o /dev/null ./bpf
-   ```
-2. If TinyGo is not on PATH, pass its location explicitly:
-   ```bash
-   tinybpf build --tinygo /path/to/tinygo ./bpf
-   ```
-3. Run `tinybpf doctor` to check your full toolchain.
+A successful compile produces `program.ll`. This isolates TinyGo. It skips tinybpf's source checks,
+transformations, and code generation.
 
 ### An LLVM Tool Is Not Found
 
-```
-error: finding llvm-link: exec: "llvm-link": executable file not found in $PATH
-hint: install LLVM tools or pass --llvm-link explicitly
-```
-
-**Fix:** Install LLVM or provide explicit paths. See [LLVM version mismatch](#llvm-version-mismatch) above.
+Check the resolved paths with `doctor`. `llvm-link`, `opt`, and `llc` are required. For archive inputs,
+also check `llvm-ar`. See [tool overrides](cli-reference.md#tool-path-overrides) if the executables have
+version suffixes such as `llc-22`.
 
 ### Input Files
 
-`tinybpf link` could not read an input file: it reads a `.ll` / `.bc` as it is, takes the bitcode a `.o` holds, and reads each member of a `.a` archive as an input. It names every input it could not read, and an archive's member as `lib.a(prog.o)`.
-
-**Common causes:**
-
-- Unsupported extension of an input or an archive's member (only `.ll`, `.bc`, `.o`, `.a` are accepted).
-- `.o` holds no bitcode: it is neither bitcode nor an object with a `.llvmbc` section.
-- `.a` archive is empty, or `llvm-ar` cannot read it.
-
-**Fix:** Pass IR-bearing inputs. For `.o` files compiled by Clang, use
-`-flto`, which writes bitcode, or `-fembed-bitcode`, which embeds it in a
-`.llvmbc` section. For TinyGo output, prefer `.ll` or `.bc` directly.
+[`link`](cli-reference.md#link) reads `.ll` or `.bc` directly. A `.o` must be bitcode or an ELF object
+with a `.llvmbc` section. A finished BPF object belongs in `verify` or `generate`. For Clang input use
+`-flto` or `-fembed-bitcode`. For a `.a` archive, inspect the members with `llvm-ar t lib.a`. Each member
+must be a supported input. A diagnostic such as `lib.a(prog.o)` identifies the failing member.
 
 ### `llvm-link failed`
 
-The input IR modules could not be linked together.
-
-**Common causes:**
-
-- Input file is not valid LLVM IR (wrong file passed to `--input`)
-- LLVM version mismatch (IR uses syntax the system LLVM cannot parse)
-- Corrupt or truncated `.ll` / `.bc` file
-
-**Fix:** Verify the input was produced by TinyGo (`tinygo build -o program.ll ...`), and check LLVM version compatibility.
+Check each input against the LLVM version in `doctor`. Look for syntax unsupported by that LLVM,
+truncated bitcode, or duplicate definitions across modules. Try the same input alone to separate parsing
+from linking failures.
 
 ### Errors from the IR Transform
 
-The transform turns TinyGo's IR into BPF IR. Most of its errors are about the program and say what to change, such as an unknown helper (with a "did you mean?" suggestion), a function that can panic marked `//go:noinline`, or a kernel struct field read that cannot be relocated. An error whose hint calls it a tinybpf bug is one: please report it with the Go source.
-
-**Fix:**
-
-1. Check that BPF helper declarations use recognized names (see [Writing Go for eBPF](writing-go-for-ebpf.md#helpers)).
-2. For `tinybpf link`, ensure the IR was compiled with the flags `tinybpf build` uses:
-   ```bash
-   tinygo build -gc=none -scheduler=none -panic=trap -opt=0 -o program.ll ./bpf
-   ```
-3. Use `--dump-ir` to see the IR after each transform pass.
+Check the named Go line and [helper signature](writing-go-for-ebpf.md#helpers). For CO-RE reads or kfuncs,
+try `build` with the source package. [Source information](architecture.md#what-go-source-adds) may be
+missing from hand-supplied IR. If a diagnostic identifies a tinybpf bug, keep a minimal reproducer and
+[collect the intermediate files](#debugging-summary).
 
 ### `opt failed`
 
-The LLVM optimization pass failed.
-
-**Fix:** Try a less aggressive optimization profile:
-
-```bash
-tinybpf build --opt-profile conservative ./bpf
-```
-
-Or inspect the intermediate IR with `--keep-temp` and `--tmpdir ./debug`.
+Remove any `pass_pipeline` or `custom_passes` override and try
+`go tool tinybpf build --opt-profile conservative ./bpf`. A configured pipeline overrides the profile.
+The `opt` stage also includes [post-opt transformations](architecture.md#post-opt-stages), so check which
+command or stage the error names.
 
 ### `llc failed`
 
-BPF code generation failed. llc reports the Go file and line, and the hint says what BPF lacks:
-
-- **Signed division or remainder** at the default `--cpu v3`: divide unsigned values, or build with `--cpu v4` (Linux 6.6 or later).
-- **Floating point**: BPF has none; use integer arithmetic.
-- **The 512-byte stack limit**: move large variables into a per-CPU array map.
-
-**Fix:** For any other error, inspect the optimized IR (`03-optimized.ll` with `--keep-temp`) and file an issue if the IR looks correct but `llc` rejects it.
+| Message or Operation | Next Step |
+|----------------------|-----------|
+| Signed division or remainder | Use unsigned arithmetic where valid or target [`--cpu v4`](verifier-debugging.md#bpf-cpu-version) on a suitable kernel. |
+| Floating point | Use scaled integers. |
+| BPF stack limit exceeded | Move large buffers into a per-CPU array map. Use a checked pointer to the value to avoid a stack copy. |
+| No BPF target | Run the selected `llc --version` and check the registered targets. Install a build with BPF support. |
 
 ### Writing the Output
 
-`tinybpf` could not write the object to the output path.
-
-**Common causes:**
-
-- Output directory is not writable.
-- Output path collides with a directory.
-
-**Fix:** Check `--output` / `build.output`.
+Verify the parent directory is writable and the destination is a file path. The CLI resolves `-o` from
+the working directory and [`build.output`](config-reference.md#auto-discovery) from the config file.
+A failed write can leave the last successful object in place.
 
 ### ELF Validation
 
-The output file is not a valid BPF ELF object, or its BTF has names the kernel rejects.
+Use `go tool tinybpf verify build/my_probe.bpf.o` to check an existing object. The
+[offline checks](cli-reference.md#verify) cover the ELF header, BTF names, address relocations, and how
+cilium/ebpf reads the collection. If a fresh tinybpf build fails during validation, inspect the final
+object in the work directory.
 
-[`tinybpf verify`](cli-reference.md#verify) lists the checks. **Fix:** This usually indicates a problem in an earlier step; an error that calls itself a tinybpf bug is one. Use `--keep-temp --verbose` and inspect each intermediate file. The output should be `ELF 64-bit LSB relocatable, eBPF`.
+## Generated Loader Errors
+
+| Symptom | What to Do |
+|---------|------------|
+| `undefined: Load` | Run `make generate`, then `go build .` to include the generated file. Check its package and architecture build tag. |
+| `pattern ...: no matching files found` | Rebuild an embedded object after cleaning. Avoid spaces and glob characters in its relative path. |
+| Too many or too few arguments to `Load` | Check [where the object sits](cli-reference.md#example) relative to the generated file. Only an external loader takes a path. |
+| Field or type name conflict | Check for names that collide after conversion to exported Go fields or overlap generated types. For multiple objects use `--ident`. |
+| Missing or stale fields | Rebuild the BPF package, regenerate the loader, and recompile the command in that order. |
+| `exec format error` | Check `file ./my_probe` and `uname -m` on the Linux target. [Rebuild both sides](getting-started.md#cross-compiling-for-linux) for the same architecture. |
+
+## Load and Attach Errors
+
+First separate the error returned by `Load` from the one returned by the attachment call. A successful
+load leaves the program inactive until you attach it.
+
+- **Permission denied** can include a verifier rejection. Check for a [verifier log](verifier-debugging.md#get-the-log).
+  Without one, check Linux capabilities, container policy, and access to tracefs. Root inside a restricted
+  container may still lack BPF permissions.
+- **Missing kernel types** can mean missing target BTF or a field absent on this kernel. Check
+  `/sys/kernel/btf/vmlinux` and use [CO-RE checks](writing-go-for-ebpf.md#kernel-checks) for optional fields.
+- **Missing `MapOptions.PinPath`** means a map requests pinning. Supply a directory on bpffs in
+  [`LoadWithOptions`](writing-go-for-ebpf.md#pinning-a-map).
+- **Tracepoint not found** means the event or tracefs may be absent. Check the target's event format,
+  for example `sudo cat /sys/kernel/tracing/events/syscalls/sys_enter_execve/format`.
 
 ### A kfunc Fails to Load
 
-The loader matches each kfunc's prototype, which the build takes from its Go declaration, to the kernel's, and fails the load when they differ:
+For `kfunc "bpf_task_from_pid": not supported`, look for the symbol in the target's BTF.
 
+```bash
+sudo bpftool btf dump file /sys/kernel/btf/vmlinux format raw | grep "FUNC 'bpf_task_from_pid'"
 ```
-kfunc "bpf_task_from_pid": type mismatch between Void and Struct:"task_struct"[...]: incompatible types
-```
 
-libbpf reports the same as `extern (func ksym) 'bpf_task_from_pid': func_proto [5] incompatible with kernel [80921]`.
-
-**Fix:** Declare the kfunc with the kernel's types, as [kfuncs](writing-go-for-ebpf.md#kfuncs) lists them: a struct pointer as a pointer to a Go struct, such as `*bpfCoreTaskStruct` for `struct task_struct *`, not `unsafe.Pointer`, which is `void *`. `bpftool btf dump file /sys/kernel/btf/vmlinux format c | grep bpf_task_from_pid` prints the kernel's prototype.
-
-A loader that can't find the kfunc at all, as `kfunc "bpf_task_from_pid": not supported`, runs on a kernel without it, or the name is wrong: the `bpfKfunc` prefix is stripped and the rest converted to snake_case, so `bpfKfuncBpfTaskFromPid` is `bpf_task_from_pid`. [`bpf.KsymExists`](writing-go-for-ebpf.md#checking-for-a-symbol) lets a program load without it.
+An entry confirms the symbol is described. The kernel must also allow it for your program type.
+For a prototype mismatch, follow the entry's `type_id` to its `FUNC_PROTO` and compare parameter and return
+types with the [Go declaration](writing-go-for-ebpf.md#kfuncs). Use `*bpfCoreTaskStruct` for
+`struct task_struct *`. `unsafe.Pointer` represents `void *`. Guard optional symbols with
+[`bpf.KsymExists`](writing-go-for-ebpf.md#checking-for-a-symbol) where supported.
 
 ## Verifier Issues
 
-After `tinybpf` produces an object, the kernel's BPF verifier must accept it at load time. Its checks depend on the kernel version, the program type, and the values it can prove. [Debugging verifier rejections](verifier-debugging.md) shows how to get its log, trace a rejection to the Go line, and fix the common ones, and which BPF CPU version each kernel supports.
+A successful offline check and a failed kernel load are compatible. Follow
+[Debugging Verifier Rejections](verifier-debugging.md) to get the log, find the failing instruction, and
+check the branch or resource lifetime that led to it.
+
+## No Events
+
+1. Wait for the command to report that it attached. Keep it running while triggering the hook.
+2. For the first probe, run `/bin/true` from another terminal. A shell builtin like `true` can run without
+   an exec. For the tutorial, wait for a two-second report and check the [controlled workload](tutorial.md#run-it).
+3. Check filters such as UID or PID and confirm that `link.Tracepoint` names the event you triggered.
+4. Check where output goes. `bpf.Printk` writes to tracefs, ring buffer events need a reader, and map
+   counters require polling. Check helper return values if records are missing under load.
 
 ## Platform-Specific
 
 ### macOS
 
-The `tinybpf` pipeline (through `llc`) works on macOS for development and compilation. Loading BPF programs into the kernel requires Linux. Use the QEMU VM workflow for end-to-end validation:
-
-```bash
-make vm          # create and boot Ubuntu VM
-make sync        # sync repo into VM
-# inside VM:
-cd ~/tinybpf
-sudo make setup  # install toolchain
-sudo make e2e    # the e2e checks: minimal by hand, then every example run
-```
+[Cross-compile](getting-started.md#cross-compiling-for-linux) for an existing Linux host or follow the
+[VM workflow](https://github.com/kyleseneker/tinybpf/blob/main/CONTRIBUTING.md#vm-workflow) to run on a
+local Linux kernel.
 
 ### Syscall Entry Tracepoint Programs Only Run on CPU 0
 
@@ -234,7 +222,7 @@ sudo make e2e    # the e2e checks: minimal by hand, then every example run
 
 **Cause:** a kernel regression in some stable 7.0 kernels, including Ubuntu's 7.0 cloud kernels on GitHub-hosted runners ([Ubuntu LP#2170225](https://bugs.launchpad.net/bugs/2170225), [runner-images#15003](https://github.com/actions/runner-images/issues/15003)). For syscalls whose arguments include user pointers, the kernel only calls the BPF program on the CPU where the loader opened the tracepoint's perf event, which is CPU 0 for both libbpf and cilium/ebpf. It is not specific to tinybpf.
 
-**Fix:** use a kernel without the bad backport. If you cannot, attach to the `raw_syscalls/sys_enter` raw tracepoint and filter by syscall number, or use a kprobe on the syscall wrapper.
+**Fix:** use a kernel without the bad backport. If you cannot, attach to the `raw_syscalls/sys_enter` tracepoint and filter by syscall number, or use a kprobe on the syscall wrapper.
 
 ### Ubuntu 24.04
 
@@ -242,4 +230,13 @@ Ubuntu 24.04 ships LLVM 18, older than TinyGo's. See [LLVM version mismatch](#ll
 
 ## Debugging Summary
 
-`--verbose`, `--keep-temp`, `--tmpdir`, and `--dump-ir` show what a build did; the [CLI Reference](cli-reference.md#shared-pipeline-flags) says what each does. `tinybpf doctor` checks the toolchain, and `tinybpf verify` an object.
+Keep the diagnostic and the first failing command. For a build problem, use a fresh work directory.
+
+```bash
+go tool tinybpf build -v --cache=false --dump-ir --tmpdir ./debug ./bpf
+```
+
+See [Inspecting a Build](architecture.md#inspecting-a-build) for the files to compare. A useful
+[issue](https://github.com/kyleseneker/tinybpf/issues) includes the smallest failing source, config, tinybpf
+version, `doctor` output, and the target kernel and architecture for load errors. Review logs and IR for
+private source, paths, and captured data before sharing them.

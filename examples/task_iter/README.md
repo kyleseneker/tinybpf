@@ -26,12 +26,16 @@ graph LR
 
 ## Build and run
 
+The command lists tasks once and exits. To filter the output to the current shell's process, use
+`sudo build/task_iter "$$"` after building. A multithreaded process can have several rows.
+
 ```bash
 make build
 go build -o build/ ./cmd/...
-sudo build/task_iter        # every task
-sudo build/task_iter 4242   # the tasks of process 4242
+sudo build/task_iter
 ```
+
+Without a PID filter, the output includes both userspace tasks and kernel threads.
 
 ```
 Task Info. Pid: 1. Process Name: systemd. Kernel Stack Len: 9. State: INTERRUPTIBLE

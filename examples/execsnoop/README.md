@@ -24,14 +24,21 @@ graph LR
 
 ## Build and run
 
+With the default settings, run `/usr/bin/ls -la /tmp` in another terminal and
+look for its arguments in `ARGS`. Command lines can contain secrets. Use a test host or a UID filter and
+review the output before sharing it.
+
 ```bash
 make build
 go build -o build/ ./cmd/...
-sudo build/execsnoop                # all processes
-sudo build/execsnoop --uid 1000     # only processes run by uid 1000
-sudo build/execsnoop --failed       # also show failed execs
-sudo build/execsnoop --max-args 40  # capture up to 40 arguments
+sudo build/execsnoop
 ```
+
+| Arguments for `build/execsnoop` | Effect |
+|---|---|
+| `--uid 1000` | Trace only UID 1000 |
+| `--failed` | Include failed execs |
+| `--max-args 40` | Capture up to 40 arguments |
 
 ```
 TIME     PCOMM            PID     PPID    RET ARGS

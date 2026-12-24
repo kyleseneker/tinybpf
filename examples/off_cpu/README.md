@@ -27,13 +27,20 @@ graph LR
 
 ## Build and run
 
+For a short run, use the ten-second command below and run `sleep 1` in another terminal. Look for a
+wait near 1,000 ms. For a PID filter, replace `4242` with a running process you control.
+
 ```bash
 make build
 go build -o build/ ./cmd/...
-sudo build/off_cpu -p 4242       # process 4242 and the processes it forks
-sudo build/off_cpu -t 100 -d 10  # all tasks for 10s, reporting waits of 100ms or more as they end
-sudo build/off_cpu -cgroup       # with each wait's cgroup id, as perf's --all-cgroups
+sudo build/off_cpu -d 10
 ```
+
+| Arguments for `build/off_cpu` | Effect |
+|---|---|
+| `-t 100` | Report waits of at least 100 ms as they end and aggregate shorter waits |
+| `-p 4242` | Follow PID 4242 and the processes it forks |
+| `-cgroup` | Include each wait's cgroup ID |
 
 ```
 Recording off-CPU time; waits of at least 500ms as they end, shorter ones at exit.

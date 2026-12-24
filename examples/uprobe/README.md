@@ -28,11 +28,19 @@ graph LR
 
 ## Build and run
 
+The command probes its own Go functions and calls them once per second. No second workload is needed.
+Keep the binary's symbols intact so the loader can find the functions. Read the trace pipe in a second
+terminal and compare each entry with its return value.
+
 ```bash
 make build
 go build -o build/ ./cmd/...
 sudo build/uprobe
-# in another terminal:
+```
+
+In a second terminal, read the trace pipe.
+
+```bash
 sudo cat /sys/kernel/tracing/trace_pipe
 ```
 

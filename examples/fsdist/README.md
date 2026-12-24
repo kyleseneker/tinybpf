@@ -24,15 +24,23 @@ graph LR
 
 ## Build and run
 
+Choose the filesystem that backs your test files. On Linux, `findmnt -no FSTYPE -T .` shows the type
+for the current directory. The command below assumes ext4. Once it starts, read a file on that mount
+in a second terminal. Expect five one-second summaries.
+
 ```bash
 make build
 go build -o build/ ./cmd/...
-sudo build/fsdist --type ext4                    # ext4 until Ctrl-C
-sudo build/fsdist --type nfs --pid 1216          # only process 1216
-sudo build/fsdist --type xfs 1 10                # 1s summaries, 10 times
-sudo build/fsdist --type btrfs --milliseconds 5  # 5s summaries, in milliseconds
-sudo build/fsdist --type ext4 --timestamp 1      # with the time of each summary
+sudo build/fsdist --type ext4 1 5
 ```
+
+| Arguments for `build/fsdist` | Effect |
+|---|---|
+| `--type ext4` | Trace ext4 until Ctrl+C |
+| `--type nfs --pid 1216` | Trace only process 1216 on NFS |
+| `--type xfs 1 10` | Print ten one-second XFS summaries |
+| `--type btrfs --milliseconds 5` | Print Btrfs latencies in milliseconds every five seconds |
+| `--type ext4 --timestamp 1` | Include timestamps in one-second ext4 summaries |
 
 The file systems are btrfs, ext4, fuse, nfs, xfs, f2fs, bcachefs, and zfs. Named `<fs>dist`, such as `ext4dist`, the command traces that file system without `--type`.
 

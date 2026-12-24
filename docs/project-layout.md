@@ -1,214 +1,119 @@
 # Project Layout
 
-Package map for contributors working on `tinybpf` internals.
+For a first change, follow one request from [CLI dispatch](https://github.com/kyleseneker/tinybpf/blob/main/internal/cli/root.go)
+to [`Build`](https://github.com/kyleseneker/tinybpf/blob/main/build.go) and the
+[pipeline](https://github.com/kyleseneker/tinybpf/blob/main/internal/pipeline/pipeline.go).
+[Architecture](architecture.md) explains the order of operations. This page maps changes to source and tests.
 
 ## Public API
 
-```
-tinybpf.go                 Config, Toolchain, and Result types — the public SDK surface
-config.go                  tinybpf.json: LoadConfig, FindConfig, Config's JSON, and Override, which merges settings
-build.go                   Build() entrypoint — gives each setting its default, checks them, and runs the pipeline
-progtype.go                BPF program types, and the check of each program's section
-```
+| File | Responsibility |
+|------|----------------|
+| [tinybpf.go](https://github.com/kyleseneker/tinybpf/blob/main/tinybpf.go) | `Config`, `Toolchain`, and `Result` |
+| [config.go](https://github.com/kyleseneker/tinybpf/blob/main/config.go) | Config lookup, JSON, relative paths, and `Override` |
+| [build.go](https://github.com/kyleseneker/tinybpf/blob/main/build.go) | `Build`, defaults, validation, and conversion to pipeline settings |
+| [progtype.go](https://github.com/kyleseneker/tinybpf/blob/main/progtype.go) | Validate explicit section mappings and suggest nearby names |
+| [example_test.go](https://github.com/kyleseneker/tinybpf/blob/main/example_test.go) | Go examples of the public API |
 
-Import as:
-
-```go
-import "github.com/kyleseneker/tinybpf"
-```
+See [Building From Go](config-reference.md#building-from-go) for a complete function that reads a project's config.
 
 ## Supporting Public Packages
 
-```
-bpf/                       For BPF programs: helpers, map definitions, register layouts (bpf_helpers.h + bpf_tracing.h)
-  helpers.go               Helper declarations, generated from the kernel's bpf.h (TinyGo builds)
-  helpers_stub.go          The same declarations with panicking bodies (standard Go, for vet and gopls)
-  maptypes.go              Map type constants, generated from enum bpf_map_type
-  mapdef.go                MapDef and the flag and action constants
-  printk.go                Printk, the bpf_printk equivalent
-  ptregs_<arch>.go         PtRegs for amd64 and arm64, with C and Go argument accessors
-  syscall.go               PtRegs.SyscallParm1-5, a system call's arguments in a syscall kprobe (bpf_tracing.h's PT_REGS_PARM1_CORE_SYSCALL)
-  endian*.go               Htons, Ntohs, Htonl, and Ntohl (bpf_endian.h)
-  structops.go             StructOps, which declares a struct_ops map (C's SEC(".struct_ops.link"))
-  core.go                  CoreRead and CoreReadBitfield, libbpf's BPF_CORE_READ, and CoreFieldExists, CoreTypeExists[T], ...: its bpf_core_* checks
-  ksym.go                  KsymExists, libbpf's bpf_ksym_exists
-  asm.go                   CanLoop and BarrierVar, libbpf's can_loop and barrier_var
-  spinlock.go              BpfSpinLock, struct bpf_spin_lock, with Lock and Unlock
-  timer.go                 BpfTimer, struct bpf_timer, with Start and Cancel, and the clocks
-  work.go                  BpfWq and BpfTaskWork, struct bpf_wq and struct bpf_task_work
-  *_stub.go                Panicking bodies for standard Go builds (vet, gopls, and tests)
+BPF programs import [`bpf`](https://github.com/kyleseneker/tinybpf/tree/main/bpf). Build tools can inspect
+a [`*diag.Error`](https://github.com/kyleseneker/tinybpf/blob/main/diag/diag.go) with `errors.As` to get
+the failing stage, command, stderr, and hint.
 
-diag/                      Structured error types with stage context, hints, and snippets
-```
+| In `bpf/` | Look Here For |
+|-----------|---------------|
+| `helpers.go`, `helpers_stub.go`, `maptypes.go` | Generated declarations, standard Go stubs, and map type constants |
+| `map.go`, `mapdef.go`, `mapofmaps.go`, `progarray.go` | Typed maps, flags, nested maps, and tail calls |
+| `spinlock.go`, `timer.go`, `work.go` | Kernel-managed state embedded in map values |
+| `ptregs_amd64.go`, `ptregs_arm64.go`, `syscall.go` | Register layouts, Go and C calling conventions, and syscall arguments |
+| `core.go`, `ksym.go`, `structops.go` | Relocatable reads, symbol checks, and struct_ops declarations |
+| `iter.go`, `asm.go`, `printk.go`, `endian*.go` | Iteration, compiler barriers, formatted output, and byte order |
+
+The `tinygo` build tag selects kernel helper declarations. Standard Go builds see stubs so the package can
+be checked by editors and tests. Calling a helper stub panics. Use [kernel tests](#test-fixtures) for runtime behavior.
 
 ## CLI
 
-```
-cmd/tinybpf/               CLI entrypoint (main package)
-internal/
-  cli/                     The command table and its dispatch, flags over tinybpf.json, settings named by flag or key
-```
+[`cmd/tinybpf`](https://github.com/kyleseneker/tinybpf/tree/main/cmd/tinybpf) starts the command.
+In [`internal/cli`](https://github.com/kyleseneker/tinybpf/tree/main/internal/cli), `root.go` registers
+commands and handles usage. Each command has its own file. `settings.go` registers shared flags, discovers
+the config, merges values, and translates diagnostics into flag or JSON key names.
+[`internal/scaffold`](https://github.com/kyleseneker/tinybpf/tree/main/internal/scaffold) owns the files
+written by `init`, including the Makefile and `go:generate` directives.
 
 ## Internal Implementation
 
-Everything below `internal/` is hidden from external consumers.
-
 ### Core Pipeline
 
-```
-internal/
-  pipeline/                Orchestration: compile or normalize -> link -> transform -> opt -> codegen -> finalize
-    pipeline.go            Stage sequencing, caching, the tool runner and its verbose log
-    tinygo.go              Compiling the package with TinyGo, its ignored directives, and the types its IR lacks, the first stage of a package build
-    normalize.go           Input normalization (.a expansion, .o bitcode extraction)
-    pipelinetest/          The kitchen sink built into an object, for the tests of packages that read objects
-```
+[`internal/pipeline`](https://github.com/kyleseneker/tinybpf/tree/main/internal/pipeline) has two input paths.
+`tinygo.go` compiles a package and uses [`internal/gosrc`](https://github.com/kyleseneker/tinybpf/tree/main/internal/gosrc)
+to recover source information. `normalize.go` handles IR, embedded bitcode, and archives.
+`pipeline.go` joins both paths at `llvm-link` and manages the remaining stages, cache, and final output.
 
 ### IR Processing
 
-```
-internal/
-  ir/                      LLVM IR parser, AST, and serializer
-    ast.go                 AST node types (Module, Function, Global, BasicBlock, etc.)
-    parse.go               Parses LLVM IR text into *ir.Module AST
-    parse_inst.go          Instruction-level parsing
-    parse_meta.go          Metadata and attribute parsing
-    serialize.go           Serializes AST back to IR text (round-trip safe)
-    testdata/fuzz/         The parser's fuzz corpus
+[`internal/ir`](https://github.com/kyleseneker/tinybpf/tree/main/internal/ir) defines the module data structures
+in `ast.go`. `parse.go`, `parse_inst.go`, and `parse_meta.go` read LLVM text. `serialize.go` writes it back.
 
-  transform/               TinyGo IR -> BPF IR rewriting, in stages
-    transform.go           Run and RunPostOpt, which parse the IR, run the stages, and write the result
-    stages.go              The stages, in order: architecture.md's stage tables describe each
-    pass_<stage>.go        One file per stage, such as pass_extract_programs.go
-    core.go                Helpers the CO-RE stages share
-    map_btf_values.go      BTF definitions of prog arrays and maps of maps, with the programs and maps they hold
-    rename.go              Symbol renames, with checks that no two symbols take one name
-    helpers.go             BPF helper name-to-ID mapping
-    bpfhelpers_gen.go      Generated helper table (from kernel bpf.h)
-    gen.go                 Generates bpfhelpers_gen.go and the bpf package's helpers and map types from bpf.h
-    suggest.go             Fuzzy-match suggestions for unknown helper names
-    blocks.go              The branches between a function's blocks, and its loops
-    irutil.go              IR utility functions shared across stages
-    values.go              Where a value of a function comes from, for the checks of helpers' arguments
-    pointer_flow.go        Where the address of a function's memory may go, for the functions whose memory outlives them
-    limits.go              The constants that limit a value, such as the 9 of n%10, for clamps
-    loop_allocations.go    Which loops use the memory of an earlier pass, for replace-alloc to unroll
-    irlayout.go            Sizes, alignments, and field offsets of IR types under the BPF datalayout
-    describe.go            Describe, which gives TinyGo's IR the debug info it lacks, from the program's Go source
-    field_reads.go         The types of the structs a program reads through pointers, which core-access tells bpfCore structs by
-    kfunc_prototype.go     The prototype of each kfunc, from its Go declaration
-    transformtest/         The fixtures described by their Go source, as a package build compiles them
-```
+In [`internal/transform`](https://github.com/kyleseneker/tinybpf/tree/main/internal/transform),
+`transform.go` drives the two lists in `stages.go`. Each stage has a `pass_<name>.go` file. Use the
+[pre-opt](architecture.md#pre-opt-stages) and [post-opt](architecture.md#post-opt-stages) tables to find one.
+`describe.go`, `field_reads.go`, and `kfunc_prototype.go` supply source information before these rewrites.
 
 ### LLVM Tooling
 
-```
-internal/
-  llvm/                    The toolchain, LLVM's tools and TinyGo: discovery, optimization profiles, process execution
-    runner.go              Tool resolution, binary validation, exec with timeout
-    passes.go              Named optimization profiles and opt's pass arguments
-    tinygo.go              How TinyGo builds for a target, which a build and doctor share
-    llvmtest/              LLVM's tools, found as a build finds them, run for the tests, which fail without them
-```
+[`internal/llvm`](https://github.com/kyleseneker/tinybpf/tree/main/internal/llvm) resolves and runs tools in
+`runner.go`. `passes.go` defines optimization profiles. `tinygo.go` provides target information shared with
+[`doctor`](https://github.com/kyleseneker/tinybpf/tree/main/internal/doctor).
 
 ### Other Internal Packages
 
-```
-internal/
-  cache/                   Content-addressed build cache for pipeline artifacts
-  codegen/                 Go loader code generation from BPF ELF objects (tinybpf generate)
-  doctor/                  Toolchain diagnostic subcommand (tool discovery, version checks)
-  fail/                    Constructors of the diag errors tinybpf's packages return, and the tinybpf-bug hint
-  files/                   Writing a file whole, which every file tinybpf writes is written by
-  gosrc/                   The type-checked Go source of a program, for the kfunc declarations and pointers TinyGo gives no debug info and the directives it ignores
-  kerneltest/              The test that builds testdata/kernel under each profile, runs it in the kernel, and checks what it gives
-  object/                  BPF ELF objects, each read once: what they hold for a loader, validation, section rewriting, and their BTF
-  progtype/                The program types, which sections name, the kernel's structs for their contexts, and where their arguments are
-  scaffold/                Project scaffolding (tinybpf init)
-  suggest/                 Edit distance, for "did you mean" suggestions of helpers and sections
-  testutil/                Test helpers: fake tools, files, ELF objects, BTF, the fixtures, and golden manifests
-```
+| Package | Responsibility |
+|---------|----------------|
+| [object](https://github.com/kyleseneker/tinybpf/tree/main/internal/object) | Read and rewrite ELF, check BTF, and inspect the collection for `verify` and `generate` |
+| [codegen](https://github.com/kyleseneker/tinybpf/tree/main/internal/codegen) | Generated names, types, and the `loader.go.tmpl` template |
+| [progtype](https://github.com/kyleseneker/tinybpf/tree/main/internal/progtype) | Recognized ELF section names |
+| [cache](https://github.com/kyleseneker/tinybpf/tree/main/internal/cache) and [files](https://github.com/kyleseneker/tinybpf/tree/main/internal/files) | Cached artifacts and atomic file replacement |
+| [fail](https://github.com/kyleseneker/tinybpf/tree/main/internal/fail) and [suggest](https://github.com/kyleseneker/tinybpf/tree/main/internal/suggest) | Diagnostic construction and spelling suggestions |
 
 ## Test Fixtures
 
-```
-testdata/
-  minimal.ll, invalid.ll   Hand-written IR, valid and not, for the IR and pipeline tests
-  tinygo_*.ll              Real TinyGo output, which make fixtures regenerates in a pinned TinyGo image; CI fails on a diff
-  probe/, kitchensink/     The Go sources of tinygo_probe.ll and tinygo_kitchensink.ll
-  kitchensink.manifest     What the kitchen sink's object holds, which the pipeline tests compare it with
-  kernel/                  Programs that internal/kerneltest runs in the kernel; those in shared/ are Go it runs too, to compare
-  examples/                Each example's manifest, which make test-examples compares its object with
-```
+| Under [testdata](https://github.com/kyleseneker/tinybpf/tree/main/testdata) | What It Tests |
+|-----------------|---------------|
+| `minimal.ll` and `invalid.ll` | Small hand-written inputs for the parser and pipeline |
+| `tinygo_*.ll` | Real TinyGo output regenerated by `make fixtures` |
+| `kitchensink/` and `kitchensink.manifest` | The contents of a compiled object across many BPF features |
+| `examples/` | Expected object manifests for example builds |
+| `kernel/` | Go semantics and kernel features exercised by [internal/kerneltest](https://github.com/kyleseneker/tinybpf/tree/main/internal/kerneltest) |
 
-`UPDATE=1`, given to `make test` or `make test-examples`, rewrites the manifests.
+`UPDATE=1` with `make test` or `make test-examples` rewrites expected manifests. Review the object changes
+before accepting them. The [contributor guide](https://github.com/kyleseneker/tinybpf/blob/main/CONTRIBUTING.md)
+covers prerequisites and CI checks.
 
 ## Examples
 
-```
-examples/
-  minimal/                 Port of libbpf-bootstrap's minimal: write() tracepoint + loader-set variable + bpf_printk
-  kprobe/                  Port of libbpf-bootstrap's kprobe: kprobe/kretprobe pair + per-arch pt_regs + bpf_printk
-  uprobe/                  Port of libbpf-bootstrap's uprobe: uprobes on Go functions + Go register ABI + return-instruction probes
-  fentry/                  Port of libbpf-bootstrap's fentry: fentry/fexit pair + typed BTF arguments + direct CO-RE reads
-  attach-types/            Port of learning-ebpf's chapter 7 hello: one exec through ksyscall, kprobe, fentry, tp, tp_btf, raw_tp
-  bootstrap/               Port of libbpf-bootstrap's bootstrap: sched tracepoints + ring buffer + CO-RE
-  execsnoop/               Port of libbpf-tools execsnoop: tracepoint pair + per-pid hash map + perf output
-  bindsnoop/               Port of libbpf-tools bindsnoop: kprobe/kretprobe pairs + CO-RE bit fields and flavors + perf output
-  fsdist/                  Port of libbpf-tools fsdist: fentry/fexit or kprobe/kretprobe per kernel + global array histograms
-  sched_ext/               Port of cilium/ebpf's sched_ext: struct_ops map with the kernel's default operations
-  sched_ext_counter/       sched_ext scheduler with a Go running operation: struct_ops program + CO-RE + atomic counts
-  lsm/                     Port of libbpf-bootstrap's lsm: deny bpf() + per-kernel program selection with LoadWith
-  profile/                 Port of libbpf-bootstrap's profile: perf_event sampling + bpf_get_stack + symbolization
-  off_cpu/                 Port of perf's off_cpu: tp_btf sched_switch + task local storage + CO-RE flavors + perf output
-  task_iter/               Port of libbpf-bootstrap's task_iter: iterator program over tasks + kernel stacks + bpf_seq_write
-  traceparent/             Port of OBI's HTTP/1 traceparent scan: kprobe/kretprobe pair + closure as bpf_loop's callback + ring buffer
-  cgroup_skb/              Port of cilium/ebpf's cgroup_skb: cgroup egress hook through a BPF link + array map + atomic count
-  xdp/                     Port of cilium/ebpf's xdp: XDP through a BPF link + LRU hash map + atomic counts
-  sockfilter/              Port of libbpf-bootstrap's sockfilter: socket filter on a raw packet socket + ring buffer
-  tc/                      Port of libbpf-bootstrap's tc: clsact + cls_bpf attach + direct packet access
-  flows/                   Port of OBI's network flow monitor: TC ingress/egress + spin lock in a map value + ring buffer
-  rdns/                    Port of OBI's reverse DNS tracker: XDP + tail call through a program array + ring buffer
-  kfunc-task/              Fentry + BTF-resolved kfunc calls (bpf_task_from_pid)
-```
-
-Examples are unified under a Go workspace (`go.work`) for IDE navigation and cross-module refactoring. Each example retains its own `go.mod` for independent dependency management. Each example is laid out as `tinybpf init` lays out a project, with its commands in `cmd/` and its generated loader in `internal/loader/`: `make build` builds its object into `build/<example>.bpf.o` with tinybpf as a Go tool, and `make generate` its loader. Each example's `scripts/smoke.sh` runs it and checks what it reports; `scripts/smoke-examples.sh` runs them all.
+Each [example](https://github.com/kyleseneker/tinybpf#examples) is a module in
+[go.work](https://github.com/kyleseneker/tinybpf/blob/main/go.work). Its local replacement uses this checkout
+of tinybpf. Start in [minimal](https://github.com/kyleseneker/tinybpf/tree/main/examples/minimal).
+The kernel program lives in `bpf/` and the command in `cmd/`. The generated code in `internal/loader/`
+reads an external object from `build/`. The hand-written code alongside it attaches the program.
 
 ## Scripts
 
-```
-scripts/
-  setup.sh                 Install all development dependencies (macOS + Linux)
-  create-vm.sh             Create and boot an Ubuntu 24.04 QEMU VM for testing
-  e2e.sh                   minimal through TinyGo, tinybpf link, ELF checks, and the verifier, by hand (used by E2E)
-  smoke-examples.sh        Run each example's scripts/smoke.sh, its runtime check (used by E2E and kernel-matrix.sh)
-  lib.sh                   What the runtime checks share: starting, waiting for, and stopping commands, and failing
-  kernel-tests.sh          Build testdata/kernel and run it in the running kernel (used by compat and kernel-matrix.sh)
-  kernel-matrix.sh         Boot a kernel in a virtme-ng VM and run smoke-examples.sh and kernel-tests.sh there (used by CI)
-  verify-examples.sh       Build, validate, and verifier-load every example (used by compat)
-  scaffold-smoke.sh        Build and run a tinybpf init project; it must report a known exec (used by E2E)
-  tutorial-smoke.sh        Build and run docs/tutorial.md's code; it must count a known program's execs (used by E2E)
-  check-doc-links.sh       Fail on broken Markdown links to the repository's files (used by CI)
-```
-
-`toolchain.env` gives the toolchain's versions, which `setup.sh`, the Dockerfile, CI, and the Makefile read. The
-`Dockerfile` holds the toolchain, as `setup.sh` installs it, and tinybpf, and `.devcontainer/devcontainer.json` builds it
-into a privileged dev container that mounts tracefs, so programs load in it.
-
-`mkdocs.yml` and `overrides/` build `docs/` into the site at <https://kyle.seneker.io/tinybpf/>, which
-`.github/workflows/docs.yml` publishes from `main`. A new page goes in `mkdocs.yml`'s `nav`.
+The [scripts directory](https://github.com/kyleseneker/tinybpf/tree/main/scripts) includes `setup.sh`
+for the host toolchain, `create-vm.sh` for a Linux guest, and `check-doc-links.sh` for repository links.
+`verify-examples.sh --build-only` checks example objects without loading them. On Linux,
+`smoke-examples.sh` checks example output and `kernel-matrix.sh` runs smoke checks and kernel tests in guests.
 
 ## Key Files for Common Tasks
 
-| Task | Start here |
-|------|-----------|
-| Use tinybpf as a library | `tinybpf.go` (types), `build.go` (Build function) |
-| Add a CLI command | `internal/cli/root.go` (its row in `commands`), `internal/cli/<command>.go` (its flags and action) |
-| Add a CLI flag | `internal/cli/settings.go` (shared flags), `internal/cli/<command>.go` (command-specific) |
-| Add a setting | `tinybpf.go` (Config field and its JSON key), `build.go` (its default and check), `internal/cli/settings.go` (its flag and its row in `settings`) |
-| Add a transform stage | `internal/transform/stages.go` (the list), a new `pass_<stage>.go` file, and the stage's row in `docs/architecture.md`, which a test holds to the list |
-| Change optimization profiles | `internal/llvm/passes.go` |
-| Change ELF validation | `internal/object/validate.go`, `internal/object/btf_names.go` (BTF name rules) |
-| Change doctor checks | `internal/doctor/doctor.go` |
-| Change scaffolded output | `internal/scaffold/scaffold.go` |
-| Add a new example | Copy an existing `examples/` directory and adapt |
+| Change | Start With | Check With |
+|--------|------------|------------|
+| A CLI flag or JSON field | `tinybpf.go`, `config.go`, `internal/cli/settings.go` | `go test . ./internal/cli` and the two references |
+| A transform stage | `internal/transform/stages.go` and its pass file | `go test ./internal/transform` and [stage tables](architecture.md#ir-transformation-pipeline) |
+| A loader field or API | `internal/codegen` and `internal/cli/generate.go` | `go test ./internal/codegen ./internal/cli` and regenerate example loaders |
+| The first probe or tutorial | `internal/scaffold` and [Tutorial](tutorial.md) | `scripts/scaffold-smoke.sh` and `scripts/tutorial-smoke.sh` on Linux |
+| A toolchain version | [toolchain.env](https://github.com/kyleseneker/tinybpf/blob/main/toolchain.env) | [Support Matrix](support-matrix.md), `make doctor`, and the compatibility workflow |

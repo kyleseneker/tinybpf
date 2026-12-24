@@ -25,12 +25,24 @@ graph LR
 
 ## Build and run
 
+Use loopback on a test machine. The command changes the ingress filter and may create a clsact qdisc.
+Press Ctrl+C in the first terminal when finished so the loader can clean up the filter and any qdisc it created.
+
 ```bash
 make build
 go build -o build/ ./cmd/...
 sudo build/tc
-# in other terminals:
+```
+
+In a second terminal, read the trace pipe.
+
+```bash
 sudo cat /sys/kernel/tracing/trace_pipe
+```
+
+In a third terminal, generate loopback traffic.
+
+```bash
 ping -c 3 127.0.0.1
 ```
 

@@ -1,6 +1,22 @@
 # Writing Go for eBPF
 
-A BPF program in Go is a `main` package that `tinybpf build` compiles to a BPF object. The `bpf` package, `github.com/kyleseneker/tinybpf/bpf`, has what `bpf_helpers.h`, `bpf_tracing.h`, and `bpf_core_read.h` give a C program. This guide covers each part of a program, with the C it replaces. For a first program, start with the [tutorial](tutorial.md); each construct here is used in one of the [examples](https://github.com/kyleseneker/tinybpf/tree/main/examples).
+The kernel runs your entry point once per event. Keep temporary data on the BPF stack and state that survives
+a call in maps or globals. The [`bpf` package](https://github.com/kyleseneker/tinybpf/tree/main/bpf) supplies
+the helpers, types, and constants. Your userspace command can use ordinary Go.
+
+Start with the [tutorial](tutorial.md) for a complete program. This guide follows [main](getting-started.md#choosing-a-version).
+Typed program arguments, Go callbacks, `bpf.For`, and `bpf.CoreRead` require a version newer than `v0.12.0`.
+After the first program, snippets show individual declarations or parts of a function.
+
+| Task | Start Here |
+|------|------------|
+| Port a libbpf program | [C to Go](#c-to-go), [programs](#programs), [helpers](#helpers) |
+| Decide whether a Go construct works | [Language subset](#the-go-a-program-can-use), [unsupported constructs](#unsupported), [bounds](#bounds) |
+| Count events or send records | [Maps](#maps), [shared types](#types-shared-with-user-space), [atomics](#atomics), [spin locks](#spin-locks) |
+| Process many items | [Callbacks](#callbacks), [kernel iterators](#kernel-iterators), [tail calls](#tail-calls) |
+| Configure a program at load time | [Global variables](#global-variables), [generated loaders](cli-reference.md#using-the-loader) |
+| Read hook arguments, packets, or kernel fields | [Program context](#program-context), [CO-RE](#co-re), [kernel checks](#kernel-checks) |
+| Use a kernel interface | [struct_ops](#struct_ops), [kfuncs](#kfuncs), [configuration and symbols](#kernel-configuration-and-symbols), [limitations](#not-supported) |
 
 ## C to Go
 
@@ -9,7 +25,7 @@ A BPF program in Go is a `main` package that `tinybpf build` compiles to a BPF o
 | `SEC("kprobe/do_unlinkat") int prog(struct pt_regs *ctx)` | `//export prog` on `func prog(ctx unsafe.Pointer) int32`, with the section in `tinybpf.json` | [Programs](#programs) |
 | A map with `__type(key, u32)` and `__type(value, struct stats)` | `var counts = bpf.Map[uint32, stats]{...}` | [Maps](#maps) |
 | `bpf_map_lookup_elem(&counts, &key)` | `counts.Lookup(&key)` | [Maps](#maps) |
-| `__sync_fetch_and_add(&v->count, 1)` | `atomic.AddUint64(&v.Count, 1)` | [Atomics](#atomics) |
+| `__sync_add_and_fetch(&v->count, 1)` | `atomic.AddUint64(&v.Count, 1)` | [Atomics](#atomics) |
 | `struct bpf_spin_lock lock;`, `bpf_spin_lock(&v->lock)` | `Lock bpf.BpfSpinLock`, `v.Lock.Lock()` | [Spin locks](#spin-locks) |
 | `bpf_loop(n, callback, &ctx, 0)` with a struct of what the callback uses | `bpf.Loop(n, func(i uint64) int64 { sum += i; return 0 }, 0)` | [Callbacks](#callbacks) |
 | `bpf_for_each_map_elem(&counts, callback, &ctx, 0)` | `counts.ForEach(func(m *bpf.Map[K, V], key *K, value *V) int64 { ... })` | [Callbacks](#callbacks) |
@@ -23,9 +39,9 @@ A BPF program in Go is a `main` package that `tinybpf build` compiles to a BPF o
 | `struct bpf_wq work;`, `bpf_wq_set_callback(&v->work, callback, 0)` | `Work bpf.BpfWq`, `bpfKfuncBpfWqSetCallback(&v.Work, callback, 0)` | [kfuncs that take a function](#kfuncs-that-take-a-function) |
 | A `BPF_MAP_TYPE_PROG_ARRAY` with `__array(values, int(void *))`, `bpf_tail_call`, `bpf_tail_call_static` | `bpf.ProgArray`, `jumpTable.TailCall(ctx, i)` | [Tail calls](#tail-calls) |
 | A map of maps with `__array(values, struct inner)` | `bpf.MapOfMaps[K, I]` | [Maps of maps](#maps-of-maps) |
-| `const volatile u32 targ_uid;` | `var targUID uint32` | [Global variables](#global-variables) |
+| `const volatile u32 targ_uid;` | `//go:section .rodata` above `var targUID uint32` | [Global variables](#global-variables) |
 | `bpf_get_current_pid_tgid()` | `bpf.GetCurrentPidTgid()` | [Helpers](#helpers) |
-| `bpf_printk("ret = %d", ret)` | `bpf.Printk("ret = %d\x00", ret, 0, 0)` | [Printing](#printing-to-the-trace-pipe) |
+| `bpf_printk("ret = %d", ret)` | `bpf.Printk("ret = %d\x00", uint64(ret), 0, 0)` | [Printing](#printing-to-the-trace-pipe) |
 | `BPF_PROG(prog, int dfd, struct filename *name)`, `BPF_KPROBE(prog, int dfd, struct filename *name)` | `func prog(ctx unsafe.Pointer, dfd int32, name *bpfCoreFilename) int32` | [Program arguments](#program-arguments) |
 | `BPF_KRETPROBE(prog, long ret)` | `func prog(ctx unsafe.Pointer, ret int64) int32` | [Program arguments](#program-arguments) |
 | `BPF_KSYSCALL(prog, const char *pathname)` | `func prog(ctx unsafe.Pointer, pathname *byte) int32`, in section `ksyscall/<call>` | [Program arguments](#program-arguments) |
@@ -43,9 +59,12 @@ A BPF program in Go is a `main` package that `tinybpf build` compiles to a BPF o
 | `extern u32 LINUX_KERNEL_VERSION __kconfig;` | `//go:extern LINUX_KERNEL_VERSION` on `var kernelVersion uint32` | [Kernel configuration and symbols](#kernel-configuration-and-symbols) |
 | `extern const void bpf_prog_active __ksym;` | `//go:extern bpf_prog_active` on `var progActive byte` | [Kernel configuration and symbols](#kernel-configuration-and-symbols) |
 | `bpf_ksym_exists(bpf_task_from_pid)` | `bpf.KsymExists(bpfKfuncBpfTaskFromPid)` | [Checking for a symbol](#checking-for-a-symbol) |
-| `char LICENSE[] SEC("license") = "GPL";` | Nothing: `tinybpf` adds it. For another license, `//go:section license` on `var license = "Dual MIT/GPL"` | |
+| `char LICENSE[] SEC("license") = "GPL";` | tinybpf supplies `GPL` by default | [Program License](#program-license) |
 
 ## Programs
+
+This complete `bpf/count.go` counts successful execs in a one-element array map. An array gives every valid
+index an initial zero value, so CPUs can share the counter without racing to insert a hash key.
 
 ```go
 //go:build tinygo
@@ -53,53 +72,77 @@ A BPF program in Go is a `main` package that `tinybpf build` compiles to a BPF o
 package main
 
 import (
-    "unsafe"
+	"sync/atomic"
+	"unsafe"
 
-    "github.com/kyleseneker/tinybpf/bpf"
+	"github.com/kyleseneker/tinybpf/bpf"
 )
 
-var counts = bpf.Map[uint32, uint64]{Type: bpf.MapTypeHash, MaxEntries: 1024}
+var counts = bpf.Map[uint32, uint64]{Type: bpf.MapTypeArray, MaxEntries: 1}
 
 //export count_execs
 func count_execs(ctx unsafe.Pointer) int32 {
-    pid := uint32(bpf.GetCurrentPidTgid() >> 32)
-    if v := counts.Lookup(&pid); v != nil {
-        *v++
-    } else {
-        one := uint64(1)
-        counts.Update(&pid, &one, bpf.NoExist)
-    }
-    return 0
+	key := uint32(0)
+	if n := counts.Lookup(&key); n != nil {
+		atomic.AddUint64(n, 1)
+	}
+	return 0
 }
 
 func main() {}
 ```
 
-- A program is a function marked `//export name` that takes the context as an `unsafe.Pointer` and returns an `int32`. Programs of some types can take [arguments](#program-arguments) after the context.
-- Its section, which gives its type and where it attaches, comes from `build.programs` in `tinybpf.json` (`"count_execs": "tracepoint/syscalls/sys_enter_execve"`) or `--section`; see [Programs](config-reference.md#programs). A program without a section, or with a misspelled one, fails the build.
-- The package needs a `func main() {}`, which `tinybpf` drops.
-- The files start with `//go:build tinygo`. Add a file with `//go:build !tinygo` and an empty `main` so the standard Go tools can load the package, and set the tag for gopls as [Getting started](getting-started.md) shows.
+In a module with the tinybpf tool, compile the package and assign its entry point to a tracepoint.
+
+```bash
+go tool tinybpf build --section count_execs=tracepoint/sched/sched_process_exec -o build/count.bpf.o ./bpf
+```
+
+- `//export count_execs` names the entry point. Put its [section](config-reference.md#programs) in
+  `build.programs` for repeated builds. The loader must also attach it to the event.
+- Most programs take the context first and return `int32`. The hook determines what the return value means.
+  Some sections allow [typed arguments](#program-arguments) after the context.
+- TinyGo needs `func main()`. tinybpf removes it from the object. For regular Go tooling, add a
+  `//go:build !tinygo` file with an empty `main` as `tinybpf init` does. See [Editor Setup](getting-started.md#editor-setup).
+
+### Program License
+
+The kernel uses the ELF `license` section to decide whether the program can call GPL-only helpers.
+tinybpf emits `GPL` by default. To declare your program's license explicitly, put one declaration in the
+BPF package and leave the variable unused. For example, a program offered under both MIT and GPL can use this.
+
+```go
+//go:section license
+var license = "Dual MIT/GPL"
+```
+
+The license section describes the BPF program. The [tinybpf tooling](https://github.com/kyleseneker/tinybpf/blob/main/LICENSE)
+has its own MIT license. When upgrading from `v0.12.0`, check the [license fix](https://github.com/kyleseneker/tinybpf/blob/main/CHANGELOG.md#unreleased)
+and inspect custom declarations with `llvm-objdump -s -j license build/count.bpf.o`.
 
 ## The Go a Program Can Use
 
-A BPF program has no Go runtime and runs under the verifier, which proves every path safe before the program loads. That leaves this subset of Go:
+TinyGo compiles the package without a garbage collector or scheduler. Every reachable call must reduce to
+BPF instructions, a helper, or a kernel function. The verifier then checks each path through the resulting
+program. These restrictions apply to imported code too.
 
-- Integers, `bool`, fixed-size arrays, structs, pointers, and `unsafe.Pointer`, `unsafe.Add`, `unsafe.Sizeof`, and `unsafe.Offsetof`
-- `new(T)`, `&T{...}`, and `make([]T, n)` with a constant `n`, which go on the stack. A function that returns or stores their address, or a function literal that uses its variables, is inlined into its callers, whose stack they go on. A loop that keeps the address from one pass to a later one, as `ps[i] = &T{...}` does, is unrolled, so it needs a constant bound, of at most 512 passes
-- `if`, `switch`, and `for`, with loop bounds the verifier can prove, and `range` over arrays, integers, and functions, such as [`bpf.For`](#kernel-iterators)
-- `min` and `max`, which [bound](#bounds) a length or an offset for the verifier
-- Functions and methods with any number of results, generics, and closures and method values called directly or given to a helper as its [callback](#callbacks)
-- `copy` and `clear`, also of a length known only at run time, such as `n += copy(buf[n:], name[:size])`; see [Copies](#copies)
-- Assignment of structs and arrays, whose copies take their size of the 512 bytes of stack
-- `==` and `!=` of arrays and structs, such as two `[6]byte` MAC addresses, which compare in place, as C's `__builtin_memcmp` does
-- Strings: constants, read by index and `len` or copied into a byte array (`copy(buf[:], "tinybpf")`), and [bytes compared with them](#strings)
-- Unsigned division and remainder, and signed with `--cpu v4`
-- `sync/atomic`; see [Atomics](#atomics)
-- Standard library functions that use none of the constructs below, such as `encoding/binary`'s `BigEndian.Uint32`, `strings.HasPrefix`, and `math/bits`
+| Construct | Limits and Examples |
+|-----------|---------------------|
+| Values | Integers, `bool`, fixed arrays, structs, pointers, and `unsafe.Pointer`. Use `unsafe.Add`, `Sizeof`, and `Offsetof` for memory you control. |
+| Allocation | `new(T)`, `&T{...}`, and `make([]T, n)` with constant `n` use stack space. Allow for copies, inlined code, and a 512-byte BPF stack limit. |
+| Control flow | `if`, `switch`, bounded `for`, and `range` over arrays, integers, and functions such as [`bpf.For`](#kernel-iterators) |
+| Calls | Functions, methods, multiple results, generics, closures, and method values called directly or passed as [callbacks](#callbacks) |
+| Bytes and strings | [String comparisons](#strings), array and struct equality, assignment, and [`copy` and `clear`](#copies) with bounded lengths |
+| Arithmetic | `min`, `max`, unsigned division and remainder. Signed division and remainder require [`--cpu v4`](verifier-debugging.md#bpf-cpu-version) when emitted as instructions. |
+| Standard library | Examples include `binary.BigEndian.Uint32`, `strings.HasPrefix`, `math/bits`, and [`sync/atomic`](#atomics). Check the operations reached by the specific call. |
+
+If a function returns a local address or a closure that uses its locals, tinybpf can inline it into the caller
+to keep the storage alive. A loop that saves a different address each iteration, such as `ps[i] = &T{}`,
+needs a constant bound of at most 512 iterations for unrolling. The stack limit still applies.
 
 ### Unsupported
 
-Go that needs the runtime fails the build with the construct and its line, as in `Go maps are not supported in BPF programs (probe.go:20)`. A use inside a library function is reported at your call to it.
+A runtime dependency in a BPF program can cause a build error such as `Go maps are not supported in BPF programs (probe.go:20)`. A use inside a library function is reported at your call to it.
 
 | Construct | Use instead |
 |-----------|-------------|
@@ -110,30 +153,35 @@ Go that needs the runtime fails the build with the construct and its line, as in
 | `defer` | The cleanup on each return path |
 | Interfaces, type assertions, and type switches | Concrete types, or generics |
 | `print`, `println`, and `fmt` | [`bpf.Printk`](#printing-to-the-trace-pipe) |
-| Goroutines, channels, and `select` | Nothing: a program runs to completion on one CPU |
+| Goroutines, channels, and `select` | Move concurrent work to the userspace command |
 | Floating point | Integers, such as values scaled by a power of ten |
 | Signed division and remainder at `--cpu v3` | Unsigned values, or `--cpu v4` (Linux 6.6) |
-| More than 512 bytes of stack | A per-CPU array map |
+| Large stack buffers | A per-CPU array map |
 | A loop whose bound the verifier can't prove | A constant bound, a variable one capped by a constant (`i < n && i < 64`), [`bpf.For`](#kernel-iterators), or [`bpf.CanLoop`](#loops-on-a-condition) |
 
-Most fail in `tinybpf` or TinyGo; floating point, signed division, and deep stacks fail in llc, which reports the line; an unbounded loop fails in the verifier (see [Debugging verifier rejections](verifier-debugging.md)).
+Most unsupported constructs fail in TinyGo or tinybpf. LLVM can reject unsupported instructions or excessive
+stack use during code generation. An unbounded loop can reach the [Linux verifier](verifier-debugging.md).
 
 ### Panics and Runtime Checks
 
-A panic ends the program, which returns 0. That covers `panic` and the checks Go adds for an index out of range and a division by zero. The checks stay in the program, so an index Go checks is in bounds on every path the verifier explores, where C would need the check by hand:
+A panic ends the BPF program and returns zero. This includes failed Go bounds checks and integer division by
+zero. Go's index checks remain in the generated instructions.
 
 ```go
 var counts [16]uint64
-
 cpu := bpf.GetSmpProcessorID()
-counts[cpu]++ // a CPU above 15 ends the program, returning 0
+counts[cpu]++ // if cpu >= 16, the program returns 0
 ```
 
-What 0 means depends on the program type: `XDP_ABORTED` for XDP, `TC_ACT_OK` for TC, dropping the packet for a socket filter, allowing the operation for an LSM hook. Where that's the wrong answer, check the condition yourself. Do the same while the program holds a reference, such as a reserved ring buffer record: a panic before the record is submitted fails the verifier with "Unreleased reference". A [kernel iterator](#kernel-iterators) needs no such care: a panic destroys it.
+Check explicitly when zero would be the wrong verdict. For XDP it means `XDP_ABORTED`, for TC `TC_ACT_OK`,
+for a socket filter it drops the packet, and for an LSM hook it allows the operation. Check bounds before
+acquiring resources. An early exit with a reserved ring buffer record causes an `Unreleased reference` rejection.
+A [kernel iterator](#kernel-iterators) is destroyed on panic.
 
-Go's nil checks are dropped, as C has none. The verifier still rejects a dereference of a pointer that may be nil, such as a lookup's result, so check those as in C.
-
-A function that can panic is inlined into the programs that call it, so marking one `//go:noinline` fails the build. A helper's [callback](#callbacks) and a [global function](#global-functions) can't be inlined, so one that can panic fails the build too: check an index yourself first, as C does.
+tinybpf removes implicit nil checks. Test a nullable pointer yourself, especially a map lookup result.
+A function that can panic must be inlined. `//go:noinline` conflicts with that requirement.
+[Callbacks](#callbacks) and [global functions](#global-functions) cannot be inlined, so guard each operation
+that could panic in those functions.
 
 ### Strings
 
@@ -149,9 +197,13 @@ if strings.HasPrefix(string(buf[:n]), "HTTP/1.") {
 }
 ```
 
-The string is `buf`'s own bytes, not a copy, if the program only reads it, and does so before it writes any memory or calls a helper. `n` can then be a variable, with [bounds](#bounds) the verifier knows. Any other string is a copy on the stack, so its length must be a constant, as that of `string(p[:16])` is; so is every `[]byte(s)`. Another conversion fails the build.
+For a comparison before any memory write or helper call, the compiler can read the original bytes directly.
+In that case `n` can vary at runtime if the verifier knows its [bounds](#bounds). If the string has to survive
+a write or call, it needs a stack copy with a constant length, such as `string(p[:16])`. Converting a string
+to `[]byte` also needs a constant length.
 
-`bytes.Equal`, `strings.HasSuffix`, `strings.Contains`, `strings.Cut`, and other functions of those packages that only read their arguments work too.
+Read-only operations such as `bytes.Equal`, `strings.HasSuffix`, `strings.Contains`, and `strings.Cut` work
+when their inputs satisfy these constraints.
 
 ### Copies
 
@@ -171,7 +223,7 @@ A copy between places that may overlap, such as two parts of one array, compares
 
 ### Bounds
 
-The verifier takes a length or an offset only once the program has bounded it, and learns the bounds from its instructions. Each of these gives them, on every kernel:
+Give the verifier both a lower and an upper bound before using an offset or length. In the examples below, `n` and `ns` are unsigned. A signed value also needs a check for negative numbers.
 
 ```go
 size := min(n, 64)     // at most 64, and max(n, 1) is at least 1
@@ -188,61 +240,124 @@ The compiler drops a check it can tell always passes, even where the verifier ca
 
 ## Maps
 
-Declare each map as a package-level variable of its own, in package main or a package it imports. The object names a map after its variable, as C does, so two maps can't share a name. An array or struct of maps fails the build, as C has no such maps; for maps a program picks among at run time, use a [map of maps](#maps-of-maps). A map with keys and values is a `bpf.Map[K, V]`: its sizes come from the types, its BTF carries them, as `__type` does in C, and `Lookup`, `Update`, and `Delete` take typed pointers:
+Choose the map by how the data will be read.
+
+| Need | Map Type | Example |
+|------|----------|---------|
+| A fixed set of counters | `MapTypeArray` | [cgroup_skb](https://github.com/kyleseneker/tinybpf/tree/main/examples/cgroup_skb) |
+| State keyed by a name or ID | `MapTypeHash` | [Tutorial](tutorial.md) |
+| Bounded state that can evict older entries | `MapTypeLRUHash` | [xdp](https://github.com/kyleseneker/tinybpf/tree/main/examples/xdp) |
+| A scratch buffer for each CPU | `MapTypePerCPUArray` | [rdns](https://github.com/kyleseneker/tinybpf/tree/main/examples/rdns) |
+| State that follows a task | `MapTypeTaskStorage` | [off_cpu](https://github.com/kyleseneker/tinybpf/tree/main/examples/off_cpu) |
+| A stream of records to userspace | `MapTypeRingbuf` | [bootstrap](https://github.com/kyleseneker/tinybpf/tree/main/examples/bootstrap) |
+
+Declare maps as individual package variables in `main` or an imported package. Each name must be unique in the
+object. Use a [map of maps](#maps-of-maps) to choose a map at runtime. A `bpf.Map[K, V]` records the key
+and value types in BTF and derives their sizes. Its methods take pointers of those types.
 
 ```go
 type stats struct {
-    Count uint64
-    Bytes uint64
+	Count uint64
+	Bytes uint64
 }
 
 var counts = bpf.Map[uint32, stats]{Type: bpf.MapTypeHash, MaxEntries: 1024}
 
-if v := counts.Lookup(&pid); v != nil {
-    v.Count++
-} else {
-    counts.Update(&pid, &stats{Count: 1}, bpf.NoExist)
+func record(pid uint32, size uint64) {
+	v := counts.Lookup(&pid)
+	if v == nil {
+		initial := stats{Count: 1, Bytes: size}
+		if counts.Update(&pid, &initial, bpf.NoExist) == 0 {
+			return
+		}
+		v = counts.Lookup(&pid)
+		if v == nil {
+			return // no space or the entry disappeared
+		}
+	}
+	atomic.AddUint64(&v.Count, 1)
+	atomic.AddUint64(&v.Bytes, size)
 }
 ```
 
-A map without keys and values, such as a ring buffer, is a `bpf.MapDef`, as a C map with only `__uint` fields:
+`Lookup` returns a pointer to the live value or nil. `Update` and `Delete` return zero on success or a
+negative error. Use `bpf.NoExist` to insert, `bpf.Exist` to replace, and `bpf.Any` for either. The retry
+above handles another CPU inserting the same key. The two atomic increments are independent. To read both
+fields as a consistent pair, see [Spin Locks](#spin-locks).
+
+For a ring buffer, use `bpf.MapDef`. `MaxEntries` here is the capacity in bytes. Choose a power of two
+that is a multiple of the page size.
 
 ```go
 var events = bpf.MapDef{Type: bpf.MapTypeRingbuf, MaxEntries: 1 << 24}
 ```
 
-Pass a `bpf.MapDef` to helpers by address: `bpf.RingbufReserve(unsafe.Pointer(&events), size, 0)`. A helper given anything but a map variable itself, such as a copy, `m := counts`, fails the build. It can also give sizes in place of types (`KeySize: 4, ValueSize: 8`), but the kernel needs a `bpf.Map`'s types for some features, such as a spin lock in the value.
+Pass the map variable itself by address, for example `bpf.RingbufReserve(unsafe.Pointer(&events), size, 0)`.
+Check for nil when the buffer is full. Every successful reservation must end with `RingbufSubmit` or
+`RingbufDiscard` on every path. `RingbufOutput` copies an existing record in one call and returns a negative
+error on failure.
 
-- `Type` is a `bpf.MapType` constant from `enum bpf_map_type`: `bpf.MapTypeHash`, `bpf.MapTypeArray`, `bpf.MapTypePerCPUArray`, `bpf.MapTypeLRUHash`, `bpf.MapTypeRingbuf`, and so on.
-- `MapFlags` takes flags such as `bpf.FNoPrealloc`. A loader can change `MaxEntries` before loading, through the generated `Specs`.
-- `Pinning: bpf.PinByName` pins the map at `/sys/fs/bpf/<name>`.
-- `TaskStorageGet` gets a task's value in a `bpf.MapTypeTaskStorage` map, creating it with `bpf.LocalStorageGetFCreate`; see [`examples/off_cpu`](https://github.com/kyleseneker/tinybpf/tree/main/examples/off_cpu).
+- `MapDef` also accepts explicit `KeySize` and `ValueSize`. Use `bpf.Map` when the kernel needs value BTF,
+  such as for a spin lock or timer.
+- Set flags such as `bpf.FNoPrealloc` in `MapFlags`. [Change `MaxEntries` before loading](cli-reference.md#using-the-loader)
+  if the command chooses the capacity.
+- `TaskStorageGet` looks up task-local state. Pass `bpf.LocalStorageGetFCreate` to create it on demand.
+
+### Pinning a Map
+
+`Pinning: bpf.PinByName` requests a persistent map. With a generated loader, supply the pin directory in
+`ebpf.MapOptions`. For an embedded object, the call looks like this.
+
+```go
+objs, err := LoadWithOptions(nil, &ebpf.CollectionOptions{
+	Maps: ebpf.MapOptions{PinPath: "/sys/fs/bpf/my_probe"},
+})
+if err != nil {
+	return err
+}
+defer objs.Close()
+```
+
+Create the directory on the mounted BPF filesystem first. A map named `counts` is pinned as
+`/sys/fs/bpf/my_probe/counts`. Later loads can reuse a compatible pinned map. Closing the loader leaves
+the pin in place. Remove it only when the map should stop persisting.
 
 ### Types Shared with User Space
 
-Declare a type that the program and its user space both read, such as the event a ring buffer carries, once, in a package both import, as a C program and its user space include one header. The compiler then lays it out the same for both. A package with initialization TinyGo leaves to run time fails the program's build, so keep the shared package to types and constants. Give a struct a `structs.HostLayout` field, which lays it out as C does, and copy a record into it in user space instead of decoding it with `encoding/binary`, which ignores the padding between fields:
+For a ring buffer event, put the record in a package both sides import. Keep it to types and constants so
+TinyGo needs no runtime initialization. Use fixed-width fields, avoid Go pointers, and mark the struct with
+`structs.HostLayout` for C layout.
 
 ```go
-// Package event is imported by the BPF program and its loader.
 package event
 
+import "structs"
+
 type Exec struct {
-    _    structs.HostLayout
-    Pid  int32
-    Comm [16]byte
+	_    structs.HostLayout
+	Pid  int32
+	Comm [16]byte
 }
 ```
 
+In the reader, check the size before copying. `encoding/binary` skips implicit padding, which can shift
+subsequent fields if the struct contains alignment gaps.
+
 ```go
 var e event.Exec
-copy(unsafe.Slice((*byte)(unsafe.Pointer(&e)), unsafe.Sizeof(e)), record.RawSample)
+size := unsafe.Sizeof(e)
+if uintptr(len(record.RawSample)) != size {
+	return fmt.Errorf("exec record has %d bytes, want %d", len(record.RawSample), size)
+}
+copy(unsafe.Slice((*byte)(unsafe.Pointer(&e)), size), record.RawSample)
 ```
 
-See [`examples/bootstrap`](https://github.com/kyleseneker/tinybpf/tree/main/examples/bootstrap). The generated loader declares the types of map keys and values and of global variables itself; see [`generate`](cli-reference.md#generate).
+See [bootstrap](https://github.com/kyleseneker/tinybpf/tree/main/examples/bootstrap). For map keys, values,
+and globals, [`generate`](cli-reference.md#generated-names-and-types) can declare types directly from BTF.
 
 ### Atomics
 
-A program runs on every CPU at once, so update shared values with `sync/atomic`, as C uses `__sync_fetch_and_add`, `READ_ONCE`, and `WRITE_ONCE`:
+Different CPUs can run the same program concurrently. Use `sync/atomic` to update shared counters. A plain `n++` can lose updates.
 
 | Go | Compiles to | Kernel |
 |----|-------------|--------|
@@ -251,7 +366,8 @@ A program runs on every CPU at once, so update shared values with `sync/atomic`,
 | `atomic.LoadUint32`, `atomic.StoreUint64`, `atomic.Uint64.Load`, ... | A volatile load or store, like `READ_ONCE` and `WRITE_ONCE` | Every supported kernel |
 | `atomic.CompareAndSwapUint32`, `atomic.SwapUint64`, ... | BPF's `cmpxchg` and `xchg` | 5.12 |
 
-Go's atomics are sequentially consistent, but BPF before Linux 6.15 has no instructions that order other memory accesses, so atomic loads and stores don't order them either, as `READ_ONCE` and `WRITE_ONCE` don't in C.
+tinybpf lowers atomic loads and stores to volatile accesses on every target. They do **not** order accesses
+to other fields. Use a lock where the program type permits it if several fields must change together.
 
 ### Spin Locks
 
@@ -297,8 +413,9 @@ func expire(m *bpf.Map[uint32, session], key *uint32, _ *session) int32 {
 }
 
 if s := sessions.Lookup(&id); s != nil && sessions.TimerInit(&s.Timer, bpf.ClockMonotonic) == 0 {
-    sessions.TimerSetCallback(&s.Timer, expire)
-    s.Timer.Start(30_000_000_000, 0) // 30 seconds from now
+    if sessions.TimerSetCallback(&s.Timer, expire) == 0 {
+        s.Timer.Start(30_000_000_000, 0) // 30 seconds from now
+    }
 }
 ```
 
@@ -320,16 +437,16 @@ var jumpTable = bpf.ProgArray{MaxEntries: 1, Programs: []bpf.Program{parseDNS: p
 //export xdp_main
 func xdp_main(ctx unsafe.Pointer) int32 {
     jumpTable.TailCall(ctx, parseDNS)
-    return xdpPass // the jump failed
+    return bpf.XDPPass // the jump failed
 }
 
 func parse_dns(ctx unsafe.Pointer) int32 {
-    // ...
+    return bpf.XDPPass
 }
 ```
 
 - Each function in `Programs` becomes a program, named after it, with its section in `build.programs` like any other, of the same type as the programs that jump to it.
-- It isn't marked `//export`: Go can't use an exported function as a value.
+- Leave `//export` off a target you put in `Programs`. TinyGo needs to use it as a function value.
 - The loader puts each program in the array when it loads the object, as libbpf and cilium/ebpf do for C. Userspace can replace them through the map.
 - A `TailCall` with a constant index keeps it, as `bpf_tail_call_static` does, and the kernel compiles it to a direct jump.
 - `TailCall` returns only when it can't jump, such as to an index without a program. See [`examples/rdns`](https://github.com/kyleseneker/tinybpf/tree/main/examples/rdns).
@@ -359,7 +476,11 @@ if m := counters.Lookup(&index); m != nil {
 
 ## Callbacks
 
-A helper that calls a function of the program takes a Go function: a function, a function literal, or a method of a local variable. The local variables a function literal uses are what a C program would pass in a struct as `callback_ctx`:
+Use a Go function, a closure, or a method of a local variable as a helper callback. For synchronous callbacks,
+the compiler passes captured state on the stack, much like a C `callback_ctx`. Timers and work queues can
+outlive the caller. Keep their state in a map value.
+
+For example, add the contents of a local array and a `bpf.Map[uint32, uint64]` to the same local sum.
 
 ```go
 var sum uint64
@@ -379,13 +500,14 @@ counts.ForEach(func(_ *bpf.Map[uint32, uint64], pid *uint32, n *uint64) int64 {
 
 | Helper | Callback | Linux |
 |--------|----------|-------|
-| `Map.ForEach`, or `bpf.ForEachMapElem` for a `bpf.MapDef` | `func(m *bpf.Map[K, V], key *K, value *V) int64` | 5.13 |
-| `Map.TimerSetCallback`; see [Timers](#timers) | `func(m *bpf.Map[K, V], key *K, value *V) int32` | 5.15 |
+| `Map.ForEach` | `func(m *bpf.Map[K, V], key *K, value *V) int64` | 5.13 |
+| `bpf.ForEachMapElem` for a `bpf.MapDef` | `func(m, key, value unsafe.Pointer) int64` | 5.13 |
+| [`Map.TimerSetCallback`](#timers) | `func(m *bpf.Map[K, V], key *K, value *V) int32` | 5.15 |
 | `bpf.Loop` | `func(index uint64) int64` | 5.17 |
 | `bpf.FindVma` | `func(task, vma unsafe.Pointer) int64` | 5.17 |
 | `bpf.UserRingbufDrain` | `func(dynptr unsafe.Pointer) int64` | 6.1 |
 
-- All but a timer's return 0 to go on, or 1 to stop. The verifier rejects any other value.
+- Return 0 to continue iteration or 1 to stop for `Loop`, map iteration, and `UserRingbufDrain`. Return 0 from the timer and `FindVma` callbacks.
 - The verifier doesn't take `bpf.Loop`'s index to be below the count, so check it before you index with it, as above. A callback that can panic fails the build.
 - The kernel takes only a pointer to the stack as a callback's context, so a method of a package-level variable or a map's value fails the build. Call it from a function literal: `func(i uint64) int64 { return v.step(i) }`.
 
@@ -393,7 +515,10 @@ See [`examples/traceparent`](https://github.com/kyleseneker/tinybpf/tree/main/ex
 
 ## Kernel Iterators
 
-`bpf.For` gives a `range` loop the numbers from its first argument up to its second, as libbpf's `bpf_for` does. The kernel counts, so the verifier checks the loop's body once for any number of passes instead of following each one, and the bound can be any variable. It needs Linux 6.4:
+Use `bpf.For(start, end)` on Linux 6.4+ to iterate over an integer range. The kernel manages the iterator and
+the verifier can reuse its analysis of the loop body. The end is exclusive. The bounds can be variables.
+This loop runs inside one BPF invocation. An [iterator program](#iterator-programs) instead produces data when
+userspace reads a file.
 
 ```go
 var sum uint64
@@ -406,7 +531,10 @@ for i := range bpf.For(0, int32(n)) {
 - The verifier doesn't take the number to be in the range. Go's own check covers an array's index, as above; check the number yourself before you use it with `unsafe.Add`.
 - A range of more than 8,388,608 numbers gives none.
 
-The kernel has other iterators, which libbpf's `bpf_for_each` loops over: `task`, `css`, `task_vma`, `bits`, and more. Each is three [kfuncs](#kfuncs), `bpf_iter_<type>_new`, `_next`, and `_destroy`, and a struct for its state. Write a function that a `range` loop takes, and use it as you would `bpf.For`:
+For other kernel iterators, such as `task`, `css`, `task_vma`, and `bits`, wrap three
+[kfuncs](#kfuncs) in a Go iterator. Initialize the kernel state with `bpf_iter_<type>_new`, call
+`_next` until it returns nil or `yield` returns false, and always call `_destroy`. For example, this
+iterator visits processes on Linux 6.7+.
 
 ```go
 // iterTask is struct bpf_iter_task.
@@ -434,7 +562,9 @@ for task := range tasks {
 
 ### Loops on a Condition
 
-A loop that ends on a condition, such as at the end of a list, has no range for `bpf.For`. Put `bpf.CanLoop()` in its condition, as C programs do libbpf's `can_loop`. The kernel makes it false after 8,388,608 passes, or on newer kernels a quarter of a second, so the verifier knows that the loop ends. It needs Linux 6.9:
+When a loop ends on a condition such as reaching the end of a list, add `bpf.CanLoop()` to the condition.
+It requires Linux 6.9+. The kernel limits the loop to 8,388,608 iterations or, on newer kernels, a quarter
+of a second. Treat the result as potentially partial if the limit is reached.
 
 ```go
 task := (*bpfCoreTaskStruct)(unsafe.Pointer(uintptr(bpf.GetCurrentTask())))
@@ -445,7 +575,9 @@ for bpf.CoreRead(&task.Pid) != 0 && bpf.CanLoop() {
 }
 ```
 
-The verifier follows the passes until one starts as an earlier one did, which none does while a counter that a condition depends on goes 0, 1, 2. The load then fails with `The sequence of 8193 jumps is too complex` or `BPF program is too large`. Start such a counter from a package variable that is 0, whose value the verifier doesn't know, as C programs do:
+A counter starting at a constant can produce a new verifier state on every iteration. If you see
+`The sequence of 8193 jumps is too complex` or `BPF program is too large`, try starting the counter from
+a writable, zero-initialized package variable. Its initial value is unknown to the verifier.
 
 ```go
 var zero uint32
@@ -461,15 +593,31 @@ To index an array, use [`bpf.For`](#kernel-iterators). The compiler can turn the
 
 ## Global Functions
 
-The verifier checks an ordinary function again at each call, on every path that reaches it. It checks a global function once, by itself, so moving work into one can bring a large program back under the verifier's limits. A function your programs call is global when it's marked `//export`, as a C function is without `static`:
+The verifier analyzes a local function in the context of each call. It checks a global function once
+using its declared parameter types. Moving repeated work into a global function can reduce verifier
+complexity, but the function has to handle every value allowed by its signature.
+
+Use `//export` on the called function and list only entry points in `build.programs`. Here the only
+entry point is `xdp_main`. It passes its context and a per-CPU map value to `count_packet`.
 
 ```go
+type xdpMd struct {
+    Data, DataEnd, DataMeta, IngressIfindex, RxQueueIndex, EgressIfindex uint32
+}
+
+type counters struct {
+    Packets uint64
+    Bytes   uint64
+}
+
+var stats = bpf.Map[uint32, counters]{Type: bpf.MapTypePerCPUArray, MaxEntries: 1}
+
 //export count_packet
 func count_packet(ctx *xdpMd, c *counters) int32 {
     if c == nil {
         return -1
     }
-    c.Packets++
+    c.Packets++ // the map has a separate value for each CPU
     c.Bytes += uint64(ctx.DataEnd - ctx.Data)
     return 0
 }
@@ -499,54 +647,87 @@ The verifier knows nothing of a global function's callers, only the types of its
 - It's never inlined, so one that can panic fails the build.
 - A kprobe's arguments aren't pointers the verifier trusts. Pass one as a `uint64` and convert it in the function.
 
-An `freplace` program can replace a global function while the programs that call it run. Written in Go, it takes the function's parameters, with the context as a pointer to a `bpfCore` struct named for the kernel's, such as `*bpfCoreXdpMd` or, for `struct __sk_buff`, `*bpfCore__skBuff`. The kernel matches its other pointers to the function's by the name of the struct they point to, so a pointer to anything else fails the build. Its section is `freplace/<function>`, and its loader sets the spec's `AttachTarget` to the program that calls the function. Use the result of a function you mean to be replaced, as in `return hook(ctx)`: TinyGo drops a call to a function that does nothing if nothing uses its result.
+### Replacing a Global Function
+
+Use `freplace/<function>` to replace a global function while its caller runs. The replacement takes
+the original parameters. Describe a context pointer using the kernel struct name, for example
+`*bpfCoreXdpMd` or `*bpfCore__SkBuff`. Other pointers must also point to named structs because the kernel
+matches those types by name.
+
+Set the replacement program's `AttachTarget` to the loaded program that calls the function. Make sure the
+original call survives compilation. For a hook that does nothing by default, use its return value, for
+example `return hook(ctx)`. TinyGo can eliminate an unused call without side effects.
 
 ## Global Variables
 
-Package-level variables are global variables the loader can set, as C programs use `const volatile` options. They go in `.data`, or `.bss` when zero, and every read is a real load, so the program sees the value the loader set:
+Use a package variable in `main` for a value the command should configure. Pick its section according to
+when you need to change it.
+
+| Declaration | Section | When the Command Can Set It |
+|-------------|---------|-----------------------------|
+| Zero-initialized `var enabled uint32` | `.bss` | Before and after loading |
+| `var enabled uint32 = 1` | `.data` | Before and after loading |
+| `//go:section .rodata` on its own declaration | `.rodata` | Before loading. The verifier can use the chosen value as a constant. |
+| `//go:section .data.options` | `.data.options` | Before and after loading, in a separate data map |
+
+For example, let the loader select a UID once and turn recording on after attachment.
 
 ```go
 const invalidUID = 0xFFFFFFFF
 
-var targUID uint32 = invalidUID // set by the loader
+//go:section .rodata
+var targUID uint32 = invalidUID
+
+var enabled uint32
 
 //export execve_enter
 func execve_enter(ctx unsafe.Pointer) int32 {
-    if targUID != invalidUID && targUID != uint32(bpf.GetCurrentUIDGID()) {
-        return 0
-    }
-    // ...
+	if enabled == 0 || (targUID != invalidUID && targUID != uint32(bpf.GetCurrentUIDGID())) {
+		return 0
+	}
+	bpf.Printk("exec by uid %d\n\x00", uint64(uint32(bpf.GetCurrentUIDGID())), 0, 0)
+	return 0
 }
 ```
 
-Set them before loading with the `LoadWith` function `tinybpf generate` emits, and read or write them after through the loaded objects, as C does through a skeleton's `bss`:
+For a [generated loader](cli-reference.md#using-the-loader) in a separate package with an external object,
+use `VariableSpec.Set` in the callback and `Variable.Set` on the loaded handle.
 
 ```go
 objs, err := loader.LoadWith(objectPath, func(specs *loader.Specs) error {
-    return specs.TargUID.Set(uint32(uid))
+	return specs.TargUID.Set(uint32(uid))
 })
-// ...
-err = objs.Enabled.Set(int32(1)) // turn recording on once the programs are attached
+if err != nil {
+	return err
+}
+defer objs.Close()
+
+tp, err := link.Tracepoint("syscalls", "sys_enter_execve", objs.ExecveEnter, nil)
+if err != nil {
+	return err
+}
+defer tp.Close()
+if err := objs.Enabled.Set(uint32(1)); err != nil {
+	return err
+}
 ```
 
-Without the generated loader, use cilium/ebpf's `CollectionSpec.Variables` before loading and `Collection.Variables` after. Only variables in package `main` are exported.
+Without generated code, use cilium/ebpf's `CollectionSpec.Variables` before loading and `Collection.Variables`
+afterwards. Only variables in package `main` are exported. The verifier checks both paths of a branch that
+depends on a writable variable.
 
-A variable can't hold an address, as a string, a slice, or a pointer does: a loader sets a variable's bytes but doesn't relocate the addresses in them, so the build fails, naming the variable. Use a const for a string you compare against, and a fixed-size array, such as `[4]byte` or `[2]uint16`, for a string or slice the loader sets.
-
-A variable's initial value has to be one TinyGo computes at build time, because a BPF program has no start-up code to set it. TinyGo computes a package's variables at build time only if it can compute all of them: one initializer that calls a BPF helper or computes with an address, such as `uintptr(unsafe.Pointer(&buf[0]))`, leaves the whole package's to run at start-up, and the build fails, naming each variable and its line.
-
-These variables stay writable, so unlike libbpf's `const volatile` options the verifier doesn't treat their values as constants: it checks both sides of a branch on one, and a loop bound or array size must be a Go `const`. `//go:section .rodata` makes a variable read-only once loaded, and a constant to the verifier; `//go:section .data.<name>` gives it a map of its own. Any other section fails the build, except `license`, which declares the program's license.
-
-```go
-//go:section .rodata
-var targUID uint32 = invalidUID
-```
-
-A directive goes in the comment above a `var` declaration of its own, as here: TinyGo ignores `//go:section` and `//go:extern` in a `var ( ... )` block, so the build fails on one there.
+- Use fixed-size arrays for configurable bytes. A pointer, slice, or string variable stores an address that
+  the loader cannot relocate. For a fixed string, use a Go `const`.
+- Keep initializers computable at compile time. One initializer that calls a helper or computes an address
+  can force the entire package to need startup code, which BPF programs lack.
+- Put `//go:section` or `//go:extern` immediately above a standalone `var` declaration. TinyGo ignores
+  directives inside `var (...)` blocks and tinybpf reports them. See also [Program License](#program-license).
 
 ## Helpers
 
-The `bpf` package declares every helper of kernel v6.18, 211 of them, as a Go function named after it in camel case: `bpf.MapLookupElem` for `bpf_map_lookup_elem`, `bpf.GetCurrentUIDGID` for `bpf_get_current_uid_gid`. Each has the C prototype's types, with every pointer an `unsafe.Pointer`. The helper list is frozen; newer kernel features are [kfuncs](#kfuncs).
+Look up the signature in [`bpf/helpers.go`](https://github.com/kyleseneker/tinybpf/blob/main/bpf/helpers.go).
+Names follow the kernel helper names, for example `bpf_map_lookup_elem` becomes `bpf.MapLookupElem`.
+Whether a helper is available depends on the kernel, program type, and license. See also [kfuncs](#kfuncs).
 
 | Purpose | Helpers |
 |---------|---------|
@@ -558,9 +739,14 @@ The `bpf` package declares every helper of kernel v6.18, 211 of them, as a Go fu
 | Networking | `SkbLoadBytes`, `SkbStoreBytes`, `L3CsumReplace`, `L4CsumReplace`, `Redirect` |
 | Control flow | `TailCall`, `Loop` |
 
-Convert an address a helper returns as an integer, as C casts it: `(*bpfCoreTaskStruct)(unsafe.Pointer(uintptr(bpf.GetCurrentTask())))`. The package also has `bpf.Htons`, `bpf.Ntohs`, `bpf.Htonl`, and `bpf.Ntohl`, the flags helpers take (`bpf.Any`, `bpf.NoExist`, `bpf.FUserStack`, ...), and XDP and TC results (`bpf.XDPPass`, `bpf.TCActShot`, ...). Under the standard Go toolchain the helpers panic, so `go vet` and gopls can load the package.
+A helper may return an address as an integer. Convert it through `uintptr` and `unsafe.Pointer` as
+shown in the [CO-RE example](#co-re). Use `bpf.Htons`, `bpf.Ntohs`, `bpf.Htonl`, and `bpf.Ntohl` to
+convert network byte order. The package also declares flags such as `bpf.FUserStack` and return codes
+such as `bpf.XDPPass` and `bpf.TCActShot`.
 
-A function without a body named `bpf` plus a helper's name, such as `func bpfGetCurrentPidTgid() uint64`, also calls the helper. An unknown helper name fails the build with a suggestion. Any other function without a body, other than a [kfunc](#kfuncs), fails the build at its call.
+A bodyless declaration like `func bpfGetCurrentPidTgid() uint64` also names a helper.
+tinybpf suggests an alternative for a misspelled helper. Other bodyless calls must resolve to a
+[kfunc](#kfuncs) or a supported intrinsic. Under the standard Go compiler, helper stubs panic when called.
 
 ### Printing to the Trace Pipe
 
@@ -576,21 +762,24 @@ The output appears in `/sys/kernel/tracing/trace_pipe`. Without the trailing `\x
 
 ### Program Arguments
 
-A program on a function, or on anything else that has arguments, declares them as parameters after its context, as C programs do with `BPF_PROG` and `BPF_KPROBE`:
+For hooks with typed arguments, list the parameters you need after the context. These declarations
+illustrate a kprobe and a kretprobe on `do_unlinkat`. Their C counterparts use `BPF_KPROBE` and `BPF_KRETPROBE`.
 
 ```go
 //export do_unlinkat
 func do_unlinkat(ctx unsafe.Pointer, dfd int32, name *bpfCoreFilename) int32 {
-    // ...
+    bpf.Printk("unlink dfd=%d\n\x00", uint64(dfd), 0, 0)
+    return 0
 }
 
 //export do_unlinkat_exit
 func do_unlinkat_exit(ctx unsafe.Pointer, ret int32) int32 {
-    // ...
+    bpf.Printk("unlink ret=%d\n\x00", uint64(ret), 0, 0)
+    return 0
 }
 ```
 
-The program's section says what its arguments are:
+Use the ELF section to choose the signature.
 
 | Section | Arguments after the context |
 |---------|-----------------------------|
@@ -612,6 +801,13 @@ The program's section says what its arguments are:
 
 ### Tracepoints
 
+Check the target's tracefs record before copying a layout. For example, to locate the `filename` and `argv`
+fields of `sys_enter_execve`, inspect their offsets and widths.
+
+```bash
+sudo cat /sys/kernel/tracing/events/syscalls/sys_enter_execve/format
+```
+
 A tracepoint's context is the event's record, laid out as `/sys/kernel/tracing/events/<category>/<event>/format` lists it. Declare a struct with the same layout:
 
 ```go
@@ -626,45 +822,77 @@ args := (*execveArgs)(ctx)
 
 ### Kprobes and System Calls
 
-A kprobe takes the probed function's [arguments](#program-arguments), and a kretprobe its return value. The verifier doesn't know the types of a kprobe's pointers, so read through them with [`bpf.CoreRead`](#co-re) or `bpf.ProbeReadKernel`:
+A kprobe takes the probed function's [arguments](#program-arguments), and a kretprobe can take its
+return value. The verifier cannot infer the kernel type of a pointer loaded from a register. Use
+[`bpf.CoreRead`](#co-re) or `bpf.ProbeReadKernel` to read through it.
 
 ```go
+type bpfCoreFilename struct {
+    Name *byte
+}
+
 //export do_unlinkat
 func do_unlinkat(ctx unsafe.Pointer, dfd int32, name *bpfCoreFilename) int32 {
     filename := bpf.CoreRead(&name.Name)
-    // ...
+    bpf.Printk("unlink %s\n\x00", uint64(uintptr(unsafe.Pointer(filename))), 0, 0)
+    return 0
 }
 ```
 
-A program on a system call, in section `ksyscall/execve`, takes the call's arguments, though the kernel's function for the call has only a pointer to the registers the call was made with.
+A syscall wrapper may take a single pointer to saved registers. With `ksyscall/execve` you can declare
+the syscall arguments directly. For dynamic argument selection, read the `*bpf.PtRegs` context yourself.
 
-The context itself is the probed function's registers, `struct pt_regs`. `bpf.PtRegs` has their layout for the architecture being built for, amd64 or arm64 (`--arch`, or `GOARCH`, or the host's), and accessors in place of libbpf's macros: `Parm1` through `Parm5` for the arguments, `Ret` for the return value, and `SyscallParm1` through `SyscallParm5` for a system call's arguments. Use them where one function serves several programs, or a program finds out as it runs which argument it needs. See [`examples/kprobe`](https://github.com/kyleseneker/tinybpf/tree/main/examples/kprobe) and [`examples/attach-types`](https://github.com/kyleseneker/tinybpf/tree/main/examples/attach-types).
+| What You Need | Accessors |
+|---------------|-----------|
+| Function arguments | `Parm1` through `Parm5` |
+| Return value | `Ret` |
+| Syscall arguments | `SyscallParm1` through `SyscallParm5` |
+
+[`--arch`](cli-reference.md#build) selects the target register layout. For complete probes, see
+[kprobe](https://github.com/kyleseneker/tinybpf/tree/main/examples/kprobe) and
+[attach-types](https://github.com/kyleseneker/tinybpf/tree/main/examples/attach-types).
 
 ### Uprobes on Go Functions
 
-A Go function takes its arguments in other registers than the C functions whose [arguments](#program-arguments) a uprobe declares, so take only the context, as a `*bpf.PtRegs`: `GoArg1` through `GoArg5` return the integer arguments and `GoResult` the first result. Don't put uretprobes on Go functions, since the kernel replaces the return address on the goroutine stack and Go's stack unwinding fails on it. Attach a uprobe at each of the function's return instructions instead, where `GoResult` holds the result. See [`examples/uprobe`](https://github.com/kyleseneker/tinybpf/tree/main/examples/uprobe).
+Go's register ABI differs from the C convention used for typed uprobe arguments. Take only a `*bpf.PtRegs`
+context. Use `GoArg1` through `GoArg5` for integer arguments and `GoResult` for the first result.
+
+A uretprobe replaces the return address on the goroutine stack, which can break Go stack unwinding.
+The [uprobe example](https://github.com/kyleseneker/tinybpf/tree/main/examples/uprobe) places a uprobe
+on each return instruction, where the result is already in its register.
 
 ### fentry, fexit, and BTF Tracepoints
 
-Pointers to structs among the [arguments](#program-arguments) of an fentry, fexit, `tp_btf`, LSM, or struct_ops program carry their kernel types, so read through them directly, as C does:
+For fentry, fexit, `tp_btf`, LSM, and struct_ops hooks, the verifier can know a pointer's kernel type from
+BTF. In that case, read the field directly. This version of the unlink probe uses the same `bpfCoreFilename`
+declaration as the kprobe above.
 
 ```go
 //export do_unlinkat
 func do_unlinkat(ctx unsafe.Pointer, dfd int32, name *bpfCoreFilename) int32 {
-    bpf.ProbeReadKernelStr(unsafe.Pointer(&buf), uint32(len(buf)), unsafe.Pointer(name.Name))
-    // ...
+    var buf [128]byte
+    if bpf.ProbeReadKernelStr(unsafe.Pointer(&buf), uint32(len(buf)), unsafe.Pointer(name.Name)) > 0 {
+        bpf.Printk("unlink %s\n\x00", uint64(uintptr(unsafe.Pointer(&buf))), 0, 0)
+    }
+    return 0
 }
 ```
 
-The context holds the arguments in 8-byte slots. Read one from there if only some kernels have it, since a program reads the ones it declares as it starts, and the verifier rejects one that reads past the last slot: `*(*uint64)(unsafe.Add(ctx, 24))` is the fourth.
+The context holds arguments in 8-byte slots. Declared arguments are read at entry. When a slot exists
+only on some kernels, guard access before reading it, as in
+[off_cpu](https://github.com/kyleseneker/tinybpf/tree/main/examples/off_cpu). A load past the last slot
+fails verification.
 
-See [`examples/fentry`](https://github.com/kyleseneker/tinybpf/tree/main/examples/fentry), and [`examples/off_cpu`](https://github.com/kyleseneker/tinybpf/tree/main/examples/off_cpu) for an argument only some kernels have.
-
-To use fentry where the kernel can attach it and a kprobe where it can't, as libbpf-tools do, build both into one object and, in `LoadWith`, set the spec of the one the kernel can't attach to `nil`, which skips loading it, and the other's `AttachTo` to the function. See [`examples/fsdist`](https://github.com/kyleseneker/tinybpf/tree/main/examples/fsdist).
+For a kernel that lacks a particular fentry target, compile a fallback kprobe into the same object.
+[fsdist](https://github.com/kyleseneker/tinybpf/tree/main/examples/fsdist) uses `LoadWith` to set the
+unused program's spec to nil and select the target for the active program. See also
+[fentry](https://github.com/kyleseneker/tinybpf/tree/main/examples/fentry).
 
 ### Iterator Programs
 
-An iterator program runs once for each of something the kernel has as user space reads a file, whose contents it writes. The section says what it iterates over, such as `iter/task`, `iter/bpf_map_elem`, or `iter/tcp`, with `iter.s/` for a program that sleeps. Its context is the kernel's `struct bpf_iter__<name>`:
+An iterator program writes records as userspace reads a file. The section selects the kernel objects
+to visit, for example `iter/task` for tasks. Use `iter.s/` for a sleepable iterator where supported.
+The last invocation may have no object. Test the pointer before accessing it.
 
 ```go
 type bpfCoreBpfIter__task struct {
@@ -696,33 +924,52 @@ See [`examples/task_iter`](https://github.com/kyleseneker/tinybpf/tree/main/exam
 
 ### Packets
 
-An XDP or TC program reads the packet between the context's `data` and `data_end`, and must check each header lies within it before reading it:
+Check the end of each header against `data_end` before reading it. This XDP fragment handles an Ethernet
+frame with a directly encapsulated IPv4 header. It skips other protocols, including VLAN-tagged frames.
 
 ```go
-md := (*xdpMd)(ctx) // struct xdp_md
-l3 := uintptr(md.Data) + unsafe.Sizeof(ethHdr{})
-if l3+unsafe.Sizeof(ipHdr{}) > uintptr(md.DataEnd) {
-    return bpf.XDPPass
+md := (*xdpMd)(ctx)
+data, end := uintptr(md.Data), uintptr(md.DataEnd)
+l3 := data + unsafe.Sizeof(ethHdr{})
+if l3 > end {
+	return bpf.XDPPass
+}
+eth := (*ethHdr)(unsafe.Pointer(data))
+if eth.Proto != bpf.Htons(0x0800) || l3+unsafe.Sizeof(ipHdr{}) > end {
+	return bpf.XDPPass
 }
 ip := (*ipHdr)(unsafe.Pointer(l3))
 ```
 
-Go compares addresses as `uintptr`s, where C compares pointers. tinybpf compiles arithmetic and comparisons of addresses as clang compiles C's pointers, so each check reaches the verifier as written.
-
-See [`examples/xdp`](https://github.com/kyleseneker/tinybpf/tree/main/examples/xdp) and [`examples/tc`](https://github.com/kyleseneker/tinybpf/tree/main/examples/tc).
+tinybpf preserves packet pointer arithmetic through `uintptr` so the verifier can relate the check to
+the read. After a helper that can move the packet buffer, reload the pointers and check again. See
+[xdp](https://github.com/kyleseneker/tinybpf/tree/main/examples/xdp) and
+[tc](https://github.com/kyleseneker/tinybpf/tree/main/examples/tc) for complete context and header types.
 
 ### User Memory
 
-The verifier rejects dereferencing a user pointer. Copy from it with `bpf.ProbeReadUser`:
+A user pointer in a syscall record cannot be dereferenced directly. Use `ProbeReadUser` for a fixed-size
+value or `ProbeReadUserStr` for a string. For example, after reading the [execve tracepoint](#tracepoints)
+arguments, copy the filename while the calling task is still in context.
 
 ```go
-var sa sockaddrIn
-bpf.ProbeReadUser(unsafe.Pointer(&sa), uint32(unsafe.Sizeof(sa)), unsafe.Pointer(uintptr(args.Addr)))
+var name [128]byte
+n := bpf.ProbeReadUserStr(unsafe.Pointer(&name), uint32(len(name)), unsafe.Pointer(uintptr(args.Filename)))
+if n <= 0 {
+	return 0
+}
 ```
+
+The positive return value includes the terminating zero. Long paths can be truncated to fit.
 
 ## CO-RE
 
-CO-RE lets one object read kernel structs on any kernel: each field access is relocated at load time against the running kernel's BTF. Declare a struct named `bpfCore` plus the kernel struct's name, with the fields you read. Only their names and types matter; the order and the struct's size don't need to match the kernel's:
+Compile Once – Run Everywhere (CO-RE) lets a loader adjust field offsets to the target kernel using
+BPF Type Format (BTF) metadata. The build machine needs no running Linux kernel. The target needs matching
+BTF and the fields you use, or an explicit [fallback](#fields-that-differ-between-kernels). CO-RE does
+not change the architecture selected by [`--arch`](cli-reference.md#build).
+
+Declare only the fields you read. Prefix the kernel type name with `bpfCore`.
 
 ```go
 type bpfCoreTaskStruct struct {
@@ -752,11 +999,15 @@ ppid := bpf.CoreRead(&bpf.CoreRead(&task.RealParent).Tgid) // BPF_CORE_READ(task
 
 `bpf.CoreRead` returns a zero value if it can't read the field. To tell that from a field that is zero, or to read a field straight into a map value or an event, use `bpf.ProbeReadKernel(unsafe.Pointer(&ev.Ppid), 4, unsafe.Pointer(&parent.Tgid))`, which returns an error.
 
-A `bpfCore` struct is kernel memory: the program reads it only through a pointer. A `bpfCore` struct the program holds, a variable or a composite literal, has the Go struct's layout, not the kernel's, so reading its fields fails the build, as does reading those of an element of a Go slice or array of them; a struct the program lays out itself, such as the options a kfunc takes, has no `bpfCore` prefix.
+Access `bpfCore` fields through kernel pointers. A local value, composite literal, or element of a Go array
+or slice uses Go's layout, so tinybpf rejects those field reads. Omit the prefix for structs you lay out
+yourself, such as kfunc options.
 
-A struct the kernel embeds by value, such as `struct sock`'s `__sk_common`, is a field of struct type, declared as a `bpfCore` struct or an anonymous one; read through it as in C (`&sk.__skCommon.SkcDport`).
+For an embedded kernel struct, declare a nested `bpfCore` or anonymous struct and follow the fields,
+for example `&sk.__skCommon.SkcDport` for a member of `struct sock`.
 
-A field of an enum type, such as `struct scx_exit_info`'s `kind`, has a `bpfCore` integer type of the enum's size, named for the enum. The object doesn't load if its type is a plain integer:
+For an enum field, declare a `bpfCore` integer type with the kernel enum's name and width. A plain
+integer can cause a type mismatch at load time.
 
 ```go
 type bpfCoreScxExitKind int32 // enum scx_exit_kind
@@ -766,7 +1017,8 @@ type bpfCoreScxExitInfo struct {
 }
 ```
 
-A bit field, such as `struct sock_common`'s `skc_reuse:4`, is a field of any integer type. Read it with `bpf.CoreReadBitfield`, as C reads one with `BPF_CORE_READ_BITFIELD_PROBED`: it reads the bytes that hold the field at the kernel's offset and returns the field's bits, sign-extended if the kernel's field is signed:
+For a bit field such as `skc_reuse:4` in `struct sock_common`, declare an integer field and use
+`bpf.CoreReadBitfield`. It reads at the relocated offset and sign-extends signed fields.
 
 ```go
 reuse := bpf.CoreReadBitfield(unsafe.Pointer(&sk.__skCommon.SkcReuse))
@@ -774,7 +1026,8 @@ reuse := bpf.CoreReadBitfield(unsafe.Pointer(&sk.__skCommon.SkcReuse))
 
 It reads a field that is a bit field on some kernels and not on others, such as `sk_protocol`, either way. See [`examples/bindsnoop`](https://github.com/kyleseneker/tinybpf/tree/main/examples/bindsnoop).
 
-Don't copy a whole struct with one read (`bpf.CoreRead(&sk.__skCommon)` or `bpf.ProbeReadKernel(&local, size, task)`): the Go struct's layout isn't the kernel's. The build fails on a field read it has no type to relocate against.
+Read fields individually. Copying an entire kernel struct into a Go struct can read the wrong offsets.
+tinybpf rejects field reads for which it cannot identify a relocation type.
 
 ### Kernel Checks
 
@@ -827,7 +1080,9 @@ if bpf.CoreFieldExists(unsafe.Pointer(&n.__state)) != 0 {
 }
 ```
 
-An inline conversion, such as `(*bpfCoreTaskStruct___old)(task).State`, reads the field as a variable does. See [`examples/off_cpu`](https://github.com/kyleseneker/tinybpf/tree/main/examples/off_cpu).
+With `tinybpf build` you can access the field through an inline conversion such as
+`(*bpfCoreTaskStruct___old)(task).State`. When [linking IR](cli-reference.md#link), keep a typed local
+variable so the field can be relocated. See [off_cpu](https://github.com/kyleseneker/tinybpf/tree/main/examples/off_cpu).
 
 ## struct_ops
 
@@ -851,7 +1106,11 @@ func main() {
 }
 ```
 
-Each function a member holds becomes a struct_ops program in section `struct_ops/<name>`. It takes the operation's [arguments](#program-arguments) after its context, and returns the operation's result, or 0 for one without. The generated loader has the map in `Maps`; attach it with cilium/ebpf's `link.AttachStructOps`. See [`examples/sched_ext`](https://github.com/kyleseneker/tinybpf/tree/main/examples/sched_ext) and [`examples/sched_ext_counter`](https://github.com/kyleseneker/tinybpf/tree/main/examples/sched_ext_counter).
+Each function member becomes a program in `struct_ops/<name>`. Declare the operation's
+[arguments](#program-arguments) after its context. Return the operation's result, or zero for a void
+operation. Pass the generated map handle to `link.AttachStructOps`. See the
+[default scheduler](https://github.com/kyleseneker/tinybpf/tree/main/examples/sched_ext) and the
+[scheduler with a counter](https://github.com/kyleseneker/tinybpf/tree/main/examples/sched_ext_counter).
 
 An operation that sleeps, as a scheduler's `init` does to create a dispatch queue with `scx_bpf_create_dsq`, needs its function in a `struct_ops.s` section, which [`programs`](config-reference.md#programs) in `tinybpf.json` gives it:
 
@@ -883,7 +1142,8 @@ func bpfKfuncBpfTaskRelease(task *bpfCoreTaskStruct)
 
 A run of capitals is one word, so `bpfKfuncBpfTaskFromPID` also names `bpf_task_from_pid`; underscores are kept, for names camel case can't express (`bpfKfuncBpf_x_y` names `bpf_x_y`).
 
-A package the program imports can declare kfuncs too, as a C header does. Go keeps an unexported name in its package, so the package calls each one from an exported function, such as `func TaskRelease(task unsafe.Pointer) { bpfKfuncBpfTaskRelease((*bpfCoreTaskStruct)(task)) }`. Several packages can declare the same kfunc, with the same types: the build fails if they differ.
+Imported packages can declare kfuncs and expose wrappers that call them. If multiple packages declare
+the same kernel symbol, the declarations must agree, including the types behind pointers.
 
 The build gives each kfunc its declaration's prototype, as clang gives a kfunc its C prototype, and the loader matches it to the kernel's, so build on any machine. The types it matches are:
 
@@ -892,7 +1152,11 @@ The build gives each kfunc its declaration's prototype, as clang gives a kfunc i
 - `unsafe.Pointer` for `void *`.
 - A `func` of these types for a function; see [kfuncs that take a function](#kfuncs-that-take-a-function).
 
-The loader refuses a declaration that does not match: `unsafe.Pointer` for `struct task_struct *` fails the load with `kfunc "bpf_task_from_pid": type mismatch between Void and Struct:"task_struct"` in cilium/ebpf, and `func_proto [5] incompatible with kernel` in libbpf. A type that has no C equivalent, such as a string, fails the build. See [`examples/kfunc-task`](https://github.com/kyleseneker/tinybpf/tree/main/examples/kfunc-task).
+A string has no matching kernel ABI type, so the build rejects it. A valid Go declaration with the
+wrong kernel prototype fails later. For example, using `unsafe.Pointer` for `struct task_struct *`
+can produce a `type mismatch between Void and Struct` diagnostic. See
+[kfunc-task](https://github.com/kyleseneker/tinybpf/tree/main/examples/kfunc-task) and
+[troubleshooting](troubleshooting.md#a-kfunc-fails-to-load).
 
 ### kfuncs That Take a Function
 
@@ -911,13 +1175,14 @@ func bpfKfuncBpfWqSetCallback(wq *bpf.BpfWq, callback func(m unsafe.Pointer, key
 func bpfKfuncBpfWqStart(wq *bpf.BpfWq, flags uint32) int32
 
 func run(_ unsafe.Pointer, _ *int32, value unsafe.Pointer) int32 {
-    (*job)(value).Runs++
+    atomic.AddUint64(&(*job)(value).Runs, 1)
     return 0
 }
 
 if j := jobs.Lookup(&id); j != nil && bpfKfuncBpfWqInit(&j.Work, unsafe.Pointer(&jobs), 0) == 0 {
-    bpfKfuncBpfWqSetCallback(&j.Work, run, 0)
-    bpfKfuncBpfWqStart(&j.Work, 0)
+    if bpfKfuncBpfWqSetCallback(&j.Work, run, 0) == 0 {
+        bpfKfuncBpfWqStart(&j.Work, 0)
+    }
 }
 ```
 
@@ -941,7 +1206,10 @@ var hz uint32
 var progActive byte
 ```
 
-A variable named `CONFIG_` or `LINUX_` is a kconfig variable, which libbpf and cilium/ebpf set from the kernel's version and its configuration, in `/boot/config-$(uname -r)` or `/proc/config.gz`. A `CONFIG_` variable is a `bool` for an option set to `y`, an integer for a number, and a `[N]byte` for a string. The option must be set, or the load fails, as it does in C. Any other type fails the build.
+Names beginning with `CONFIG_` or `LINUX_` refer to kernel configuration or version values.
+The loader can read settings from `/boot/config-$(uname -r)` or `/proc/config.gz`. Use `bool` for
+a boolean option, an integer for a number, and `[N]byte` for a string. A required option missing from
+the target configuration can prevent loading.
 
 Any other variable is a kernel symbol, which C declares as `extern const void name __ksym`: the loader finds its address in `/proc/kallsyms`. The variable's address is the symbol's, which the program reads with a helper, such as `bpf.ProbeReadKernel(unsafe.Pointer(&v), 4, unsafe.Pointer(&progActive))`.
 
@@ -950,13 +1218,17 @@ Any other variable is a kernel symbol, which C declares as `extern const void na
 `bpf.KsymExists` reports whether the kernel has a kernel symbol or a kfunc, as libbpf's `bpf_ksym_exists` does. Give it the symbol's address or the kfunc:
 
 ```go
-if bpf.KsymExists(bpfKfuncBpfTaskFromPid) {
-    task := bpfKfuncBpfTaskFromPid(pid)
-    // ...
+if bpf.KsymExists(bpfKfuncBpfTaskFromPid) && bpf.KsymExists(bpfKfuncBpfTaskRelease) {
+    if task := bpfKfuncBpfTaskFromPid(pid); task != nil {
+        // Read the task here.
+        bpfKfuncBpfTaskRelease(task)
+    }
 }
 ```
 
-The build makes the symbol weak, as C's `__weak` does, so the program loads on a kernel without it, and the verifier drops the code that uses it. A kfunc check needs Linux 6.4 or later, as in C.
+`KsymExists` marks a symbol weak. When it is absent, the loader resolves the check to false and the
+verifier drops the guarded code. Check both acquisition and release functions if either can be missing.
+Release each acquired task reference on every path. A kfunc existence check requires Linux 6.4 or later.
 
 ## Not Supported
 
@@ -964,4 +1236,4 @@ The build makes the symbol weak, as C's `__weak` does, so the program loads on a
 - Typed `__ksym` variables, such as `runqueues` for `bpf_per_cpu_ptr`: a `//go:extern` kernel symbol has no type.
 - Objects a program allocates and the lists and trees that hold them, such as `bpf_obj_new` and `bpf_rbtree_add`: Go has no `__contains` tag.
 
-Loading needs Linux; macOS builds objects only. See the [Support matrix](support-matrix.md) for toolchain versions.
+Load on Linux. macOS supports building objects and cross-compiling commands. See the [Support matrix](support-matrix.md) for toolchain versions.

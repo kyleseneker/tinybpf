@@ -1,43 +1,38 @@
 # Config Reference
 
-`tinybpf.json` stores project-level build settings. The CLI auto-discovers this file by walking parent directories from the current working directory (like `go.mod`). CLI flags override config values for one-off invocations.
+Store shared settings in `tinybpf.json`. The [CLI](cli-reference.md) supplies the input package or IR files
+on each invocation. When building from Go, [load the file explicitly](#building-from-go).
 
 ## Auto-Discovery
 
-When `--config` is not set, `tinybpf` searches for `tinybpf.json` starting from the working directory and walking upward. If no file is found, built-in defaults and CLI flags apply.
-
-To use a specific config file:
+`build`, `link`, and `doctor` look for `tinybpf.json` in the current working directory, then each parent.
+The first match wins. Without a file, defaults and CLI flags apply. Use `--config` to select a file directly.
 
 ```bash
-tinybpf build --config path/to/tinybpf.json ./bpf
+tinybpf build --config configs/dev.json ./bpf
 ```
 
+In that command, `./bpf` and `configs/dev.json` are relative to the working directory. If the file contains
+`"output": "build/probe.bpf.o"`, the object goes to `configs/build/probe.bpf.o`. Passing `-o build/probe.bpf.o`
+on the command line puts it in the working directory's `build/` instead.
+
 ## Schema
+
+The [first probe](getting-started.md#build-your-first-probe) needs only an output path and a program mapping.
 
 ```json
 {
   "build": {
-    "output": "build/probe.bpf.o",
-    "cpu": "v3",
-    "arch": "amd64",
-    "opt_profile": "verifier-safe",
-    "cache": true,
-    "timeout": "30s",
+    "output": "build/my_probe.bpf.o",
     "programs": {
-      "handle_connect": "tracepoint/syscalls/sys_enter_connect"
-    },
-    "custom_passes": ["instcombine", "dce"]
-  },
-  "toolchain": {
-    "llvm_dir": "/usr/lib/llvm-22/bin",
-    "tinygo": "/usr/local/bin/tinygo"
+      "my_probe": "tracepoint/syscalls/sys_enter_execve"
+    }
   }
 }
 ```
 
-All fields are optional.
-
-Relative paths are relative to the directory of `tinybpf.json`, not the working directory, so a build run from anywhere in the project writes the same file: `build.output`, `toolchain.llvm_dir`, and each tool path that has a `/`. A tool given by name alone, such as `"llc": "llc-22"`, is looked up on `PATH`.
+All keys are optional. For a typical Go program, supply its section here or with `--section`. Keep
+machine-specific tool paths out of shared config unless the paths are the same for everyone.
 
 ## Build Fields
 
@@ -47,16 +42,26 @@ Relative paths are relative to the directory of `tinybpf.json`, not the working 
 | CPU | `cpu` | string | `"v3"` | BPF CPU version for `llc -mcpu`: `generic`, `probe`, `v1`, `v2`, `v3`, or `v4` |
 | Architecture | `arch` | string | `$GOARCH`, or the host's | Architecture of the kernels the object is for: `"amd64"` or `"arm64"`. Used by `tinybpf build` |
 | Programs | `programs` | map[string]string | every exported function | Each program, an exported function, and its ELF section |
-| Program type | `program_type` | string | | The BPF program type every program's section must be of, named as in libbpf (`kprobe`, `xdp`, `tc`) |
+| Program type | `program_type` | string | | Check explicit section mappings against one type, such as `kprobe`, `xdp`, or `tc` |
 | Optimization profile | `opt_profile` | string | `"default"` | Named optimization profile |
 | Pass pipeline | `pass_pipeline` | string | | `opt` pass pipeline to run in place of the profile's |
-| Custom passes | `custom_passes` | []string | | LLVM function passes `opt` runs after the pipeline |
+| Custom passes | `custom_passes` | []string | | LLVM function passes to append |
 | Cache | `cache` | bool | `true` | Enable the content-addressed build cache |
-| Timeout | `timeout` | string | `"30s"` | Per-stage timeout (Go duration format); `"0s"` is the default |
+| Timeout | `timeout` | string | `"30s"` | Timeout for each tool invocation as a Go duration. Zero leaves the default in effect. |
 
 ### Programs
 
-Maps exported Go function names to ELF section names. The section name determines the BPF program type and kernel attachment point.
+Use the name from `//export` as the key and a libbpf-style ELF section as the value. The section tells a
+loader which type of program to load. For many hooks the command must also supply the attachment target.
+
+| Section | What to Attach |
+|---------|----------------|
+| `tracepoint/sched/sched_process_exec` | `link.Tracepoint("sched", "sched_process_exec", prog, nil)` |
+| `kprobe/do_unlinkat` | A kprobe on `do_unlinkat` if the target kernel exposes it |
+| `xdp` | An XDP link on a network interface selected by the loader |
+| `fentry/do_unlinkat` | A tracing link targeting the function named in the section |
+
+One object can hold several program types. For example, a package with two entry points could use this file.
 
 ```json
 {
@@ -69,51 +74,64 @@ Maps exported Go function names to ELF section names. The section name determine
 }
 ```
 
-When omitted, every exported function is a program. When given, the programs it names are the only ones, with those a `bpf.ProgArray` or `bpf.StructOps` variable holds. Every program needs a section, except one a `bpf.StructOps` variable holds, whose section is `struct_ops/<name>` unless `programs` maps it to a [sleepable](writing-go-for-ebpf.md#struct_ops) one, `struct_ops.s/<name>`. A program without a section, or a name that is neither an exported function of the package nor one such a variable holds, fails the build.
+An explicit `programs` map selects the named entry points. Otherwise tinybpf starts from exported functions.
+Programs referenced by `bpf.ProgArray` or `bpf.StructOps` are also kept. Each entry needs a section, which
+can already be present in linked IR. A struct_ops member defaults to `struct_ops/<name>`. Use
+`struct_ops.s/<name>` for a [sleepable operation](writing-go-for-ebpf.md#struct_ops).
+
+To build just the second entry, pass `tinybpf build --section xdp_filter=xdp ./bpf`. Using `--program xdp_filter`
+alone would also discard the file's mappings, leaving that entry without an assigned section.
 
 ### Custom Passes
 
-LLVM function passes `opt` runs after the optimization pipeline, each with
-its parameters, if any, as in `simplifycfg<bonus-inst-threshold=4>`. A pass
-of another kind, such as the call-graph pass `inline`, belongs in `pass_pipeline` instead.
+`custom_passes` appends LLVM function passes after the selected pipeline, in order. For instance,
+`simplifycfg<bonus-inst-threshold=4>` passes parameters to `simplifycfg`. Use `pass_pipeline` for passes
+of other kinds, such as the call-graph pass `inline`.
 
 ```json
 {
   "build": {
+    "opt_profile": "conservative",
     "custom_passes": ["instcombine", "adce"]
   }
 }
 ```
 
-Custom passes run after the pipeline of `opt_profile` or `pass_pipeline`.
-To replace the entire pipeline, use `pass_pipeline` instead.
-
 ### Optimization Profiles
 
-| Profile | LLVM pipeline | Description |
-|---------|--------------|-------------|
-| `conservative` | `default<O1>` | Minimal optimization; preserves IR structure |
-| `default` | `default<O2>` with `-unroll-threshold=300` | What clang -O2 does for C BPF programs, including fully unrolling the bounded loops that C programs rely on it to unroll to pass the verifier. TinyGo's loops cost LLVM more than C's, so the threshold is O3's |
-| `aggressive` | `default<O3>` | Maximum optimization |
-| `verifier-safe` | (see below) | Inlines functions as the others do, but excludes loop unrolling and vectorization |
+Start with `default`. If a kernel rejects a loop, inspect the [verifier log](verifier-debugging.md) and
+compare the generated instructions before changing the profile. No profile guarantees acceptance.
 
-Every pipeline also runs with `-disable-loop-idiom-memset` and `-disable-loop-idiom-memcpy`, as `-fno-builtin` does for clang, so a loop that fills or copies memory stays a loop instead of becoming a call that BPF can't make.
+| Profile | LLVM Pipeline | When to Use It |
+|---------|---------------|----------------|
+| `default` | `default<O2>` with `-unroll-threshold=300` | General use, including bounded loops that need full unrolling |
+| `conservative` | `default<O1>` | Compare the output with fewer optimizations |
+| `aggressive` | `default<O3>` | Try more aggressive optimization and check the resulting program size |
+| `verifier-safe` | Selected passes after `default<O0>` | Keep loops intact and avoid vectorization |
 
-A program whose loops the verifier accepts only unrolled, such as [`examples/rdns`](https://github.com/kyleseneker/tinybpf/tree/main/examples/rdns), needs `default` or `aggressive`.
+The [rdns example](https://github.com/kyleseneker/tinybpf/tree/main/examples/rdns) relies on unrolling.
+Use `default` or `aggressive` for it. The `verifier-safe` pipeline still inlines small functions, rotates
+loops, and removes redundant copies to limit stack use.
 
-The `verifier-safe` pipeline is defined in `internal/llvm/passes.go` as:
-
-```
-default<O0>,
-cgscc(inline),
-function(sroa, early-cse<memssa>, instcombine<no-verify-fixpoint>,
-         simplifycfg<bonus-inst-threshold=4>, loop(loop-rotate), gvn, memcpyopt, dse, mem2reg,
-         adce, sccp, instcombine<no-verify-fixpoint>, simplifycfg<bonus-inst-threshold=4>, adce)
-```
-
-`default<O0>` optimizes nothing: it lowers CO-RE accesses, which LLVM does only in a `default<...>` pipeline, and inlines the functions that must be. `inline` inlines small functions, as the verifier restricts what a function called by a BPF call can do: it can't return a pointer to its caller's stack or, on older kernels, leave a spin lock held. `loop-rotate` moves a loop's condition to its end, as Linux 6.1 and older reject a loop whose body falls through to a condition at its start. `memcpyopt` removes a copy of an array through another, each of which takes stack. `opt` runs the pipeline with `-passes-ep-pipeline-start=always-inline`, which lets inlined functions share stack, and with `-bpf-disable-serialize-icmp` and `-bpf-disable-avoid-speculation`, which let it remove a bounds check that the program's own makes redundant. A `pass_pipeline` without a `default<...>` runs after a `default<O0>` with these flags.
+A nonempty `pass_pipeline` takes precedence over `opt_profile`, even if you passed the profile on the
+command line. When a custom pipeline lacks `default<...>` and `lto-pre-link<...>`, tinybpf first runs
+`default<O0>` for BPF target passes such as CO-RE lowering. It disables loop idiom recognition for
+`memset` and `memcpy` to keep variable-length copies and fills from turning into unsupported calls.
+See [passes.go](https://github.com/kyleseneker/tinybpf/blob/main/internal/llvm/passes.go) for the exact flags and order.
 
 ## Toolchain Fields
+
+Relative paths in `toolchain.llvm_dir` and tool paths that contain a slash resolve from the config file's
+directory. A bare executable name such as `llc-22` is resolved on `PATH`.
+
+```json
+{
+  "toolchain": {
+    "llvm_dir": "/usr/lib/llvm-22/bin",
+    "tinygo": "/usr/local/bin/tinygo"
+  }
+}
+```
 
 | Field | JSON key | Type | Default | Description |
 |-------|----------|------|---------|-------------|
@@ -126,18 +144,16 @@ function(sroa, early-cse<memssa>, instcombine<no-verify-fixpoint>,
 
 ### Tool Resolution
 
-For each LLVM tool, the resolution order is:
-
-1. Explicit tool field (e.g. `toolchain.llvm_link`)
-2. `toolchain.llvm_dir` + tool basename (e.g. `/usr/lib/llvm-22/bin/llvm-link`); for `llvm-ar`, which only archive inputs need, only if `llvm_dir` has it
-3. `PATH` lookup
-4. The newest LLVM installed off `PATH`: Homebrew's `llvm` or `llvm@N` (`/opt/homebrew/opt`, `/usr/local/opt`), apt.llvm.org's `/usr/lib/llvm-N/bin`, or Fedora's `/usr/lib64/llvmN/bin`
-
-TinyGo is not an LLVM tool, so `llvm_dir` does not apply to it: `toolchain.tinygo` > `tinygo` on `PATH`.
+For each LLVM tool, tinybpf tries the specific tool setting first, then `llvm_dir`, then `PATH`, then
+the newest installation it finds in Homebrew, apt.llvm.org, or Fedora LLVM directories. Setting `llvm_dir`
+requires that directory to contain the required tools unless you override them individually. For `llvm-ar`,
+discovery can continue if it is absent. TinyGo uses its own setting or `PATH`.
 
 ## Precedence
 
-A flag that is given overrides the config file's value, which overrides the default. A list or map, such as `programs`, is overridden whole.
+Flags override the matching fields in the file. Lists and maps are replaced in full. Fields are independent,
+so `--llvm-dir` does not clear a configured `toolchain.llc`. Empty strings and zero durations leave prior
+values in effect. `--cache=false` explicitly disables caching.
 
 | Config field | CLI flag |
 |-------------|----------|
@@ -156,12 +172,42 @@ A flag that is given overrides the config file's value, which overrides the defa
 
 ## Validation
 
-A build checks its settings before it runs any tool, and reports every one that is wrong at once.
+Unknown JSON keys and malformed durations fail while reading the file. The build checks the CPU, target
+architecture for package builds, profile, explicit program sections, and nonnegative timeouts before running
+any tools. It checks custom passes with `opt` on an empty module. Matching a section to a real entry point
+requires the compiled program. A successful build still needs [kernel verification](verifier-debugging.md).
 
-- **Keys**: An unknown key, such as a misspelled one, fails the build.
-- **CPU**: Must be one of the BPF CPU versions `llc` knows, which builds for `generic` on any other.
-- **Optimization profile**: Must be one of the [profiles](#optimization-profiles), in `opt_profile` or `--opt-profile`.
-- **Timeout**: Must be a valid Go duration string and non-negative.
-- **Pass pipeline and custom passes**: `opt` must run them, which it checks on an empty module before the build's first stage.
-- **Section format**: When using `--section` flags, the format must be `name=section` with both sides non-empty.
-- **Section names**: A program's section must be the section of a BPF program type, named as in libbpf (`kprobe/<function>`, `xdp`, `tracepoint/<category>/<event>`), and of `program_type`, if given. A misspelled one fails the build, with the nearest type's section suggested.
+## Building From Go
+
+`tinybpf.Build` uses its `Config` and the built-in defaults. To build the first probe with its JSON settings,
+call this function from a build tool running in the project root.
+
+```go
+package buildtool
+
+import (
+	"context"
+	"os"
+
+	"github.com/kyleseneker/tinybpf"
+)
+
+func Compile(ctx context.Context) (*tinybpf.Result, error) {
+	cfg, err := tinybpf.LoadConfig("tinybpf.json")
+	if err != nil {
+		return nil, err
+	}
+	cfg.Package = "./bpf"
+	cfg.Stderr = os.Stderr
+	return tinybpf.Build(ctx, cfg)
+}
+```
+
+Use `tinybpf.FindConfig(".")` for the CLI's parent search. An empty path means it found no file.
+Set exactly one of `Package` and `Inputs`. For a build without JSON, supply `Programs` in the
+[Go config](https://github.com/kyleseneker/tinybpf#library-usage). `Config.Override` applies nonzero fields,
+replacing whole slices and maps. Set `cfg.Cache = new(false)` to disable caching.
+
+On success, `Result.Output` names the validated file and `Programs` and `Maps` list its contents.
+`Result.TempDir` names the intermediate directory if you set `KeepTemp`, `DumpIR`, or `TempDir`.
+For progress output, set `Verbose` and `Stdout`. Both output streams default to `io.Discard`.

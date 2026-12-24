@@ -26,11 +26,19 @@ graph LR
 
 ## Build and run
 
+Run this in a test VM without another active sched_ext scheduler. Check
+`cat /sys/kernel/sched_ext/state` first. The expected starting state is `disabled`.
+Attaching changes scheduling for the whole guest.
+
 ```bash
 make build
 go build -o build/ ./cmd/...
 sudo build/sched_ext
-# in another terminal:
+```
+
+In a second terminal, check the active scheduler.
+
+```bash
 cat /sys/kernel/sched_ext/state /sys/kernel/sched_ext/root/ops
 ```
 

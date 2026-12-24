@@ -1,6 +1,16 @@
 # CLI Reference
 
-Run `tinybpf help` or `tinybpf <command> --help` for built-in help, which goes to stdout. A command given wrong flags or arguments prints the error and its usage to stderr and exits 2; one that fails exits 1.
+Examples use `tinybpf` on `PATH`. In a module that declares tinybpf as a tool, use `go tool tinybpf`
+in its place. Run `tinybpf help` or `tinybpf <command> --help` for usage.
+
+Put **flags before the positional argument**. For example, run `tinybpf build -v ./bpf`. For a boolean
+flag, set the value with `=`, as in `--cache=false`.
+
+| Exit Code | Meaning |
+|-----------|---------|
+| `0` | Success, including help on stdout |
+| `1` | Command failed. Check the diagnostic on stderr. |
+| `2` | Incorrect usage. The error and usage go to stderr. |
 
 ## Commands
 
@@ -25,7 +35,13 @@ Compile a Go package through TinyGo and the full `tinybpf` pipeline to produce a
 tinybpf build [flags] <package>
 ```
 
-**Positional argument:** Exactly one Go package path (e.g. `./bpf`).
+Pass one package such as `./bpf`. With the [first probe](getting-started.md#build-your-first-probe),
+these commands build the same program. The second spells out the settings from `tinybpf.json`.
+
+```bash
+tinybpf build ./bpf
+tinybpf build -o build/my_probe.bpf.o --section my_probe=tracepoint/syscalls/sys_enter_execve ./bpf
+```
 
 ### Build-Specific Flags
 
@@ -34,11 +50,13 @@ tinybpf build [flags] <package>
 | `--tinygo` | *(PATH lookup)* | Path to `tinygo` binary |
 | `--arch` | `$GOARCH`, or the host's | Architecture of the kernels the object is for: `amd64` or `arm64` |
 
-Also accepts all [shared pipeline flags](#shared-pipeline-flags) and [tool path overrides](#tool-path-overrides). For project-wide settings via `--config`, see the [shared pipeline flags](#shared-pipeline-flags) table.
+See [shared pipeline flags](#shared-pipeline-flags) and [tool path overrides](#tool-path-overrides).
+`--tinygo` takes precedence over `toolchain.tinygo` and then `PATH`. A name like `tinygo-0.45` is resolved on `PATH`.
 
-TinyGo is resolved in order: `--tinygo` flag > `toolchain.tinygo` in config > `tinygo` on `PATH`. A name without a slash, such as `--tinygo tinygo-0.45`, is looked up on `PATH`.
-
-TinyGo compiles the package for Linux on the architecture of the kernels the object is for, which sets the layout of `bpf.PtRegs` and the values of the `syscall` package's constants, so an object built on macOS or for another architecture reads what the kernel holds. The architecture is resolved in order: `--arch` flag > `build.arch` in config > `GOARCH`, which `go generate` sets to its build's target > the host's. The object records it in its `.comment` section, as `tinybpf arch=amd64`, where compilers name themselves; loaders ignore that section.
+TinyGo always targets Linux. `--arch` selects the layout of `bpf.PtRegs` and syscall constants.
+If omitted, tinybpf checks `build.arch`, `GOARCH`, then the host architecture. It records the result in the
+object's `.comment` section for the generated loader. `--cpu` controls the [BPF instruction set](verifier-debugging.md#bpf-cpu-version)
+independently. See [Cross-Compiling for Linux](getting-started.md#cross-compiling-for-linux).
 
 ---
 
@@ -58,11 +76,20 @@ tinybpf link --input <file> [flags]
 | `--jobs` | `-j` | `1` | Parallel input normalization workers |
 | `--profile` | | | Base path for CPU + heap profiles |
 
-At least one `--input` is required. When multiple inputs are provided, they are normalized and linked together.
+Use `-i` once per input. An object must contain bitcode or a `.llvmbc` section. For an archive, each
+member must be a supported input. `--jobs` parallelizes input preparation. `--profile probe` writes
+`probe.cpu.prof` and `probe.mem.prof` for `go tool pprof`.
 
-`link` has only the IR, where `build` also reads the Go source. In TinyGo's IR, read each [`bpfCore` struct](writing-go-for-ebpf.md#co-re) through a typed variable, as in `t := (*bpfCoreTaskStruct)(p)` then `t.Tgid`: the IR does not say what `(*bpfCoreTaskStruct)(p).Tgid` reads, so `link` may leave it unrelocated.
+```bash
+tinybpf link -i program.ll -i helpers.bc -j 2 --section count=tracepoint/sched/sched_process_exec -o count.bpf.o
+```
 
-Also accepts all [shared pipeline flags](#shared-pipeline-flags) and [tool path overrides](#tool-path-overrides).
+Prefer `build` for Go packages. `link` sees only the supplied IR, so kfuncs need debug prototypes and some
+[CO-RE](writing-go-for-ebpf.md#co-re) reads lose their type information. Use a typed variable
+(`t := (*bpfCoreTaskStruct)(p)`, then `t.Tgid`) so the IR records which struct you meant. An inline conversion
+may leave a field unrelocated.
+
+See [shared pipeline flags](#shared-pipeline-flags) and [tool path overrides](#tool-path-overrides).
 
 ---
 
@@ -74,18 +101,22 @@ Scaffold a new BPF project in the current directory.
 tinybpf init <name>
 ```
 
-**Positional argument:** Project name (e.g. `xdp_filter`). The program's Go function, BPF program, source file, and loader field are named after it, so it must be ASCII letters, digits, and underscores, not starting with a digit; none of Go's keywords and predeclared names or the names the project already has (`main`, `events`, `Close`); and no file name Go leaves out of a build for Linux (`_probe`, `probe_test`, `probe_windows`, `probe_arm64`).
+Run this in an existing Go module. Choose a name like `my_probe` made of ASCII letters, digits, and underscores.
+Start with a letter. Avoid Go keywords and predeclared names, names used by the scaffold (`main`, `events`,
+`unsafe`, `bpf`), loader conflicts such as `Close`, and suffixes like `_test`, `_arm64`, and `_windows` that
+exclude the file from one or both target builds.
 
-Generates (in the current directory):
+`init` checks for collisions before writing any files. It creates `tinybpf.json`, `bpf/<name>.go`,
+`bpf/<name>_stub.go`, `gen.go`, `main.go`, and a `Makefile`. The program reports the process ID of each
+`execve` caller. To change hooks, update both `build.programs` and the attachment code in `main.go`.
 
-- `tinybpf.json` -- build config with output path and program-to-section mapping; the program is attached to the `tracepoint/syscalls/sys_enter_execve` tracepoint until you change it
-- `bpf/<name>.go` -- BPF program, using the `bpf` package, with a ring buffer map and an exported entry point
-- `bpf/<name>_stub.go` -- `//go:build !tinygo` stub for IDE compatibility
-- `gen.go` -- `go:generate` directives that run `go tool tinybpf build` and `go tool tinybpf generate`
-- `main.go` -- a command that loads the program with the generated loader, attaches it to the tracepoint, and prints the pid of each exec it reports
-- `Makefile` -- defines `build`, `generate`, and `clean` targets that run `go tool tinybpf build` and `go tool tinybpf generate`; set `TINYBPF=tinybpf` to run a `tinybpf` on your `PATH` instead
+| Scaffold Command | Effect |
+|------------------|--------|
+| `make build` | Compile `./bpf` into `build/<name>.bpf.o` |
+| `make generate` or `go generate .` | Build the object and regenerate `<name>_bpf.go` |
+| `make clean` | Remove the `build/` directory. Regenerate before compiling the command again. |
 
-`init` writes into the current directory and refuses to overwrite an existing file. No additional flags. Run it in a Go module that has tinybpf as a tool (`go mod init`, then `go get -tool github.com/kyleseneker/tinybpf/cmd/tinybpf`), as the [quick start](https://github.com/kyleseneker/tinybpf#quick-start) does.
+The Makefile uses `go tool tinybpf` by default. Use `make generate TINYBPF=tinybpf` for a standalone CLI.
 
 ---
 
@@ -97,9 +128,17 @@ Validate a BPF ELF object offline (without loading it into the kernel).
 tinybpf verify <object.bpf.o>
 ```
 
-**Positional argument:** Exactly one BPF ELF object path. No flags.
+Pass one object. A successful check prints `<path>: valid BPF ELF object`. The same checks run before
+`build` and `link` publish an object and before `generate` writes a loader.
 
-Checks: ELF64 format and `EM_BPF` machine type; no variable holds an address, which loaders don't relocate; every name in `.BTF` passes the BTF name checks of every supported kernel; cilium/ebpf's `LoadCollectionSpec`, which generated loaders load objects with, reads the object and gives every program a type, without which loaders skip the program; and it holds a program or a struct_ops map. So an object a loader or the kernel would reject at load fails here instead. `tinybpf build` runs the same checks on every object it writes.
+- Require ELF64 with machine type `EM_BPF`.
+- Reject unsupported address relocations in data and invalid BTF names.
+- Parse the collection with cilium/ebpf and check that each program has a recognized type.
+- Require at least one program or a struct_ops map.
+
+This command needs no Linux privileges. It cannot check instruction safety, helper availability, kernel type
+matches, or whether an attachment will succeed. Test those on the target kernel. See
+[Debugging Verifier Rejections](verifier-debugging.md).
 
 ---
 
@@ -111,53 +150,88 @@ Generate type-safe Go loader code from a compiled BPF ELF object.
 tinybpf generate [flags] <object.bpf.o>
 ```
 
-**Positional argument:** Exactly one BPF ELF object path.
+| Flag | Default | Description |
+|------|---------|-------------|
+| `--package` | See below | Package name for the generated file |
+| `--output`, `-o` | `<basename>_bpf.go` in the working directory | Path for the generated file. The default strips `.bpf.o` or `.o`. |
+| `--ident` | None | Prefix generated types and functions. `Probe` gives `ProbeObjects` and `LoadProbe`. `probe` gives `probeObjects` and `loadProbe`. |
+| `--type` | None | Also declare a named struct, union, or enum present in the object's BTF. Repeat for multiple types. |
 
-| Flag | Short | Default | Description |
-|------|-------|---------|-------------|
-| `--package` | | *(`$GOPACKAGE`, which `go generate` sets, for a loader in the working directory; else the name of the output file's directory)* | Go package name for generated code |
-| `--output` | `-o` | `<basename>_bpf.go` | Output file path |
-| `--ident` | | *(none)* | Prefix of the generated types and functions, as bpf2go's identifier stem, so a package can hold the loaders of several objects: `Probe` gives `ProbeObjects` and `LoadProbe`, and `probe` keeps them unexported, as `probeObjects` and `loadProbe` |
-| `--type` | | *(none)* | A BTF type to declare beyond those the loader declares itself, as bpf2go's `-type`; repeatable. The type must be a struct, union, or enum in the object's BTF, which holds only types a map, variable, or function uses |
-
-It reads the object with cilium/ebpf's `LoadCollectionSpec`, as the loader it generates does, so the two agree on what the object holds: a function in `.text`, such as an exported one a program calls, is no program. It first runs the checks of [`verify`](#verify), so it generates no loader for an object a loader or the kernel would reject.
-
-Generates a Go source file containing:
-
-- The Go declaration of each struct, union, and enum type of a map's key or value or of a global variable, with the object's layout, as bpf2go declares them: `stat` in package `main` gives `Stat`, a type nested in one of them is declared inline, and a pointer is a `uint64`
-- `Objects` struct with embedded `Programs`, `Maps`, and `Variables` sub-structs
-- Each BPF program as `*ebpf.Program` with `ebpf:"symbol_name"` tag
-- Each BPF map as `*ebpf.Map` with `ebpf:"symbol_name"` tag
-- Each global variable as `*ebpf.Variable`, to read or write while the programs run, as a libbpf skeleton's `bss` and `data` allow
-- `Specs` struct with embedded `ProgramSpecs`, `MapSpecs`, and `VariableSpecs`: each program as `*ebpf.ProgramSpec`, each map as `*ebpf.MapSpec`, and each global variable as `*ebpf.VariableSpec`
-- `Load()` function, which loads every program and map into `Objects`. When the object is in or below the output file's directory, the loader embeds it with `//go:embed` and `Load`, `LoadWith`, and `LoadWithOptions` take no object path, and the loader builds only for the architecture the object records (`//go:build amd64`), so a binary can't embed an object for another; otherwise each takes the object's path as its first argument, as below. To embed an object for each architecture, run `go generate` with each `GOARCH`, with `${GOARCH}` in the object and output paths: `tinybpf build -o build/probe_${GOARCH}.bpf.o` and `tinybpf generate --output probe_${GOARCH}_bpf.go build/probe_${GOARCH}.bpf.o`
-- `LoadWith(objectPath, configure)`, which calls `configure` with the `Specs` before loading, to set a variable (see [Global variables](writing-go-for-ebpf.md#global-variables)), retarget a program (`AttachTo`), resize a map (`MaxEntries`), or skip loading a program by setting its spec to `nil`, as libbpf's skeleton allows between open and load with `bpf_program__set_autoload`; a skipped program's `Objects` field is `nil`, and the program array slots and struct_ops operations that held it are empty
-- `LoadWithOptions(objectPath, configure, opts)`, which is `LoadWith` with cilium/ebpf's `*ebpf.CollectionOptions`, such as the verifier log level (each program's `VerifierLog` then holds its log) or the kernel's BTF for CO-RE on kernels without `/sys/kernel/btf/vmlinux`, as libbpf's `bpf_object_open_opts` provides
-- `Close()` methods for cleanup
-
-A program, map, or variable whose field would not compile fails the generation: one whose field isn't an exported Go identifier (`_1st` gives `1st`), the field `Close` of a program or map, whose struct has the `Close` method, and two whose fields are the same (`a_b` and `aB`).
-
-The generated code uses `cilium/ebpf` struct tags for type-safe loading. Attachment logic (e.g. `link.Kprobe`, `link.AttachXDP`) is not generated — write it yourself using the typed program references.
+For output in the current directory, `generate` uses `GOPACKAGE` when set by `go generate`. Otherwise it
+uses the output directory's name. Specify `--package main` for a command.
 
 ### Example
 
+From the [first probe](getting-started.md#build-your-first-probe), choose one layout.
+
 ```bash
 tinybpf build ./bpf
-tinybpf generate build/probe.bpf.o --package loader --output internal/loader/objects_bpf.go
+tinybpf generate --package main build/my_probe.bpf.o
 ```
 
-Or via Makefile (generated by `tinybpf init`):
+The object sits below the generated file, so `my_probe_bpf.go` embeds it with `//go:embed`. If the object
+records its architecture, the generated file gets the corresponding build constraint. Keep the object in
+place until you compile your command. The executable then runs without a separate object.
+
+To supply the object at runtime, place it outside the generated file's directory tree. Here the object
+stays in `build/` while the generated file goes into a separate package.
 
 ```bash
-make build
-make generate
+tinybpf generate --package loader --output internal/loader/objects_bpf.go build/my_probe.bpf.o
 ```
+
+The object is outside `internal/loader`, so import that package and call `loader.Load("build/my_probe.bpf.o")`.
+The path is relative to the running command's working directory. Ship the matching object with the command.
+See [minimal](https://github.com/kyleseneker/tinybpf/tree/main/examples/minimal) for this layout.
+
+### Using the Loader
+
+| Embedded Object | External Object | Purpose |
+|-----------------|-----------------|---------|
+| `Load()` | `loader.Load(path)` | Load the collection with its defaults |
+| `LoadWith(configure)` | `loader.LoadWith(path, configure)` | Change the specs before loading |
+| `LoadWithOptions(configure, opts)` | `loader.LoadWithOptions(path, configure, opts)` | Also supply `*ebpf.CollectionOptions`, such as [verifier log settings](verifier-debugging.md#get-the-log) |
+
+For example, change the capacity of the [tutorial](tutorial.md) map by replacing the block from `objs, err := Load()`
+through `defer objs.Close()` in `run` with this block.
+
+```go
+objs, err := LoadWith(func(specs *Specs) error {
+	specs.Execs.MaxEntries = 4096
+	return nil
+})
+if err != nil {
+	return err
+}
+defer objs.Close()
+```
+
+`Specs` embeds `ProgramSpecs`, `MapSpecs`, and `VariableSpecs`. You can set a program's `AttachTo`, change a
+map size, or [set a variable](writing-go-for-ebpf.md#global-variables). To skip a program, set its spec to
+`nil`. Its loaded field stays nil, and any program array slots and struct_ops operations that referenced it
+stay empty. See [fsdist](https://github.com/kyleseneker/tinybpf/tree/main/examples/fsdist) for choosing
+between fentry and kprobe programs at runtime.
+
+`Objects` embeds `Programs`, `Maps`, and `Variables`. Its fields are `*ebpf.Program`, `*ebpf.Map`, and
+`*ebpf.Variable` handles. Loading creates kernel objects. Attach programs yourself with cilium/ebpf's `link`
+package and close links and readers before closing `Objects`.
+
+### Generated Names and Types
+
+Names such as `my_probe` become `MyProbe`. Avoid names that collide after conversion (`a_b` and `aB`),
+conflict with `Close`, or overlap the embedded struct names, such as `program_specs`. Use simple object
+paths without spaces or glob characters for `//go:embed`. Compile the generated package as part of your build.
+
+The loader declares the top-level structs, unions, and enums used as map keys, values, or variables.
+Nested types are inline and pointers become `uint64`. Use `--type` to request another type the object
+actually contains. For a ring buffer record absent from BTF, [share a Go type](writing-go-for-ebpf.md#types-shared-with-user-space)
+with the reader.
 
 ---
 
 ## doctor
 
-Check toolchain installation: discovers LLVM tools and TinyGo, prints resolved paths and versions, and warns on issues. The tools are the ones a build in the working directory would use, so `tinybpf.json`'s toolchain settings apply. It reports every check, then exits 1 if `llvm-link`, `opt`, or `llc` can't be found or a tool given by a flag or the config, TinyGo among them, can't be used.
+Print tool paths and versions for the current project. This reads the same toolchain config as `build`.
 
 ```
 tinybpf doctor [flags]
@@ -171,7 +245,9 @@ tinybpf doctor [flags]
 
 Also accepts [tool path overrides](#tool-path-overrides).
 
-Warns if `llvm-link`, `opt`, or `llc` is of an LLVM older than TinyGo's, which a package build refuses, if TinyGo is a release other than the one tinybpf supports (see [Support Matrix](support-matrix.md)), and if TinyGo can't build for Linux on the architecture a build would use (`build.arch`, `GOARCH`, or the host's), as when it refuses the Go on `PATH`.
+Missing `llvm-link`, `opt`, or `llc`, or an unusable explicitly configured tool, causes exit code 1.
+Also read warnings. A missing auto-discovered TinyGo, a different TinyGo version, an older LLVM, or a Go
+version TinyGo rejects can still leave package builds unavailable. See the [support matrix](support-matrix.md).
 
 ---
 
@@ -183,7 +259,8 @@ Remove all cached build artifacts from the content-addressed build cache.
 tinybpf clean-cache
 ```
 
-Cache location: `$XDG_CACHE_HOME/tinybpf/v1` (defaults to `~/.cache/tinybpf/v1`). The trailing `v1` is a cache-format-version segment; bumping it invalidates the entire cache when the on-disk layout changes. No additional flags.
+This clears the shared `$XDG_CACHE_HOME/tinybpf/v1` cache, defaulting to `~/.cache/tinybpf/v1`.
+It leaves project outputs alone. To bypass the cache for one build, use `tinybpf build --cache=false ./bpf`.
 
 ---
 
@@ -195,7 +272,9 @@ Print version information.
 tinybpf version
 ```
 
-Also available as `--version` or `-version`. No additional flags. Release binaries report their release; a CLI from `go install` or `go get -tool` reports the tinybpf module version; a build from a checkout reports `(dev)`.
+Aliases are `--version` and `-version`. Release binaries report the release and `make build` uses
+`git describe` by default. Go tools and `go install` report the module version when available.
+A local module replacement or missing version information can yield `(dev)`.
 
 ---
 
@@ -215,19 +294,24 @@ accepts `-h` / `--help`.
 | `--pass-pipeline` | | | Explicit `opt` pass pipeline (overrides profile) |
 | `--custom-pass` | | | LLVM function pass `opt` runs after the pipeline. Repeatable. |
 | `--verbose` | `-v` | `false` | Log each tool's command and stderr, and each stage's cache hit or miss |
-| `--timeout` | | `30s` | Per-stage timeout |
+| `--timeout` | | `30s` | Timeout for each tool invocation |
 | `--dump-ir` | | `false` | Write the IR after each transform stage, before and after opt, into `dump-ir/` in the intermediates directory, which is kept |
 | `--cache` | | `true` | Enable content-addressed build cache |
-| `--program-type` | | | Validate sections match a BPF program type, named as in libbpf's section names (e.g. `kprobe`, `xdp`, `tc`) |
+| `--program-type` | | | Check explicitly mapped sections against a type such as `kprobe`, `xdp`, or `tc` |
 | `--keep-temp` | | `false` | Preserve intermediate files |
-| `--tmpdir` | | | Directory for intermediate files |
+| `--tmpdir` | | | Directory for intermediate files. Implies `--keep-temp`. |
 
 ### Flag Behavior Notes
 
-- **`--program`** and **`--section`**: Repeatable. Each names a program; `--section` gives it its section, as `name=section` (e.g. `handle_connect=tracepoint/syscalls/sys_enter_connect`), which determines the program type and kernel attachment point. When neither is given, every exported function is a program. When either is, only the programs they name are kept in the output, and they replace `build.programs`. A section that isn't a BPF program type's, such as a misspelled one, fails the build.
-- **`--program-type`**: Optional. When set, every section must belong to that type. When omitted, sections of different types, such as a `kprobe`/`kretprobe` or `fentry`/`fexit` pair, are allowed.
-- **`--opt-profile`**: See [Config Reference](config-reference.md#optimization-profiles) for what each profile does.
-- **`--pass-pipeline`**: Overrides `--opt-profile` entirely. Uses the raw `opt` pass pipeline string.
+- `--section name=section` both selects a program and assigns a section. `--program name` selects one without
+  assigning a section. When either is present, their combined entries **replace** `build.programs`.
+  Repeat `--section` for every mapping you want to keep. See [Programs](config-reference.md#programs).
+- `--program-type` checks explicit section mappings. It does not check a section inherited from an IR input.
+  Omit the flag to combine program types.
+- `--pass-pipeline` overrides the [optimization profile](config-reference.md#optimization-profiles).
+  `--custom-pass` appends function passes to the selected pipeline.
+- `--dump-ir` bypasses the transform cache and keeps snapshots in `dump-ir/` under the work directory.
+  Use a fresh `--tmpdir` for each build you want to compare.
 
 ## Tool Path Overrides
 

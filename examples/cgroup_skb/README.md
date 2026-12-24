@@ -24,6 +24,9 @@ graph LR
 
 ## Build and run
 
+After the first count appears, run `ping -c 5 127.0.0.1` in another terminal. Expect the count to grow
+by at least five. The root hook also sees traffic from other processes. Press Ctrl+C to detach.
+
 ```bash
 make build
 go build -o build/ ./cmd/...

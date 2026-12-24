@@ -25,18 +25,24 @@ graph LR
 
 ## Build and run
 
+Start with the unfiltered command. Run `/bin/sleep 1` in another terminal and match the `EXEC` and
+`EXIT` rows by PID.
+
 ```bash
 make build
 go build -o build/ ./cmd/...
-sudo build/bootstrap         # all execs and exits
-sudo build/bootstrap -d 500  # only exits of processes that lived at least 500 ms
+sudo build/bootstrap
 ```
+
+With the default settings, expect a pair of rows like these.
 
 ```
 TIME     EVENT COMM             PID     PPID    FILENAME/EXIT CODE
 14:02:11 EXEC  sleep            4242    4100    /bin/sleep
 14:02:12 EXIT  sleep            4242    4100    [0] (1002ms)
 ```
+
+To report only exits of processes that lived at least 500 ms, run `sudo build/bootstrap -d 500`.
 
 `scripts/smoke.sh` (run in CI) checks the reported pid, parent pid, filename, exit code, and lifetime of processes with known values, then the in-kernel duration filter.
 

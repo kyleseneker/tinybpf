@@ -32,7 +32,9 @@ go build -o build/ ./cmd/...
 sudo build/traceparent
 ```
 
-Then, with an HTTP server on port 8080, such as `python3 -m http.server 8080`:
+In a second terminal, start a local test server with `python3 -m http.server 8080 --bind 127.0.0.1`.
+From a third terminal, send a plain HTTP request with a known trace context. Look for that same value
+in the trace output, then stop the server and tracer with Ctrl+C.
 
 ```bash
 curl -H 'traceparent: 00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01' http://127.0.0.1:8080/

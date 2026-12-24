@@ -24,11 +24,18 @@ graph LR
 
 ## Build and run
 
+Use a test interface without an existing XDP attachment. On loopback, wait for the attachment message
+before running `ping` in a second terminal. Stop the command with Ctrl+C to remove the link.
+
 ```bash
 make build
 go build -o build/ ./cmd/...
 sudo build/xdp lo
-# in another terminal:
+```
+
+Trigger traffic from another terminal.
+
+```bash
 ping -c 3 127.0.0.1
 ```
 
@@ -45,7 +52,12 @@ Each ping counts twice on `lo`: the echo request and the echo reply both come fr
 
 `xdp_prog_func` runs for each packet the interface receives, before the kernel allocates a socket buffer for it. Its context is `struct xdp_md`, whose `data` and `data_end` bound the packet. The program reads the Ethernet header, returns early unless the packet is IPv4, then reads the source address from the IPv4 header, after checking that each header lies within the packet, as the verifier requires.
 
-The first packet from an address adds it to the map with a count of 1. Later packets increment the count with `atomic.AddUint32`, since the program runs on several CPUs at once. The map is an LRU hash with 16 entries, so the kernel evicts the least recently used address when a seventeenth arrives. Every packet is passed on with `XDP_PASS`; returning `bpf.XDPDrop` instead drops it.
+For a new address the program writes 1 with `bpf.Any`. For a known address it increments the value
+with `atomic.AddUint32`. Two CPUs can both see a missing key and overwrite each other's first count.
+The 16-entry LRU map can also evict older entries. Treat these as approximate counts. For a hash map
+that retries a concurrent insert, see the [tutorial](../../docs/tutorial.md#write-the-program).
+
+The program returns `XDP_PASS` for every packet, including non-IPv4 traffic.
 
 The command attaches the program through a BPF link, in native mode when the interface's driver supports XDP and in generic mode otherwise, as for `lo`. Closing the link on exit detaches it.
 

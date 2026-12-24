@@ -24,12 +24,25 @@ graph LR
 
 ## Build and run
 
+The command waits for packets on loopback. Send a UDP datagram from a second terminal using the Python snippet below.
+
 ```bash
 make build
 go build -o build/ ./cmd/...
-sudo build/sockfilter          # watch lo
-sudo build/sockfilter -i eth0  # watch another interface
+sudo build/sockfilter
 ```
+
+To watch another interface, run `sudo build/sockfilter -i eth0`.
+
+```python
+import socket
+
+with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+    sock.bind(("127.0.0.1", 40001))
+    sock.sendto(b"tinybpf", ("127.0.0.1", 40002))
+```
+
+Expect a line with the two loopback ports.
 
 ```
 interface: lo	protocol: UDP	127.0.0.1:40001(src) -> 127.0.0.1:40002(dst)

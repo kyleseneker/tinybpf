@@ -1,41 +1,37 @@
-# Tutorial: Count the Programs a Machine Starts
+# Tutorial: Count Successful Execs by Name
 
-This tutorial builds `execcount`, a command that counts the programs started on a Linux machine, by name, and prints
-the most started every two seconds. Its BPF program runs in the kernel each time a program starts, and counts it in a
-map that its loader, in ordinary Go, reads. Both are Go. Along the way it shows a typed map, the generated loader, and
-what a verifier rejection looks like.
+Build `execcount`, a Linux command that prints the five most frequent task names every two seconds. The BPF
+program increments a hash map in the kernel. The userspace command reads the map, sorts the counts, and displays
+them. At the end you'll remove a nil check and see why a valid object can still fail to load.
 
-You need the toolchain from [Toolchain Install](getting-started.md), or its [container](getting-started.md#container).
-Every step up to running the program works on macOS, building the command with `GOOS=linux go build`; running it needs
-Linux and root.
+The [first probe](getting-started.md#build-your-first-probe) reports attempts to call `execve`. Here we'll use
+`sched/sched_process_exec`, which fires after a successful exec, when the task has its new name.
+
+Install the [toolchain](getting-started.md#prerequisites) first. Use a fresh directory outside the tinybpf
+checkout. Building works on macOS too. Running the command needs Linux and privileges to trace system events.
 
 ## Create the Project
 
 ```bash
 mkdir execcount && cd execcount
 go mod init execcount
-go get -tool github.com/kyleseneker/tinybpf/cmd/tinybpf@latest
+go get -tool github.com/kyleseneker/tinybpf/cmd/tinybpf@v0.12.0
 go tool tinybpf init execcount
 ```
 
-`init` writes a project that already builds and runs: a program that reports each exec's pid, and a command that
-loads it and prints them.
+`init` creates the following files. Leave the stub, `gen.go`, and `Makefile` in place.
 
-```
-  create tinybpf.json
-  create bpf/execcount.go
-  create bpf/execcount_stub.go
-  create gen.go
-  create main.go
-  create Makefile
-```
-
-`bpf/` is the BPF program, a `main` package that TinyGo compiles. `bpf/execcount_stub.go` gives the standard Go tools
-an empty `main` to load. The rest is the command that loads the program.
+| File | Purpose |
+|------|---------|
+| `bpf/execcount.go` | The kernel program that TinyGo compiles |
+| `bpf/execcount_stub.go` | An empty `main` for ordinary Go tooling |
+| `tinybpf.json` | Object path and program section |
+| `gen.go` and `Makefile` | Commands to build the object and generate the loader |
+| `main.go` | The command that loads and attaches the program |
 
 ## Write the Program
 
-Replace `bpf/execcount.go` with a program that counts each program started:
+Replace `bpf/execcount.go` with the following file.
 
 ```go
 //go:build tinygo
@@ -49,7 +45,7 @@ import (
 	"github.com/kyleseneker/tinybpf/bpf"
 )
 
-// execs counts the programs started, by name.
+// execs counts successful execs by the kernel's task name.
 var execs = bpf.Map[[16]byte, uint64]{Type: bpf.MapTypeHash, MaxEntries: 1024}
 
 //export execcount
@@ -61,25 +57,28 @@ func execcount(ctx unsafe.Pointer) int32 {
 		return 0
 	}
 	one := uint64(1)
-	execs.Update(&comm, &one, bpf.NoExist)
+	if execs.Update(&comm, &one, bpf.NoExist) != 0 {
+		// Another CPU may have inserted the same name first.
+		if n := execs.Lookup(&comm); n != nil {
+			atomic.AddUint64(n, 1)
+		}
+	}
 	return 0
 }
 
 func main() {}
 ```
 
-- `execs` is a hash map from a program's name, the kernel's 16-byte `comm`, to a count. Its type parameters give the
-  map its key and value types, as `__type(key, ...)` and `__type(value, ...)` do in C.
-- `//export execcount` makes `execcount` a program. It takes its context as an `unsafe.Pointer` and returns an
-  `int32`.
-- `bpf.GetCurrentComm` is the `bpf_get_current_comm` helper: it copies the running task's name into `comm`.
-- `Lookup` returns a pointer into the map, or nil when the name isn't in it. The kernel runs the program on every CPU
-  at once, so the count is added atomically. A name seen for the first time is added with `Update`; `bpf.NoExist`
-  adds it only if no other CPU has since, so a count another CPU has started is never reset to 1. (The exec that loses
-  that race goes uncounted.)
+`//export execcount` names the BPF entry point. `bpf.GetCurrentComm` copies the task name into the key.
+The kernel's `comm` holds at most 15 bytes plus a terminating zero. Different paths or longer names can share
+a key, so their counts are combined.
 
-Then attach it where a program has just started, the `sched_process_exec` tracepoint, whose task already has the new
-program's name. Set its section in `tinybpf.json`:
+`Lookup` returns a pointer into the map or nil. Two CPUs can see the same name at once, so an existing entry
+gets an atomic increment. For a new name, `bpf.NoExist` prevents one CPU from overwriting another's insertion.
+If the insert fails, a second lookup finds the winning entry. If the map already has 1,024 distinct names
+and the new name is still absent, this example drops that event.
+
+Replace `tinybpf.json` to select the new tracepoint. The key under `programs` must match the `//export` name.
 
 ```json
 {
@@ -92,41 +91,31 @@ program's name. Set its section in `tinybpf.json`:
 }
 ```
 
-Build it:
-
-```bash
-make build
-```
-
-The build ends with:
-
-```
-wrote build/execcount.bpf.o
-```
-
-`build/execcount.bpf.o` is a BPF object that cilium/ebpf, libbpf, and bpftool all load.
-
 ## Generate the Loader
 
 ```bash
 make generate
+go tool tinybpf verify build/execcount.bpf.o
 ```
 
-```
-go tool tinybpf generate --package main build/execcount.bpf.o
+The Makefile builds the object first, then runs `tinybpf generate`. Look for these lines among the build messages.
+
+```text
+wrote build/execcount.bpf.o
 wrote execcount_bpf.go (1 programs, 1 maps, 0 variables, 0 types)
+build/execcount.bpf.o: valid BPF ELF object
 ```
 
-`execcount_bpf.go` embeds the object, and its `Load` loads it into the kernel and returns the program and the map as
-fields named after them: `Execcount`, an `*ebpf.Program`, and `Execs`, an `*ebpf.Map`.
+`execcount_bpf.go` embeds the object. Its `Load()` returns `Execcount`, an `*ebpf.Program`, and `Execs`, an
+`*ebpf.Map`, as fields of `Objects`. Run `make generate` again after changing the BPF code or configuration.
 
 ## Write the Command
 
-Replace `main.go` with a command that attaches the program and prints the map:
+Replace `main.go` with the following command. The `link.Tracepoint` call selects the live hook. Keep its
+category and event in sync with the ELF section in `tinybpf.json`.
 
 ```go
-// Command execcount counts the programs started on this machine, by name, and prints the most started every two
-// seconds.
+// Command execcount prints the five most frequent task names every two seconds.
 package main
 
 import (
@@ -163,6 +152,7 @@ func run() error {
 
 	stop := make(chan os.Signal, 1)
 	signal.Notify(stop, os.Interrupt)
+	defer signal.Stop(stop)
 	tick := time.NewTicker(2 * time.Second)
 	defer tick.Stop()
 	for {
@@ -194,48 +184,72 @@ func run() error {
 }
 ```
 
-The map's keys and values are the Go types the program declared, `[16]byte` and `uint64`, so the command reads them
-as they are.
+`Iterate` copies keys and values into the same types the BPF program used. The map stays live while you read
+it. Each report shows cumulative counts since attachment, and new events can arrive during a scan.
 
 ## Run It
 
+On Linux, compile the command and start it.
+
 ```bash
-go mod tidy   # the loader imports cilium/ebpf
+go mod tidy
 go build -o execcount .
 sudo ./execcount
 ```
 
-Start some programs in another terminal, such as `ls` eight times, `sh -c true` five times, and `date` three times,
-and `execcount` prints the most started:
+On an Apple silicon Mac targeting arm64 Linux, use `GOOS=linux GOARCH=arm64 go build -o execcount .`
+after `go mod tidy`. For a different target, follow [Cross-Compiling for Linux](getting-started.md#cross-compiling-for-linux)
+with `execcount` in place of `my_probe`.
 
+Wait for the first timestamp. In another Linux terminal, give `/bin/true` a distinctive name and run it 50 times.
+Use a directory where you can execute files.
+
+```bash
+work=$(mktemp -d ./execs.XXXXXX)
+cp /bin/true "$work/tutorialprobe"
+for i in $(seq 1 50); do "$work/tutorialprobe"; done
+rm "$work/tutorialprobe"
+rmdir "$work"
 ```
+
+On a quiet machine the next complete report should include this row. Other activity can change the top five.
+
+```text
 02:17:49
-  ls               8
-  sh               5
-  date             3
-  sleep            1
+  tutorialprobe    50
 ```
 
-Press Ctrl+C to stop it. The program and the map go away when `execcount` exits.
+Press Ctrl+C. The deferred calls close the tracepoint link, then the program and map. Running `execcount`
+again starts with an empty map.
 
 ## When the Verifier Says No
 
-The kernel's verifier checks every program before it runs. Drop the nil check, so the program adds to whatever
-`Lookup` returns:
+Try an intentional error. In `bpf/execcount.go`, replace everything from the **first** `if n := execs.Lookup`
+through the final `return 0` in `execcount` with these two lines.
 
 ```go
 	atomic.AddUint64(execs.Lookup(&comm), 1)
 	return 0
 ```
 
-It builds, but the kernel refuses to load it:
+Rebuild the object **and** the command so the binary embeds the new program.
+
+```bash
+make generate
+go tool tinybpf verify build/execcount.bpf.o
+go build -o execcount .
+sudo ./execcount
+```
+
+The offline checks still pass. At `Load()`, the kernel rejects the unchecked pointer. The exact instruction
+number and wording vary by kernel.
 
 ```
 load collection: program execcount: load program: permission denied: 13: (db) lock *(u64 *)(r0 +0) += r1: R0 invalid mem access 'map_value_or_null' (19 line(s) omitted)
 ```
 
-`map_value_or_null` is what `Lookup` returned: a pointer to the value, or nil. The program used it without checking.
-cilium/ebpf's error holds the verifier's whole log; print it with `%+v` in `main`:
+`map_value_or_null` means that the lookup can return nil. To print the complete log, add `"errors"` and
+`"github.com/cilium/ebpf"` to the imports in `main.go` and replace the body of `main` with this error handler.
 
 ```go
 	if err := run(); err != nil {
@@ -248,7 +262,7 @@ cilium/ebpf's error holds the verifier's whole log; print it with `%+v` in `main
 	}
 ```
 
-The log gives the Go line each instruction came from, ending at the rejected one:
+Rebuild and run the command again. Look for the lookup that produced register `R0` and the instruction that used it.
 
 ```
 	; return (*V)(MapLookupElem(unsafe.Pointer(m), unsafe.Pointer(key))) //nolint:gosec // helpers take maps and keys by address @ map.go:26
@@ -261,12 +275,13 @@ The log gives the Go line each instruction came from, ending at the rejected one
 	R0 invalid mem access 'map_value_or_null'
 ```
 
-`map.go:26` is `Lookup`, in the `bpf` package, and `doc_64.go:51` is `atomic.AddUint64`: the add went through the
-pointer `Lookup` returned without a nil check. Put the check back and it loads. [Verifier
-Debugging](verifier-debugging.md) covers reading the log and the common rejections.
+The helper leaves a possibly nil pointer in `R0`. Instruction 13 adds through that pointer without a branch
+to rule out nil. The source lines may point inside `bpf.Map.Lookup` and `atomic.AddUint64` because the compiler
+inlined those calls. Restore the original lookup and insertion code, run `make generate` and `go build -o execcount .`,
+and repeat the workload. See [Debugging Verifier Rejections](verifier-debugging.md) for other errors.
 
 ## Next
 
-- [Writing Go for eBPF](writing-go-for-ebpf.md) covers each part of a program, with the C it replaces.
-- The [examples](https://github.com/kyleseneker/tinybpf#examples) are ports of libbpf-bootstrap, libbpf-tools, and
-  other C programs, each run on real kernels in CI.
+- [Configure a generated loader](cli-reference.md#using-the-loader) to change map capacity before loading.
+- [Choose a map](writing-go-for-ebpf.md#maps) or send individual events through a ring buffer.
+- [bootstrap](https://github.com/kyleseneker/tinybpf/tree/main/examples/bootstrap) pairs exec and exit events to measure process lifetimes.

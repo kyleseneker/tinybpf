@@ -25,12 +25,26 @@ graph LR
 
 ## Build and run
 
+The test below creates and unlinks one temporary file.
+Match the filename at entry to the return value at exit by PID. Compare with [fentry](../fentry/) for
+the same operation through typed kernel arguments.
+
 ```bash
 make build
 go build -o build/ ./cmd/...
 sudo build/kprobe
-# in another terminal:
+```
+
+Read the trace pipe in a second terminal.
+
+```bash
 sudo cat /sys/kernel/tracing/trace_pipe
+```
+
+Once both are running, trigger the probes from a third terminal.
+
+```bash
+file=$(mktemp) && unlink "$file"
 ```
 
 ```
@@ -42,7 +56,7 @@ sudo cat /sys/kernel/tracing/trace_pipe
 
 ## How it works
 
-The programs declare the probed function's arguments and its return value as parameters after the context, as C's `BPF_KPROBE(do_unlinkat, int dfd, struct filename *name)` and `BPF_KRETPROBE(do_unlinkat_exit, long ret)` do. The context is the function's saved registers, `struct pt_regs`, whose layout differs per architecture; tinybpf reads the parameters from the registers of the architecture being built for. That is the host architecture unless `GOARCH` is set, as libbpf-bootstrap selects registers with `__TARGET_ARCH_$(ARCH)`; build with `GOARCH=arm64` (or `amd64`) to target another architecture.
+The programs declare the probed function's arguments and its return value as parameters after the context, as C's `BPF_KPROBE(do_unlinkat, int dfd, struct filename *name)` and `BPF_KRETPROBE(do_unlinkat_exit, long ret)` do. The context is the function's saved registers, `struct pt_regs`, whose layout differs per architecture; tinybpf reads the parameters from the registers of the architecture being built for. When cross-compiling, use `go tool tinybpf build --arch arm64 ./bpf` (or `amd64`) and build the command for the matching Linux target. See [Cross-Compiling for Linux](../../docs/getting-started.md#cross-compiling-for-linux).
 
 The loader finds the unlink function in the kernel's BTF and attaches both probes to it. `do_unlinkat` (the program) reads the `name` field of the function's second argument, a `struct filename *`, with `bpf.CoreRead`, C's `BPF_CORE_READ`, so the offset is relocated for the running kernel. `bpf.Printk` passes a NUL-terminated Go string constant to `bpf_trace_printk`, as C's `bpf_printk` passes a `static const char[]`. TinyGo places the string in `.rodata.str1.1`, which libbpf and cilium/ebpf load as a read-only map.
 

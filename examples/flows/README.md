@@ -28,12 +28,18 @@ graph LR
 
 ## Build and run
 
+Start on loopback. The command adds TC filters and may create a clsact qdisc. Press Ctrl+C for normal
+cleanup. To generate a recognizable UDP flow, run `build/send -for 1s` in a second terminal and compare
+the printed endpoints with the next report.
+
 ```bash
 make build
 go build -o build/ ./cmd/...
-sudo build/flows                     # lo, every 5s
-sudo build/flows -iface eth0 -i 10s  # eth0, every 10s
+sudo build/flows
 ```
+
+The default report covers five seconds on `lo`. To monitor a different test interface, use a command such as
+`sudo build/flows -iface eth0 -i 10s`. The sample below shows TCP and ICMP traffic on loopback.
 
 ```
 Monitoring flows on lo... Hit Ctrl-C to end.

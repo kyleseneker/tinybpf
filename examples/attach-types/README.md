@@ -30,11 +30,18 @@ graph LR
 
 ## Build and run
 
+Wait for the verifier logs to finish before triggering the exec. Compare rows with the same PID to see
+where the task name changes. A shell builtin can skip `execve`, so use the absolute path below.
+
 ```bash
 make build
 go build -o build/ ./cmd/...
 sudo build/attach-types
-# in another terminal:
+```
+
+In a second terminal, trigger one exec.
+
+```bash
 /bin/true
 ```
 

@@ -1,48 +1,53 @@
 # tinybpf
 
-Write [eBPF](https://ebpf.io/) programs in Go, compile them with TinyGo and run them in the Linux kernel. tinybpf
-builds a standard BPF object that [cilium/ebpf](https://github.com/cilium/ebpf),
-[libbpf](https://github.com/libbpf/libbpf) and [bpftool](https://github.com/libbpf/bpftool) can load, then generates a
-typed Go loader from it.
+Write [eBPF](https://ebpf.io/) programs in Go and run them in the Linux kernel. tinybpf compiles a Go package
+into a BPF object and can generate the Go code that loads it. Use the same types on both sides of a map, pass
+settings to the kernel program before loading it, and receive events in an ordinary Go command.
 
 ## Getting Started
 
 | Task | Guide |
 |------|-------|
-| Install Go, TinyGo and LLVM | [Toolchain Install](getting-started.md) |
-| Write a program and its loader, then run them | [Tutorial](tutorial.md) |
-| Start from a complete program | [Examples](https://github.com/kyleseneker/tinybpf#examples) |
+| Check the tools and build your first probe | [Toolchain Install](getting-started.md) |
+| Count successful execs, read a map, and diagnose a rejected program | [Tutorial](tutorial.md) |
+| Port a C program or check which Go features work | [Writing Go for eBPF](writing-go-for-ebpf.md) |
+| Find a complete example for a particular hook | [Examples](https://github.com/kyleseneker/tinybpf#examples) |
+
+These docs follow [main](https://github.com/kyleseneker/tinybpf). The quick start and tutorial use a tagged
+release. [Choose a version](getting-started.md#choosing-a-version) before using features from the
+[unreleased changes](https://github.com/kyleseneker/tinybpf/blob/main/CHANGELOG.md#unreleased).
 
 ## How a Build Works
 
-`tinybpf build` compiles a Go package with TinyGo and turns the result into a BPF object. `tinybpf generate` reads the
-object and writes a Go loader with a field for each program and map. You can build on macOS, but loading a program
-needs Linux and root.
-
 ```mermaid
 flowchart LR
-    Source["Go source"] -->|TinyGo| IR["LLVM IR"]
-    IR -->|tinybpf build| Object["BPF object"]
+    Source["Go package"] -->|tinybpf build| Object["BPF object"]
     Object -->|tinybpf generate| Loader["Go loader"]
-    Loader -->|loads into| Kernel["Linux kernel"]
+    Loader -->|Load| Program["Verified program"]
+    Program -->|Attach| Hook["Kernel hook"]
 ```
 
-[Architecture](architecture.md) covers each stage.
+1. **Build** on Linux or macOS. TinyGo and LLVM produce a BPF ELF file with program instructions, map definitions,
+   and type information (BTF). `tinybpf verify` repeats the build's offline checks.
+2. **Generate** a loader if you want named Go fields for programs, maps, and variables. The object also works with
+   [cilium/ebpf](https://github.com/cilium/ebpf), [libbpf](https://github.com/libbpf/libbpf), and
+   [bpftool](https://github.com/libbpf/bpftool) directly.
+3. **Load and attach** on Linux. The kernel verifier checks the instructions at load time. Your command attaches
+   the loaded program to a hook, such as a tracepoint, and keeps the link open while it reads results.
 
 ## Documentation
 
 | Topic | What You'll Find |
 |-------|------------------|
-| [Writing Go for eBPF](writing-go-for-ebpf.md) | The Go a program can use, maps, helpers, CO-RE and kfuncs, with the C each replaces |
-| [Debugging Verifier Rejections](verifier-debugging.md) | The verifier's log, from a rejection to the Go line |
-| [Troubleshooting](troubleshooting.md) | Setup issues and build errors |
-| [CLI Reference](cli-reference.md) | Every command, flag and default |
-| [Config Reference](config-reference.md) | `tinybpf.json` schema and merge rules |
-| [Support Matrix](support-matrix.md) | Tested toolchain versions, platforms and kernels |
-| [Architecture](architecture.md) | How a build works, stage by stage |
-| [Project Layout](project-layout.md) | A map of the packages |
+| [Writing Go for eBPF](writing-go-for-ebpf.md) | Maps, helpers, program arguments, loops, CO-RE, and kfuncs |
+| [Generated Loaders](cli-reference.md#using-the-loader) | Embedded objects, loading from a path, and configuring a collection |
+| [Debugging Verifier Rejections](verifier-debugging.md) | Get the full log and trace a failing instruction to Go |
+| [Troubleshooting](troubleshooting.md) | Isolate setup, build, load, and attachment failures |
+| [CLI Reference](cli-reference.md) | Commands, flags, and defaults |
+| [Config Reference](config-reference.md) | `tinybpf.json`, precedence, and building from Go |
+| [Support Matrix](support-matrix.md) | Tested toolchains, platforms, and kernels |
+| [Architecture](architecture.md) | IR transformations, BTF, and the build cache |
+| [Project Layout](project-layout.md) | Where to find implementation, tests, and examples |
 
-These docs follow [main](https://github.com/kyleseneker/tinybpf). tinybpf is experimental, and any minor release can
-change the CLI, config, Go API or generated code. Check the
-[changelog](https://github.com/kyleseneker/tinybpf/blob/main/CHANGELOG.md) for what your version has, and the
-[support policy](support-matrix.md#support-policy) for what's supported.
+tinybpf is experimental. Minor releases can change the CLI, config, Go API, and generated code.
+See the [support policy](support-matrix.md#support-policy).

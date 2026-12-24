@@ -1,6 +1,7 @@
 # kfunc-task
 
-Demonstrates calling a pair of BPF **kfuncs** -- `bpf_task_from_pid` and `bpf_task_release` -- from a Go-authored fentry probe. The program hooks `do_sys_openat2`, looks up the calling task by its PID via the kernel kfunc, and emits `{pid, found}` events to userspace over a ring buffer.
+Trace `do_sys_openat2` with an fentry program that looks up the caller's task by process ID. It sends
+`{pid, found}` to a ring buffer and releases every task reference it acquires.
 
 ```mermaid
 graph LR
@@ -19,7 +20,8 @@ graph LR
 
 ## What is a kfunc?
 
-Kfuncs are kernel functions exposed to BPF programs and resolved by the loader via kernel BTF rather than the fixed helper-ID table. They extend BPF beyond the ~211 numbered helpers and are the standard way modern kernel features (cgroup, task, dynptr, iterators, ...) are surfaced to BPF.
+Kfuncs are kernel functions exposed to BPF programs. The loader resolves them by name and prototype
+against kernel BTF. The kernel decides which kfuncs each kind of BPF program can call.
 
 In tinybpf, a kfunc is a Go function declared without a body, named `bpfKfunc` plus the kfunc's name, with the types of the kernel's prototype:
 
@@ -39,11 +41,12 @@ See [Writing Go for eBPF: kfuncs](../../docs/writing-go-for-ebpf.md#kfuncs) for 
 - `bpf_task_from_pid(pid) -> struct task_struct *` is a well-documented, `KF_ACQUIRE`-tagged kfunc that returns a referenced pointer or NULL.
 - `bpf_task_release(task)` releases that reference. The verifier rejects programs that leak it.
 
-This pair is the simplest credible kfunc use-case: one acquire, one release, no iteration, no intermediate state.
+The program reports the lookup result and releases the task before sending the record. A full ring
+buffer therefore cannot leave an outstanding reference.
 
 ## Prerequisites
 
-- Linux with BTF support and kernel **6.2+** (where `bpf_task_from_pid` became available; check `bpftool btf dump file /sys/kernel/btf/vmlinux format c | grep bpf_task_from_pid`)
+- Linux with BTF, fentry support on `do_sys_openat2`, and the `bpf_task_from_pid` and `bpf_task_release` kfuncs
 - Root or `CAP_BPF` + `CAP_PERFMON`
 - [Toolchain requirements](../../docs/getting-started.md#prerequisites)
 
@@ -55,19 +58,20 @@ go build -o build/ ./cmd/...
 sudo build/kfunc-task
 ```
 
-Trigger file opens in another terminal:
+Run this in another terminal. Printing the shell's PID before `exec` lets you match the process to the event.
 
 ```bash
-cat /etc/hostname
+sh -c 'echo "pid=$$"; exec cat /etc/hostname'
 ```
 
-Expected output:
+Look for the same PID in the command's output.
 
 ```
 2026-04-16T12:34:56Z pid=1234 task_found=1
 ```
 
-`task_found=1` means the kfunc successfully resolved the current PID to a task struct. `task_found=0` would indicate the PID had already exited by the time the probe ran -- rare but possible under races.
+`task_found=1` means the lookup returned a task reference. A zero means the lookup returned nil.
+The record does not identify the reason.
 
 `scripts/smoke.sh` (run in CI) opens a file from a known pid and checks that the program found that pid's task, or, on a kernel without `bpf_task_from_pid`, that loading the program fails for it.
 
@@ -75,9 +79,9 @@ Expected output:
 
 | Symptom | Resolution |
 |---------|------------|
-| `kfunc "bpf_task_from_pid": not supported` | The kernel is older than 6.2, or lacks the kfunc. Check `bpftool btf dump file /sys/kernel/btf/vmlinux format c \| grep bpf_task_from_pid` |
-| `permission denied` at load | Run as root or grant `CAP_BPF` + `CAP_PERFMON` |
+| `kfunc "bpf_task_from_pid": not supported` | Check [target BTF and kfunc availability](../../docs/troubleshooting.md#a-kfunc-fails-to-load). |
+| `permission denied` at load | Check for a [verifier log](../../docs/verifier-debugging.md#get-the-log) before changing permissions. |
 | Verifier rejects `reference not released` | The program must call `bpf_task_release` on every non-NULL return. The source does this; regressions here will be caught by the verifier. |
-| Attach failure on `do_sys_openat2` | Different kernels expose different openat symbols. Check `ls /sys/kernel/tracing/events/syscalls/` or switch to `fentry/__x64_sys_openat`. |
+| Attach failure on `do_sys_openat2` | Check the kernel's BTF for the target function. Changing the hook requires a compatible signature and a rebuilt object. |
 
 See [Troubleshooting](../../docs/troubleshooting.md) for general guidance.

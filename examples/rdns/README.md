@@ -25,13 +25,25 @@ graph LR
 
 ## Build and run
 
+Build the receiver and test sender, then start the receiver on loopback. Use `-iface eth0` to select
+a different interface or `-debug` to also print diagnostics to tracefs.
+
 ```bash
 make build
 go build -o build/ ./cmd/...
-sudo build/rdns              # lo
-sudo build/rdns -iface eth0  # eth0
-sudo build/rdns -debug       # also print what the programs find to the trace pipe
+sudo build/rdns
 ```
+
+Run the sender in another terminal. It needs UDP port 53 free on the loopback address. If a local DNS
+service already uses that port, try this in a test VM.
+
+```bash
+sudo build/respond -name v4.tinybpf.test -a 192.0.2.1,192.0.2.2 -to 127.0.0.1:5353
+sudo build/respond -name v6.tinybpf.test -a 192.0.2.3 -to '[::1]:5353'
+```
+
+Both responses contain IPv4 A records, even though the second travels over IPv6. Look for these rows
+in the receiver and press Ctrl+C to detach.
 
 ```
 Tracing DNS responses on lo... Hit Ctrl-C to end.

@@ -26,12 +26,25 @@ graph LR
 
 ## Build and run
 
+The test below creates and unlinks one temporary file.
+Look for matching entry and exit lines with the same PID and a return value of zero.
+
 ```bash
 make build
 go build -o build/ ./cmd/...
 sudo build/fentry
-# in another terminal:
+```
+
+Read the trace pipe in a second terminal.
+
+```bash
 sudo cat /sys/kernel/tracing/trace_pipe
+```
+
+Once both are running, trigger the probes from a third terminal.
+
+```bash
+file=$(mktemp) && unlink "$file"
 ```
 
 ```

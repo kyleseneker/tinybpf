@@ -26,11 +26,18 @@ graph LR
 
 ## Build and run
 
+Run these commands from `examples/minimal` in the checkout. The loader opens `build/minimal.bpf.o`
+relative to that directory. Leave the command running while you inspect the trace pipe.
+
 ```bash
 make build
 go build -o build/ ./cmd/...
 sudo build/minimal
-# in another terminal:
+```
+
+Read the trace pipe in a second terminal.
+
+```bash
 sudo cat /sys/kernel/tracing/trace_pipe
 ```
 

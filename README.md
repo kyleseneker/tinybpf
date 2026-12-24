@@ -23,13 +23,14 @@
 
 ---
 
-> **Status:** Experimental 0.x project, solo-maintained. Expect breaking changes to the CLI, config schema, public API, and generated code between minor versions. Pin a specific version if you depend on it. Only the latest TinyGo release is supported; see the [support policy](docs/support-matrix.md#support-policy).
+> **Experimental (0.x)**. This project has one maintainer. Minor releases can change the CLI, config, Go API, and generated code. Pin your version and check the [changelog](CHANGELOG.md) when upgrading.
 
 ## Why tinybpf?
 
-[eBPF](https://ebpf.io/) lets sandboxed programs run inside the Linux kernel -- but today those programs must be written in C or Rust, even when the rest of your stack is Go.
-
-`tinybpf` lets you write both the kernel-side BPF program and the userspace loader in Go. No C, no CGo, no `bpf2go` code generation from C sources. One language, one toolchain.
+Write the [eBPF](https://ebpf.io/) program and the command that runs it in Go. The kernel side uses a
+[subset of Go](docs/writing-go-for-ebpf.md#the-go-a-program-can-use) with typed BPF maps, kernel helpers, and
+CO-RE field reads. The command is an ordinary Go program that uses [cilium/ebpf](https://github.com/cilium/ebpf)
+to load the object, attach to a hook, and read the results.
 
 ```mermaid
 graph LR
@@ -41,146 +42,127 @@ graph LR
     F --> G["typed Go loader"]
 ```
 
-The output is a standard BPF ELF object compatible with [`cilium/ebpf`](https://github.com/cilium/ebpf), [`libbpf`](https://github.com/libbpf/libbpf), and [`bpftool`](https://github.com/libbpf/bpftool). `tinybpf generate` then reads that object and produces type-safe Go structs for loading it -- no string-based map lookups, no `unsafe.Pointer` casts.
+`tinybpf build` turns TinyGo's LLVM IR into a standard BPF ELF object. Use it directly with
+[libbpf](https://github.com/libbpf/libbpf), [bpftool](https://github.com/libbpf/bpftool), or cilium/ebpf.
+`tinybpf generate` reads that same object and writes a Go loader with named fields for programs, maps, and variables.
 
 ## Quick Start
 
+[Install Go, TinyGo, and LLVM](docs/getting-started.md) first. On Linux, create a project that traces calls to
+`execve`. The CLI and the kernel-side `bpf` package come from the same Go module.
+
 ```bash
-# A module with tinybpf as a Go tool: the CLI and the bpf package at one version
 mkdir my_probe && cd my_probe
 go mod init my_probe
-go get -tool github.com/kyleseneker/tinybpf/cmd/tinybpf@latest
-
-# Scaffold, build the BPF object, generate its loader, and run
+go get -tool github.com/kyleseneker/tinybpf/cmd/tinybpf@v0.12.0
+go tool tinybpf doctor
 go tool tinybpf init my_probe
-make build
 make generate
 go mod tidy
 go build -o my_probe .
 sudo ./my_probe
 ```
 
-```
+Run `/bin/true` in another terminal. The command prints the process ID of each caller, including other processes
+on the machine. Press Ctrl+C to detach.
+
+```text
 tracing execs; press Ctrl+C to stop
 exec by pid 48213
-exec by pid 48214
 ```
 
-This needs the toolchain in [Prerequisites](#prerequisites). On macOS, every step up to `go build` works (build with
-`GOOS=linux`); loading the program needs Linux.
+`make generate` builds `build/my_probe.bpf.o` and generates `my_probe_bpf.go`. The loader embeds the object, so
+you can copy just the binary to another compatible Linux machine. On macOS, follow the
+[cross-compilation steps](docs/getting-started.md#cross-compiling-for-linux).
 
-`tinybpf init` writes the project into the current directory: `tinybpf.json`, `bpf/<name>.go`,
-`bpf/<name>_stub.go`, `gen.go`, `main.go`, and a `Makefile` that runs `go tool tinybpf` (set `TINYBPF=tinybpf` to
-use a `tinybpf` on your `PATH`). The generated `bpf/my_probe.go` looks like this (trimmed). The `bpf` package declares the
-kernel's helpers, map definitions, and register layouts, as `bpf_helpers.h` and
-`bpf_tracing.h` do for C:
+### Prerequisites
+
+The [support matrix](docs/support-matrix.md) lists the tested Go, TinyGo, and LLVM versions. A build needs no
+kernel headers or root access. Running this example requires a Linux kernel with BPF ring buffers and the
+`syscalls/sys_enter_execve` tracepoint, plus permission to load and attach BPF programs.
+
+### How the Probe Works
+
+`init` writes this entry point in `bpf/my_probe.go`. The upper 32 bits of `GetCurrentPidTgid` hold the process ID.
+The program sends four bytes to the ring buffer on each syscall entry, even if the exec later fails.
 
 ```go
-//go:build tinygo
-
-package main
-
-import (
-    "unsafe"
-
-    "github.com/kyleseneker/tinybpf/bpf"
-)
-
 var events = bpf.MapDef{Type: bpf.MapTypeRingbuf, MaxEntries: 1 << 24}
 
 //export my_probe
 func my_probe(ctx unsafe.Pointer) int32 {
-    pid := uint32(bpf.GetCurrentPidTgid() >> 32)
-    bpf.RingbufOutput(unsafe.Pointer(&events), unsafe.Pointer(&pid), 4, 0)
-    return 0
+	pid := uint32(bpf.GetCurrentPidTgid() >> 32)
+	bpf.RingbufOutput(unsafe.Pointer(&events), unsafe.Pointer(&pid), 4, 0)
+	return 0
 }
-
-func main() {}
 ```
 
-`make generate` runs `tinybpf generate`, which writes a typed loader for the object, and `main.go` loads and attaches
-the program with it:
-
-```go
-// Generated by tinybpf generate: typed fields, no string lookups.
-objs, err := Load()
-defer objs.Close()
-
-// objs.MyProbe is a *ebpf.Program; use it directly with cilium/ebpf.
-tp, err := link.Tracepoint("syscalls", "sys_enter_execve", objs.MyProbe, nil)
-```
-
-The loader embeds the object when it is in or below the loader's directory, as `build/my_probe.bpf.o` is here; otherwise
-`Load` takes the object's path. Field names like `MyProbe` come from the program's function name (`my_probe`),
-converted from snake_case to PascalCase. The [tutorial](docs/tutorial.md) writes a program and its loader from
-here; for complete programs, see the [examples](#examples).
-
-### Prerequisites
-
-You need Go, TinyGo, and LLVM, at the versions the [Support Matrix](docs/support-matrix.md) gives. tinybpf finds the
-LLVM tools on your `PATH` or where Homebrew and apt.llvm.org install them.
-
-`go tool tinybpf doctor` checks the toolchain. From a clone of this repository, `make setup` installs it, or the
-repository's [`.devcontainer`](docs/getting-started.md#container) and `Dockerfile` hold it:
-
-```bash
-make setup    # install the toolchain
-make doctor   # verify toolchain
-```
-
-See [Toolchain Install](docs/getting-started.md) for details.
+In `main.go`, `Load` creates the map and loads the program. The command attaches `objs.MyProbe` with
+`link.Tracepoint` and reads `objs.Events` with `ringbuf.NewReader`. The
+[tutorial](docs/tutorial.md) changes the hook to count successful execs by name and shows how to diagnose a
+verifier rejection.
 
 ## Examples
+
+These examples use the CLI and `bpf` package from the same checkout. Many are ports of
+[libbpf-bootstrap](https://github.com/libbpf/libbpf-bootstrap), [libbpf-tools](https://github.com/iovisor/bcc/tree/master/libbpf-tools),
+[cilium/ebpf](https://github.com/cilium/ebpf/tree/main/examples), or
+[OpenTelemetry eBPF Instrumentation](https://github.com/open-telemetry/opentelemetry-ebpf-instrumentation).
+The port READMEs link to their sources and explain the differences. For projects outside this checkout, see
+[Choosing a Version](docs/getting-started.md#choosing-a-version).
 
 ### Tracing and Observability
 
 | Example | Hook type | What it demonstrates |
 |---------|-----------|---------------------|
-| [minimal](examples/minimal/) | Tracepoint | Port of libbpf-bootstrap's minimal, the place to start: a tracepoint on `write()`, a variable the loader sets, `bpf_printk` |
-| [kprobe](examples/kprobe/) | Kprobe pair | Port of libbpf-bootstrap's kprobe: kprobe and kretprobe on one function, per-architecture `pt_regs`, `bpf_printk` |
-| [uprobe](examples/uprobe/) | Uprobe | Port of libbpf-bootstrap's uprobe: uprobes on Go functions, Go's register ABI, return probes at each return instruction |
-| [fentry](examples/fentry/) | Fentry pair | Port of libbpf-bootstrap's fentry: fentry and fexit on one function, typed BTF arguments, direct CO-RE reads |
-| [bootstrap](examples/bootstrap/) | Tracepoint pair | Port of libbpf-bootstrap's bootstrap: process lifetimes, ring buffer, CO-RE, loader-set variable |
-| [execsnoop](examples/execsnoop/) | Tracepoint pair | Port of libbpf-tools execsnoop: per-pid map state, argv capture, CO-RE pointer read |
-| [bindsnoop](examples/bindsnoop/) | Kprobe pairs | Port of libbpf-tools bindsnoop: CO-RE bit field reads, flavors of a struct whose bit fields moved, a cgroup filter, `.rodata` filters |
-| [fsdist](examples/fsdist/) | Fentry or kprobe pairs | Port of libbpf-tools fsdist: fentry where the kernel can and kprobes where not, from one object, attach targets set at load, histograms in a global array |
-| [attach-types](examples/attach-types/) | Syscall kprobe, kprobe, fentry, tracepoint, BTF tracepoint, raw tracepoint | Port of learning-ebpf's chapter 7 hello: one exec through six attach types, typed and untyped arguments, verifier logs |
-| [profile](examples/profile/) | Perf event | Port of libbpf-bootstrap's profile: per-CPU sampling, kernel and user stacks, symbolization |
-| [off_cpu](examples/off_cpu/) | BTF tracepoint pair | Port of perf's off_cpu: task local storage in a typed map, CO-RE flavors of a renamed field, user stacks, perf buffer, variables written after load |
-| [task_iter](examples/task_iter/) | Task iterator | Port of libbpf-bootstrap's task_iter: a program that writes a file user space reads, kernel stacks, CO-RE flavors of a renamed field, a per-CPU buffer |
-| [traceparent](examples/traceparent/) | Kprobe pair, kprobe | Port of how OpenTelemetry eBPF Instrumentation finds an HTTP request's trace: a closure as `bpf_loop`'s callback, state kept between receives, CO-RE enum values, ring buffer |
+| [minimal](examples/minimal/) | Tracepoint | Set a PID filter before loading and print the caller's writes to tracefs |
+| [kprobe](examples/kprobe/) | Kprobe and kretprobe | Read the filename and return code of an unlink operation from function probes |
+| [uprobe](examples/uprobe/) | Uprobe | Read arguments and results of Go functions using Go's register ABI |
+| [fentry](examples/fentry/) | Fentry and fexit | Trace the same unlink operation with typed arguments and CO-RE |
+| [bootstrap](examples/bootstrap/) | Scheduler tracepoints | Pair exec and exit events to measure process lifetimes with a ring buffer |
+| [execsnoop](examples/execsnoop/) | Syscall tracepoints | Keep per-process state across syscall entry and exit to report arguments and errors |
+| [bindsnoop](examples/bindsnoop/) | Kprobes | Trace socket binds, read kernel bitfields, and filter by port or cgroup |
+| [fsdist](examples/fsdist/) | Fentry or kprobes | Choose hooks at load time and build latency histograms for a filesystem |
+| [attach-types](examples/attach-types/) | Six tracing hooks | Compare the same exec across six hooks and inspect each verifier log |
+| [profile](examples/profile/) | Perf events | Sample user and kernel stacks on each CPU and resolve symbols |
+| [off_cpu](examples/off_cpu/) | BTF tracepoints | Measure time off CPU with task storage, perf buffers, and stack traces |
+| [task_iter](examples/task_iter/) | Task iterator | Read task state and kernel stack depth through an iterator file |
+| [traceparent](examples/traceparent/) | Kprobes | Find an HTTP trace ID across receives using a closure with `bpf.Loop` |
 
 ### Networking and Policy
 
 | Example | Hook type | What it demonstrates |
 |---------|-----------|---------------------|
-| [cgroup_skb](examples/cgroup_skb/) | Cgroup SKB | Port of cilium/ebpf's cgroup_skb: egress packet count on the cgroup v2 root, array map, 64-bit atomic increment |
-| [xdp](examples/xdp/) | XDP | Port of cilium/ebpf's xdp: per-source packet counts in an LRU hash map, direct packet access, atomic increments |
-| [sockfilter](examples/sockfilter/) | Socket filter | Port of libbpf-bootstrap's sockfilter: raw packet socket, `bpf_skb_load_bytes`, ring buffer |
-| [tc](examples/tc/) | TC | Port of libbpf-bootstrap's tc: clsact qdisc and direct-action filter, direct packet access |
-| [flows](examples/flows/) | TC pair | Port of OpenTelemetry eBPF Instrumentation's flow monitor: a spin lock in a typed map value, values read under the lock, CO-RE on `__sk_buff`, ring buffer |
-| [rdns](examples/rdns/) | XDP pair | Port of OpenTelemetry eBPF Instrumentation's reverse DNS tracker: a tail call through a program array set at load, per-CPU scratch memory, a `.rodata` debug flag, ring buffer |
+| [cgroup_skb](examples/cgroup_skb/) | Cgroup SKB | Count egress packets at the cgroup v2 root using a shared atomic counter |
+| [xdp](examples/xdp/) | XDP | Parse packet headers and count source IPv4 addresses in an LRU map |
+| [sockfilter](examples/sockfilter/) | Socket filter | Read packet metadata through a raw socket and ring buffer |
+| [tc](examples/tc/) | TC | Inspect IPv4 packets on loopback ingress with a clsact filter |
+| [flows](examples/flows/) | TC ingress and egress | Aggregate flow statistics and read them under a spin lock |
+| [rdns](examples/rdns/) | XDP | Parse DNS responses with tail calls and a per-CPU scratch buffer |
 
 ### Security
 
 | Example | Hook type | What it demonstrates |
 |---------|-----------|---------------------|
-| [lsm](examples/lsm/) | LSM | Port of libbpf-bootstrap's lsm: deny bpf(), earlier programs' verdict, program chosen per kernel |
+| [lsm](examples/lsm/) | BPF LSM | Choose a compatible hook signature at load time and deny `bpf()` system-wide |
 
 ### Scheduling
 
 | Example | Hook type | What it demonstrates |
 |---------|-----------|---------------------|
-| [sched_ext](examples/sched_ext/) | struct_ops | Port of cilium/ebpf's sched_ext: a struct_ops map declared with `bpf.StructOps` and attached through a link, an object with no programs |
-| [sched_ext_counter](examples/sched_ext_counter/) | struct_ops | A sched_ext scheduler with a Go `running` operation: a struct_ops program, its typed arguments, atomic counts |
+| [sched_ext](examples/sched_ext/) | struct_ops | Register a scheduler that uses the kernel's default operations |
+| [sched_ext_counter](examples/sched_ext_counter/) | struct_ops | Implement the scheduler's `running` callback and count invocations |
 
 ### Kfuncs
 
 | Example | Hook type | What it demonstrates |
 |---------|-----------|---------------------|
-| [kfunc-task](examples/kfunc-task/) | Fentry | BTF-resolved kfunc calls (`bpf_task_from_pid`) |
+| [kfunc-task](examples/kfunc-task/) | Fentry | Acquire and release a task reference through BTF-resolved kfuncs |
 
-Build and run any example as a `tinybpf init` project builds, with `make build`, which runs tinybpf as a Go tool:
+### Running an Example
+
+From the repository root, try the smallest tracepoint example on Linux. The checked-in loader reads the object
+from disk, so run it from the example directory and keep the object in `build/`.
 
 ```bash
 cd examples/minimal
@@ -189,33 +171,35 @@ go build -o build/ ./cmd/...
 sudo build/minimal
 ```
 
-Each example has its own README with attach/run details.
+Read `/sys/kernel/tracing/trace_pipe` in another terminal as described in [minimal](examples/minimal/).
+Use a test VM for the LSM and scheduler examples. They affect the whole system while attached.
 
 ## Library Usage
 
-Use `tinybpf` as a Go library to compile BPF objects programmatically:
+Call [`tinybpf.Build`](https://pkg.go.dev/github.com/kyleseneker/tinybpf#Build) from a build tool. For the
+`my_probe` project above, pass the package and section explicitly.
 
 ```go
 result, err := tinybpf.Build(context.Background(), tinybpf.Config{
-    Package: "./bpf",
-    Output:  "probe.bpf.o",
+	Package:  "./bpf",
+	Output:   "build/my_probe.bpf.o",
+	Programs: map[string]string{"my_probe": "tracepoint/syscalls/sys_enter_execve"},
 })
+if err != nil {
+	return err
+}
+fmt.Println(result.Output, result.Programs, result.Maps)
 ```
 
-See the [`Config`](https://pkg.go.dev/github.com/kyleseneker/tinybpf#Config) documentation for all settings, and [`LoadConfig`](https://pkg.go.dev/github.com/kyleseneker/tinybpf#LoadConfig) to build with a project's `tinybpf.json`.
+To reuse `tinybpf.json`, [load the config](docs/config-reference.md#building-from-go) and set `Package` before calling
+`Build`.
 
 ## How It Compares
 
-| | tinybpf | bpf2go (cilium/ebpf) | Aya (Rust) |
-|---|---|---|---|
-| BPF program language | **Go** | C | Rust |
-| Loader language | Go | Go | Rust |
-| CGo dependency | No | No | No |
-| Type-safe loader codegen | Yes | Yes | Yes |
-| Loader library | cilium/ebpf | cilium/ebpf | aya |
-| Maturity | Experimental (0.x, solo-maintained) | Mature, widely used in production | Mature, widely used in production |
-
-`tinybpf` is for teams that want to write eBPF in Go instead of maintaining a C/Go split.
+If you already use cilium/ebpf with [bpf2go](https://pkg.go.dev/github.com/cilium/ebpf/cmd/bpf2go), the
+userspace APIs for links, maps, and readers carry over. bpf2go compiles C with Clang. tinybpf compiles Go with
+TinyGo and LLVM. See [C to Go](docs/writing-go-for-ebpf.md#c-to-go) for equivalents of common libbpf patterns
+and [language limits](docs/writing-go-for-ebpf.md#unsupported) before porting a program.
 
 ## Documentation
 
@@ -228,7 +212,7 @@ See the [`Config`](https://pkg.go.dev/github.com/kyleseneker/tinybpf#Config) doc
 | [Config Reference](docs/config-reference.md) | `tinybpf.json` schema and merge rules |
 | [Troubleshooting](docs/troubleshooting.md) | Setup issues and build errors |
 | [Debugging Verifier Rejections](docs/verifier-debugging.md) | The verifier's log, from a rejection to the Go line |
-| [Architecture](docs/architecture.md) | Pipeline design and the 16-pass IR transformation |
+| [Architecture](docs/architecture.md) | From Go source to BPF instructions, BTF, and a validated object |
 | [Project Layout](docs/project-layout.md) | Package map |
 | [Support Matrix](docs/support-matrix.md) | Tested toolchain versions and platforms |
 
@@ -240,4 +224,4 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) and the
 
 ## License
 
-[MIT](LICENSE)
+tinybpf is [MIT licensed](LICENSE). Individual example ports include their upstream licenses.

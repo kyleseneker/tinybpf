@@ -23,12 +23,19 @@ graph LR
 
 ## Build and run
 
+The command below uses software sampling. In another terminal, run `build/burn -for 5s` from the same directory.
+This example workload uses one CPU for five seconds. Look for `main.burnCPU` in a sampled userspace stack.
+
 ```bash
 make build
 go build -o build/ ./cmd/...
-sudo build/profile                   # 1 sample per second per CPU, from CPU cycles
-sudo build/profile -f 99 --sw-event  # 99 per second, from the cpu-clock software event (VMs)
+sudo build/profile -f 99 --sw-event
 ```
+
+| Arguments for `build/profile` | Effect |
+|---|---|
+| No flags | Sample CPU cycles once per second per CPU |
+| `-f 99 --sw-event` | Sample a software clock 99 times per second per CPU, useful in VMs |
 
 ```
 COMM: burn (pid=7504) @ CPU 3

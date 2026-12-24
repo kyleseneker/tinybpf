@@ -24,16 +24,23 @@ graph LR
 
 ## Build and run
 
+To see a local bind, run
+`python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 8080))'` in another terminal
+with port 8080 available. Look for `python3` and `127.0.0.1` in the same row.
+
 ```bash
 make build
 go build -o build/ ./cmd/...
-sudo build/bindsnoop                          # all binds
-sudo build/bindsnoop --timestamp              # with the time of each
-sudo build/bindsnoop --failed                 # also failed binds
-sudo build/bindsnoop --pid 1216               # only process 1216
-sudo build/bindsnoop --ports 80,81            # only ports 80 and 81
-sudo build/bindsnoop --cgroup /sys/fs/cgroup/system.slice  # only tasks under a cgroup
+sudo build/bindsnoop
 ```
+
+| Arguments for `build/bindsnoop` | Effect |
+|---|---|
+| `--timestamp` | Include a timestamp on each row |
+| `--failed` | Include failed binds |
+| `--pid 1216` | Trace only process 1216 |
+| `--ports 80,81` | Trace ports 80 and 81 |
+| `--cgroup /sys/fs/cgroup/system.slice` | Trace only tasks under this cgroup v2 directory |
 
 ```
 PID     COMM             RET PROTO OPTS  IF   PORT  ADDR
