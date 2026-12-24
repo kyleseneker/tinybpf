@@ -4,6 +4,8 @@ All notable changes to tinybpf are documented in this file. Format follows [Keep
 
 ## [Unreleased]
 
+## [0.13.1] - 2026-12-24
+
 ### Fixed
 - `--program-type` checks every program's section, including those from `link` inputs and struct_ops variables
 - Loaders compile for an object path with a space or a bracket, and for a program named `program_specs`
