@@ -10,7 +10,7 @@
 
 <p align="center">
   <a href="https://github.com/kyleseneker/tinybpf/actions"><img src="https://github.com/kyleseneker/tinybpf/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
-  <a href="https://goreportcard.com/report/github.com/kyleseneker/tinybpf"><img src="https://goreportcard.com/badge/github.com/kyleseneker/tinybpf" alt="Go Report Card"></a>
+  <a href="https://github.com/kyleseneker/tinybpf/releases"><img src="https://img.shields.io/github/v/release/kyleseneker/tinybpf" alt="Release"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="License"></a>
 </p>
 
@@ -18,7 +18,7 @@
   <a href="https://kyle.seneker.io/tinybpf/">Documentation</a> ·
   <a href="docs/tutorial.md">Tutorial</a> ·
   <a href="#examples">Examples</a> ·
-  <a href="docs/cli-reference.md">CLI reference</a>
+  <a href="docs/cli-reference.md">CLI Reference</a>
 </p>
 
 ---
@@ -43,7 +43,7 @@ graph LR
 
 The output is a standard BPF ELF object compatible with [`cilium/ebpf`](https://github.com/cilium/ebpf), [`libbpf`](https://github.com/libbpf/libbpf), and [`bpftool`](https://github.com/libbpf/bpftool). `tinybpf generate` then reads that object and produces type-safe Go structs for loading it -- no string-based map lookups, no `unsafe.Pointer` casts.
 
-## Quick start
+## Quick Start
 
 ```bash
 # A module with tinybpf as a Go tool: the CLI and the bpf package at one version
@@ -132,7 +132,7 @@ See [Toolchain Install](docs/getting-started.md) for details.
 
 ## Examples
 
-### Tracing and observability
+### Tracing and Observability
 
 | Example | Hook type | What it demonstrates |
 |---------|-----------|---------------------|
@@ -150,7 +150,7 @@ See [Toolchain Install](docs/getting-started.md) for details.
 | [task_iter](examples/task_iter/) | Task iterator | Port of libbpf-bootstrap's task_iter: a program that writes a file user space reads, kernel stacks, CO-RE flavors of a renamed field, a per-CPU buffer |
 | [traceparent](examples/traceparent/) | Kprobe pair, kprobe | Port of how OpenTelemetry eBPF Instrumentation finds an HTTP request's trace: a closure as `bpf_loop`'s callback, state kept between receives, CO-RE enum values, ring buffer |
 
-### Networking and policy
+### Networking and Policy
 
 | Example | Hook type | What it demonstrates |
 |---------|-----------|---------------------|
@@ -191,7 +191,7 @@ sudo build/minimal
 
 Each example has its own README with attach/run details.
 
-## Library usage
+## Library Usage
 
 Use `tinybpf` as a Go library to compile BPF objects programmatically:
 
@@ -204,7 +204,7 @@ result, err := tinybpf.Build(context.Background(), tinybpf.Config{
 
 See the [`Config`](https://pkg.go.dev/github.com/kyleseneker/tinybpf#Config) documentation for all settings, and [`LoadConfig`](https://pkg.go.dev/github.com/kyleseneker/tinybpf#LoadConfig) to build with a project's `tinybpf.json`.
 
-## How it compares
+## How It Compares
 
 | | tinybpf | bpf2go (cilium/ebpf) | Aya (Rust) |
 |---|---|---|---|
@@ -231,6 +231,12 @@ See the [`Config`](https://pkg.go.dev/github.com/kyleseneker/tinybpf#Config) doc
 | [Architecture](docs/architecture.md) | Pipeline design and the 16-pass IR transformation |
 | [Project Layout](docs/project-layout.md) | Package map |
 | [Support Matrix](docs/support-matrix.md) | Tested toolchain versions and platforms |
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) and the
+[code of conduct](CODE_OF_CONDUCT.md). Report security issues as described in
+[SECURITY.md](SECURITY.md).
 
 ## License
 
