@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="icon.png" alt="tinybpf" width="200">
+  <img src="icon.png" height="160" alt="">
 </p>
 
 <h1 align="center">tinybpf</h1>
