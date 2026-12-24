@@ -177,7 +177,7 @@ architecture for package builds, profile, explicit program sections, and nonnega
 any tools. It checks custom passes with `opt` on an empty module. Matching a section to a real entry point
 requires the compiled program. A successful build still needs [kernel verification](verifier-debugging.md).
 
-## Building From Go
+## Building from Go
 
 `tinybpf.Build` uses its `Config` and the built-in defaults. To build the first probe with its JSON settings,
 call this function from a build tool running in the project root.

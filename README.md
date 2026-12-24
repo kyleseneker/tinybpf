@@ -23,7 +23,7 @@
 
 ---
 
-> **Experimental (0.x)**. This project has one maintainer. Minor releases can change the CLI, config, Go API, and generated code. Pin your version and check the [changelog](CHANGELOG.md) when upgrading.
+> **Status:** Experimental (0.x), with one maintainer. Minor releases can change the CLI, config, Go API, and generated code. Pin your version and check the [changelog](CHANGELOG.md) when upgrading.
 
 ## Why tinybpf?
 
@@ -205,16 +205,16 @@ and [language limits](docs/writing-go-for-ebpf.md#unsupported) before porting a 
 
 | Document | Description |
 |----------|-------------|
-| [Toolchain Install](docs/getting-started.md) | Toolchain prerequisites and install |
-| [Tutorial](docs/tutorial.md) | A program and its loader, from `init` to running it, and a verifier rejection |
-| [Writing Go for eBPF](docs/writing-go-for-ebpf.md) | Language constraints, helpers, CO-RE, kfuncs |
-| [CLI Reference](docs/cli-reference.md) | Every command, flag, and default |
-| [Config Reference](docs/config-reference.md) | `tinybpf.json` schema and merge rules |
-| [Troubleshooting](docs/troubleshooting.md) | Setup issues and build errors |
-| [Debugging Verifier Rejections](docs/verifier-debugging.md) | The verifier's log, from a rejection to the Go line |
-| [Architecture](docs/architecture.md) | From Go source to BPF instructions, BTF, and a validated object |
-| [Project Layout](docs/project-layout.md) | Package map |
-| [Support Matrix](docs/support-matrix.md) | Tested toolchain versions and platforms |
+| [Toolchain Install](docs/getting-started.md) | Check the tools and build your first probe |
+| [Tutorial](docs/tutorial.md) | Count successful execs, read a map, and diagnose a rejected program |
+| [Writing Go for eBPF](docs/writing-go-for-ebpf.md) | Maps, helpers, program arguments, loops, CO-RE, and kfuncs |
+| [Debugging Verifier Rejections](docs/verifier-debugging.md) | Get the full log and trace a failing instruction to Go |
+| [Troubleshooting](docs/troubleshooting.md) | Isolate setup, build, load, and attachment failures |
+| [CLI Reference](docs/cli-reference.md) | Commands, flags, and defaults |
+| [Config Reference](docs/config-reference.md) | `tinybpf.json`, precedence, and building from Go |
+| [Support Matrix](docs/support-matrix.md) | Tested toolchains, platforms, and kernels |
+| [Architecture](docs/architecture.md) | IR transformations, BTF, and the build cache |
+| [Project Layout](docs/project-layout.md) | Where to find implementation, tests, and examples |
 
 ## Contributing
 
