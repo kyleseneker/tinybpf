@@ -24,8 +24,12 @@ fi
 go tool tinybpf version
 go tool tinybpf init my_probe
 make build
+# The generate commands of docs/cli-reference.md, for an object the loader embeds and for one it takes the path of.
+go tool tinybpf generate --package main build/my_probe.bpf.o
+go tool tinybpf generate --package loader --output internal/loader/objects_bpf.go build/my_probe.bpf.o
 make generate
 go mod tidy
+go build ./internal/loader
 go build -o my_probe .
 
 start my_probe ./my_probe
