@@ -9,9 +9,9 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/kyleseneker/tinybpf/actions"><img src="https://github.com/kyleseneker/tinybpf/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://github.com/kyleseneker/tinybpf/actions/workflows/ci.yml"><img src="https://github.com/kyleseneker/tinybpf/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <a href="https://github.com/kyleseneker/tinybpf/releases"><img src="https://img.shields.io/github/v/release/kyleseneker/tinybpf" alt="Release"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="License"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/kyleseneker/tinybpf" alt="License"></a>
 </p>
 
 <p align="center">
@@ -224,4 +224,4 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) and the
 
 ## License
 
-tinybpf is [MIT licensed](LICENSE). Individual example ports include their upstream licenses.
+[MIT](LICENSE). Individual example ports include their upstream licenses.
