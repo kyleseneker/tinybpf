@@ -9,8 +9,10 @@ import (
 	"net"
 	"net/netip"
 	"os"
+	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -254,7 +256,134 @@ var hooks = map[string]program{
 		write(l.t, client, "Passed")
 		wantRead(l.t, server, "Passed")
 	}},
+	"cgroup_ingress": {section: "cgroup_skb/ingress", check: func(l *loaded) {
+		l.attach("cgroup_ingress")
+		client, server := l.texts()
+		write(l.t, client, "dropped")
+		write(l.t, client, "passed")
+		wantRead(l.t, server, "passed")
+		l.want(headersSize + 6)
+	}},
+	"cgroup_egress": {section: "cgroup_skb/egress", check: func(l *loaded) {
+		l.attach("cgroup_egress")
+		client, server := l.texts()
+		_, err := client.Write([]byte("dropped"))
+		wantError(l.t, err, syscall.EPERM)
+		write(l.t, client, "passed")
+		wantRead(l.t, server, "passed")
+		l.want(headersSize + 6)
+	}},
+	"cgroup_skb": {section: "cgroup/skb", check: func(l *loaded) {
+		l.attachCgroup("cgroup_skb", ebpf.AttachCGroupInetIngress)
+		l.attachCgroup("cgroup_skb", ebpf.AttachCGroupInetEgress)
+		client, server := l.texts()
+		write(l.t, client, "passed")
+		wantRead(l.t, server, "passed")
+		l.want(2 * (headersSize + 6))
+	}},
+	"mark_socket": {section: "cgroup/sock", check: func(l *loaded) {
+		const priority, mark = 12, 36 // SO_PRIORITY and SO_MARK, which the syscall package has only on Linux
+		l.give(7, 5)
+		l.attach("mark_socket")
+		fd := socket(l.t)
+		wantOption(l.t, fd, syscall.SOL_SOCKET, mark, 7)
+		wantOption(l.t, fd, syscall.SOL_SOCKET, priority, 5)
+	}},
+	"open_socket": {section: "cgroup/sock_create", with: "close_socket", check: func(l *loaded) {
+		l.give(2, uint32(os.Getpid()))
+		l.attach("open_socket")
+		l.attach("close_socket")
+		first := listenPacket(l.t, "udp4", anyAddress("udp4"))
+		listenPacket(l.t, "udp4", anyAddress("udp4"))
+		_, err := net.ListenPacket("udp4", anyAddress("udp4"))
+		wantError(l.t, err, syscall.EPERM)
+		l.want(2)
+		first.Close()
+		l.want(1)
+		listenPacket(l.t, "udp4", anyAddress("udp4"))
+	}},
+	"refuse_socket": {section: "cgroup/sock_create", since: version(5, 18), check: func(l *loaded) {
+		l.give(0, uint32(os.Getpid()))
+		l.attach("refuse_socket")
+		_, err := net.ListenPacket("udp4", anyAddress("udp4"))
+		wantError(l.t, err, syscall.EACCES)
+	}},
+	"post_bind4": {section: "cgroup/post_bind4", check: refusesPort("tcp4")},
+	"post_bind6": {section: "cgroup/post_bind6", check: refusesPort("tcp6")},
+	"device": {section: "cgroup/dev", check: func(l *loaded) {
+		const zero, major, minor = "/dev/zero", 1, 5
+		l.give(major, minor)
+		l.attach("device")
+		open := func(flag int) error {
+			f, err := os.OpenFile(zero, flag, 0)
+			f.Close()
+			return err
+		}
+		create := func(kind uint32) error {
+			return syscall.Mknod(filepath.Join(l.t.TempDir(), "device"), kind, major<<8|minor)
+		}
+		wantError(l.t, open(os.O_RDONLY), nil)
+		l.want(bpf.DevcgAccRead<<16 | bpf.DevcgDevChar)
+		wantError(l.t, open(os.O_RDWR), syscall.EPERM)
+		l.want((bpf.DevcgAccRead|bpf.DevcgAccWrite)<<16 | bpf.DevcgDevChar)
+		wantError(l.t, create(syscall.S_IFCHR), syscall.EPERM)
+		l.want(bpf.DevcgAccMknod<<16 | bpf.DevcgDevChar)
+		wantError(l.t, create(syscall.S_IFBLK), syscall.EPERM)
+		l.want(bpf.DevcgAccMknod<<16 | bpf.DevcgDevBlock)
+	}},
+	"sysctl": {section: "cgroup/sysctl", check: func(l *loaded) {
+		loopback(l.t) // whose network has sysctls of its own
+		l.give(128, 32)
+		l.attach("sysctl")
+		const ttl = "/proc/sys/net/ipv4/ip_default_ttl"
+		for _, step := range []struct {
+			write string
+			err   error
+			sees  uint32
+			reads string
+		}{{"100", nil, 100, "100"}, {"200", syscall.EPERM, 200, "100"}, {"10", nil, 10, "64"}} {
+			wantError(l.t, os.WriteFile(ttl, []byte(step.write), 0), step.err)
+			l.want(step.sees)
+			got, err := os.ReadFile(ttl)
+			if strings.TrimSpace(string(got)) != step.reads {
+				l.t.Errorf("after writing %s, reading gives %q, %v, want %s", step.write, got, err, step.reads)
+			}
+			number, _ := strconv.Atoi(step.reads)
+			l.want(uint32(number))
+		}
+	}},
+	"set_option": {section: "cgroup/setsockopt", check: func(l *loaded) {
+		l.give(128, 32)
+		l.attach("set_option")
+		fd := socket(l.t)
+		for _, step := range []struct {
+			set  int
+			err  error
+			gets int
+		}{{100, nil, 100}, {200, syscall.EPERM, 100}, {10, nil, 32}} {
+			wantError(l.t, syscall.SetsockoptInt(fd, syscall.IPPROTO_IP, syscall.IP_TTL, step.set), step.err)
+			wantOption(l.t, fd, syscall.IPPROTO_IP, syscall.IP_TTL, step.gets)
+		}
+		wantError(l.t, syscall.SetsockoptInt(fd, ownLevel, 1, 77), nil)
+		l.want(77)
+	}},
+	"get_option": {section: "cgroup/getsockopt", check: func(l *loaded) {
+		fd := socket(l.t)
+		wantError(l.t, syscall.SetsockoptInt(fd, syscall.IPPROTO_IP, syscall.IP_TTL, 10), nil)
+		l.give(88, 5)
+		l.attach("get_option")
+		wantOption(l.t, fd, syscall.IPPROTO_IP, syscall.IP_TTL, 15)
+		wantOption(l.t, fd, ownLevel, 1, 88)
+		l.set("k", uint32(0))
+		_, err := syscall.GetsockoptInt(fd, syscall.IPPROTO_IP, syscall.IP_TTL)
+		wantError(l.t, err, syscall.EPERM)
+	}},
 }
+
+const (
+	headersSize = 20 + 8 // of IPv4 and UDP
+	ownLevel    = 1000   // of the socket option that set_option and get_option add
+)
 
 // binds checks a program that changes, or refuses, the address that a socket binds to.
 func binds(network string) func(l *loaded) {
@@ -331,6 +460,20 @@ func namesSocket(network string) func(l *loaded) {
 	}
 }
 
+// refusesPort checks a program that sees the port that a socket of network is bound to, and refuses it one.
+func refusesPort(network string) func(l *loaded) {
+	return func(l *loaded) {
+		l.set("from", address(anyAddress(network)))
+		l.attach(l.name)
+		l.want(port(listen(l.t, network, anyAddress(network)).Addr()))
+
+		here, _ := addresses(l.t, network)
+		l.set("from", address(here))
+		_, err := net.Listen(network, here)
+		wantError(l.t, err, syscall.EPERM)
+	}
+}
+
 // rewrite attaches the program, to change from to to.
 func (l *loaded) rewrite(from, to string) {
 	l.t.Helper()
@@ -368,6 +511,14 @@ func verdicts(hook ebpf.AttachType) func(l *loaded) {
 	}
 }
 
+// texts gives the program a server's port, and returns a client of the server, and the server.
+func (l *loaded) texts() (client, server net.Conn) {
+	l.t.Helper()
+	server = listenPacket(l.t, "udp4", anyAddress("udp4")).(*net.UDPConn)
+	l.give(0, port(server.LocalAddr()))
+	return dial(l.t, "udp4", server.LocalAddr().String()), server
+}
+
 // xdp runs the program that name names for what the loopback interface of a new network receives, gives it a server's
 // port, and returns the interface, and a client of the server.
 func (l *loaded) xdp(name string) (lo *net.Interface, client, server net.Conn) {
@@ -378,9 +529,8 @@ func (l *loaded) xdp(name string) (lo *net.Interface, client, server net.Conn) {
 		l.t.Fatal(err)
 	}
 	l.t.Cleanup(func() { attached.Close() })
-	server = listenPacket(l.t, "udp4", anyAddress("udp4")).(*net.UDPConn)
-	l.give(0, port(server.LocalAddr()))
-	return lo, dial(l.t, "udp4", server.LocalAddr().String()), server
+	client, server = l.texts()
+	return lo, client, server
 }
 
 // connect gives the program k and a server's port, and returns a connection to the server, and the server's end of it.
@@ -452,8 +602,14 @@ func (l *loaded) attach(name string) {
 		l.t.Cleanup(func() { attached.Close() })
 		return
 	}
+	l.attachCgroup(name, l.spec.Programs[name].AttachType)
+}
+
+// attachCgroup runs the program that name names at a hook of the cgroup that every process is in.
+func (l *loaded) attachCgroup(name string, hook ebpf.AttachType) {
+	l.t.Helper()
 	attached, err := link.AttachCgroup(link.CgroupOptions{
-		Path: os.Getenv("TINYBPF_CGROUP"), Attach: l.spec.Programs[name].AttachType, Program: l.Programs[name],
+		Path: os.Getenv("TINYBPF_CGROUP"), Attach: hook, Program: l.Programs[name],
 	})
 	if err != nil {
 		l.t.Fatal(err)
@@ -660,6 +816,25 @@ func receive(t *testing.T, at net.PacketConn) net.Addr {
 		t.Fatal(err)
 	}
 	return from
+}
+
+// socket returns a new UDP socket.
+func socket(t *testing.T) (fd int) {
+	t.Helper()
+	fd, err := syscall.Socket(syscall.AF_INET, syscall.SOCK_DGRAM, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { syscall.Close(fd) })
+	return fd
+}
+
+// wantOption checks the value of a socket's option.
+func wantOption(t *testing.T, fd, level, option, want int) {
+	t.Helper()
+	if got, err := syscall.GetsockoptInt(fd, level, option); err != nil || got != want {
+		t.Errorf("option %d of level %d is %d, %v, want %d", option, level, got, err, want)
+	}
 }
 
 // wantAddress checks whose address got is.

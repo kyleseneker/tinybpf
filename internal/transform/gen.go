@@ -819,12 +819,19 @@ func parseMember(decl string) (member cMember, pointee string, err error) {
 
 // contextEnums are the enums whose values a context holds, by the context's name.
 var contextEnums = map[string][]struct{ entry, doc string }{
+	"bpf_cgroup_dev_ctx": {
+		{"BPF_DEVCG_ACC_MKNOD", "Accesses to a device, the upper 16 bits of BpfCgroupDevCtx.AccessType."},
+		{"BPF_DEVCG_DEV_BLOCK", "Kinds of device, the lower 16 bits of BpfCgroupDevCtx.AccessType."},
+	},
 	"bpf_sock_ops": {
 		{"BPF_SOCK_OPS_VOID", "Operations that the kernel calls a sockops program for, the values of BpfSockOps.Op. Arg1 is Args[0], " +
 			"and the program returns a value by setting what Reply points to."},
 		{"BPF_SOCK_OPS_RTO_CB_FLAG", "Flags for SockOpsCbFlagsSet, and of BpfSockOps.BpfSockOpsCbFlags: the operations that the kernel " +
 			"calls the program for only if it asks for them, for each socket."},
 		{"BPF_TCP_ESTABLISHED", "States of a TCP socket, the values of BpfSockOps.State and BpfSock.State, and of SockOpsStateCb's arguments."},
+	},
+	"bpf_sysctl": {
+		{"BPF_F_SYSCTL_BASE_NAME", "Flag for SysctlGetName: the sysctl's name without the path before it."},
 	},
 }
 

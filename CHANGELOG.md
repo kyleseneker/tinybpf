@@ -12,6 +12,7 @@ All notable changes to tinybpf are documented in this file. Format follows [Keep
 - `bpf.TCXNext`, `bpf.NetkitNext`, and the other results of `tcx` and `netkit` programs
 - `bpf.BpfDevmapVal`, `bpf.BpfCpumapVal`, `bpf.FBroadcast`, and `bpf.FExcludeIngress`, for XDP redirects
 - `bpf.SkLookupFReplace` and `bpf.SkLookupFNoReuseport`, for `sk_lookup` programs
+- `bpf.DevcgAccWrite` and the other constants of `cgroup/dev` programs, and `bpf.FSysctlBaseName`
 
 ### Fixed
 - The `xdp` example counts every CPU's first packet from a new address

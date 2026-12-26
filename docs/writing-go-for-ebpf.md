@@ -29,6 +29,7 @@ After the first program, snippets show individual declarations or parts of a fun
 | `skops->op == BPF_SOCK_OPS_STATE_CB`, `skops->reply = 1` | `ctx.Op == bpf.SockOpsStateCb`, `*ctx.Reply() = 1` | [TCP connections](#tcp-connections) |
 | `bpf_msg_redirect_hash(msg, &sockets, &key, BPF_F_INGRESS)`, `return SK_PASS;` | `bpf.MsgRedirectHash(unsafe.Pointer(ctx), unsafe.Pointer(&sockets), unsafe.Pointer(&key), bpf.FIngress)`, `return bpf.SkPass` | [Data between sockets](#data-between-sockets) |
 | `bpf_sk_assign(ctx, sk, 0)`, `bpf_sk_release(sk)` | `bpf.SkAssign(unsafe.Pointer(ctx), sk, 0)`, `bpf.SkRelease(sk)` | [The socket that receives](#the-socket-that-receives) |
+| `(ctx->access_type >> 16) & BPF_DEVCG_ACC_WRITE`, `bpf_set_retval(-EACCES)` | `ctx.AccessType>>16&bpf.DevcgAccWrite`, `bpf.SetRetval(-13)` | [Cgroup hooks](#cgroup-hooks) |
 | A map with `__type(key, u32)` and `__type(value, struct stats)` | `var counts = bpf.Map[uint32, stats]{...}` | [Maps](#maps) |
 | `bpf_map_lookup_elem(&counts, &key)` | `counts.Lookup(&key)` | [Maps](#maps) |
 | `__sync_add_and_fetch(&v->count, 1)` | `atomic.AddUint64(&v.Count, 1)` | [Atomics](#atomics) |
@@ -1138,6 +1139,47 @@ func choose_server(ctx *bpf.BpfSkLookup) int32 {
   file descriptor in the map.
 - A sockmap refuses the multipath TCP sockets that Go's `net.Listen` makes. Listen with a `net.ListenConfig` after its
   `SetMultipathTCP(false)`.
+
+### Cgroup Hooks
+
+A program in a `cgroup` section runs when a process in its cgroup, or in one below that, does what the section names. It
+returns 1 to allow it, or 0 to refuse it with `EPERM`. This one connects a socket to a proxy on the same host in place of
+10.0.0.1:80:
+
+```go
+//export use_proxy
+func use_proxy(ctx *bpf.BpfSockAddr) int32 { // in the section cgroup/connect4
+    if ctx.UserIP4 == bpf.Htonl(0x0a000001) && ctx.UserPort == uint32(bpf.Htons(80)) {
+        ctx.UserIP4 = bpf.Htonl(0x7f000001)
+        ctx.UserPort = uint32(bpf.Htons(8080))
+    }
+    return 1
+}
+```
+
+This one refuses to open a disk for writing:
+
+```go
+//export protect_disks
+func protect_disks(ctx *bpf.BpfCgroupDevCtx) int32 { // in the section cgroup/dev
+    access, kind := ctx.AccessType>>16, ctx.AccessType&0xffff
+    if kind == bpf.DevcgDevBlock && access&bpf.DevcgAccWrite != 0 {
+        return 0
+    }
+    return 1
+}
+```
+
+- Attach the program to a cgroup with cilium/ebpf's `link.AttachCgroup`.
+- To refuse with another error, such as `EACCES`, call `bpf.SetRetval(-13)` before returning 0. This needs Linux 5.18, and
+  doesn't work in `cgroup_skb` programs.
+- A program that changes the address that `recvmsg`, `getpeername`, or `getsockname` gives can't refuse, and returns 1.
+- A `cgroup_skb` program drops a packet by returning 0. Its `skb.Data` starts at the IP header.
+- A `cgroup/setsockopt` program can handle an option itself: set `ctx.Optlen` to -1 to keep it from the kernel.
+- A `cgroup/getsockopt` program runs after the kernel. Set `ctx.Retval` to 0 to give a value where the kernel gave an
+  error.
+- In a `cgroup/sysctl` program, `bpf.SysctlGetName` gives a name such as `net/ipv4/ip_forward`, or `ip_forward` with
+  `bpf.FSysctlBaseName`.
 
 ### User Memory
 

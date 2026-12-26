@@ -53,6 +53,19 @@ type BpfCgroupDevCtx struct {
 	Minor      uint32
 }
 
+// Accesses to a device, the upper 16 bits of BpfCgroupDevCtx.AccessType.
+const (
+	DevcgAccMknod = 1 << 0
+	DevcgAccRead  = 1 << 1
+	DevcgAccWrite = 1 << 2
+)
+
+// Kinds of device, the lower 16 bits of BpfCgroupDevCtx.AccessType.
+const (
+	DevcgDevBlock = 1 << 0
+	DevcgDevChar  = 1 << 1
+)
+
 // BpfFlowKeys is struct bpf_flow_keys, which a context points to.
 type BpfFlowKeys struct {
 	Nhoff       uint16
@@ -294,6 +307,11 @@ type BpfSysctl struct {
 	// Sysctl file position to read from, write to. Allows 1,2,4-byte read an 4-byte write
 	FilePos uint32
 }
+
+// Flag for SysctlGetName: the sysctl's name without the path before it.
+const (
+	FSysctlBaseName = 1 << 0
+)
 
 // BpfTCPSock is struct bpf_tcp_sock, which TCPSock returns a pointer to.
 type BpfTCPSock struct {

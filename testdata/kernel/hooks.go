@@ -368,25 +368,40 @@ func lookup_exact(ctx *bpf.BpfSkLookup) int32 {
 	return bpf.SkPass
 }
 
-// packet is the start of a UDP packet over IPv4 that carries text.
-type packet struct {
+// ethernet is the header of a packet that an interface sends or receives.
+type ethernet struct {
 	_         [12]byte
 	EtherType uint16
-	_         [9]byte
-	Protocol  uint8
-	_         [10]byte
-	Source    uint16
-	Dest      uint16
-	_         [4]byte
-	Text      [1]byte
 }
 
-// textPacket returns the packet from data to end if it carries text to port n, or nil.
-func textPacket(data, end uint32) *packet {
-	const ipv4, udp = 0x0800, 17
-	p := (*packet)(unsafe.Pointer(uintptr(data)))
-	if uintptr(data)+unsafe.Sizeof(*p) > uintptr(end) || p.EtherType != bpf.Htons(ipv4) || p.Protocol != udp ||
-		p.Dest != bpf.Htons(uint16(n)) {
+// datagram is the start of a UDP packet over IPv4 that carries text, after any ethernet header.
+type datagram struct {
+	_        [9]byte
+	Protocol uint8
+	_        [10]byte
+	Source   uint16
+	Dest     uint16
+	_        [4]byte
+	Text     [1]byte
+}
+
+const protocolUDP = 17 // IPPROTO_UDP
+
+// textPacket returns what follows the ethernet header of the packet from data to end if it carries text to port n, or
+// nil.
+func textPacket(data, end uint32) *datagram {
+	const ipv4 = 0x0800
+	p := (*ethernet)(unsafe.Pointer(uintptr(data)))
+	if uintptr(data)+unsafe.Sizeof(*p) > uintptr(end) || p.EtherType != bpf.Htons(ipv4) {
+		return nil
+	}
+	return textDatagram(uintptr(data)+unsafe.Sizeof(*p), uintptr(end))
+}
+
+// textDatagram returns the IPv4 packet from data to end if it carries text to port n, or nil.
+func textDatagram(data, end uintptr) *datagram {
+	p := (*datagram)(unsafe.Pointer(data))
+	if data+unsafe.Sizeof(*p) > end || p.Protocol != protocolUDP || p.Dest != bpf.Htons(uint16(n)) {
 		return nil
 	}
 	return p
@@ -545,4 +560,190 @@ func xdp_frags(ctx *bpf.XDPMd) int32 {
 	}
 	result = size
 	return bpf.XDPPass
+}
+
+// admit drops text to port n that starts with a d, and adds the size of the other packets that carry some to result.
+func admit(skb *bpf.SkBuff) int32 {
+	p := textDatagram(uintptr(skb.Data), uintptr(skb.DataEnd))
+	if p == nil {
+		return 1
+	}
+	if p.Text[0] == 'd' {
+		return 0
+	}
+	result += skb.Len
+	return 1
+}
+
+//export cgroup_ingress
+func cgroup_ingress(skb *bpf.SkBuff) int32 { return admit(skb) }
+
+//export cgroup_egress
+func cgroup_egress(skb *bpf.SkBuff) int32 { return admit(skb) }
+
+//export cgroup_skb
+func cgroup_skb(skb *bpf.SkBuff) int32 { return admit(skb) }
+
+// mark_socket gives a new socket the mark k and the priority n.
+//
+//export mark_socket
+func mark_socket(ctx *bpf.BpfSock) int32 {
+	ctx.Mark = k
+	ctx.Priority = n
+	return 1
+}
+
+// isCounted reports whether ctx is a UDP socket of the process n.
+func isCounted(ctx *bpf.BpfSock) bool {
+	return ctx.Protocol == protocolUDP && uint32(bpf.GetCurrentPidTgid()>>32) == n
+}
+
+// open_socket counts the open sockets in result, and refuses one more than k.
+//
+//export open_socket
+func open_socket(ctx *bpf.BpfSock) int32 {
+	if !isCounted(ctx) {
+		return 1
+	}
+	if result == k {
+		return 0
+	}
+	result++
+	return 1
+}
+
+// close_socket stops counting a socket.
+//
+//export close_socket
+func close_socket(ctx *bpf.BpfSock) int32 {
+	if isCounted(ctx) {
+		result--
+	}
+	return 1
+}
+
+// refuse_socket refuses a socket with EACCES.
+//
+//export refuse_socket
+func refuse_socket(ctx *bpf.BpfSock) int32 {
+	if !isCounted(ctx) {
+		return 1
+	}
+	bpf.SetRetval(-13)
+	return 0
+}
+
+// bound refuses the port of from to a socket, and leaves the port of another one in result, if they are at from's IP.
+func bound(ctx *bpf.BpfSock, at bool) int32 {
+	if !at {
+		return 1
+	}
+	if uint32(bpf.Htons(uint16(ctx.SrcPort))) == from.Port {
+		return 0
+	}
+	result = ctx.SrcPort
+	return 1
+}
+
+//export post_bind4
+func post_bind4(ctx *bpf.BpfSock) int32 { return bound(ctx, ctx.SrcIP4 == from.IP[0]) }
+
+//export post_bind6
+func post_bind6(ctx *bpf.BpfSock) int32 { return bound(ctx, ctx.SrcIP6 == from.IP) }
+
+// device refuses all but reading the character device k:n, and leaves in result what it is asked for.
+//
+//export device
+func device(ctx *bpf.BpfCgroupDevCtx) int32 {
+	if ctx.Major != k || ctx.Minor != n {
+		return 1
+	}
+	result = ctx.AccessType
+	if ctx.AccessType>>16 != bpf.DevcgAccRead || ctx.AccessType&0xffff != bpf.DevcgDevChar {
+		return 0
+	}
+	return 1
+}
+
+// sysctl leaves in result the ip_default_ttl that is read or written. It refuses one over k, and makes one under n 64.
+//
+//export sysctl
+func sysctl(ctx *bpf.BpfSysctl) int32 {
+	var name [16]byte
+	bpf.SysctlGetName(unsafe.Pointer(ctx), unsafe.Pointer(&name), uint64(len(name)), bpf.FSysctlBaseName)
+	if string(name[:]) != "ip_default_ttl\x00\x00" {
+		return 1
+	}
+	var text [8]byte
+	if ctx.Write == 0 {
+		bpf.SysctlGetCurrentValue(unsafe.Pointer(ctx), unsafe.Pointer(&text), uint64(len(text)))
+	} else {
+		bpf.SysctlGetNewValue(unsafe.Pointer(ctx), unsafe.Pointer(&text), uint64(len(text)))
+	}
+	var ttl uint64
+	bpf.Strtoul(unsafe.Pointer(&text), uint64(len(text)), 10, unsafe.Pointer(&ttl))
+	result = uint32(ttl)
+	if ctx.Write == 0 {
+		return 1
+	}
+	if result > k {
+		return 0
+	}
+	if result < n {
+		least := [2]byte{'6', '4'}
+		bpf.SysctlSetNewValue(unsafe.Pointer(ctx), unsafe.Pointer(&least), uint64(len(least)))
+	}
+	return 1
+}
+
+// The options of UDP sockets that set_option and get_option change: IP_TTL, and one that the kernel doesn't have.
+const (
+	levelIP, optionTTL = 0, 2
+	levelOwn           = 1000
+)
+
+// optionValue returns the value of the UDP socket's option that ctx is for, or nil if it is shorter than 4 bytes.
+func optionValue(ctx *bpf.BpfSockopt) *uint32 {
+	if ctx.Sk.Protocol != protocolUDP || uintptr(unsafe.Add(ctx.Optval, 4)) > uintptr(ctx.OptvalEnd) {
+		return nil
+	}
+	return (*uint32)(ctx.Optval)
+}
+
+// set_option refuses an IP_TTL over k, and makes one under n n. It leaves the value of its own option in result.
+//
+//export set_option
+func set_option(ctx *bpf.BpfSockopt) int32 {
+	value := optionValue(ctx)
+	switch {
+	case value == nil:
+	case ctx.Level == levelIP && ctx.Optname == optionTTL:
+		if *value > k {
+			return 0
+		}
+		*value = max(*value, n)
+	case ctx.Level == levelOwn:
+		result = *value
+		ctx.Optlen = -1 // the kernel is not to set it
+	}
+	return 1
+}
+
+// get_option refuses to give IP_TTL if k is 0, or else adds n to what the kernel gives. The value of its own option is k.
+//
+//export get_option
+func get_option(ctx *bpf.BpfSockopt) int32 {
+	value := optionValue(ctx)
+	switch {
+	case value == nil:
+	case ctx.Level == levelIP && ctx.Optname == optionTTL:
+		if k == 0 {
+			return 0
+		}
+		*value += n
+	case ctx.Level == levelOwn:
+		*value = k
+		ctx.Retval = 0 // the kernel's error
+	}
+	return 1
 }
