@@ -372,6 +372,23 @@ func tail_calls(ctx unsafe.Pointer) int32 {
 	return 0
 }
 
+// context_fields writes n to one of two fields of its context, and reads one of the two, in branches that opt could merge.
+//
+//export context_fields
+func context_fields(skb *bpf.SkBuff) int32 {
+	if k&1 == 0 {
+		skb.Mark = n
+	} else {
+		skb.Priority = n
+	}
+	if k&2 == 0 {
+		result = skb.Mark
+	} else {
+		result = skb.Priority
+	}
+	return 0
+}
+
 // panics ends where Go finds that n is out of range, or that k is 0.
 //
 //export panics

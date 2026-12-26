@@ -131,17 +131,18 @@ the module partially rewritten. **None** means the stage itself returns no error
 | 25 | **large-values** | Keep aggregates of more than eight scalars in memory to avoid expanding them into stack slots for individual elements. | None |
 | 26 | **replace-alloc** | Replace `runtime.alloc` with aligned, zeroed stack storage. Unroll bounded loops that keep allocations across iterations. | Collect-all |
 | 27 | **address-arithmetic** | Preserve the pointer origin in address arithmetic and comparisons so the verifier can recognize packet bounds. | None |
-| 28 | **data-sections** | Place globals in data sections. Route kernel configuration and symbol declarations to `.kconfig` and `.ksyms`. | Collect-all |
-| 29 | **place-maps** | Collect maps in `.maps` and reject conflicting section directives. | Collect-all |
-| 30 | **export-variables** | Export package `main` variables under their Go names and check for symbol collisions. | Collect-all |
-| 31 | **map-btf** | Emit libbpf map definitions for `MapDef`, `Map`, `ProgArray`, and `MapOfMaps`. Reject duplicate map names. | Collect-all |
-| 32 | **string-debug-info** | Omit BTF variables for string literals by stripping their debug declarations. | None |
-| 33 | **kernel-structs** | Give kernel-defined types such as `BpfSpinLock` and `BpfTimer` their kernel names and struct references. | None |
-| 34 | **btf-names** | Normalize symbol and type names for BTF, set global function linkage, and reject variable name collisions. | Collect-all |
-| 35 | **closed-world** | Reject unresolved calls outside the known helpers, kfuncs, and intrinsics. Reject containers that hold undeclared maps. | Collect-all |
-| 36 | **kfuncs** | Merge matching declarations, report conflicting prototypes, remove Go context arguments, and emit kernel-named externs in `.ksyms`. | Collect-all |
-| 37 | **license** | Preserve a single text license through optimization. Supply `GPL` if none is declared. | Fail-fast |
-| 38 | **cleanup** | Run `globaldce` and `strip-dead-prototypes` to discard unused definitions and declarations. | None |
+| 28 | **context-fields** | Keep each access to a field of a program's context an instruction with a constant offset, as the verifier requires. | None |
+| 29 | **data-sections** | Place globals in data sections. Route kernel configuration and symbol declarations to `.kconfig` and `.ksyms`. | Collect-all |
+| 30 | **place-maps** | Collect maps in `.maps` and reject conflicting section directives. | Collect-all |
+| 31 | **export-variables** | Export package `main` variables under their Go names and check for symbol collisions. | Collect-all |
+| 32 | **map-btf** | Emit libbpf map definitions for `MapDef`, `Map`, `ProgArray`, and `MapOfMaps`. Reject duplicate map names. | Collect-all |
+| 33 | **string-debug-info** | Omit BTF variables for string literals by stripping their debug declarations. | None |
+| 34 | **kernel-structs** | Give kernel-defined types such as `BpfSpinLock` and `BpfTimer` their kernel names and struct references. | None |
+| 35 | **btf-names** | Normalize symbol and type names for BTF, set global function linkage, and reject variable name collisions. | Collect-all |
+| 36 | **closed-world** | Reject unresolved calls outside the known helpers, kfuncs, and intrinsics. Reject containers that hold undeclared maps. | Collect-all |
+| 37 | **kfuncs** | Merge matching declarations, report conflicting prototypes, remove Go context arguments, and emit kernel-named externs in `.ksyms`. | Collect-all |
+| 38 | **license** | Preserve a single text license through optimization. Supply `GPL` if none is declared. | Fail-fast |
+| 39 | **cleanup** | Run `globaldce` and `strip-dead-prototypes` to discard unused definitions and declarations. | None |
 
 ### Post-opt Stages
 
@@ -150,17 +151,18 @@ the module partially rewritten. **None** means the stage itself returns no error
 | # | Stage | Purpose | Errors |
 |---|-------|---------|--------|
 | 1 | **inline-remaining** | Repeat required inlining and cleanup if optimization exposed calls that cannot remain in BPF. | Fail-fast |
-| 2 | **map-arguments** | Check that helpers receive the expected map references after inlining map methods. | Collect-all |
-| 3 | **callbacks** | Convert Go closures to kernel callback arguments. Validate capture storage and reject captures where the callback can outlive the stack. | Collect-all |
-| 4 | **relax-atomics** | Use monotonic ordering for unused atomic add results so `llc` can emit non-fetching adds on older kernels. | None |
-| 5 | **release-iterators** | Destroy live kernel iterators on each path to a panic before the program returns. | None |
-| 6 | **clamps** | Preserve limits from `min` and `max` on the result register for verifiers that cannot propagate the bound through a copy. | None |
-| 7 | **range-checks** | Restore lower and upper comparisons after LLVM combines them, so the verifier learns the bounds on the original value. | None |
-| 8 | **copies** | Lower copies and fills to aligned loads and stores or loops, preserving overlap semantics and limiting stack use. | None |
-| 9 | **word-comparisons** | Infer load alignment and split unaligned comparisons into smaller aligned parts that can short-circuit. | None |
-| 10 | **stack-arrays** | Rewrite narrow stores at variable stack indices so the verifier can track which words are initialized. | None |
-| 11 | **unreachable** | Return zero on a panic and reject panic paths left in non-inlined subprograms. Replace remaining traps and unreachable terminators. | Collect-all |
-| 12 | **source-paths** | Normalize source paths to import paths and embed source text in `DIFile` for BTF line information. | None |
+| 2 | **context-marks** | Remove the marks of context-fields that optimization left. | None |
+| 3 | **map-arguments** | Check that helpers receive the expected map references after inlining map methods. | Collect-all |
+| 4 | **callbacks** | Convert Go closures to kernel callback arguments. Validate capture storage and reject captures where the callback can outlive the stack. | Collect-all |
+| 5 | **relax-atomics** | Use monotonic ordering for unused atomic add results so `llc` can emit non-fetching adds on older kernels. | None |
+| 6 | **release-iterators** | Destroy live kernel iterators on each path to a panic before the program returns. | None |
+| 7 | **clamps** | Preserve limits from `min` and `max` on the result register for verifiers that cannot propagate the bound through a copy. | None |
+| 8 | **range-checks** | Restore lower and upper comparisons after LLVM combines them, so the verifier learns the bounds on the original value. | None |
+| 9 | **copies** | Lower copies and fills to aligned loads and stores or loops, preserving overlap semantics and limiting stack use. | None |
+| 10 | **word-comparisons** | Infer load alignment and split unaligned comparisons into smaller aligned parts that can short-circuit. | None |
+| 11 | **stack-arrays** | Rewrite narrow stores at variable stack indices so the verifier can track which words are initialized. | None |
+| 12 | **unreachable** | Return zero on a panic and reject panic paths left in non-inlined subprograms. Replace remaining traps and unreachable terminators. | Collect-all |
+| 13 | **source-paths** | Normalize source paths to import paths and embed source text in `DIFile` for BTF line information. | None |
 
 ### Fail Loud on Partial Match
 

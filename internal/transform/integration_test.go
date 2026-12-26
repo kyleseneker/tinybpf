@@ -110,6 +110,9 @@ func TestFullTransformLLC(t *testing.T) {
 			if err := Run(context.Background(), fixture, outputLL, opts); err != nil {
 				t.Fatalf("transform failed: %v", err)
 			}
+			if err := RunPostOpt(context.Background(), outputLL, outputLL, opts); err != nil {
+				t.Fatalf("post-opt transform failed: %v", err)
+			}
 
 			transformed, err := os.ReadFile(outputLL)
 			if err != nil {

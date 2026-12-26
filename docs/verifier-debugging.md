@@ -115,7 +115,7 @@ already loaded, use `sudo bpftool prog dump xlated id <id> linum` to see the ker
 | `Unreleased reference` | Release a kfunc reference or submit or discard a reserved record on every path, including early returns. Check bounds before acquiring it. |
 | `unbounded memory access` or `min value is negative` | Check both [bounds](writing-go-for-ebpf.md#bounds) on the length or offset. A maximum alone cannot rule out a negative signed value. |
 | `invalid access to packet` | Compare the end of the entire [header](writing-go-for-ebpf.md#packets) with `data_end` before the read. |
-| `dereference of modified ctx ptr` | Read a field through the original context pointer at a fixed offset, such as `(*T)(ctx).Field`. |
+| `dereference of modified ctx ptr` | Read and write each field directly, such as `(*T)(ctx).Field`, and index the context's arrays with constants. A pointer set to one of several fields has no fixed offset. |
 | `back-edge` or `infinite loop detected` | Give the loop a provable bound or use a supported [kernel iterator](writing-go-for-ebpf.md#kernel-iterators). |
 | `too complex` or `BPF program is too large` | Reduce branches inside loops, cap iteration counts, or isolate repeated work in a [global function](writing-go-for-ebpf.md#global-functions). |
 | `combined stack size` | Check stack use across the call chain. Move large buffers to per-CPU maps and access them through a checked pointer. |

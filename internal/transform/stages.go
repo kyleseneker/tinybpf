@@ -44,6 +44,7 @@ func preOptStages(opts Options) []moduleStage {
 		{"large-values", infallible(largeValuesModule)},
 		{"replace-alloc", func(m *ir.Module) error { return replaceAllocModule(m, opts.Opt) }},
 		{"address-arithmetic", addressArithmeticModule},
+		{"context-fields", infallible(contextFieldsModule)},
 		{"data-sections", assignDataSectionsModule},
 		{"place-maps", placeMapsModule},
 		{"export-variables", exportUserGlobalsModule},
@@ -66,6 +67,7 @@ func postOptStages(opts Options) []moduleStage {
 		{"inline-remaining", func(m *ir.Module) error {
 			return inlineRemainingModule(m, opts.Opt, opts.OptRuns)
 		}},
+		{"context-marks", infallible(contextMarksModule)},
 		{"map-arguments", mapArgumentsModule},
 		{"callbacks", callbacksModule},
 		{"relax-atomics", infallible(relaxUnusedAtomicAddsModule)},

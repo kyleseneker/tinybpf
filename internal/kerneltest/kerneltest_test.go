@@ -196,6 +196,13 @@ var programs = map[string]program{
 			l.want(want)
 		}
 	}},
+	"context_fields": {section: "tc", check: func(l *loaded) {
+		for k, want := range []uint32{5, 0, 0, 5} {
+			l.give(uint32(k), 5)
+			l.run("context_fields", 0)
+			l.want(want)
+		}
+	}},
 	"panics": {section: rawTracepoint, check: func(l *loaded) {
 		l.set("in", record(0))
 		for _, tt := range []struct{ k, n, want, wantResult uint32 }{
