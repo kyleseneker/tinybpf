@@ -8,7 +8,9 @@ import (
 	"testing"
 )
 
-// interfaces and on are Linux's: elsewhere, TestBuild is all that runs.
+// loopback, interfaces, and on are Linux's: elsewhere, TestBuild is all that runs.
+
+func loopback(*testing.T) *net.Interface { panic("not on Linux") }
 
 func interfaces(*testing.T) (primary, peer *net.Interface) { panic("not on Linux") }
 

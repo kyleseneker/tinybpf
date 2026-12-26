@@ -370,21 +370,32 @@ func lookup_exact(ctx *bpf.BpfSkLookup) int32 {
 
 // packet is the start of a UDP packet over IPv4 that carries text.
 type packet struct {
-	_        [14 + 9]byte
-	Protocol uint8
-	_        [10]byte
-	Source   uint16
-	Dest     uint16
-	_        [4]byte
-	Text     [1]byte
+	_         [12]byte
+	EtherType uint16
+	_         [9]byte
+	Protocol  uint8
+	_         [10]byte
+	Source    uint16
+	Dest      uint16
+	_         [4]byte
+	Text      [1]byte
+}
+
+// textPacket returns the packet from data to end if it carries text to port n, or nil.
+func textPacket(data, end uint32) *packet {
+	const ipv4, udp = 0x0800, 17
+	p := (*packet)(unsafe.Pointer(uintptr(data)))
+	if uintptr(data)+unsafe.Sizeof(*p) > uintptr(end) || p.EtherType != bpf.Htons(ipv4) || p.Protocol != udp ||
+		p.Dest != bpf.Htons(uint16(n)) {
+		return nil
+	}
+	return p
 }
 
 // letter returns the first letter of the text that skb carries to port n, or 0 if it is another packet.
 func letter(skb *bpf.SkBuff) byte {
-	const ipv4, udp = 0x0800, 17
-	p := (*packet)(unsafe.Pointer(uintptr(skb.Data)))
-	if uintptr(skb.Data)+unsafe.Sizeof(*p) > uintptr(skb.DataEnd) || skb.Protocol != uint32(bpf.Htons(ipv4)) ||
-		p.Protocol != udp || p.Dest != bpf.Htons(uint16(n)) {
+	p := textPacket(skb.Data, skb.DataEnd)
+	if p == nil {
 		return 0
 	}
 	return p.Text[0]
@@ -437,4 +448,101 @@ func count_texts(skb *bpf.SkBuff) int32 {
 		result++
 	}
 	return bpf.TCXNext
+}
+
+// capitalize makes the first letter of the text that ctx carries to port n a capital, unless it is a d, and returns
+// result, or XDPDrop for a d.
+func capitalize(ctx *bpf.XDPMd, result int32) int32 {
+	p := textPacket(ctx.Data, ctx.DataEnd)
+	if p == nil {
+		return bpf.XDPPass
+	}
+	if p.Text[0] == 'd' {
+		return bpf.XDPDrop
+	}
+	p.Text[0] -= 'a' - 'A'
+	return result
+}
+
+// isLower reports whether the text that ctx carries to port n starts with a lowercase letter.
+func isLower(ctx *bpf.XDPMd) bool {
+	p := textPacket(ctx.Data, ctx.DataEnd)
+	return p != nil && p.Text[0] >= 'a'
+}
+
+// xdp_verdict drops text that starts with a d, and sends the rest back once, capitalized. It counts in result the texts
+// that it is given.
+//
+//export xdp_verdict
+func xdp_verdict(ctx *bpf.XDPMd) int32 {
+	if textPacket(ctx.Data, ctx.DataEnd) != nil {
+		result++
+	}
+	if !isLower(ctx) {
+		return bpf.XDPPass
+	}
+	return capitalize(ctx, bpf.XDPTx)
+}
+
+// devices are the interfaces that redirect_to_devices sends text to.
+var devices = bpf.Map[uint32, bpf.BpfDevmapVal]{Type: bpf.MapTypeDevmap, MaxEntries: 2}
+
+// redirect_to_devices sends lowercase text to the interface at 0 in devices, or as the flags in k say.
+//
+//export redirect_to_devices
+func redirect_to_devices(ctx *bpf.XDPMd) int32 {
+	if !isLower(ctx) {
+		return bpf.XDPPass
+	}
+	return int32(bpf.RedirectMap(unsafe.Pointer(&devices), 0, uint64(k)))
+}
+
+// devmap_entry capitalizes the text that is redirected to an interface, whose index it leaves in result.
+//
+//export devmap_entry
+func devmap_entry(ctx *bpf.XDPMd) int32 {
+	result = ctx.EgressIfindex
+	return capitalize(ctx, bpf.XDPPass)
+}
+
+// cpus are the CPUs that redirect_to_cpu can have receive text.
+var cpus = bpf.Map[uint32, bpf.BpfCpumapVal]{Type: bpf.MapTypeCPUMap, MaxEntries: 2}
+
+// redirect_to_cpu has the CPU k receive lowercase text.
+//
+//export redirect_to_cpu
+func redirect_to_cpu(ctx *bpf.XDPMd) int32 {
+	if !isLower(ctx) {
+		return bpf.XDPPass
+	}
+	return int32(bpf.RedirectMap(unsafe.Pointer(&cpus), uint64(k), 0))
+}
+
+// cpumap_entry capitalizes the text that is redirected to a CPU, whose number, from 1, it leaves in result.
+//
+//export cpumap_entry
+func cpumap_entry(ctx *bpf.XDPMd) int32 {
+	result = bpf.GetSmpProcessorID() + 1
+	return capitalize(ctx, bpf.XDPPass)
+}
+
+// xdp_frags swaps the first and the last 8 bytes of a packet, whose last ones ctx.DataEnd doesn't reach, and leaves its
+// length in result.
+//
+//export xdp_frags
+func xdp_frags(ctx *bpf.XDPMd) int32 {
+	var first, last [8]byte
+	size := uint32(bpf.XDPGetBuffLen(unsafe.Pointer(ctx)))
+	if ctx.DataEnd-ctx.Data >= size {
+		return bpf.XDPDrop
+	}
+	end := size - uint32(len(last))
+	if bpf.XDPLoadBytes(unsafe.Pointer(ctx), 0, unsafe.Pointer(&first), uint32(len(first))) != 0 ||
+		bpf.XDPLoadBytes(unsafe.Pointer(ctx), end, unsafe.Pointer(&last), uint32(len(last))) != 0 ||
+		bpf.XDPStoreBytes(unsafe.Pointer(ctx), 0, unsafe.Pointer(&last), uint32(len(last))) != 0 ||
+		bpf.XDPStoreBytes(unsafe.Pointer(ctx), end, unsafe.Pointer(&first), uint32(len(first))) != 0 {
+		return bpf.XDPAborted
+	}
+	result = size
+	return bpf.XDPPass
 }

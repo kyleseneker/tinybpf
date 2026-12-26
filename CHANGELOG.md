@@ -10,6 +10,7 @@ All notable changes to tinybpf are documented in this file. Format follows [Keep
 - `bpf.SockOpsStateCb` and the other constants of `sockops` programs, with TCP's states, such as `bpf.TCPEstablished`
 - `bpf.SkPass`, `bpf.SkDrop`, and `bpf.FIngress`, for programs that pass, drop, or redirect a socket's data
 - `bpf.TCXNext`, `bpf.NetkitNext`, and the other results of `tcx` and `netkit` programs
+- `bpf.BpfDevmapVal`, `bpf.BpfCpumapVal`, `bpf.FBroadcast`, and `bpf.FExcludeIngress`, for XDP redirects
 - `bpf.SkLookupFReplace` and `bpf.SkLookupFNoReuseport`, for `sk_lookup` programs
 
 ### Fixed

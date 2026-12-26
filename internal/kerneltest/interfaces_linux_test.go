@@ -11,23 +11,35 @@ import (
 	"time"
 )
 
-// interfaces returns the two ends of a new netkit device, its primary interface and its peer, in a network of the
-// test's own, where nothing else sends and the host's settings don't apply.
-func interfaces(t *testing.T) (primary, peer *net.Interface) {
+// newNetwork gives the test a network of its own, where nothing else sends and the host's settings don't apply.
+func newNetwork(t *testing.T) {
 	t.Helper()
 	runtime.LockOSThread() // and never unlock it: the network ends with the thread, which ends with the test's goroutine
 	if err := syscall.Unshare(syscall.CLONE_NEWNET); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// loopback returns the loopback interface of a new network.
+func loopback(t *testing.T) *net.Interface {
+	t.Helper()
+	newNetwork(t)
+	start(t, "lo")
+	return interfaceNamed(t, "lo")
+}
+
+// interfaces returns the two ends of a new netkit device, its primary interface and its peer, in a new network.
+func interfaces(t *testing.T) (primary, peer *net.Interface) {
+	t.Helper()
+	newNetwork(t)
 	const infoKind, infoData, peerInfo = 1, 2, 1 // IFLA_INFO_KIND, IFLA_INFO_DATA, and IFLA_NETKIT_PEER_INFO
 	peerName := attribute(syscall.IFLA_IFNAME, []byte("peer\x00"))
 	setInterface(t, syscall.IfInfomsg{}, syscall.NLM_F_CREATE|syscall.NLM_F_EXCL,
 		attribute(syscall.IFLA_IFNAME, []byte("primary\x00")),
 		attribute(syscall.IFLA_LINKINFO, attribute(infoKind, []byte("netkit")),
 			attribute(infoData, attribute(peerInfo, make([]byte, syscall.SizeofIfInfomsg), peerName))))
-	for _, name := range []string{"primary", "peer"} {
-		setInterface(t, syscall.IfInfomsg{Index: int32(interfaceNamed(t, name).Index), Flags: syscall.IFF_UP, Change: syscall.IFF_UP}, 0)
-	}
+	start(t, "primary")
+	start(t, "peer")
 	primary, peer = interfaceNamed(t, "primary"), interfaceNamed(t, "peer")
 	awaitPath(t, primary, peer)
 	awaitPath(t, peer, primary)
@@ -39,7 +51,7 @@ func awaitPath(t *testing.T, from, to *net.Interface) {
 	t.Helper()
 	const port = 7000
 	sender, receiver := dialOn(t, from, port), listenOn(t, to, port)
-	for start := time.Now(); time.Since(start) < 5*time.Second; {
+	for began := time.Now(); time.Since(began) < 5*time.Second; {
 		write(t, sender, "ready")
 		if err := receiver.SetReadDeadline(time.Now().Add(10 * time.Millisecond)); err != nil {
 			t.Fatal(err)
@@ -49,6 +61,13 @@ func awaitPath(t *testing.T, from, to *net.Interface) {
 		}
 	}
 	t.Fatalf("nothing that %s sends reaches %s", from.Name, to.Name)
+}
+
+// start has the interface that name names send and receive.
+func start(t *testing.T, name string) {
+	t.Helper()
+	index := int32(interfaceNamed(t, name).Index)
+	setInterface(t, syscall.IfInfomsg{Index: index, Flags: syscall.IFF_UP, Change: syscall.IFF_UP}, 0)
 }
 
 // interfaceNamed returns the interface that name names.

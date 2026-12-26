@@ -24,6 +24,7 @@ After the first program, snippets show individual declarations or parts of a fun
 |---|----|-----|
 | `SEC("kprobe/do_unlinkat") int prog(struct pt_regs *ctx)` | `//export prog` on `func prog(ctx unsafe.Pointer) int32`, with the section in `tinybpf.json` | [Programs](#programs) |
 | `SEC("xdp") int prog(struct xdp_md *ctx)`, `SEC("tc") int prog(struct __sk_buff *skb)` | `func prog(ctx *bpf.XDPMd) int32`, `func prog(skb *bpf.SkBuff) int32` | [Context structs](#context-structs) |
+| `bpf_redirect_map(&uplinks, 0, XDP_PASS)`, `struct bpf_devmap_val` | `bpf.RedirectMap(unsafe.Pointer(&uplinks), 0, bpf.XDPPass)`, `bpf.BpfDevmapVal` | [XDP redirects](#xdp-redirects) |
 | `return TCX_NEXT;`, `return NETKIT_DROP;` | `return bpf.TCXNext`, `return bpf.NetkitDrop` | [tcx and netkit](#tcx-and-netkit) |
 | `skops->op == BPF_SOCK_OPS_STATE_CB`, `skops->reply = 1` | `ctx.Op == bpf.SockOpsStateCb`, `*ctx.Reply() = 1` | [TCP connections](#tcp-connections) |
 | `bpf_msg_redirect_hash(msg, &sockets, &key, BPF_F_INGRESS)`, `return SK_PASS;` | `bpf.MsgRedirectHash(unsafe.Pointer(ctx), unsafe.Pointer(&sockets), unsafe.Pointer(&key), bpf.FIngress)`, `return bpf.SkPass` | [Data between sockets](#data-between-sockets) |
@@ -982,6 +983,43 @@ tinybpf preserves packet pointer arithmetic through `uintptr` so the verifier ca
 the read. After a helper that can move the packet buffer, reload the pointers and check again. See
 [xdp](https://github.com/kyleseneker/tinybpf/tree/main/examples/xdp) and
 [tc](https://github.com/kyleseneker/tinybpf/tree/main/examples/tc) for complete programs with the header types.
+
+An interface can receive a packet in several buffers, such as a jumbo frame. Put an XDP program that accepts these in the
+section `xdp.frags`, which needs Linux 5.18. `ctx.DataEnd` is then the end of the first buffer. `bpf.XDPGetBuffLen`
+returns the length of the whole packet, and `bpf.XDPLoadBytes` and `bpf.XDPStoreBytes` reach all of it.
+
+### XDP Redirects
+
+An XDP program can redirect a packet to an interface in a `bpf.MapTypeDevmap` map, or to a CPU in a `bpf.MapTypeCPUMap`
+map. The map's value can name a second program to run there, in the section `xdp/devmap` or `xdp/cpumap`:
+
+```go
+var uplinks = bpf.Map[uint32, bpf.BpfDevmapVal]{Type: bpf.MapTypeDevmap, MaxEntries: 8}
+
+//export forward
+func forward(*bpf.XDPMd) int32 { // in the section xdp
+    return int32(bpf.RedirectMap(unsafe.Pointer(&uplinks), 0, bpf.XDPPass)) // or pass it if the map has no key 0
+}
+
+//export limit_size
+func limit_size(ctx *bpf.XDPMd) int32 { // in the section xdp/devmap
+    if ctx.DataEnd-ctx.Data > 1514 {
+        return bpf.XDPDrop
+    }
+    return bpf.XDPPass // to ctx.EgressIfindex
+}
+```
+
+The loader fills the map, here with cilium/ebpf:
+
+```go
+err := uplinks.Put(uint32(0), bpf.BpfDevmapVal{Ifindex: uint32(uplink.Index), BpfProg: uint32(limitSize.FD())})
+```
+
+- The flag `bpf.FBroadcast` sends the packet to every interface in the map, and `bpf.FBroadcast|bpf.FExcludeIngress` to
+  all but the one that received it.
+- A `bpf.MapTypeCPUMap` map's keys are CPUs, and its values `bpf.BpfCpumapVal`.
+- Don't attach the second program to an interface. Leave `BpfProg` at 0 to run none.
 
 ### tcx and netkit
 

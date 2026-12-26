@@ -55,6 +55,26 @@ const (
 	FIngress = 1 << 0 // BPF_F_INGRESS: have the interface or socket receive the data rather than send it
 )
 
+// Flags for RedirectMap in XDP programs, from include/uapi/linux/bpf.h.
+const (
+	FBroadcast      = 1 << 3 // BPF_F_BROADCAST: send the packet to every interface in the map
+	FExcludeIngress = 1 << 4 // BPF_F_EXCLUDE_INGRESS: with FBroadcast, leave out the interface that received the packet
+)
+
+// BpfDevmapVal is struct bpf_devmap_val, the value of a MapTypeDevmap or MapTypeDevmapHash map: an interface, and the
+// xdp/devmap program that runs for what is redirected to it, if any.
+type BpfDevmapVal struct {
+	Ifindex uint32
+	BpfProg uint32 // the program's file descriptor when user space writes the value, and its ID when it reads it
+}
+
+// BpfCpumapVal is struct bpf_cpumap_val, the value of a MapTypeCPUMap map, whose key is a CPU: how many packets can
+// wait for the CPU, and the xdp/cpumap program that runs there for what is redirected to it, if any.
+type BpfCpumapVal struct {
+	Qsize   uint32
+	BpfProg uint32 // the program's file descriptor when user space writes the value, and its ID when it reads it
+}
+
 // Flags for SkAssign in sk_lookup programs, from include/uapi/linux/bpf.h.
 const (
 	SkLookupFReplace     = 1 << 0 // BPF_SK_LOOKUP_F_REPLACE: replace the socket that was chosen before, if any

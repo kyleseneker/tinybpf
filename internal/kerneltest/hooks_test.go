@@ -1,6 +1,7 @@
 package kerneltest
 
 import (
+	"bytes"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -8,6 +9,8 @@ import (
 	"net"
 	"net/netip"
 	"os"
+	"runtime"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -193,6 +196,64 @@ var hooks = map[string]program{
 		check: verdicts(ebpf.AttachNetkitPrimary)},
 	"netkit_peer": {section: "netkit/peer", since: version(6, 7), needs: "netkit_xmit", with: "count_texts",
 		check: verdicts(ebpf.AttachNetkitPeer)},
+	"xdp_verdict": {section: "xdp", check: func(l *loaded) {
+		_, client, server := l.xdp("xdp_verdict")
+		write(l.t, client, "dropped")
+		write(l.t, client, "returned")
+		wantRead(l.t, server, "Returned")
+		l.want(3) // the second one twice
+	}},
+	"xdp_frags": {section: "xdp.frags", since: version(5, 18), check: func(l *loaded) {
+		data := make([]byte, 9000)
+		for i := range data {
+			data[i] = byte(i * 7)
+		}
+		want := slices.Concat(data[len(data)-8:], data[8:len(data)-8], data[:8])
+		opts := ebpf.RunOptions{Data: data, DataOut: make([]byte, len(data))}
+		if got, err := l.Programs["xdp_frags"].Run(&opts); err != nil || got != bpf.XDPPass {
+			l.t.Fatalf("xdp_frags returned %d, %v, want %d", got, err, bpf.XDPPass)
+		}
+		if !bytes.Equal(opts.DataOut, want) {
+			l.t.Error("the packet does not have its first and last bytes swapped")
+		}
+		l.want(uint32(len(data)))
+	}},
+	"devmap_entry": {section: "xdp/devmap", with: "redirect_to_devices", check: func(l *loaded) {
+		lo, client, server := l.xdp("redirect_to_devices")
+		for i := range uint32(2) {
+			l.put("devices", i, bpf.BpfDevmapVal{Ifindex: uint32(lo.Index), BpfProg: uint32(l.Programs["devmap_entry"].FD())})
+		}
+		write(l.t, client, "dropped")
+		write(l.t, client, "redirected")
+		wantRead(l.t, server, "Redirected")
+		l.want(uint32(lo.Index))
+
+		l.set("k", uint32(bpf.FBroadcast))
+		write(l.t, client, "broadcast")
+		wantRead(l.t, server, "Broadcast")
+		wantRead(l.t, server, "Broadcast")
+
+		l.set("k", uint32(bpf.FBroadcast|bpf.FExcludeIngress))
+		write(l.t, client, "excluded")
+		write(l.t, client, "Passed")
+		wantRead(l.t, server, "Passed")
+	}},
+	"cpumap_entry": {section: "xdp/cpumap", with: "redirect_to_cpu", check: func(l *loaded) {
+		_, client, server := l.xdp("redirect_to_cpu")
+		for cpu := range uint32(min(runtime.NumCPU(), 2)) {
+			l.put("cpus", cpu, bpf.BpfCpumapVal{Qsize: 64, BpfProg: uint32(l.Programs["cpumap_entry"].FD())})
+			l.set("k", cpu)
+			write(l.t, client, "redirected")
+			wantRead(l.t, server, "Redirected")
+			l.want(cpu + 1)
+			// Kernels before 6.15 don't run the program for what waits along with a packet that it drops.
+			l.set("result", uint32(0))
+			write(l.t, client, "dropped")
+			l.wantSoon(cpu + 1)
+		}
+		write(l.t, client, "Passed")
+		wantRead(l.t, server, "Passed")
+	}},
 }
 
 // binds checks a program that changes, or refuses, the address that a socket binds to.
@@ -305,6 +366,21 @@ func verdicts(hook ebpf.AttachType) func(l *loaded) {
 		wantRead(l.t, back, "redirected")
 		l.want(1) // the one that it left
 	}
+}
+
+// xdp runs the program that name names for what the loopback interface of a new network receives, gives it a server's
+// port, and returns the interface, and a client of the server.
+func (l *loaded) xdp(name string) (lo *net.Interface, client, server net.Conn) {
+	l.t.Helper()
+	lo = loopback(l.t)
+	attached, err := link.AttachXDP(link.XDPOptions{Program: l.Programs[name], Interface: lo.Index})
+	if err != nil {
+		l.t.Fatal(err)
+	}
+	l.t.Cleanup(func() { attached.Close() })
+	server = listenPacket(l.t, "udp4", anyAddress("udp4")).(*net.UDPConn)
+	l.give(0, port(server.LocalAddr()))
+	return lo, dial(l.t, "udp4", server.LocalAddr().String()), server
 }
 
 // connect gives the program k and a server's port, and returns a connection to the server, and the server's end of it.
@@ -522,8 +598,8 @@ func dialOn(t *testing.T, i *net.Interface, port int) net.Conn {
 	return conn
 }
 
-// port returns the port of a TCP address.
-func port(a net.Addr) uint32 { return uint32(a.(*net.TCPAddr).Port) }
+// port returns the port of a TCP or UDP address.
+func port(a net.Addr) uint32 { return uint32(netip.MustParseAddrPort(a.String()).Port()) }
 
 // write writes text to a connection.
 func write(t *testing.T, conn net.Conn, text string) {

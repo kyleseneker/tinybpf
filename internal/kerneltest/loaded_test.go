@@ -198,6 +198,14 @@ func (l *loaded) set(name string, value any) {
 	}
 }
 
+// put sets the value of a key of the map that name names.
+func (l *loaded) put(name string, key, value any) {
+	l.t.Helper()
+	if err := l.Maps[name].Put(key, value); err != nil {
+		l.t.Fatalf("setting %v of %s: %v", key, name, err)
+	}
+}
+
 // give sets the variables k and n.
 func (l *loaded) give(k, n uint32) {
 	l.t.Helper()
