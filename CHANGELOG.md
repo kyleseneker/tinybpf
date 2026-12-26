@@ -7,6 +7,7 @@ All notable changes to tinybpf are documented in this file. Format follows [Keep
 ### Added
 - `bpf.XDPMd`, `bpf.SkBuff`, `bpf.BpfSockAddr`, and the other contexts of network and cgroup programs
 - `bpf.SockOpsStateCb` and the other constants of `sockops` programs, with TCP's states, such as `bpf.TCPEstablished`
+- `bpf.SkPass`, `bpf.SkDrop`, and `bpf.FIngress`, for programs that pass, drop, or redirect a socket's data
 
 ### Fixed
 - The `xdp` example counts every CPU's first packet from a new address

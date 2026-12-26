@@ -67,19 +67,23 @@ type loaded struct {
 	spec *ebpf.CollectionSpec // of every program
 }
 
-// load loads the program that name names, and only the maps and programs that it uses, as the kernel may lack others'.
-func load(t *testing.T, spec *ebpf.CollectionSpec, name string) *loaded {
+// load loads the program that name names, with the one that with names, if any, and only the maps and programs that they
+// use, as the kernel may lack others'.
+func load(t *testing.T, spec *ebpf.CollectionSpec, name, with string) *loaded {
 	t.Helper()
 	l := &loaded{name: name, t: t, spec: spec}
-	l.Collection = l.load(name, func(*ebpf.ProgramSpec) {})
+	l.Collection = l.load(name, with, func(*ebpf.ProgramSpec) {})
 	return l
 }
 
-// load loads the program that name names after change changes its spec.
-func (l *loaded) load(name string, change func(p *ebpf.ProgramSpec)) *ebpf.Collection {
+// load loads the program that name names, and the one that with names, if any, after change changes their specs.
+func (l *loaded) load(name, with string, change func(p *ebpf.ProgramSpec)) *ebpf.Collection {
 	l.t.Helper()
 	spec, used := l.spec.Copy(), map[string]bool{}
 	use(spec, name, used)
+	if with != "" {
+		use(spec, with, used)
+	}
 	for name, p := range spec.Programs {
 		if !used[name] {
 			delete(spec.Programs, name)
@@ -132,7 +136,7 @@ func use(spec *ebpf.CollectionSpec, name string, used map[string]bool) {
 // replace has the program that name names replace the function that a program calls.
 func (l *loaded) replace(name, program, function string) {
 	l.t.Helper()
-	c := l.load(name, func(p *ebpf.ProgramSpec) { p.AttachTarget, p.AttachTo = l.Programs[program], function })
+	c := l.load(name, "", func(p *ebpf.ProgramSpec) { p.AttachTarget, p.AttachTo = l.Programs[program], function })
 	replaced, err := link.AttachFreplace(nil, "", c.Programs[name])
 	if err != nil {
 		l.t.Fatal(err)

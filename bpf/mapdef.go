@@ -50,6 +50,11 @@ const (
 	FCurrentCPU   = FIndexMask // BPF_F_CURRENT_CPU: the current CPU's perf event
 )
 
+// Flags for Redirect, CloneRedirect, and the helpers that redirect to a socket, from include/uapi/linux/bpf.h.
+const (
+	FIngress = 1 << 0 // BPF_F_INGRESS: have the interface or socket receive the data rather than send it
+)
+
 // Flags for RingbufOutput, RingbufSubmit, and RingbufDiscard, from include/uapi/linux/bpf.h.
 const (
 	RingbufNoWakeup    = 1 << 0 // BPF_RB_NO_WAKEUP: do not wake up the consumer
@@ -76,4 +81,10 @@ const (
 	TCActQueued     = 5
 	TCActRepeat     = 6
 	TCActRedirect   = 7
+)
+
+// Results of sk_msg, sk_skb, sk_lookup, and sk_reuseport programs, from enum sk_action.
+const (
+	SkDrop = 0
+	SkPass = 1
 )

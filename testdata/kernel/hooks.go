@@ -201,3 +201,88 @@ func sock_ops_header(ctx *bpf.BpfSockOps) int32 {
 	}
 	return 1
 }
+
+// sockets are those whose data the programs below pass, drop, or redirect to the socket at 1.
+var sockets = bpf.Map[uint32, uint32]{Type: bpf.MapTypeSockmap, MaxEntries: 2}
+
+// msg_verdict drops what a socket sends if it starts with a d, and redirects it to be received if it starts with an r.
+//
+//export msg_verdict
+func msg_verdict(ctx *bpf.SkMsgMd) int32 {
+	data := ctx.Data
+	if uintptr(data)+1 > uintptr(ctx.DataEnd) {
+		return bpf.SkDrop
+	}
+	switch *(*byte)(data) {
+	case 'd':
+		return bpf.SkDrop
+	case 'r':
+		return int32(bpf.MsgRedirectMap(unsafe.Pointer(ctx), unsafe.Pointer(&sockets), 1, bpf.FIngress))
+	}
+	return bpf.SkPass
+}
+
+// end is an end of a connection, by its client's port.
+type end struct {
+	Port     uint32
+	IsServer uint32
+}
+
+// ends are the sockets of the connections to port n.
+var ends = bpf.Map[end, uint32]{Type: bpf.MapTypeSockhash, MaxEntries: 16}
+
+//export add_ends
+func add_ends(ctx *bpf.BpfSockOps) int32 {
+	var key end
+	switch {
+	case ctx.Op == bpf.SockOpsActiveEstablishedCb && bpf.Ntohl(ctx.RemotePort) == n:
+		key.Port = ctx.LocalPort
+	case ctx.Op == bpf.SockOpsPassiveEstablishedCb && ctx.LocalPort == n:
+		key = end{Port: bpf.Ntohl(ctx.RemotePort), IsServer: 1}
+	default:
+		return 1
+	}
+	bpf.SockHashUpdate(unsafe.Pointer(ctx), unsafe.Pointer(&ends), unsafe.Pointer(&key), bpf.Any)
+	return 1
+}
+
+// msg_redirect has the server's end of the connection from port k, if there is one, receive what any socket in ends
+// sends.
+//
+//export msg_redirect
+func msg_redirect(ctx *bpf.SkMsgMd) int32 {
+	key := end{Port: k, IsServer: 1}
+	bpf.MsgRedirectHash(unsafe.Pointer(ctx), unsafe.Pointer(&ends), unsafe.Pointer(&key), bpf.FIngress)
+	return bpf.SkPass
+}
+
+// skbVerdict drops what a socket receives if it starts with a d, and redirects it with flags if it starts with an r. It
+// counts in result what it is given.
+func skbVerdict(skb *bpf.SkBuff, flags uint64) int32 {
+	var first byte
+	bpf.SkbLoadBytes(unsafe.Pointer(skb), 0, unsafe.Pointer(&first), 1)
+	action := int32(bpf.SkPass)
+	switch first {
+	case 'd':
+		action = bpf.SkDrop
+	case 'r':
+		action = int32(bpf.SkRedirectMap(unsafe.Pointer(skb), unsafe.Pointer(&sockets), 1, flags))
+	}
+	result++
+	return action
+}
+
+// stream_verdict redirects what a socket receives to be sent, as a proxy does.
+//
+//export stream_verdict
+func stream_verdict(skb *bpf.SkBuff) int32 { return skbVerdict(skb, 0) }
+
+// skb_verdict redirects what a socket receives for another to receive.
+//
+//export skb_verdict
+func skb_verdict(skb *bpf.SkBuff) int32 { return skbVerdict(skb, bpf.FIngress) }
+
+// stream_parser has stream_verdict run for each n bytes that a socket receives.
+//
+//export stream_parser
+func stream_parser(*bpf.SkBuff) int32 { return int32(n) }

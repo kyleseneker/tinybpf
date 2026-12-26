@@ -37,7 +37,7 @@ var hooks = map[string]program{
 	"getsockname6":     {section: "cgroup/getsockname6", check: namesSocket("tcp6")},
 	"getsockname_unix": {section: "cgroup/getsockname_unix", since: version(6, 7), check: namesSocket("unix")},
 	"sock_ops_states": {section: "sockops", check: func(l *loaded) {
-		l.attach()
+		l.attach("sock_ops_states")
 		for k, want := range map[uint32]uint32{
 			0: bpf.TCPEstablished<<12 | bpf.TCPFinWait1<<8 | bpf.TCPFinWait2<<4 | bpf.TCPClose,
 			1: bpf.TCPEstablished<<12 | bpf.TCPCloseWait<<8 | bpf.TCPLastAck<<4 | bpf.TCPClose,
@@ -53,7 +53,7 @@ var hooks = map[string]program{
 		}
 	}},
 	"sock_ops_settings": {section: "sockops", check: func(l *loaded) {
-		l.attach()
+		l.attach("sock_ops_settings")
 		const timeout = 12_345
 		client, _ := l.connect(timeout)
 		l.want(1)
@@ -71,9 +71,72 @@ var hooks = map[string]program{
 		}
 	}},
 	"sock_ops_header": {section: "sockops", check: func(l *loaded) {
-		l.attach()
+		l.attach("sock_ops_header")
 		l.connect(0xcafe_f00d)
 		l.want(0xcafe_f00d)
+	}},
+	"msg_verdict": {section: "sk_msg", check: func(l *loaded) {
+		l.attachSockets("msg_verdict", "sockets")
+		client, server := l.connect(0)
+		other, _ := l.connect(0)
+		l.putSockets(client.(*net.TCPConn), other.(*net.TCPConn))
+		write(l.t, client, "redirected")
+		wantRead(l.t, other, "redirected")
+		write(l.t, client, "passed")
+		wantRead(l.t, server, "passed")
+		if _, err := client.Write([]byte("dropped")); !errors.Is(err, syscall.EACCES) {
+			l.t.Errorf("writing what the program drops gives %v, want %v", err, syscall.EACCES)
+		}
+	}},
+	"msg_redirect": {section: "sk_msg", with: "add_ends", check: func(l *loaded) {
+		l.attachSockets("msg_redirect", "ends")
+		l.attach("add_ends")
+		listener := listen(l.t, "tcp4", anyAddress("tcp4"))
+		l.give(0, port(listener.Addr()))
+		client, server := l.accept(listener)
+		other, otherServer := l.accept(listener)
+		write(l.t, client, "passed")
+		wantRead(l.t, server, "passed")
+		l.set("k", port(other.LocalAddr()))
+		write(l.t, client, "redirected")
+		wantRead(l.t, otherServer, "redirected")
+	}},
+	"stream_verdict": {section: "sk_skb/stream_verdict", check: func(l *loaded) {
+		l.attachSockets("stream_verdict", "sockets")
+		client, proxy := l.connect(0)
+		upstream, server := l.connect(0)
+		l.putSockets(proxy.(*net.TCPConn), upstream.(*net.TCPConn))
+		for i, text := range []string{"redirected", "dropped", "passed"} {
+			write(l.t, client, text)
+			l.wantSoon(uint32(i + 1))
+		}
+		wantRead(l.t, server, "redirected")
+		wantRead(l.t, proxy, "passed")
+	}},
+	"stream_parser": {section: "sk_skb/stream_parser", with: "stream_verdict", check: func(l *loaded) {
+		l.attachSockets("stream_parser", "sockets")
+		l.attachSockets("stream_verdict", "sockets")
+		client, proxy := l.connect(0)
+		upstream, server := l.connect(0)
+		l.give(0, uint32(len("redirected")))
+		l.putSockets(proxy.(*net.TCPConn), upstream.(*net.TCPConn))
+		write(l.t, client, "redir")
+		write(l.t, client, "ected")
+		wantRead(l.t, server, "redirected")
+		l.want(1)
+	}},
+	"skb_verdict": {section: "sk_skb/verdict", check: func(l *loaded) {
+		l.attachSockets("skb_verdict", "sockets")
+		server := listenPacket(l.t, "udp4", anyAddress("udp4")).(*net.UDPConn)
+		client := dial(l.t, "udp4", server.LocalAddr().String())
+		other := dial(l.t, "udp4", server.LocalAddr().String())
+		l.putSockets(server, other.(*net.UDPConn))
+		for i, text := range []string{"redirected", "dropped", "passed"} {
+			write(l.t, client, text)
+			l.wantSoon(uint32(i + 1))
+		}
+		wantRead(l.t, other, "redirected")
+		wantRead(l.t, server, "passed")
 	}},
 }
 
@@ -157,14 +220,20 @@ func (l *loaded) rewrite(from, to string) {
 	l.t.Helper()
 	l.set("from", address(from))
 	l.set("to", address(to))
-	l.attach()
+	l.attach(l.name)
 }
 
 // connect gives the program k and a server's port, and returns a connection to the server, and the server's end of it.
 func (l *loaded) connect(k uint32) (client, server net.Conn) {
 	l.t.Helper()
 	listener := listen(l.t, "tcp4", anyAddress("tcp4"))
-	l.give(k, uint32(listener.Addr().(*net.TCPAddr).Port))
+	l.give(k, port(listener.Addr()))
+	return l.accept(listener)
+}
+
+// accept returns a new connection to a server, and the server's end of it.
+func (l *loaded) accept(listener net.Listener) (client, server net.Conn) {
+	l.t.Helper()
 	client = dial(l.t, "tcp4", listener.Addr().String())
 	server, err := listener.Accept()
 	if err != nil {
@@ -174,11 +243,39 @@ func (l *loaded) connect(k uint32) (client, server net.Conn) {
 	return client, server
 }
 
-// attach runs the program for the sockets of every process.
-func (l *loaded) attach() {
+// attachSockets runs the program that name names for the sockets that are then put in a map.
+func (l *loaded) attachSockets(name, sockets string) {
+	l.t.Helper()
+	if err := link.RawAttachProgram(link.RawAttachProgramOptions{
+		Target: l.Maps[sockets].FD(), Attach: l.spec.Programs[name].AttachType, Program: l.Programs[name],
+	}); err != nil {
+		l.t.Fatal(err)
+	}
+}
+
+// putSockets puts connections in the map of sockets, from 0.
+func (l *loaded) putSockets(conns ...syscall.Conn) {
+	l.t.Helper()
+	for i, conn := range conns {
+		raw, err := conn.SyscallConn()
+		if err != nil {
+			l.t.Fatal(err)
+		}
+		if err := raw.Control(func(fd uintptr) {
+			if err := l.Maps["sockets"].Put(uint32(i), uint32(fd)); err != nil {
+				l.t.Errorf("putting socket %d in the map: %v", i, err)
+			}
+		}); err != nil {
+			l.t.Fatal(err)
+		}
+	}
+}
+
+// attach runs the program that name names for the sockets of every process.
+func (l *loaded) attach(name string) {
 	l.t.Helper()
 	attached, err := link.AttachCgroup(link.CgroupOptions{
-		Path: os.Getenv("TINYBPF_CGROUP"), Attach: l.spec.Programs[l.name].AttachType, Program: l.Programs[l.name],
+		Path: os.Getenv("TINYBPF_CGROUP"), Attach: l.spec.Programs[name].AttachType, Program: l.Programs[name],
 	})
 	if err != nil {
 		l.t.Fatal(err)
@@ -259,6 +356,29 @@ func dial(t *testing.T, network, to string) net.Conn {
 	}
 	t.Cleanup(func() { conn.Close() })
 	return conn
+}
+
+// port returns the port of a TCP address.
+func port(a net.Addr) uint32 { return uint32(a.(*net.TCPAddr).Port) }
+
+// write writes text to a connection.
+func write(t *testing.T, conn net.Conn, text string) {
+	t.Helper()
+	if _, err := conn.Write([]byte(text)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// wantRead checks what a connection next reads.
+func wantRead(t *testing.T, conn net.Conn, want string) {
+	t.Helper()
+	if err := conn.SetReadDeadline(time.Now().Add(5 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	got := make([]byte, len(want))
+	if n, err := io.ReadFull(conn, got); string(got) != want {
+		t.Errorf("read %q, %v, want %q", got[:n], err, want)
+	}
 }
 
 // listenPacket returns a socket for messages at an address.

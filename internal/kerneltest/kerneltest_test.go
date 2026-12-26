@@ -87,6 +87,7 @@ type program struct {
 	section       string
 	since, before uint32
 	needs         string // a function that the kernel's BTF must have, if any
+	with          string // another program that it shares maps with, if any
 	check         func(l *loaded)
 }
 
@@ -217,10 +218,10 @@ var programs = map[string]program{
 	}},
 }
 
-// parts are the sections of the programs that those in programs call or are replaced by.
+// parts are the sections of the programs that others call, are replaced by, or share maps with.
 var parts = map[string]string{
 	"call_first": rawTracepoint, "call_second": rawTracepoint, "replace_scale": "freplace/scale",
-	"replace_length": "freplace/length",
+	"replace_length": "freplace/length", "add_ends": "sockops",
 }
 
 func TestBuild(t *testing.T) {
@@ -266,7 +267,7 @@ func TestLanguage(t *testing.T) {
 			spec := built(t, profile)
 			for _, name := range slices.Sorted(maps.Keys(language)) {
 				t.Run(name, func(t *testing.T) {
-					l := load(t, spec, name)
+					l := load(t, spec, name, "")
 					for k := range uint32(11) {
 						for n := range uint32(72) {
 							l.compare(name, language[name], 7*k, n)
@@ -308,7 +309,7 @@ func testPrograms(t *testing.T, programs map[string]program) {
 					if _, err := os.Stat("/sys/kernel/sched_ext"); spec.Programs[name].Type == ebpf.StructOps && err != nil {
 						t.Skip("the kernel is built without sched_ext")
 					}
-					p.check(load(t, spec, name))
+					p.check(load(t, spec, name, p.with))
 				})
 			}
 		})

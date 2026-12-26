@@ -25,6 +25,7 @@ After the first program, snippets show individual declarations or parts of a fun
 | `SEC("kprobe/do_unlinkat") int prog(struct pt_regs *ctx)` | `//export prog` on `func prog(ctx unsafe.Pointer) int32`, with the section in `tinybpf.json` | [Programs](#programs) |
 | `SEC("xdp") int prog(struct xdp_md *ctx)`, `SEC("tc") int prog(struct __sk_buff *skb)` | `func prog(ctx *bpf.XDPMd) int32`, `func prog(skb *bpf.SkBuff) int32` | [Context structs](#context-structs) |
 | `skops->op == BPF_SOCK_OPS_STATE_CB`, `skops->reply = 1` | `ctx.Op == bpf.SockOpsStateCb`, `*ctx.Reply() = 1` | [TCP connections](#tcp-connections) |
+| `bpf_msg_redirect_hash(msg, &sockets, &key, BPF_F_INGRESS)`, `return SK_PASS;` | `bpf.MsgRedirectHash(unsafe.Pointer(ctx), unsafe.Pointer(&sockets), unsafe.Pointer(&key), bpf.FIngress)`, `return bpf.SkPass` | [Data between sockets](#data-between-sockets) |
 | A map with `__type(key, u32)` and `__type(value, struct stats)` | `var counts = bpf.Map[uint32, stats]{...}` | [Maps](#maps) |
 | `bpf_map_lookup_elem(&counts, &key)` | `counts.Lookup(&key)` | [Maps](#maps) |
 | `__sync_add_and_fetch(&v->count, 1)` | `atomic.AddUint64(&v.Count, 1)` | [Atomics](#atomics) |
@@ -1001,6 +1002,40 @@ func tcp_states(ctx *bpf.BpfSockOps) int32 {
 - `RemotePort` is in network byte order, for `bpf.Ntohl`, and `LocalPort` in the host's.
 - To answer an operation, such as `bpf.SockOpsNeedsEcn`, set `*ctx.Reply()` and return 1.
 - Attach it with cilium/ebpf's `link.AttachCgroup`.
+
+### Data Between Sockets
+
+An `sk_msg` program decides what becomes of the data that the sockets in a `bpf.MapTypeSockmap` or
+`bpf.MapTypeSockhash` map send, and an `sk_skb` program of the data that they receive: `bpf.SkPass`, `bpf.SkDrop`, or
+another socket in such a map. These two programs hand what a process sends straight to the process at the other end of
+its connection, if that is on the same host:
+
+```go
+type connection struct{ LocalPort, RemotePort uint32 }
+
+var sockets = bpf.Map[connection, uint32]{Type: bpf.MapTypeSockhash, MaxEntries: 65535}
+
+//export add_socket
+func add_socket(ctx *bpf.BpfSockOps) int32 {
+    if ctx.Op == bpf.SockOpsActiveEstablishedCb || ctx.Op == bpf.SockOpsPassiveEstablishedCb {
+        key := connection{ctx.LocalPort, bpf.Ntohl(ctx.RemotePort)}
+        bpf.SockHashUpdate(unsafe.Pointer(ctx), unsafe.Pointer(&sockets), unsafe.Pointer(&key), bpf.Any)
+    }
+    return 1
+}
+
+//export send_to_peer
+func send_to_peer(ctx *bpf.SkMsgMd) int32 {
+    peer := connection{bpf.Ntohl(ctx.RemotePort), ctx.LocalPort}
+    bpf.MsgRedirectHash(unsafe.Pointer(ctx), unsafe.Pointer(&sockets), unsafe.Pointer(&peer), bpf.FIngress)
+    return bpf.SkPass // to the peer, or through the network if the map doesn't have it
+}
+```
+
+- With `bpf.FIngress` the other socket receives the data. Without it, the other socket sends the data.
+- A socket enters the map from a `sockops` program, as here, or when a loader puts its file descriptor there.
+- Attach `sk_msg` and `sk_skb` programs to the map, with cilium/ebpf's `link.RawAttachProgram` and the map's file
+  descriptor as its `Target`, before the sockets enter it.
 
 ### User Memory
 
