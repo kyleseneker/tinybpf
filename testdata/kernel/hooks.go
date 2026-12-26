@@ -367,3 +367,74 @@ func lookup_exact(ctx *bpf.BpfSkLookup) int32 {
 	}
 	return bpf.SkPass
 }
+
+// packet is the start of a UDP packet over IPv4 that carries text.
+type packet struct {
+	_        [14 + 9]byte
+	Protocol uint8
+	_        [10]byte
+	Source   uint16
+	Dest     uint16
+	_        [4]byte
+	Text     [1]byte
+}
+
+// letter returns the first letter of the text that skb carries to port n, or 0 if it is another packet.
+func letter(skb *bpf.SkBuff) byte {
+	const ipv4, udp = 0x0800, 17
+	p := (*packet)(unsafe.Pointer(uintptr(skb.Data)))
+	if uintptr(skb.Data)+unsafe.Sizeof(*p) > uintptr(skb.DataEnd) || skb.Protocol != uint32(bpf.Htons(ipv4)) ||
+		p.Protocol != udp || p.Dest != bpf.Htons(uint16(n)) {
+		return 0
+	}
+	return p.Text[0]
+}
+
+// tcxVerdict drops text that starts with a d, passes that which starts with a p, redirects that which starts with an r
+// to the interface k with flags, and leaves the rest to the next program.
+func tcxVerdict(skb *bpf.SkBuff, flags uint64) int32 {
+	switch letter(skb) {
+	case 'd':
+		return bpf.TCXDrop
+	case 'p':
+		return bpf.TCXPass
+	case 'r':
+		return int32(bpf.Redirect(k, flags))
+	}
+	return bpf.TCXNext
+}
+
+//export tcx_ingress
+func tcx_ingress(skb *bpf.SkBuff) int32 { return tcxVerdict(skb, 0) }
+
+//export tcx_egress
+func tcx_egress(skb *bpf.SkBuff) int32 { return tcxVerdict(skb, bpf.FIngress) }
+
+// netkitVerdict is tcxVerdict for netkit programs, which has the interface k receive what it redirects.
+func netkitVerdict(skb *bpf.SkBuff) int32 {
+	switch letter(skb) {
+	case 'd':
+		return bpf.NetkitDrop
+	case 'p':
+		return bpf.NetkitPass
+	case 'r':
+		return int32(bpf.Redirect(k, bpf.FIngress))
+	}
+	return bpf.NetkitNext
+}
+
+//export netkit_primary
+func netkit_primary(skb *bpf.SkBuff) int32 { return netkitVerdict(skb) }
+
+//export netkit_peer
+func netkit_peer(skb *bpf.SkBuff) int32 { return netkitVerdict(skb) }
+
+// count_texts counts in result the texts that the program before it leaves to it.
+//
+//export count_texts
+func count_texts(skb *bpf.SkBuff) int32 {
+	if letter(skb) != 0 {
+		result++
+	}
+	return bpf.TCXNext
+}

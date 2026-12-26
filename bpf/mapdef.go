@@ -89,6 +89,22 @@ const (
 	TCActRedirect   = 7
 )
 
+// Results of tcx programs, from enum tcx_action_base in include/uapi/linux/bpf.h.
+const (
+	TCXNext     = -1 // go on to the hook's next program, or pass the packet if there is none
+	TCXPass     = 0
+	TCXDrop     = 2
+	TCXRedirect = 7 // what Redirect returns
+)
+
+// Results of netkit programs, from enum netkit_action in include/uapi/linux/if_link.h.
+const (
+	NetkitNext     = -1 // go on to the hook's next program, or do what the device does by default if there is none
+	NetkitPass     = 0
+	NetkitDrop     = 2
+	NetkitRedirect = 7 // what Redirect returns
+)
+
 // Results of sk_msg, sk_skb, sk_lookup, and sk_reuseport programs, from enum sk_action.
 const (
 	SkDrop = 0

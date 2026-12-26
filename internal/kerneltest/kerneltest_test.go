@@ -228,7 +228,7 @@ var programs = map[string]program{
 // parts are the sections of the programs that others call, are replaced by, or share maps with.
 var parts = map[string]string{
 	"call_first": rawTracepoint, "call_second": rawTracepoint, "replace_scale": "freplace/scale",
-	"replace_length": "freplace/length", "add_ends": "sockops",
+	"replace_length": "freplace/length", "add_ends": "sockops", "count_texts": "tcx/ingress",
 }
 
 func TestBuild(t *testing.T) {

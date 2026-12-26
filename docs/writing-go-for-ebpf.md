@@ -24,6 +24,7 @@ After the first program, snippets show individual declarations or parts of a fun
 |---|----|-----|
 | `SEC("kprobe/do_unlinkat") int prog(struct pt_regs *ctx)` | `//export prog` on `func prog(ctx unsafe.Pointer) int32`, with the section in `tinybpf.json` | [Programs](#programs) |
 | `SEC("xdp") int prog(struct xdp_md *ctx)`, `SEC("tc") int prog(struct __sk_buff *skb)` | `func prog(ctx *bpf.XDPMd) int32`, `func prog(skb *bpf.SkBuff) int32` | [Context structs](#context-structs) |
+| `return TCX_NEXT;`, `return NETKIT_DROP;` | `return bpf.TCXNext`, `return bpf.NetkitDrop` | [tcx and netkit](#tcx-and-netkit) |
 | `skops->op == BPF_SOCK_OPS_STATE_CB`, `skops->reply = 1` | `ctx.Op == bpf.SockOpsStateCb`, `*ctx.Reply() = 1` | [TCP connections](#tcp-connections) |
 | `bpf_msg_redirect_hash(msg, &sockets, &key, BPF_F_INGRESS)`, `return SK_PASS;` | `bpf.MsgRedirectHash(unsafe.Pointer(ctx), unsafe.Pointer(&sockets), unsafe.Pointer(&key), bpf.FIngress)`, `return bpf.SkPass` | [Data between sockets](#data-between-sockets) |
 | `bpf_sk_assign(ctx, sk, 0)`, `bpf_sk_release(sk)` | `bpf.SkAssign(unsafe.Pointer(ctx), sk, 0)`, `bpf.SkRelease(sk)` | [The socket that receives](#the-socket-that-receives) |
@@ -981,6 +982,30 @@ tinybpf preserves packet pointer arithmetic through `uintptr` so the verifier ca
 the read. After a helper that can move the packet buffer, reload the pointers and check again. See
 [xdp](https://github.com/kyleseneker/tinybpf/tree/main/examples/xdp) and
 [tc](https://github.com/kyleseneker/tinybpf/tree/main/examples/tc) for complete programs with the header types.
+
+### tcx and netkit
+
+A `tcx/ingress` or `tcx/egress` program runs for each packet that an interface receives or sends, as a `tc` program
+does, but needs no qdisc. A `netkit/primary` or `netkit/peer` program runs for each packet that one end of a netkit
+device sends to the other: a pair of interfaces, like veth's, that can connect a container to its host. This
+`netkit/peer` program drops the IPv6 packets that the container sends:
+
+```go
+//export from_container
+func from_container(skb *bpf.SkBuff) int32 {
+    if skb.Protocol == uint32(bpf.Htons(0x86dd)) { // ETH_P_IPV6
+        return bpf.NetkitDrop
+    }
+    return bpf.NetkitNext
+}
+```
+
+- Several programs can share a hook. `bpf.TCXNext` and `bpf.NetkitNext` leave the packet to the next program. Any other
+  result is final.
+- Return what `bpf.Redirect` returns to have another interface send the packet or, with `bpf.FIngress`, receive it.
+- Attach the program with cilium/ebpf's `link.AttachTCX` or `link.AttachNetkit`, whose `Anchor` places it before or after
+  another. Both netkit hooks take the primary interface.
+- tcx needs Linux 6.6, and netkit 6.7.
 
 ### TCP Connections
 

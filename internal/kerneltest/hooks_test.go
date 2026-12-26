@@ -3,6 +3,7 @@ package kerneltest
 import (
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/netip"
@@ -184,6 +185,14 @@ var hooks = map[string]program{
 		}
 		l.want(port(server.Addr())<<16 | uint32(syscall.EEXIST))
 	}},
+	"tcx_ingress": {section: "tcx/ingress", since: version(6, 7), needs: "netkit_xmit", with: "count_texts",
+		check: verdicts(ebpf.AttachTCXIngress)},
+	"tcx_egress": {section: "tcx/egress", since: version(6, 7), needs: "netkit_xmit", with: "count_texts",
+		check: verdicts(ebpf.AttachTCXEgress)},
+	"netkit_primary": {section: "netkit/primary", since: version(6, 7), needs: "netkit_xmit", with: "count_texts",
+		check: verdicts(ebpf.AttachNetkitPrimary)},
+	"netkit_peer": {section: "netkit/peer", since: version(6, 7), needs: "netkit_xmit", with: "count_texts",
+		check: verdicts(ebpf.AttachNetkitPeer)},
 }
 
 // binds checks a program that changes, or refuses, the address that a socket binds to.
@@ -269,6 +278,35 @@ func (l *loaded) rewrite(from, to string) {
 	l.attach(l.name)
 }
 
+// verdicts checks a program that drops, passes, or redirects the texts that one interface sends to another, or leaves
+// them to count_texts, at a hook of either.
+func verdicts(hook ebpf.AttachType) func(l *loaded) {
+	return func(l *loaded) {
+		primary, peer := interfaces(l.t)
+		from, to := primary, peer
+		if hook == ebpf.AttachNetkitPeer {
+			from, to = peer, primary
+		}
+		// What it redirects comes back: to sends it at its own hook, and from receives it at the others.
+		at, redirects := primary, from
+		if hook == ebpf.AttachTCXIngress {
+			at, redirects = to, to
+		}
+		const port = 7001
+		l.give(uint32(redirects.Index), port)
+		l.attachInterface(at, hook, l.name)
+		l.attachInterface(at, hook, "count_texts")
+		sender, receiver, back := dialOn(l.t, from, port), listenOn(l.t, to, port), listenOn(l.t, from, port)
+		for _, text := range []string{"dropped", "next", "redirected", "passed"} {
+			write(l.t, sender, text)
+		}
+		wantRead(l.t, receiver, "next")
+		wantRead(l.t, receiver, "passed")
+		wantRead(l.t, back, "redirected")
+		l.want(1) // the one that it left
+	}
+}
+
 // connect gives the program k and a server's port, and returns a connection to the server, and the server's end of it.
 func (l *loaded) connect(k uint32) (client, server net.Conn) {
 	l.t.Helper()
@@ -326,7 +364,7 @@ func (l *loaded) putSockets(conns ...syscall.Conn) {
 func (l *loaded) attach(name string) {
 	l.t.Helper()
 	if l.Programs[name].Type() == ebpf.SkLookup {
-		network, err := os.Open("/proc/self/ns/net")
+		network, err := os.Open("/proc/thread-self/ns/net") // self's is its first thread's, which interfaces may move
 		if err != nil {
 			l.t.Fatal(err)
 		}
@@ -341,6 +379,22 @@ func (l *loaded) attach(name string) {
 	attached, err := link.AttachCgroup(link.CgroupOptions{
 		Path: os.Getenv("TINYBPF_CGROUP"), Attach: l.spec.Programs[name].AttachType, Program: l.Programs[name],
 	})
+	if err != nil {
+		l.t.Fatal(err)
+	}
+	l.t.Cleanup(func() { attached.Close() })
+}
+
+// attachInterface runs the program that name names at a hook of an interface, after those that are there.
+func (l *loaded) attachInterface(at *net.Interface, hook ebpf.AttachType, name string) {
+	l.t.Helper()
+	var attached link.Link
+	var err error
+	if hook == ebpf.AttachTCXIngress || hook == ebpf.AttachTCXEgress {
+		attached, err = link.AttachTCX(link.TCXOptions{Interface: at.Index, Program: l.Programs[name], Attach: hook})
+	} else {
+		attached, err = link.AttachNetkit(link.NetkitOptions{Interface: at.Index, Program: l.Programs[name], Attach: hook})
+	}
 	if err != nil {
 		l.t.Fatal(err)
 	}
@@ -437,6 +491,30 @@ func accept(t *testing.T, server net.Listener) net.Conn {
 func dial(t *testing.T, network, to string) net.Conn {
 	t.Helper()
 	conn, err := net.DialTimeout(network, to, 5*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { conn.Close() })
+	return conn
+}
+
+// listenOn returns a socket for what arrives at a port of the interface i.
+func listenOn(t *testing.T, i *net.Interface, port int) *net.UDPConn {
+	t.Helper()
+	config := net.ListenConfig{Control: on(i)}
+	conn, err := config.ListenPacket(t.Context(), "udp4", fmt.Sprintf(":%d", port))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { conn.Close() })
+	return conn.(*net.UDPConn)
+}
+
+// dialOn returns a socket that sends to a port of every host that the interface i reaches, whatever its address.
+func dialOn(t *testing.T, i *net.Interface, port int) net.Conn {
+	t.Helper()
+	dialer := net.Dialer{Control: on(i)}
+	conn, err := dialer.Dial("udp4", fmt.Sprintf("224.0.0.1:%d", port))
 	if err != nil {
 		t.Fatal(err)
 	}
