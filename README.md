@@ -213,7 +213,7 @@ and [language limits](docs/writing-go-for-ebpf.md#unsupported) before porting a 
 | [Troubleshooting](docs/troubleshooting.md) | Isolate setup, build, load, and attachment failures |
 | [CLI Reference](docs/cli-reference.md) | Commands, flags, and defaults |
 | [Config Reference](docs/config-reference.md) | `tinybpf.json`, precedence, and building from Go |
-| [Support Matrix](docs/support-matrix.md) | Tested toolchains, platforms, and kernels |
+| [Support Matrix](docs/support-matrix.md) | Tested toolchains, platforms, kernels, and program sections |
 | [Architecture](docs/architecture.md) | IR transformations, BTF, and the build cache |
 | [Project Layout](docs/project-layout.md) | Where to find implementation, tests, and examples |
 

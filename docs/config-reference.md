@@ -61,6 +61,8 @@ loader which type of program to load. For many hooks the command must also suppl
 | `xdp` | An XDP link on a network interface selected by the loader |
 | `fentry/do_unlinkat` | A tracing link targeting the function named in the section |
 
+See [Program Sections](support-matrix.md#program-sections) for all of them.
+
 One object can hold several program types. For example, a package with two entry points could use this file.
 
 ```json

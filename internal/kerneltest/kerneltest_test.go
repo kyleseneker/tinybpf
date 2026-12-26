@@ -1,6 +1,6 @@
 // Package kerneltest builds the programs in testdata/kernel with tinybpf, under every optimization profile, and runs them
 // in the running kernel: those that use Go's language, against what Go gives, those that use the kernel, and those that
-// network hooks run.
+// network hooks run. It also keeps the table of program sections in docs/support-matrix.md.
 //
 // scripts/kernel-tests.sh runs it, in two steps that TINYBPF_KERNEL names, build and run, since a VM that boots another
 // kernel only runs what was built outside.
@@ -86,9 +86,9 @@ var language = map[string]func(in, out *shared.Record, k, n uint32) uint32{
 type program struct {
 	section       string
 	since, before uint32
-	needs         string // a function that the kernel's BTF must have, if any
-	with          string // another program that it shares maps with, if any
-	check         func(l *loaded)
+	needs         string          // a function that the kernel's BTF must have, if any
+	with          string          // another program that it shares maps with, if any
+	check         func(l *loaded) // nil if the kernel only loads it
 }
 
 // version returns the code of a kernel version.
@@ -196,14 +196,14 @@ var programs = map[string]program{
 			l.want(want)
 		}
 	}},
-	"context_fields": {section: "tc", check: func(l *loaded) {
+	"context_fields": {section: "classifier", check: func(l *loaded) {
 		for k, want := range []uint32{5, 0, 0, 5} {
 			l.give(uint32(k), 5)
 			l.run("context_fields", 0)
 			l.want(want)
 		}
 	}},
-	"panics": {section: rawTracepoint, check: func(l *loaded) {
+	"panics": {section: "raw_tracepoint/sys_enter", check: func(l *loaded) {
 		l.set("in", record(0))
 		for _, tt := range []struct{ k, n, want, wantResult uint32 }{
 			{k: 1, n: 3, want: 1, wantResult: record(0).Words[3]},
@@ -223,6 +223,33 @@ var programs = map[string]program{
 		defer ops.Close()
 		l.want(1)
 	}},
+
+	"see_kprobe_multi":      {section: "kprobe.multi/bpf_fentry_test1"},
+	"see_kretprobe_multi":   {section: "kretprobe.multi/bpf_fentry_test1"},
+	"see_kprobe_session":    {section: "kprobe.session/bpf_fentry_test1"},
+	"see_kretsyscall":       {section: "kretsyscall/kill"},
+	"see_uretprobe":         {section: "uretprobe"},
+	"see_uprobe_s":          {section: "uprobe.s", since: version(6, 0)},
+	"see_uretprobe_s":       {section: "uretprobe.s", since: version(6, 0)},
+	"see_uprobe_multi":      {section: "uprobe.multi"},
+	"see_uretprobe_multi":   {section: "uretprobe.multi"},
+	"see_uprobe_multi_s":    {section: "uprobe.multi.s", since: version(6, 0)},
+	"see_uretprobe_multi_s": {section: "uretprobe.multi.s", since: version(6, 0)},
+	"see_uprobe_session":    {section: "uprobe.session"},
+	"see_uprobe_session_s":  {section: "uprobe.session.s", since: version(6, 0)},
+	"see_usdt":              {section: "usdt"},
+	"see_usdt_s":            {section: "usdt.s", since: version(6, 0)},
+	"see_raw_tp_w":          {section: "raw_tp.w/sys_enter"},
+	"see_raw_tracepoint_w":  {section: "raw_tracepoint.w/sys_enter"},
+	"see_fmod_ret":          {section: "fmod_ret/bpf_modify_return_test"},
+	"see_fmod_ret_s":        {section: "fmod_ret.s/bpf_fentry_test1", since: version(6, 1)},
+	"see_fentry_s":          {section: "fentry.s/bpf_fentry_test1", since: version(6, 1)},
+	"see_fexit_s":           {section: "fexit.s/bpf_fentry_test1", since: version(6, 1)},
+	"see_lsm_s":             {section: "lsm.s/bpf"},
+	"see_iter_s":            {section: "iter.s/task"},
+	"see_syscall":           {section: "syscall"},
+	"see_action":            {section: "action"},
+	"see_sk_skb":            {section: "sk_skb"},
 }
 
 // parts are the sections of the programs that others call, are replaced by, or share maps with.
@@ -317,7 +344,9 @@ func testPrograms(t *testing.T, programs map[string]program) {
 					if _, err := os.Stat("/sys/kernel/sched_ext"); spec.Programs[name].Type == ebpf.StructOps && err != nil {
 						t.Skip("the kernel is built without sched_ext")
 					}
-					p.check(load(t, spec, name, p.with))
+					if l := load(t, spec, name, p.with); p.check != nil {
+						p.check(l)
+					}
 				})
 			}
 		})

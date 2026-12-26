@@ -111,6 +111,7 @@ go tool tinybpf build --section count_execs=tracepoint/sched/sched_process_exec 
 
 - `//export count_execs` names the entry point. Put its [section](config-reference.md#programs) in
   `build.programs` for repeated builds. The loader must also attach it to the event.
+  [Program Sections](support-matrix.md#program-sections) lists every section and how far it is tested.
 - Most programs take the context first and return `int32`. The hook determines what the return value means.
   Some sections allow [typed arguments](#program-arguments) after the context.
 - TinyGo needs `func main()`. tinybpf removes it from the object. For regular Go tooling, add a

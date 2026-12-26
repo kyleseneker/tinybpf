@@ -6,7 +6,8 @@ BIN := tinybpf
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 LDFLAGS := -s -w -X github.com/kyleseneker/tinybpf/internal/cli.Version=$(VERSION)
 
-# UPDATE=1 makes the tests rewrite the golden manifests in testdata, which they otherwise compare objects with.
+# UPDATE=1 makes the tests rewrite the golden manifests in testdata and the sections in docs/support-matrix.md, which
+# they otherwise check.
 export UPDATE
 
 # The toolchain's versions: TINYGO_VERSION and the others.
@@ -15,7 +16,7 @@ include toolchain.env
 help:
 	@echo "tinybpf Makefile targets:"
 	@echo "  build              Build the tinybpf binary"
-	@echo "  test               Run unit tests (UPDATE=1 rewrites testdata/kitchensink.manifest)"
+	@echo "  test               Run unit tests (UPDATE=1 rewrites testdata/kitchensink.manifest and the sections in docs/support-matrix.md)"
 	@echo "  test-examples      Build every example twice per arch and check it against testdata/examples (UPDATE=1 rewrites them; needs TinyGo, LLVM)"
 	@echo "  test-kernel        Run the programs in testdata/kernel in this kernel (Linux, requires root; needs TinyGo, LLVM)"
 	@echo "  fixtures           Regenerate the TinyGo IR fixtures the transform tests read (needs docker or podman)"

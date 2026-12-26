@@ -1,5 +1,6 @@
 // The programs that internal/kerneltest loads and runs, on each kernel that CI boots. Those here use what the kernel and
-// the bpf package give a program; those in language.go use Go, and network hooks run those in hooks.go.
+// the bpf package give a program; those in language.go use Go, network hooks run those in hooks.go, and those in
+// sections.go are only loaded.
 
 //go:build tinygo
 

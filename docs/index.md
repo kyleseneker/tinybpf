@@ -46,7 +46,7 @@ flowchart LR
 | [Troubleshooting](troubleshooting.md) | Isolate setup, build, load, and attachment failures |
 | [CLI Reference](cli-reference.md) | Commands, flags, and defaults |
 | [Config Reference](config-reference.md) | `tinybpf.json`, precedence, and building from Go |
-| [Support Matrix](support-matrix.md) | Tested toolchains, platforms, and kernels |
+| [Support Matrix](support-matrix.md) | Tested toolchains, platforms, kernels, and program sections |
 | [Architecture](architecture.md) | IR transformations, BTF, and the build cache |
 | [Project Layout](project-layout.md) | Where to find implementation, tests, and examples |
 

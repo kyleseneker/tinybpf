@@ -115,5 +115,6 @@ for the host toolchain, `create-vm.sh` for a Linux guest, and `check-doc-links.s
 | A CLI flag or JSON field | `tinybpf.go`, `config.go`, `internal/cli/settings.go` | `go test . ./internal/cli` and the two references |
 | A transform stage | `internal/transform/stages.go` and its pass file | `go test ./internal/transform` and [stage tables](architecture.md#ir-transformation-pipeline) |
 | A loader field or API | `internal/codegen` and `internal/cli/generate.go` | `go test ./internal/codegen ./internal/cli` and regenerate example loaders |
+| A program section | `internal/progtype`, and a program in `testdata/kernel` | `UPDATE=1 go test ./internal/progtype ./internal/kerneltest`, then `scripts/kernel-tests.sh` on Linux |
 | The first probe or tutorial | `internal/scaffold` and [Tutorial](tutorial.md) | `scripts/scaffold-smoke.sh`, `scripts/tutorial-smoke.sh`, and `scripts/testing-smoke.sh` on Linux |
 | A toolchain version | [toolchain.env](https://github.com/kyleseneker/tinybpf/blob/main/toolchain.env) | [Support Matrix](support-matrix.md), `make doctor`, and the compatibility workflow |

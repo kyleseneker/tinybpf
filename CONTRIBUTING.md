@@ -72,7 +72,7 @@ diff and include the expected changes with the implementation.
 For changes to program behavior, add a case in [testdata/kernel](testdata/kernel/) and register it in
 [internal/kerneltest](internal/kerneltest/). Shared functions check that BPF results match ordinary Go.
 Kernel-specific programs exercise interfaces such as iterators, timers, and `freplace`. Programs for network
-hooks run on real sockets, and their checks look at what those then do.
+hooks run on real sockets, and their checks look at what those then do. A program without a check is only loaded.
 
 Run privileged tests on a dedicated Linux test host or VM. Some examples change network filters, deny
 `bpf()`, or replace the scheduler while running. [E2E CI](.github/workflows/e2e.yml) also runs the
@@ -116,10 +116,12 @@ make docs-serve
 The preview server stays in the foreground until Ctrl+C. Keep titles and headings in `docs/` in title
 case. Link between pages with relative `.md` paths. Use full GitHub URLs for files outside `docs/`.
 
-Three pages have additional checks.
+Four pages have additional checks.
 
 - [Architecture](docs/architecture.md) lists the transform stages in execution order. Run
   `go test ./internal/transform` when changing the tables.
+- [Support Matrix](docs/support-matrix.md#program-sections) lists the program sections. `make test` checks the table
+  against the examples and the kernel tests, and `make test UPDATE=1` rewrites it.
 - [Tutorial](docs/tutorial.md) supplies the source for [tutorial-smoke.sh](scripts/tutorial-smoke.sh).
   The script extracts the first three Go blocks (program, command, and unchecked lookup), the first JSON
   block, and the lookup through the return after the update. Keep the script in sync when changing the
