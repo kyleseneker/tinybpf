@@ -26,6 +26,7 @@ After the first program, snippets show individual declarations or parts of a fun
 | `SEC("xdp") int prog(struct xdp_md *ctx)`, `SEC("tc") int prog(struct __sk_buff *skb)` | `func prog(ctx *bpf.XDPMd) int32`, `func prog(skb *bpf.SkBuff) int32` | [Context structs](#context-structs) |
 | `skops->op == BPF_SOCK_OPS_STATE_CB`, `skops->reply = 1` | `ctx.Op == bpf.SockOpsStateCb`, `*ctx.Reply() = 1` | [TCP connections](#tcp-connections) |
 | `bpf_msg_redirect_hash(msg, &sockets, &key, BPF_F_INGRESS)`, `return SK_PASS;` | `bpf.MsgRedirectHash(unsafe.Pointer(ctx), unsafe.Pointer(&sockets), unsafe.Pointer(&key), bpf.FIngress)`, `return bpf.SkPass` | [Data between sockets](#data-between-sockets) |
+| `bpf_sk_assign(ctx, sk, 0)`, `bpf_sk_release(sk)` | `bpf.SkAssign(unsafe.Pointer(ctx), sk, 0)`, `bpf.SkRelease(sk)` | [The socket that receives](#the-socket-that-receives) |
 | A map with `__type(key, u32)` and `__type(value, struct stats)` | `var counts = bpf.Map[uint32, stats]{...}` | [Maps](#maps) |
 | `bpf_map_lookup_elem(&counts, &key)` | `counts.Lookup(&key)` | [Maps](#maps) |
 | `__sync_add_and_fetch(&v->count, 1)` | `atomic.AddUint64(&v.Count, 1)` | [Atomics](#atomics) |
@@ -1036,6 +1037,43 @@ func send_to_peer(ctx *bpf.SkMsgMd) int32 {
 - A socket enters the map from a `sockops` program, as here, or when a loader puts its file descriptor there.
 - Attach `sk_msg` and `sk_skb` programs to the map, with cilium/ebpf's `link.RawAttachProgram` and the map's file
   descriptor as its `Target`, before the sockets enter it.
+
+### The Socket That Receives
+
+An `sk_lookup` program chooses the socket that a new TCP connection or a UDP packet goes to, whatever address and port
+the socket is bound to. This one gives a single server every TCP connection to ports 7000 through 7999:
+
+```go
+var servers = bpf.Map[uint32, uint32]{Type: bpf.MapTypeSockmap, MaxEntries: 1}
+
+//export choose_server
+func choose_server(ctx *bpf.BpfSkLookup) int32 {
+    const tcp = 6 // IPPROTO_TCP
+    if ctx.Protocol != tcp || ctx.LocalPort < 7000 || ctx.LocalPort > 7999 {
+        return bpf.SkPass // to the socket that the kernel finds
+    }
+    key := uint32(0)
+    server := bpf.MapLookupElem(unsafe.Pointer(&servers), unsafe.Pointer(&key))
+    if server == nil {
+        return bpf.SkDrop
+    }
+    err := bpf.SkAssign(unsafe.Pointer(ctx), server, 0)
+    bpf.SkRelease(server)
+    if err != 0 {
+        return bpf.SkDrop
+    }
+    return bpf.SkPass // to the server
+}
+```
+
+- `bpf.SkDrop` refuses the connection or packet, as if no socket had its port.
+- Release each socket that a lookup returns, on every path.
+- With `bpf.SkLookupFReplace`, `bpf.SkAssign` replaces a socket that was chosen before. With `bpf.SkLookupFNoReuseport`,
+  the chosen socket receives, rather than any of those that share its port through `SO_REUSEPORT`.
+- Attach the program to a network namespace with cilium/ebpf's `link.AttachNetNs`, and have the loader put the server's
+  file descriptor in the map.
+- A sockmap refuses the multipath TCP sockets that Go's `net.Listen` makes. Listen with a `net.ListenConfig` after its
+  `SetMultipathTCP(false)`.
 
 ### User Memory
 

@@ -55,6 +55,12 @@ const (
 	FIngress = 1 << 0 // BPF_F_INGRESS: have the interface or socket receive the data rather than send it
 )
 
+// Flags for SkAssign in sk_lookup programs, from include/uapi/linux/bpf.h.
+const (
+	SkLookupFReplace     = 1 << 0 // BPF_SK_LOOKUP_F_REPLACE: replace the socket that was chosen before, if any
+	SkLookupFNoReuseport = 1 << 1 // BPF_SK_LOOKUP_F_NO_REUSEPORT: use this socket, not another of its SO_REUSEPORT group
+)
+
 // Flags for RingbufOutput, RingbufSubmit, and RingbufDiscard, from include/uapi/linux/bpf.h.
 const (
 	RingbufNoWakeup    = 1 << 0 // BPF_RB_NO_WAKEUP: do not wake up the consumer

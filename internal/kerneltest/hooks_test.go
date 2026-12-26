@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/cilium/ebpf"
 	"github.com/cilium/ebpf/link"
 
 	"github.com/kyleseneker/tinybpf/bpf"
@@ -45,7 +46,7 @@ var hooks = map[string]program{
 			l.set("result", uint32(0))
 			client, server := l.connect(k)
 			client.Close()
-			if _, err := server.Read(make([]byte, 1)); !errors.Is(err, io.EOF) {
+			if _, err := read(l.t, server, 1); !errors.Is(err, io.EOF) {
 				l.t.Fatalf("reading from a closed connection gives %v", err)
 			}
 			server.Close()
@@ -84,9 +85,8 @@ var hooks = map[string]program{
 		wantRead(l.t, other, "redirected")
 		write(l.t, client, "passed")
 		wantRead(l.t, server, "passed")
-		if _, err := client.Write([]byte("dropped")); !errors.Is(err, syscall.EACCES) {
-			l.t.Errorf("writing what the program drops gives %v, want %v", err, syscall.EACCES)
-		}
+		_, err := client.Write([]byte("dropped"))
+		wantError(l.t, err, syscall.EACCES)
 	}},
 	"msg_redirect": {section: "sk_msg", with: "add_ends", check: func(l *loaded) {
 		l.attachSockets("msg_redirect", "ends")
@@ -138,6 +138,39 @@ var hooks = map[string]program{
 		wantRead(l.t, other, "redirected")
 		wantRead(l.t, server, "passed")
 	}},
+	"lookup_socket": {section: "sk_lookup", check: func(l *loaded) {
+		l.attach("lookup_socket")
+		for _, network := range []string{"tcp4", "tcp6"} {
+			server, refuses := listen(l.t, network, anyAddress(network)), listen(l.t, network, anyAddress(network))
+			at := l.choose(network, refuses.Addr(), server.(*net.TCPListener))
+			dial(l.t, network, at)
+			wantAddress(l.t, "the connection's", accept(l.t, server).LocalAddr(), at)
+			_, err := net.Dial(network, refuses.Addr().String())
+			wantError(l.t, err, syscall.ECONNREFUSED)
+		}
+		for _, network := range []string{"udp4", "udp6"} {
+			server, refuses := listenPacket(l.t, network, anyAddress(network)), listenPacket(l.t, network, anyAddress(network))
+			client := dial(l.t, network, l.choose(network, refuses.LocalAddr(), server.(*net.UDPConn)))
+			write(l.t, client, "chosen")
+			wantAddress(l.t, "the sender's", receive(l.t, server), client.LocalAddr().String())
+			client = dial(l.t, network, refuses.LocalAddr().String())
+			write(l.t, client, "refused")
+			_, err := read(l.t, client, 1)
+			wantError(l.t, err, syscall.ECONNREFUSED)
+		}
+	}},
+	"lookup_exact": {section: "sk_lookup", check: func(l *loaded) {
+		l.attach("lookup_exact")
+		first := listen(l.t, "tcp4", anyAddress("tcp4"))
+		sharing := listen(l.t, "tcp4", anyAddress("tcp4"))
+		server := listen(l.t, "tcp4", sharing.Addr().String())
+		at := l.choose("tcp4", first.Addr(), first.(*net.TCPListener), server.(*net.TCPListener))
+		for range 16 { // of which half would reach the other socket of the port
+			dial(l.t, "tcp4", at)
+			accept(l.t, server)
+		}
+		l.want(port(server.Addr())<<16 | uint32(syscall.EEXIST))
+	}},
 }
 
 // binds checks a program that changes, or refuses, the address that a socket binds to.
@@ -149,7 +182,7 @@ func binds(network string) func(l *loaded) {
 
 		l.give(1, 0)
 		_, err := net.Listen(network, elsewhere)
-		wantRefused(l.t, err)
+		wantError(l.t, err, syscall.EPERM)
 	}
 }
 
@@ -163,7 +196,7 @@ func connects(network string) func(l *loaded) {
 
 		l.give(1, 0)
 		_, err := net.Dial(network, elsewhere)
-		wantRefused(l.t, err)
+		wantError(l.t, err, syscall.EPERM)
 	}
 }
 
@@ -179,7 +212,7 @@ func sends(network string) func(l *loaded) {
 		wantAddress(l.t, "the sender's", receive(l.t, receiver), sender.LocalAddr().String())
 
 		l.give(1, 0)
-		wantRefused(l.t, send(sender, network, elsewhere))
+		wantError(l.t, send(sender, network, elsewhere), syscall.EPERM)
 	}
 }
 
@@ -234,13 +267,18 @@ func (l *loaded) connect(k uint32) (client, server net.Conn) {
 // accept returns a new connection to a server, and the server's end of it.
 func (l *loaded) accept(listener net.Listener) (client, server net.Conn) {
 	l.t.Helper()
-	client = dial(l.t, "tcp4", listener.Addr().String())
-	server, err := listener.Accept()
-	if err != nil {
-		l.t.Fatal(err)
-	}
-	l.t.Cleanup(func() { server.Close() })
-	return client, server
+	return dial(l.t, "tcp4", listener.Addr().String()), accept(l.t, listener)
+}
+
+// choose has the program choose from servers for an address of network, which it returns, and refuse the address
+// refuses.
+func (l *loaded) choose(network string, refuses net.Addr, servers ...syscall.Conn) (at string) {
+	l.t.Helper()
+	at, _ = addresses(l.t, network)
+	l.set("from", address(at))
+	l.set("to", address(refuses.String()))
+	l.putSockets(servers...)
+	return at
 }
 
 // attachSockets runs the program that name names for the sockets that are then put in a map.
@@ -274,6 +312,19 @@ func (l *loaded) putSockets(conns ...syscall.Conn) {
 // attach runs the program that name names for the sockets of every process.
 func (l *loaded) attach(name string) {
 	l.t.Helper()
+	if l.Programs[name].Type() == ebpf.SkLookup {
+		network, err := os.Open("/proc/self/ns/net")
+		if err != nil {
+			l.t.Fatal(err)
+		}
+		defer network.Close()
+		attached, err := link.AttachNetNs(int(network.Fd()), l.Programs[name])
+		if err != nil {
+			l.t.Fatal(err)
+		}
+		l.t.Cleanup(func() { attached.Close() })
+		return
+	}
 	attached, err := link.AttachCgroup(link.CgroupOptions{
 		Path: os.Getenv("TINYBPF_CGROUP"), Attach: l.spec.Programs[name].AttachType, Program: l.Programs[name],
 	})
@@ -336,15 +387,37 @@ func anyAddress(network string) string {
 	return "127.0.0.1:0"
 }
 
-// listen starts a server at an address.
+// listen starts a server at an address, whose port others can share.
 func listen(t *testing.T, network, at string) net.Listener {
 	t.Helper()
-	server, err := net.Listen(network, at)
+	const reusePort = 15 // SO_REUSEPORT, which the syscall package lacks
+	config := net.ListenConfig{Control: func(network, _ string, conn syscall.RawConn) (err error) {
+		if network[:3] == "tcp" {
+			err = conn.Control(func(fd uintptr) { syscall.SetsockoptInt(int(fd), syscall.SOL_SOCKET, reusePort, 1) })
+		}
+		return err
+	}}
+	config.SetMultipathTCP(false) // whose sockets a sockmap refuses
+	server, err := config.Listen(t.Context(), network, at)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { server.Close() })
 	return server
+}
+
+// accept returns a server's end of its next connection.
+func accept(t *testing.T, server net.Listener) net.Conn {
+	t.Helper()
+	if err := server.(*net.TCPListener).SetDeadline(time.Now().Add(5 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	conn, err := server.Accept()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { conn.Close() })
+	return conn
 }
 
 // dial connects to a server.
@@ -369,15 +442,22 @@ func write(t *testing.T, conn net.Conn, text string) {
 	}
 }
 
-// wantRead checks what a connection next reads.
-func wantRead(t *testing.T, conn net.Conn, want string) {
+// read returns the next n bytes that a connection reads, or fewer and an error.
+func read(t *testing.T, conn net.Conn, n int) ([]byte, error) {
 	t.Helper()
 	if err := conn.SetReadDeadline(time.Now().Add(5 * time.Second)); err != nil {
 		t.Fatal(err)
 	}
-	got := make([]byte, len(want))
-	if n, err := io.ReadFull(conn, got); string(got) != want {
-		t.Errorf("read %q, %v, want %q", got[:n], err, want)
+	got := make([]byte, n)
+	n, err := io.ReadFull(conn, got)
+	return got[:n], err
+}
+
+// wantRead checks what a connection next reads.
+func wantRead(t *testing.T, conn net.Conn, want string) {
+	t.Helper()
+	if got, err := read(t, conn, len(want)); string(got) != want {
+		t.Errorf("read %q, %v, want %q", got, err, want)
 	}
 }
 
@@ -423,10 +503,10 @@ func wantAddress(t *testing.T, whose string, got net.Addr, want string) {
 	}
 }
 
-// wantRefused checks that err is what a program's refusal gives.
-func wantRefused(t *testing.T, err error) {
+// wantError checks that err is want, which a program's refusal gives.
+func wantError(t *testing.T, err, want error) {
 	t.Helper()
-	if !errors.Is(err, syscall.EPERM) {
-		t.Errorf("the error is %v, want %v", err, syscall.EPERM)
+	if !errors.Is(err, want) {
+		t.Errorf("the error is %v, want %v", err, want)
 	}
 }

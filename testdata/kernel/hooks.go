@@ -11,7 +11,7 @@ import (
 	"github.com/kyleseneker/tinybpf/testdata/kernel/shared"
 )
 
-// from is the address that a hook's program changes, and to what it changes it to.
+// from is the address that a hook's program changes, or chooses a socket for, and to what it changes it to, or refuses.
 var from, to shared.Address
 
 // bpfCoreBpfSockAddrKern is struct bpf_sock_addr_kern, the kernel's own context of a socket address hook.
@@ -202,7 +202,7 @@ func sock_ops_header(ctx *bpf.BpfSockOps) int32 {
 	return 1
 }
 
-// sockets are those whose data the programs below pass, drop, or redirect to the socket at 1.
+// sockets are those whose data a program passes, drops, or redirects to the socket at 1, or those it chooses from.
 var sockets = bpf.Map[uint32, uint32]{Type: bpf.MapTypeSockmap, MaxEntries: 2}
 
 // msg_verdict drops what a socket sends if it starts with a d, and redirects it to be received if it starts with an r.
@@ -286,3 +286,51 @@ func skb_verdict(skb *bpf.SkBuff) int32 { return skbVerdict(skb, bpf.FIngress) }
 //
 //export stream_parser
 func stream_parser(*bpf.SkBuff) int32 { return int32(n) }
+
+// arrivesAt reports whether what a program chooses a socket for arrives at the address a.
+func arrivesAt(ctx *bpf.BpfSkLookup, a *shared.Address) bool {
+	const ipv6 = 10 // AF_INET6
+	ip := [4]uint32{ctx.LocalIP4}
+	if ctx.Family == ipv6 {
+		ip = ctx.LocalIP6
+	}
+	return ip == a.IP && uint32(bpf.Htons(uint16(ctx.LocalPort))) == a.Port
+}
+
+// choose chooses the socket at key in sockets, and returns bpf_sk_assign's error.
+func choose(ctx *bpf.BpfSkLookup, key uint32, flags uint64) int64 {
+	sk := bpf.MapLookupElem(unsafe.Pointer(&sockets), unsafe.Pointer(&key))
+	if sk == nil {
+		return -1
+	}
+	err := bpf.SkAssign(unsafe.Pointer(ctx), sk, flags)
+	bpf.SkRelease(sk)
+	return err
+}
+
+// lookup_socket has the socket at 0 receive what arrives at the address from, and refuses what arrives at to.
+//
+//export lookup_socket
+func lookup_socket(ctx *bpf.BpfSkLookup) int32 {
+	if arrivesAt(ctx, &to) || arrivesAt(ctx, &from) && choose(ctx, 0, 0) != 0 {
+		return bpf.SkDrop
+	}
+	return bpf.SkPass
+}
+
+// lookup_exact has the socket at 1, and no other of its port, receive what arrives at the address from, though it chose
+// the one at 0 before. It leaves in result the port of the one it chose, and the error of choosing it without a flag.
+//
+//export lookup_exact
+func lookup_exact(ctx *bpf.BpfSkLookup) int32 {
+	if !arrivesAt(ctx, &from) {
+		return bpf.SkPass
+	}
+	choose(ctx, 0, 0)
+	err := choose(ctx, 1, 0)
+	choose(ctx, 1, bpf.SkLookupFReplace|bpf.SkLookupFNoReuseport)
+	if sk := ctx.Sk; sk != nil {
+		result = sk.SrcPort<<16 | uint32(-err)
+	}
+	return bpf.SkPass
+}
