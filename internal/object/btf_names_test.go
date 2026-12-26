@@ -7,21 +7,25 @@ import (
 	"testing"
 )
 
-// btfTestType is one BTF type for tests: names for its members, enumerators, or parameters go in members, and the
-// rest of its kind-specific data is zero.
+// btfTestType is one BTF type for tests: names for its members, enumerators, or parameters go in members, the ID of the
+// type it refers to in ref, and the rest of its kind-specific data is zero.
 type btfTestType struct {
 	name    string
 	kind    int
 	members []string
+	ref     uint32
 }
 
-// buildBTF encodes types as raw little-endian BTF.
+// buildBTF encodes types as raw little-endian BTF, with each name once, as LLVM writes it.
 func buildBTF(types ...btfTestType) []byte {
 	le := binary.LittleEndian
 	strs := []byte{0}
 	addStr := func(s string) uint32 {
 		if s == "" {
 			return 0
+		}
+		if off := bytes.Index(strs, []byte("\x00"+s+"\x00")); off >= 0 {
+			return uint32(off + 1)
 		}
 		off := len(strs)
 		strs = append(append(strs, s...), 0)
@@ -31,7 +35,7 @@ func buildBTF(types ...btfTestType) []byte {
 	for _, t := range types {
 		typ = le.AppendUint32(typ, addStr(t.name))
 		typ = le.AppendUint32(typ, uint32(t.kind<<24|len(t.members)))
-		typ = le.AppendUint32(typ, 0)
+		typ = le.AppendUint32(typ, t.ref)
 		n, _ := btfRecordExtra(t.kind, len(t.members))
 		trailer := make([]byte, n)
 		if len(t.members) > 0 && t.kind != btfKindDatasec {

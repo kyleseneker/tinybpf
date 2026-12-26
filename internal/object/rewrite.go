@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -31,7 +32,8 @@ const (
 const droppedSym = ^uint32(0)
 
 // Rewrite returns f without the sections drop reports, as llvm-objcopy --remove-section makes it: a dropped section's
-// relocation sections and symbols go with it, and the section and symbol indexes the rest refer to are renumbered.
+// relocation sections and symbols go with it, and the section and symbol indexes the rest refer to are renumbered. It
+// also gives the forward declarations in f's BTF an order that is the same for every run of LLVM.
 func (f *File) Rewrite(drop func(name string) bool) (*File, error) {
 	if f.elf.Class != elf.ELFCLASS64 || f.elf.Type != elf.ET_REL {
 		return nil, fmt.Errorf("not an ELF64 relocatable object: %s %s", f.elf.Class, f.elf.Type)
@@ -47,6 +49,9 @@ func (f *File) Rewrite(drop func(name string) bool) (*File, error) {
 		return nil, err
 	}
 	if err := e.renumberRelocations(); err != nil {
+		return nil, err
+	}
+	if err := e.sortForwards(); err != nil {
 		return nil, err
 	}
 	data, err := e.write()
@@ -264,6 +269,24 @@ func (e *elfRewrite) renumberRelocations() error {
 		e.contents[i] = out
 	}
 	return nil
+}
+
+// sortForwards sorts the forward declarations in the object's BTF, if it has any.
+func (e *elfRewrite) sortForwards() error {
+	i := slices.IndexFunc(e.sections, func(s *elf.Section) bool { return s.Name == ".BTF" })
+	if i < 0 || e.removed[i] {
+		return nil
+	}
+	raw, err := e.sectionData(i)
+	if err != nil {
+		return err
+	}
+	e.contents[i] = slices.Clone(raw)
+	r, err := parseRawBTF(e.contents[i])
+	if err != nil {
+		return err
+	}
+	return r.sortForwards()
 }
 
 // write lays the kept sections out after the ELF header, each at its alignment, and the section headers after them,
