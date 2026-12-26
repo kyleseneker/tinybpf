@@ -25,7 +25,7 @@ the failing stage, command, stderr, and hint.
 
 | In `bpf/` | Look Here For |
 |-----------|---------------|
-| `helpers.go`, `helpers_stub.go`, `maptypes.go`, `contexts.go` | Generated declarations, standard Go stubs, map type constants, and context structs |
+| `helpers.go`, `helpers_stub.go`, `maptypes.go`, `contexts.go` | Generated declarations, standard Go stubs, map type constants, and context structs with their constants |
 | `map.go`, `mapdef.go`, `mapofmaps.go`, `progarray.go` | Typed maps, flags, nested maps, and tail calls |
 | `spinlock.go`, `timer.go`, `work.go` | Kernel-managed state embedded in map values |
 | `ptregs_amd64.go`, `ptregs_arm64.go`, `syscall.go` | Register layouts, Go and C calling conventions, and syscall arguments |

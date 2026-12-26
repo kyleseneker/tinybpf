@@ -191,6 +191,91 @@ func (c *BpfSockOps) Reply() *uint32 { return (*uint32)(unsafe.Pointer(&c.Args))
 // Replylong returns a pointer to replylong, a union with Args (Optionally returned by bpf prog).
 func (c *BpfSockOps) Replylong() *[4]uint32 { return (*[4]uint32)(unsafe.Pointer(&c.Args)) }
 
+// Operations that the kernel calls a sockops program for, the values of BpfSockOps.Op. Arg1 is Args[0], and the
+// program returns a value by setting what Reply points to.
+const (
+	// Should return SYN-RTO value to use or -1 if default value should be used
+	SockOpsTimeoutInit = 1
+	// Should return initial advertized window (in packets) or -1 if default value should be used
+	SockOpsRwndInit = 2
+	// Calls BPF program right before an active connection is initialized
+	SockOpsTCPConnectCb = 3
+	// Calls BPF program when an active connection is established
+	SockOpsActiveEstablishedCb = 4
+	// Calls BPF program when a passive connection is established
+	SockOpsPassiveEstablishedCb = 5
+	SockOpsNeedsEcn             = 6 // If connection's congestion control needs ECN
+	// Get base RTT. The correct value is based on the path and may be dependent on the congestion control algorithm. In
+	// general it indicates a congestion threshold. RTTs above this indicate congestion
+	SockOpsBaseRtt = 7
+	// Called when an RTO has triggered. Arg1: value of icsk_retransmits, Arg2: value of icsk_rto, Arg3: whether RTO has
+	// expired
+	SockOpsRtoCb = 8
+	// Called when skb is retransmitted. Arg1: sequence number of 1st byte, Arg2: # segments, Arg3: return value of
+	// tcp_transmit_skb (0 => success)
+	SockOpsRetransCb = 9
+	// Called when TCP changes state. Arg1: old_state, Arg2: new_state
+	SockOpsStateCb = 10
+	// Called on listen(2), right after socket transition to LISTEN state
+	SockOpsTCPListenCb = 11
+	// Called on every RTT. Arg1: measured RTT input (mrtt), Arg2: updated srtt
+	SockOpsRttCb = 12
+	// Parse the header option. It will be called to handle the packets received at an already established connection
+	SockOpsParseHdrOptCb = 13
+	// Reserve space for writing the header option later in BPF_SOCK_OPS_WRITE_HDR_OPT_CB. Arg1: bool want_cookie. (in
+	// writing SYNACK only)
+	SockOpsHdrOptLenCb = 14
+	// Write the header options Arg1: bool want_cookie. (in writing SYNACK only)
+	SockOpsWriteHdrOptCb = 15
+	// Called when skb is passing through dev layer when SK_BPF_CB_TX_TIMESTAMPING feature is on
+	SockOpsTstampSchedCb = 16
+	// Called when skb is about to send to the nic when SK_BPF_CB_TX_TIMESTAMPING feature is on
+	SockOpsTstampSndSwCb = 17
+	// Called in hardware phase when SK_BPF_CB_TX_TIMESTAMPING feature is on
+	SockOpsTstampSndHwCb = 18
+	// Called when all the skbs in the same sendmsg call are acked when SK_BPF_CB_TX_TIMESTAMPING feature is on
+	SockOpsTstampAckCb = 19
+	// Called when every sendmsg syscall is triggered. It's used to correlate sendmsg timestamp with corresponding tskey
+	SockOpsTstampSendmsgCb = 20
+)
+
+// Flags for SockOpsCbFlagsSet, and of BpfSockOps.BpfSockOpsCbFlags: the operations that the kernel calls the
+// program for only if it asks for them, for each socket.
+const (
+	SockOpsRtoCbFlag     = 1 << 0
+	SockOpsRetransCbFlag = 1 << 1
+	SockOpsStateCbFlag   = 1 << 2
+	SockOpsRttCbFlag     = 1 << 3
+	// Call bpf for all received TCP headers. The bpf prog will be called under sock_ops->op ==
+	// BPF_SOCK_OPS_PARSE_HDR_OPT_CB
+	SockOpsParseAllHdrOptCbFlag = 1 << 4
+	// Call bpf when kernel has received a header option that the kernel cannot handle. The bpf prog will be called
+	// under sock_ops->op == BPF_SOCK_OPS_PARSE_HDR_OPT_CB
+	SockOpsParseUnknownHdrOptCbFlag = 1 << 5
+	// Call bpf when the kernel is writing header options for the outgoing packet. The bpf prog will first be called to
+	// reserve space in a skb under sock_ops->op == BPF_SOCK_OPS_HDR_OPT_LEN_CB. Then the bpf prog will be called to
+	// write the header option(s) under sock_ops->op == BPF_SOCK_OPS_WRITE_HDR_OPT_CB
+	SockOpsWriteHdrOptCbFlag = 1 << 6
+	SockOpsAllCbFlags        = 0x7F // Mask of all currently supported cb flags
+)
+
+// States of a TCP socket, the values of BpfSockOps.State and BpfSock.State, and of SockOpsStateCb's arguments.
+const (
+	TCPEstablished   = 1
+	TCPSynSent       = 2
+	TCPSynRecv       = 3
+	TCPFinWait1      = 4
+	TCPFinWait2      = 5
+	TCPTimeWait      = 6
+	TCPClose         = 7
+	TCPCloseWait     = 8
+	TCPLastAck       = 9
+	TCPListen        = 10
+	TCPClosing       = 11 // Now a valid state
+	TCPNewSynRecv    = 12
+	TCPBoundInactive = 13
+)
+
 // BpfSockopt is struct bpf_sockopt, the context of cgroup/getsockopt and cgroup/setsockopt programs.
 type BpfSockopt struct {
 	Sk        *BpfSock

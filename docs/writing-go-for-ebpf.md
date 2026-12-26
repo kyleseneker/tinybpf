@@ -24,6 +24,7 @@ After the first program, snippets show individual declarations or parts of a fun
 |---|----|-----|
 | `SEC("kprobe/do_unlinkat") int prog(struct pt_regs *ctx)` | `//export prog` on `func prog(ctx unsafe.Pointer) int32`, with the section in `tinybpf.json` | [Programs](#programs) |
 | `SEC("xdp") int prog(struct xdp_md *ctx)`, `SEC("tc") int prog(struct __sk_buff *skb)` | `func prog(ctx *bpf.XDPMd) int32`, `func prog(skb *bpf.SkBuff) int32` | [Context structs](#context-structs) |
+| `skops->op == BPF_SOCK_OPS_STATE_CB`, `skops->reply = 1` | `ctx.Op == bpf.SockOpsStateCb`, `*ctx.Reply() = 1` | [TCP connections](#tcp-connections) |
 | A map with `__type(key, u32)` and `__type(value, struct stats)` | `var counts = bpf.Map[uint32, stats]{...}` | [Maps](#maps) |
 | `bpf_map_lookup_elem(&counts, &key)` | `counts.Lookup(&key)` | [Maps](#maps) |
 | `__sync_add_and_fetch(&v->count, 1)` | `atomic.AddUint64(&v.Count, 1)` | [Atomics](#atomics) |
@@ -977,6 +978,29 @@ tinybpf preserves packet pointer arithmetic through `uintptr` so the verifier ca
 the read. After a helper that can move the packet buffer, reload the pointers and check again. See
 [xdp](https://github.com/kyleseneker/tinybpf/tree/main/examples/xdp) and
 [tc](https://github.com/kyleseneker/tinybpf/tree/main/examples/tc) for complete programs with the header types.
+
+### TCP Connections
+
+The kernel calls a `sockops` program when a socket in its cgroup opens a TCP connection, accepts one, and does the
+other things that `bpf.SockOpsTCPConnectCb` and the constants beside it name. It makes some of those calls only for a
+socket that the program asks them for. This program prints the state changes of each connection that a process opens:
+
+```go
+//export tcp_states
+func tcp_states(ctx *bpf.BpfSockOps) int32 {
+    switch ctx.Op {
+    case bpf.SockOpsTCPConnectCb:
+        bpf.SockOpsCbFlagsSet(unsafe.Pointer(ctx), bpf.SockOpsStateCbFlag)
+    case bpf.SockOpsStateCb: // from Args[0] to Args[1], such as bpf.TCPEstablished
+        bpf.Printk("port %d: %d to %d\n\x00", uint64(bpf.Ntohl(ctx.RemotePort)), uint64(ctx.Args[0]), uint64(ctx.Args[1]))
+    }
+    return 1
+}
+```
+
+- `RemotePort` is in network byte order, for `bpf.Ntohl`, and `LocalPort` in the host's.
+- To answer an operation, such as `bpf.SockOpsNeedsEcn`, set `*ctx.Reply()` and return 1.
+- Attach it with cilium/ebpf's `link.AttachCgroup`.
 
 ### User Memory
 

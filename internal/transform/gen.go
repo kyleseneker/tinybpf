@@ -1,7 +1,7 @@
 //go:build ignore
 
-// gen.go generates bpfhelpers_gen.go, and the helper declarations, map type constants, and context structs of the bpf
-// package, from the kernel's bpf.h header.
+// gen.go generates bpfhelpers_gen.go, and the helper declarations, map type constants, and context structs, with their
+// constants, of the bpf package, from the kernel's bpf.h header.
 //
 // Usage:
 //
@@ -9,6 +9,7 @@
 package main
 
 import (
+	"cmp"
 	"errors"
 	"flag"
 	"fmt"
@@ -77,7 +78,7 @@ func main() {
 	if err := writeBPFPackage(src, helpers, protos, *version); err != nil {
 		log.Fatal(err)
 	}
-	if err := writeContexts(structs, *version); err != nil {
+	if err := writeContexts(src, structs, *version); err != nil {
 		log.Fatal(err)
 	}
 
@@ -562,14 +563,14 @@ func writeBPFPackage(src string, helpers []helper, protos map[string]prototype, 
 		}
 	}
 
-	mapTypes, err := parseMapTypes(src)
+	mapTypes, err := parseEnum(src, "BPF_MAP_TYPE_UNSPEC")
 	if err != nil {
 		return err
 	}
 	var consts strings.Builder
 	consts.WriteString(header + "package bpf\n\n// Map types for MapDef.Type, from enum bpf_map_type.\nconst (\n")
 	for _, mt := range mapTypes {
-		fmt.Fprintf(&consts, "\tMapType%s = %d\n", goName(strings.ToLower(mt.name)), mt.value)
+		fmt.Fprintf(&consts, "\t%s = %s\n", goName(strings.ToLower(mt.name)), mt.value)
 	}
 	consts.WriteString(")\n")
 	return writeGoFile(bpfPackageDir+"/maptypes.go", consts.String())
@@ -595,46 +596,60 @@ func zeroArgs(p prototype) (string, error) {
 	return strings.Join(args, ", "), nil
 }
 
-// mapType is one entry of enum bpf_map_type.
-type mapType struct {
-	name  string
-	value int
+// enumEntry is an entry of an enum of bpf.h.
+type enumEntry struct {
+	name    string
+	value   string // a Go expression
+	comment string
 }
 
-// reEnumEntry matches an entry of enum bpf_map_type, with or without an alias value.
-var reEnumEntry = regexp.MustCompile(`^\s*BPF_MAP_TYPE_(\w+)(?:\s*=\s*BPF_MAP_TYPE_(\w+))?,`)
+var (
+	// reEnum matches an enum, and its entries.
+	reEnum = regexp.MustCompile(`(?s)\nenum \w*\s*\{(.*?)\n\};`)
+	// reEnumEntry matches an entry of an enum, with its value if it has one, and the comment before it or after it.
+	reEnumEntry = regexp.MustCompile(`(?:/\*((?:[^*]|\*[^/])*)\*/\s*)?\b(\w+)\s*(?:=\s*([^,/]+?)\s*)?,(?:[ \t]*/\*((?:[^*]|\*[^/])*)\*/)?`)
+	// reShift matches a value such as "(1<<2)".
+	reShift = regexp.MustCompile(`^\(?1(?:U?LL)?\s*<<\s*(\d+)\)?$`)
+)
 
-// parseMapTypes returns the current, non-deprecated entries of enum bpf_map_type with their values.
-func parseMapTypes(src string) ([]mapType, error) {
-	start := strings.Index(src, "enum bpf_map_type {")
-	if start < 0 {
-		return nil, fmt.Errorf("enum bpf_map_type not found in header")
-	}
-	end := strings.Index(src[start:], "};")
-	values := make(map[string]int)
-	var types []mapType
-	next := 0
-	for _, line := range strings.Split(src[start:start+end], "\n") {
-		m := reEnumEntry.FindStringSubmatch(line)
-		if m == nil {
+// parseEnum returns the entries of the enum of bpf.h that has the entry that name names, but for the kernel's own: those
+// of no type or operation, a deprecated one, and the number of them.
+func parseEnum(src, name string) ([]enumEntry, error) {
+	for _, enum := range reEnum.FindAllStringSubmatch(src, -1) {
+		if !regexp.MustCompile(`\n\s*` + name + `\b`).MatchString(enum[1]) {
 			continue
 		}
-		value := next
-		if m[2] != "" {
-			value = values[m[2]]
-		} else {
-			next++
+		values := make(map[string]int)
+		var entries []enumEntry
+		next := 0
+		for _, m := range reEnumEntry.FindAllStringSubmatch(enum[1], -1) {
+			value, expr := next, ""
+			if alias, ok := values[m[3]]; ok {
+				value = alias
+			} else if shift := reShift.FindStringSubmatch(m[3]); shift != nil {
+				bit, _ := strconv.Atoi(shift[1])
+				value, expr = 1<<bit, "1 << "+shift[1]
+			} else if m[3] != "" {
+				number, err := strconv.ParseInt(m[3], 0, 64)
+				if err != nil {
+					return nil, fmt.Errorf("the value of %s: %w", m[2], err)
+				}
+				value, expr = int(number), m[3]
+			}
+			values[m[2]], next = value, value+1
+			if !reKernelEntry.MatchString(m[2]) {
+				entries = append(entries, enumEntry{
+					name: strings.TrimPrefix(m[2], "BPF_"), value: cmp.Or(expr, strconv.Itoa(value)), comment: cmp.Or(m[4], m[1]),
+				})
+			}
 		}
-		values[m[1]] = value
-		if m[1] != "UNSPEC" && !strings.HasSuffix(m[1], "_DEPRECATED") {
-			types = append(types, mapType{name: m[1], value: value})
-		}
+		return entries, nil
 	}
-	if len(types) == 0 {
-		return nil, fmt.Errorf("no entries found in enum bpf_map_type")
-	}
-	return types, nil
+	return nil, fmt.Errorf("no enum with %s found in header", name)
 }
+
+// reKernelEntry matches an entry of an enum that programs have no use for.
+var reKernelEntry = regexp.MustCompile(`_(UNSPEC|VOID|DEPRECATED)$|^__MAX_`)
 
 // otherContexts are the contexts of progtype.Types that the bpf package's generated structs leave out: those that other
 // headers define, and the raw tracepoints' array of arguments, which a program declares as parameters.
@@ -789,8 +804,19 @@ func parseMember(decl string) (member cMember, pointee string, err error) {
 	return member, "", nil
 }
 
-// writeContexts emits the bpf package's context structs.
-func writeContexts(structs []cStruct, version string) error {
+// contextEnums are the enums whose values a context holds, by the context's name.
+var contextEnums = map[string][]struct{ entry, doc string }{
+	"bpf_sock_ops": {
+		{"BPF_SOCK_OPS_VOID", "Operations that the kernel calls a sockops program for, the values of BpfSockOps.Op. Arg1 is Args[0], " +
+			"and the program returns a value by setting what Reply points to."},
+		{"BPF_SOCK_OPS_RTO_CB_FLAG", "Flags for SockOpsCbFlagsSet, and of BpfSockOps.BpfSockOpsCbFlags: the operations that the kernel " +
+			"calls the program for only if it asks for them, for each socket."},
+		{"BPF_TCP_ESTABLISHED", "States of a TCP socket, the values of BpfSockOps.State and BpfSock.State, and of SockOpsStateCb's arguments."},
+	},
+}
+
+// writeContexts emits the bpf package's context structs, and the constants for what they hold.
+func writeContexts(src string, structs []cStruct, version string) error {
 	var b strings.Builder
 	fmt.Fprintf(&b, "// Code generated by internal/transform/gen.go from kernel %s; DO NOT EDIT.\n\n", version)
 	b.WriteString("package bpf\n\nimport \"unsafe\"\n")
@@ -807,12 +833,34 @@ func writeContexts(structs []cStruct, version string) error {
 		var methods strings.Builder
 		writeMembers(&b, &methods, goName(s.name), s.members)
 		b.WriteString("}\n" + methods.String())
+		for _, enum := range contextEnums[s.name] {
+			entries, err := parseEnum(src, enum.entry)
+			if err != nil {
+				return err
+			}
+			fmt.Fprintf(&b, "\n%sconst (\n", goComment(enum.doc))
+			for _, e := range entries {
+				before, after := docComment(e.comment)
+				fmt.Fprintf(&b, "%s\t%s = %s %s\n", before, goName(strings.ToLower(e.name)), e.value, after)
+			}
+			b.WriteString(")\n")
+		}
 	}
 	return writeGoFile(bpfPackageDir+"/contexts.go", b.String())
 }
 
-// maxTrailingComment is the length of the longest comment that writeMembers puts after a field rather than before it.
+// maxTrailingComment is the length of the longest comment that docComment puts after a declaration.
 const maxTrailingComment = 60
+
+// docComment returns the first paragraph of a comment of bpf.h as a Go comment to put before what it describes, or, if
+// it is short, after it.
+func docComment(comment string) (before, after string) {
+	doc := goComment(firstParagraph(comment))
+	if len(doc) > maxTrailingComment {
+		return doc, ""
+	}
+	return "", strings.TrimSpace(doc)
+}
 
 // writeMembers writes the fields of the Go struct named typ for members to fields. Go has no unions, so a union's
 // largest member is a field, the first of them if several are, and each other one a method, written to methods, that
@@ -820,14 +868,12 @@ const maxTrailingComment = 60
 func writeMembers(fields, methods *strings.Builder, typ string, members []cMember) {
 	for _, m := range members {
 		if !m.union {
-			name, before, after := "_", "", goComment(memberDoc(m))
+			name := "_"
 			if m.name != "" {
 				name = goName(m.name)
 			}
-			if len(after) > maxTrailingComment {
-				before, after = after, ""
-			}
-			fmt.Fprintf(fields, "%s\t%s %s %s\n", before, name, m.typ, strings.TrimSpace(after))
+			before, after := docComment(m.comment)
+			fmt.Fprintf(fields, "%s\t%s %s %s\n", before, name, m.typ, after)
 			continue
 		}
 		largest := slices.IndexFunc(m.members, func(inner cMember) bool { return inner.size == m.size })
@@ -841,7 +887,7 @@ func writeMembers(fields, methods *strings.Builder, typ string, members []cMembe
 			for _, view := range structMembers(inner) {
 				first := goName(stored[0].name)
 				doc := fmt.Sprintf("%s returns a pointer to %s, a union with %s", goName(view.name), view.name, first)
-				if d := memberDoc(view); d != "" {
+				if d := firstParagraph(view.comment); d != "" {
 					doc += " (" + d + ")"
 				}
 				pointer := fmt.Sprintf("unsafe.Pointer(&c.%s)", first)
@@ -867,10 +913,13 @@ func structMembers(m cMember) []cMember {
 // reHere matches a comment on the members up to another, such as "... from here to ...", which says nothing of one.
 var reHere = regexp.MustCompile(`\bhere\b`)
 
-// memberDoc returns the first paragraph of m's comment, on one line.
-func memberDoc(m cMember) string {
+// reNextArg matches the start of an argument's description after another's, such as "Arg1: old_state Arg2: new_state".
+var reNextArg = regexp.MustCompile(` (Arg[2-9]:)`)
+
+// firstParagraph returns the first paragraph of a comment of bpf.h, on one line.
+func firstParagraph(comment string) string {
 	var words []string
-	for _, line := range strings.Split(m.comment, "\n") {
+	for _, line := range strings.Split(comment, "\n") {
 		text := strings.Fields(strings.TrimPrefix(strings.TrimSpace(line), "*"))
 		if len(text) == 0 && len(words) > 0 {
 			break
@@ -881,7 +930,7 @@ func memberDoc(m cMember) string {
 	if reHere.MatchString(doc) {
 		return ""
 	}
-	return strings.TrimSuffix(doc, ".")
+	return reNextArg.ReplaceAllString(strings.TrimSuffix(doc, "."), ", $1")
 }
 
 // goComment returns text as a Go comment, wrapped, or "" if it is empty.

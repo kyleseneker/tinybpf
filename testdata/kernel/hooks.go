@@ -118,3 +118,86 @@ func getsockname6(ctx *bpf.BpfSockAddr) int32 { return report(rewrite6(ctx)) }
 
 //export getsockname_unix
 func getsockname_unix(ctx *bpf.BpfSockAddr) int32 { return report(rewriteUnix(ctx)) }
+
+// sock_ops_states leaves in result the states that an end of a connection to port n goes through, 4 bits for each: the
+// client's, or, if k is set, the server's.
+//
+//export sock_ops_states
+func sock_ops_states(ctx *bpf.BpfSockOps) int32 {
+	port, start := bpf.Ntohl(ctx.RemotePort), uint32(bpf.SockOpsTCPConnectCb)
+	if k != 0 {
+		port, start = ctx.LocalPort, bpf.SockOpsPassiveEstablishedCb
+	}
+	if port != n {
+		return 1
+	}
+	switch ctx.Op {
+	case start:
+		bpf.SockOpsCbFlagsSet(unsafe.Pointer(ctx), bpf.SockOpsStateCbFlag)
+	case bpf.SockOpsStateCb:
+		result = result<<4 | ctx.Args[1]
+	}
+	return 1
+}
+
+// sock_ops_settings has both ends of a connection to port n use ECN, and sets the client's TCP_USER_TIMEOUT to k. It
+// leaves in result whether the client uses ECN once connected.
+//
+//export sock_ops_settings
+func sock_ops_settings(ctx *bpf.BpfSockOps) int32 {
+	const (
+		solTCP         = 6
+		tcpUserTimeout = 18
+		tcpECNOK       = 1
+	)
+	isClient := bpf.Ntohl(ctx.RemotePort) == n
+	if !isClient && ctx.LocalPort != n {
+		return 1
+	}
+	switch {
+	case ctx.Op == bpf.SockOpsNeedsEcn:
+		*ctx.Reply() = 1
+	case ctx.Op == bpf.SockOpsActiveEstablishedCb && isClient:
+		timeout := k
+		bpf.Setsockopt(unsafe.Pointer(ctx), solTCP, tcpUserTimeout, unsafe.Pointer(&timeout), 4)
+		result = ctx.EcnFlags & tcpECNOK
+	}
+	return 1
+}
+
+// option is a TCP option, of a kind that is for experiments.
+type option struct {
+	Kind, Len uint8
+	Magic     uint16
+	Value     uint32
+}
+
+// sock_ops_header has a client of port n send k in a TCP option, which the server leaves in result.
+//
+//export sock_ops_header
+func sock_ops_header(ctx *bpf.BpfSockOps) int32 {
+	o := option{Kind: 254, Len: 8, Magic: 0xeb9f}
+	if ctx.LocalPort == n && ctx.Op == bpf.SockOpsPassiveEstablishedCb {
+		o.Len = 4 // with the magic number, what it looks for
+		header := ctx.SkbData
+		if uintptr(header)+20 > uintptr(ctx.SkbDataEnd) || *(*uint16)(unsafe.Add(header, 2)) != bpf.Htons(uint16(n)) {
+			return 1
+		}
+		if bpf.LoadHdrOpt(unsafe.Pointer(ctx), unsafe.Pointer(&o), uint32(unsafe.Sizeof(o)), 0) == int64(unsafe.Sizeof(o)) {
+			result = o.Value
+		}
+	}
+	if bpf.Ntohl(ctx.RemotePort) != n {
+		return 1
+	}
+	switch ctx.Op {
+	case bpf.SockOpsTCPConnectCb:
+		bpf.SockOpsCbFlagsSet(unsafe.Pointer(ctx), bpf.SockOpsWriteHdrOptCbFlag)
+	case bpf.SockOpsHdrOptLenCb:
+		bpf.ReserveHdrOpt(unsafe.Pointer(ctx), uint32(unsafe.Sizeof(o)), 0)
+	case bpf.SockOpsWriteHdrOptCb:
+		o.Value = k
+		bpf.StoreHdrOpt(unsafe.Pointer(ctx), unsafe.Pointer(&o), uint32(unsafe.Sizeof(o)), 0)
+	}
+	return 1
+}

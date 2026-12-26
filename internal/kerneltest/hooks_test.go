@@ -3,6 +3,7 @@ package kerneltest
 import (
 	"encoding/binary"
 	"errors"
+	"io"
 	"net"
 	"net/netip"
 	"os"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/cilium/ebpf/link"
 
+	"github.com/kyleseneker/tinybpf/bpf"
 	"github.com/kyleseneker/tinybpf/testdata/kernel/shared"
 )
 
@@ -34,6 +36,45 @@ var hooks = map[string]program{
 	"getsockname4":     {section: "cgroup/getsockname4", check: namesSocket("tcp4")},
 	"getsockname6":     {section: "cgroup/getsockname6", check: namesSocket("tcp6")},
 	"getsockname_unix": {section: "cgroup/getsockname_unix", since: version(6, 7), check: namesSocket("unix")},
+	"sock_ops_states": {section: "sockops", check: func(l *loaded) {
+		l.attach()
+		for k, want := range map[uint32]uint32{
+			0: bpf.TCPEstablished<<12 | bpf.TCPFinWait1<<8 | bpf.TCPFinWait2<<4 | bpf.TCPClose,
+			1: bpf.TCPEstablished<<12 | bpf.TCPCloseWait<<8 | bpf.TCPLastAck<<4 | bpf.TCPClose,
+		} {
+			l.set("result", uint32(0))
+			client, server := l.connect(k)
+			client.Close()
+			if _, err := server.Read(make([]byte, 1)); !errors.Is(err, io.EOF) {
+				l.t.Fatalf("reading from a closed connection gives %v", err)
+			}
+			server.Close()
+			l.wantSoon(want)
+		}
+	}},
+	"sock_ops_settings": {section: "sockops", check: func(l *loaded) {
+		l.attach()
+		const timeout = 12_345
+		client, _ := l.connect(timeout)
+		l.want(1)
+		raw, err := client.(*net.TCPConn).SyscallConn()
+		if err != nil {
+			l.t.Fatal(err)
+		}
+		if err := raw.Control(func(fd uintptr) {
+			const tcpUserTimeout = 18
+			if got, err := syscall.GetsockoptInt(int(fd), syscall.IPPROTO_TCP, tcpUserTimeout); err != nil || got != timeout {
+				l.t.Errorf("TCP_USER_TIMEOUT is %d, %v, want %d", got, err, timeout)
+			}
+		}); err != nil {
+			l.t.Fatal(err)
+		}
+	}},
+	"sock_ops_header": {section: "sockops", check: func(l *loaded) {
+		l.attach()
+		l.connect(0xcafe_f00d)
+		l.want(0xcafe_f00d)
+	}},
 }
 
 // binds checks a program that changes, or refuses, the address that a socket binds to.
@@ -41,7 +82,7 @@ func binds(network string) func(l *loaded) {
 	return func(l *loaded) {
 		here, elsewhere := addresses(l.t, network)
 		l.rewrite(elsewhere, here)
-		wantAddress(l.t, "the server's", listen(l.t, network, elsewhere), here)
+		wantAddress(l.t, "the server's", listen(l.t, network, elsewhere).Addr(), here)
 
 		l.give(1, 0)
 		_, err := net.Listen(network, elsewhere)
@@ -55,7 +96,7 @@ func connects(network string) func(l *loaded) {
 		here, elsewhere := addresses(l.t, network)
 		listen(l.t, network, here)
 		l.rewrite(elsewhere, here)
-		wantAddress(l.t, "the peer's", dial(l.t, network, elsewhere), here)
+		wantAddress(l.t, "the peer's", dial(l.t, network, elsewhere).RemoteAddr(), here)
 
 		l.give(1, 0)
 		_, err := net.Dial(network, elsewhere)
@@ -98,7 +139,7 @@ func namesPeer(network string) func(l *loaded) {
 		here, elsewhere := addresses(l.t, network)
 		listen(l.t, network, here)
 		l.rewrite(here, elsewhere)
-		wantAddress(l.t, "the peer's", dial(l.t, network, here), elsewhere)
+		wantAddress(l.t, "the peer's", dial(l.t, network, here).RemoteAddr(), elsewhere)
 	}
 }
 
@@ -107,15 +148,35 @@ func namesSocket(network string) func(l *loaded) {
 	return func(l *loaded) {
 		here, elsewhere := addresses(l.t, network)
 		l.rewrite(here, elsewhere)
-		wantAddress(l.t, "the server's", listen(l.t, network, here), elsewhere)
+		wantAddress(l.t, "the server's", listen(l.t, network, here).Addr(), elsewhere)
 	}
 }
 
-// rewrite runs the program for the sockets of every process, to change from to to.
+// rewrite attaches the program, to change from to to.
 func (l *loaded) rewrite(from, to string) {
 	l.t.Helper()
 	l.set("from", address(from))
 	l.set("to", address(to))
+	l.attach()
+}
+
+// connect gives the program k and a server's port, and returns a connection to the server, and the server's end of it.
+func (l *loaded) connect(k uint32) (client, server net.Conn) {
+	l.t.Helper()
+	listener := listen(l.t, "tcp4", anyAddress("tcp4"))
+	l.give(k, uint32(listener.Addr().(*net.TCPAddr).Port))
+	client = dial(l.t, "tcp4", listener.Addr().String())
+	server, err := listener.Accept()
+	if err != nil {
+		l.t.Fatal(err)
+	}
+	l.t.Cleanup(func() { server.Close() })
+	return client, server
+}
+
+// attach runs the program for the sockets of every process.
+func (l *loaded) attach() {
+	l.t.Helper()
 	attached, err := link.AttachCgroup(link.CgroupOptions{
 		Path: os.Getenv("TINYBPF_CGROUP"), Attach: l.spec.Programs[l.name].AttachType, Program: l.Programs[l.name],
 	})
@@ -178,26 +239,26 @@ func anyAddress(network string) string {
 	return "127.0.0.1:0"
 }
 
-// listen starts a server at an address, and returns the address that it is said to have.
-func listen(t *testing.T, network, at string) net.Addr {
+// listen starts a server at an address.
+func listen(t *testing.T, network, at string) net.Listener {
 	t.Helper()
 	server, err := net.Listen(network, at)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { server.Close() })
-	return server.Addr()
+	return server
 }
 
-// dial connects to a server, and returns the address that it is said to have.
-func dial(t *testing.T, network, to string) net.Addr {
+// dial connects to a server.
+func dial(t *testing.T, network, to string) net.Conn {
 	t.Helper()
 	conn, err := net.DialTimeout(network, to, 5*time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { conn.Close() })
-	return conn.RemoteAddr()
+	return conn
 }
 
 // listenPacket returns a socket for messages at an address.
