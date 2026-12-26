@@ -10,7 +10,9 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -20,6 +22,8 @@ import (
 	"github.com/cilium/ebpf/link"
 
 	"github.com/kyleseneker/tinybpf"
+	"github.com/kyleseneker/tinybpf/bpf"
+	"github.com/kyleseneker/tinybpf/internal/progtype"
 	"github.com/kyleseneker/tinybpf/testdata/kernel/shared"
 )
 
@@ -99,6 +103,10 @@ var programs = map[string]program{
 		l.replace("replace_scale", "global_functions", "scale")
 		l.run("global_functions", 0)
 		l.want(6 + 100 + packetSize)
+
+		l.replace("replace_length", "global_functions", "length")
+		l.run("global_functions", 0)
+		l.want(6 + 100 + 2*packetSize)
 	}},
 	"global_trusted": {section: rawTracepoint, since: version(6, 9), check: func(l *loaded) {
 		l.run("global_trusted", 0)
@@ -211,6 +219,7 @@ var programs = map[string]program{
 // parts are the sections of the programs that those in programs call or are replaced by.
 var parts = map[string]string{
 	"call_first": rawTracepoint, "call_second": rawTracepoint, "replace_scale": "freplace/scale",
+	"replace_length": "freplace/length",
 }
 
 func TestBuild(t *testing.T) {
@@ -295,4 +304,107 @@ func TestPrograms(t *testing.T) {
 			}
 		})
 	}
+}
+
+// contexts are the bpf package's contexts, and what they point to, by the kernel's names.
+var contexts = map[string]reflect.Type{
+	"__sk_buff":          reflect.TypeFor[bpf.SkBuff](),
+	"bpf_cgroup_dev_ctx": reflect.TypeFor[bpf.BpfCgroupDevCtx](),
+	"bpf_flow_keys":      reflect.TypeFor[bpf.BpfFlowKeys](),
+	"bpf_sk_lookup":      reflect.TypeFor[bpf.BpfSkLookup](),
+	"bpf_sock":           reflect.TypeFor[bpf.BpfSock](),
+	"bpf_sock_addr":      reflect.TypeFor[bpf.BpfSockAddr](),
+	"bpf_sock_ops":       reflect.TypeFor[bpf.BpfSockOps](),
+	"bpf_sockopt":        reflect.TypeFor[bpf.BpfSockopt](),
+	"bpf_sysctl":         reflect.TypeFor[bpf.BpfSysctl](),
+	"sk_msg_md":          reflect.TypeFor[bpf.SkMsgMd](),
+	"sk_reuseport_md":    reflect.TypeFor[bpf.SkReuseportMd](),
+	"xdp_md":             reflect.TypeFor[bpf.XDPMd](),
+}
+
+// otherContexts are the contexts the bpf package has no struct for, or, as PtRegs, one of the architecture's.
+var otherContexts = []string{"", "bpf_nf_ctx", "bpf_perf_event_data", "bpf_raw_tracepoint_args", "bpf_user_pt_regs_t"}
+
+// contextsVersion is the kernel whose header the contexts are generated from, so later ones can have more members.
+var contextsVersion = version(6, 18)
+
+func TestContexts(t *testing.T) {
+	if os.Getenv("TINYBPF_KERNEL") != "run" {
+		t.Skip("scripts/kernel-tests.sh runs it")
+	}
+	kernel, err := features.LinuxVersionCode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	types, err := btf.LoadKernelSpec()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for section, typ := range progtype.Types {
+		if contexts[typ.Context] == nil && !slices.Contains(otherContexts, typ.Context) {
+			t.Errorf("contexts has no %s, the context of %s programs", typ.Context, section)
+		}
+	}
+	for _, name := range slices.Sorted(maps.Keys(contexts)) {
+		t.Run(name, func(t *testing.T) {
+			var s *btf.Struct
+			if err := types.TypeByName(name, &s); err != nil {
+				t.Fatal(err)
+			}
+			for member, want := range layout(t, s.Members, 0) {
+				got, ok := goMember(contexts[name], member)
+				if !ok && kernel>>8 > contextsVersion>>8 {
+					t.Logf("%s, which this kernel has, is not in %s", member, contexts[name])
+				} else if got != want {
+					t.Errorf("%s of %s is %+v, want the kernel's %+v", member, contexts[name], got, want)
+				}
+			}
+		})
+	}
+}
+
+// place is where a struct holds a member.
+type place struct{ offset, size int }
+
+// layout returns the place of each member of a kernel struct, whose anonymous structs and unions are at offset, by name.
+func layout(t *testing.T, members []btf.Member, offset int) map[string]place {
+	t.Helper()
+	places := make(map[string]place)
+	for _, m := range members {
+		at := offset + int(m.Offset.Bytes())
+		var inner []btf.Member
+		switch typ := btf.UnderlyingType(m.Type).(type) {
+		case *btf.Struct:
+			inner = typ.Members
+		case *btf.Union:
+			inner = typ.Members
+		}
+		if m.Name == "" {
+			maps.Copy(places, layout(t, inner, at))
+			continue
+		}
+		size, err := btf.Sizeof(m.Type)
+		if err != nil {
+			t.Fatal(err)
+		}
+		places[m.Name] = place{at, size}
+	}
+	return places
+}
+
+// goMember returns the place in the Go struct typ of the kernel's member name, which a field holds, or a method returns
+// a pointer to, and whether typ has it.
+func goMember(typ reflect.Type, name string) (place, bool) {
+	matches := func(ident string) bool { return strings.EqualFold(ident, strings.ReplaceAll(name, "_", "")) }
+	if f, ok := typ.FieldByNameFunc(matches); ok {
+		return place{int(f.Offset), int(f.Type.Size())}, true
+	}
+	v := reflect.New(typ)
+	for i := range v.NumMethod() {
+		if matches(v.Type().Method(i).Name) {
+			member := v.Method(i).Call(nil)[0]
+			return place{int(uintptr(member.UnsafePointer()) - uintptr(v.UnsafePointer())), int(member.Type().Elem().Size())}, true
+		}
+	}
+	return place{}, false
 }

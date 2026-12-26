@@ -23,6 +23,7 @@ After the first program, snippets show individual declarations or parts of a fun
 | C | Go | See |
 |---|----|-----|
 | `SEC("kprobe/do_unlinkat") int prog(struct pt_regs *ctx)` | `//export prog` on `func prog(ctx unsafe.Pointer) int32`, with the section in `tinybpf.json` | [Programs](#programs) |
+| `SEC("xdp") int prog(struct xdp_md *ctx)`, `SEC("tc") int prog(struct __sk_buff *skb)` | `func prog(ctx *bpf.XDPMd) int32`, `func prog(skb *bpf.SkBuff) int32` | [Context structs](#context-structs) |
 | A map with `__type(key, u32)` and `__type(value, struct stats)` | `var counts = bpf.Map[uint32, stats]{...}` | [Maps](#maps) |
 | `bpf_map_lookup_elem(&counts, &key)` | `counts.Lookup(&key)` | [Maps](#maps) |
 | `__sync_add_and_fetch(&v->count, 1)` | `atomic.AddUint64(&v.Count, 1)` | [Atomics](#atomics) |
@@ -601,10 +602,6 @@ Use `//export` on the called function and list only entry points in `build.progr
 entry point is `xdp_main`. It passes its context and a per-CPU map value to `count_packet`.
 
 ```go
-type xdpMd struct {
-    Data, DataEnd, DataMeta, IngressIfindex, RxQueueIndex, EgressIfindex uint32
-}
-
 type counters struct {
     Packets uint64
     Bytes   uint64
@@ -613,7 +610,7 @@ type counters struct {
 var stats = bpf.Map[uint32, counters]{Type: bpf.MapTypePerCPUArray, MaxEntries: 1}
 
 //export count_packet
-func count_packet(ctx *xdpMd, c *counters) int32 {
+func count_packet(ctx *bpf.XDPMd, c *counters) int32 {
     if c == nil {
         return -1
     }
@@ -623,9 +620,9 @@ func count_packet(ctx *xdpMd, c *counters) int32 {
 }
 
 //export xdp_main
-func xdp_main(ctx unsafe.Pointer) int32 {
+func xdp_main(ctx *bpf.XDPMd) int32 {
     key := uint32(0)
-    if count_packet((*xdpMd)(ctx), stats.Lookup(&key)) != 0 {
+    if count_packet(ctx, stats.Lookup(&key)) != 0 {
         return bpf.XDPAborted
     }
     return bpf.XDPPass
@@ -639,7 +636,7 @@ The verifier knows nothing of a global function's callers, only the types of its
 | Parameter | What the verifier takes it to be |
 |-----------|----------------------------------|
 | An integer or a `bool` | Any value of its type |
-| The program's context, as an `unsafe.Pointer` or a pointer to your struct for it | The context. Needs Linux 6.8 if programs with different contexts call the function, or if the kernel has no struct for theirs, as for tracepoints, fentry, fexit, `tp_btf`, LSM, and struct_ops |
+| The program's context, as an `unsafe.Pointer` or a pointer to its [struct](#context-structs) | The context. Needs Linux 6.8 if programs with different contexts call the function, or if the kernel has no struct for theirs, as for tracepoints, fentry, fexit, `tp_btf`, LSM, and struct_ops |
 | A pointer to a `bpfCore` struct | A kernel pointer the verifier trusts, such as a `tp_btf` program's argument, and never nil. Needs Linux 6.9 |
 | Any other pointer | Nil, or memory of the size of what it points to, so check it for nil first, whatever the callers pass |
 
@@ -650,9 +647,9 @@ The verifier knows nothing of a global function's callers, only the types of its
 ### Replacing a Global Function
 
 Use `freplace/<function>` to replace a global function while its caller runs. The replacement takes
-the original parameters. Describe a context pointer using the kernel struct name, for example
-`*bpfCoreXdpMd` or `*bpfCore__SkBuff`. Other pointers must also point to named structs because the kernel
-matches those types by name.
+the original parameters. A context is a pointer to its [struct](#context-structs), such as `*bpf.XDPMd` or
+`*bpf.SkBuff`. Other pointers must also point to named structs because the kernel matches those types by
+name.
 
 Set the replacement program's `AttachTarget` to the loaded program that calls the function. Make sure the
 original call survives compilation. For a hook that does nothing by default, use its return value, for
@@ -759,6 +756,42 @@ bpf.Printk("pid = %d, ret = %d\n\x00", pid, uint64(ret), 0)
 The output appears in `/sys/kernel/tracing/trace_pipe`. Without the trailing `\x00`, the call fails at run time.
 
 ## Program Context
+
+### Context Structs
+
+The `bpf` package declares the contexts of network and cgroup programs. Take a pointer to the one for the
+program's section:
+
+```go
+//export tc_ingress
+func tc_ingress(skb *bpf.SkBuff) int32 {
+    if skb.Protocol != uint32(bpf.Htons(0x0800)) { // ETH_P_IP
+        return bpf.TCActOK
+    }
+    skb.Mark = 1
+    return bpf.TCActOK
+}
+```
+
+| Section | Context |
+|---------|---------|
+| `xdp` | `*bpf.XDPMd` |
+| `tc`, `tcx`, `netkit`, `socket`, `sk_skb`, `cgroup_skb`, `flow_dissector`, `lwt_in` and the other `lwt` hooks | `*bpf.SkBuff` |
+| `sockops` | `*bpf.BpfSockOps` |
+| `sk_msg` | `*bpf.SkMsgMd` |
+| `sk_lookup` | `*bpf.BpfSkLookup` |
+| `sk_reuseport` | `*bpf.SkReuseportMd` |
+| `cgroup/connect4`, `cgroup/bind4`, `cgroup/sendmsg4`, and the other hooks on a socket address | `*bpf.BpfSockAddr` |
+| `cgroup/sock_create`, `cgroup/sock_release`, `cgroup/post_bind4`, `cgroup/post_bind6` | `*bpf.BpfSock` |
+| `cgroup/getsockopt`, `cgroup/setsockopt` | `*bpf.BpfSockopt` |
+| `cgroup/sysctl` | `*bpf.BpfSysctl` |
+| `cgroup/dev` | `*bpf.BpfCgroupDevCtx` |
+
+- A program that takes the context of another section's programs fails the build.
+- The kernel lets each program type read and write only some of the fields, and refuses a program that uses another with `invalid bpf_context access`.
+- To use a field that some of your kernels lack, read it through a `bpfCore` struct after [checking for it](#kernel-checks), as [`examples/flows`](https://github.com/kyleseneker/tinybpf/tree/main/examples/flows) does.
+- The members of a C union share a field, and the others are methods that return a pointer: `*ctx.Reply() = 1` sets `reply` of `struct bpf_sock_ops`.
+- Pass a helper the context as `unsafe.Pointer(skb)`.
 
 ### Program Arguments
 
@@ -928,8 +961,7 @@ Check the end of each header against `data_end` before reading it. This XDP frag
 frame with a directly encapsulated IPv4 header. It skips other protocols, including VLAN-tagged frames.
 
 ```go
-md := (*xdpMd)(ctx)
-data, end := uintptr(md.Data), uintptr(md.DataEnd)
+data, end := uintptr(ctx.Data), uintptr(ctx.DataEnd) // ctx is a *bpf.XDPMd
 l3 := data + unsafe.Sizeof(ethHdr{})
 if l3 > end {
 	return bpf.XDPPass
@@ -944,7 +976,7 @@ ip := (*ipHdr)(unsafe.Pointer(l3))
 tinybpf preserves packet pointer arithmetic through `uintptr` so the verifier can relate the check to
 the read. After a helper that can move the packet buffer, reload the pointers and check again. See
 [xdp](https://github.com/kyleseneker/tinybpf/tree/main/examples/xdp) and
-[tc](https://github.com/kyleseneker/tinybpf/tree/main/examples/tc) for complete context and header types.
+[tc](https://github.com/kyleseneker/tinybpf/tree/main/examples/tc) for complete programs with the header types.
 
 ### User Memory
 

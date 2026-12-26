@@ -53,6 +53,16 @@ func TestKernelStructsModule(t *testing.T) {
 			},
 		},
 		{
+			name: "a program's context",
+			src: `!1 = !DIDerivedType(tag: DW_TAG_pointer_type, baseType: !2, size: 64)
+!2 = !DIDerivedType(tag: DW_TAG_typedef, name: "github.com/kyleseneker/tinybpf/bpf.SkBuff", baseType: !3)
+!3 = !DICompositeType(tag: DW_TAG_structure_type, size: 1536, align: 64, elements: !{})`,
+			want: []string{
+				`!2 = !DIDerivedType(tag: DW_TAG_typedef, name: "__sk_buff", baseType: !4)`,
+				`!4 = !DICompositeType(tag: DW_TAG_structure_type, size: 1536, align: 64, elements: !{}, name: "__sk_buff")`,
+			},
+		},
+		{
 			name: "a program's struct with a spin lock's fields is not one",
 			src: `!1 = !DIDerivedType(tag: DW_TAG_member, name: "Lock", baseType: !2, size: 32, align: 32)
 !2 = !DIDerivedType(tag: DW_TAG_typedef, name: "github.com/kyleseneker/tinybpf/bpf.BpfSpinLock", baseType: !4)

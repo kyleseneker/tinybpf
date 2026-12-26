@@ -112,6 +112,13 @@ func replace_scale(p *pair, by uint32) int32 {
 	return int32(p.A + p.B + by)
 }
 
+// replace_length replaces length in global_functions.
+//
+//export replace_length
+func replace_length(skb *bpf.SkBuff) int32 {
+	return int32(2 * skb.Len)
+}
+
 //export iterate_numbers
 func iterate_numbers(unsafe.Pointer) int32 {
 	sum := uint32(0)

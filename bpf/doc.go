@@ -1,5 +1,6 @@
-// Package bpf declares the kernel's BPF helpers, map definitions, and register layouts for BPF programs written in
-// Go and built with tinybpf: the Go counterpart of libbpf's bpf_helpers.h and bpf_tracing.h.
+// Package bpf declares the kernel's BPF helpers, program contexts, map definitions, and register layouts for BPF
+// programs written in Go and built with tinybpf: the Go counterpart of the kernel's linux/bpf.h and libbpf's
+// bpf_helpers.h and bpf_tracing.h.
 //
 // Use it from the program's TinyGo-only source file:
 //

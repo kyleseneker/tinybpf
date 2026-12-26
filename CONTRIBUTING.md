@@ -38,7 +38,7 @@ versions and `doctor` output against it.
 - [Fail loud on partial match](docs/architecture.md#fail-loud-on-partial-match). If a pass recognizes a
   construct but cannot parse it, return an error.
 - Regenerate derived files with `make generate`. `internal/transform/gen.go` reads the kernel's `bpf.h` to
-  generate `internal/transform/bpfhelpers_gen.go` and the helper and map type declarations in `bpf/`.
+  generate `internal/transform/bpfhelpers_gen.go` and the helper, map type, and context declarations in `bpf/`.
   `tinybpf generate` writes the example loaders. CI checks for differences after regeneration.
 
 ## Running tests

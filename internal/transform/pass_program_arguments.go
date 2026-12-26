@@ -176,7 +176,7 @@ func argumentOffsets(section, arch string, n int) ([]int, error) {
 var registerStructs = []string{"pt_regs", "user_pt_regs"}
 
 // checkContextParam returns an error if the first parameter of a program in section, whose DISubprogram is sp, is not
-// its context: if it is no pointer, or points to a bpfCore struct, which is the kernel's, that is not the context's.
+// its context: if it is no pointer, or points to a kernel struct, as kernelStructName knows it, that is not the context's.
 func checkContextParam(m *ir.Module, sp *ir.MetadataNode, section string) error {
 	types := prototype(m, sp)
 	if len(types) < 2 {
@@ -185,12 +185,12 @@ func checkContextParam(m *ir.Module, sp *ir.MetadataNode, section string) error 
 	name := sourceName(m.Meta(types[1]).Fields["name"])
 	if typ := resolveTypedefs(m, m.Meta(types[1])); typ.Fields["tag"] == "DW_TAG_pointer_type" {
 		pointee := m.Meta(typ.Fields["baseType"])
-		if pointee == nil || !isCoreTypeName(pointee.Fields["name"]) {
+		if pointee == nil || kernelStructName(pointee.Fields["name"]) == "" {
 			return nil
 		}
 		context := progtype.ContextOf(section)
 		isRegisters := context == progtype.Types["kprobe"].Context
-		kernel, _, _ := strings.Cut(kernelTypeName(pointee.Fields["name"]), "___") // without a flavor
+		kernel, _, _ := strings.Cut(kernelStructName(pointee.Fields["name"]), "___") // without a flavor
 		if kernel == context || isRegisters && slices.Contains(registerStructs, kernel) ||
 			context == "" && progtype.ArgumentsOf(section) == progtype.NoArguments {
 			return nil

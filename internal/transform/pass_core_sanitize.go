@@ -35,6 +35,15 @@ func kernelTypeName(name string) string {
 	return camelToSnake(strings.TrimPrefix(goName(name), "bpfCore"))
 }
 
+// kernelStructName returns the kernel's name for the struct that the Go type named name, as debug info names it, is: a
+// CO-RE struct, or one of the bpf package's. It returns "" for any other type.
+func kernelStructName(name string) string {
+	if isCoreTypeName(name) {
+		return kernelTypeName(name)
+	}
+	return bpfKernelStructs[bpfIdent(name)]
+}
+
 // sanitizeCoreFieldNamesModule renames bpfCore struct types and their members to kernel-style snake_case, and the
 // members of the structs nested in them by value, such as an anonymous struct field, which CO-RE relocations reach
 // through the same accesses. It gives the members of a bpfCore integer type the kernel's enum, as enumMembers does.

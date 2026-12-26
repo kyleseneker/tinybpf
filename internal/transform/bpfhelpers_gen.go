@@ -270,3 +270,23 @@ var bpfHelperCallbacks = map[int64]helperCallback{
 	181: {arg: 1, context: true},  // loop
 	209: {arg: 1, context: true},  // user_ringbuf_drain
 }
+
+// bpfKernelStructs gives the kernel's name of each struct of the bpf package that is one of the kernel's.
+var bpfKernelStructs = map[string]string{
+	"SkBuff":          "__sk_buff",
+	"BpfCgroupDevCtx": "bpf_cgroup_dev_ctx",
+	"BpfFlowKeys":     "bpf_flow_keys",
+	"BpfSkLookup":     "bpf_sk_lookup",
+	"BpfSock":         "bpf_sock",
+	"BpfSockAddr":     "bpf_sock_addr",
+	"BpfSockOps":      "bpf_sock_ops",
+	"BpfSockopt":      "bpf_sockopt",
+	"BpfSpinLock":     "bpf_spin_lock",
+	"BpfSysctl":       "bpf_sysctl",
+	"BpfTaskWork":     "bpf_task_work",
+	"BpfTimer":        "bpf_timer",
+	"BpfWq":           "bpf_wq",
+	"SkMsgMd":         "sk_msg_md",
+	"SkReuseportMd":   "sk_reuseport_md",
+	"XDPMd":           "xdp_md",
+}

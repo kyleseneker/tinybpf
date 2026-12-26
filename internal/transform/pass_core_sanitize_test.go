@@ -129,3 +129,25 @@ func TestKernelTypeName(t *testing.T) {
 		})
 	}
 }
+
+func TestKernelStructName(t *testing.T) {
+	tests := []struct {
+		name string
+		want string
+	}{
+		{"main.bpfCoreTaskStruct", "task_struct"},
+		{bpfPackage + ".BpfSockAddr", "bpf_sock_addr"},
+		{bpfPackage + ".SkBuff", "__sk_buff"},
+		{bpfPackage + ".BpfTimer", "bpf_timer"},
+		{bpfPackage + ".PtRegs", ""},
+		{"main.SkBuff", ""},
+		{"main.event", ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := kernelStructName(tt.name); got != tt.want {
+				t.Errorf("kernelStructName(%q) = %q, want %q", tt.name, got, tt.want)
+			}
+		})
+	}
+}

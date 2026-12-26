@@ -132,8 +132,8 @@ func programContext(m *ir.Module, fn *ir.Function) string {
 	return ""
 }
 
-// paramContext returns the name of the program context's struct that parameter i of fn, a function of m, points to as a
-// bpfCore struct, or "" if it points to none.
+// paramContext returns the name of the program context's struct that parameter i of fn, a function of m, points to, or
+// "" if it points to none that contextName knows.
 func paramContext(m *ir.Module, fn *ir.Function, i int) string {
 	sp := subprogram(m, fn)
 	if sp == nil {
@@ -143,16 +143,16 @@ func paramContext(m *ir.Module, fn *ir.Function, i int) string {
 	if i+1 >= len(types) {
 		return ""
 	}
-	return coreContext(pointerBase(m, m.Meta(types[i+1])))
+	return contextName(pointerBase(m, m.Meta(types[i+1])))
 }
 
-// coreContext returns the kernel's name of typ, a debug type or nil, if it is the bpfCore struct of a program's
-// context, or "".
-func coreContext(typ *ir.MetadataNode) string {
-	if typ == nil || !isCoreTypeName(typ.Fields["name"]) {
+// contextName returns the kernel's name of typ, a debug type or nil, if it is a program's context: a bpfCore struct or
+// one of the bpf package's. Otherwise it returns "".
+func contextName(typ *ir.MetadataNode) string {
+	if typ == nil {
 		return ""
 	}
-	name := kernelTypeName(typ.Fields["name"])
+	name := kernelStructName(typ.Fields["name"])
 	for _, t := range progtype.Types {
 		if t.Context == name {
 			return name
@@ -221,7 +221,7 @@ func describeGlobalFunc(m *ir.Module, fn *ir.Function, context string, contexts 
 			types[i] = contextPointer(m, vars[i], context)
 		case strings.HasPrefix(pointee.Fields["name"], bpfPackage+".Map"):
 			return fmt.Errorf("its parameter %s is a map", vars[i].Fields["name"])
-		case isCoreTypeName(pointee.Fields["name"]) && coreContext(pointee) == "":
+		case isCoreTypeName(pointee.Fields["name"]) && contextName(pointee) == "":
 			tagParam(m, vars[i], "trusted")
 		}
 	}

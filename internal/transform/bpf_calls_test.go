@@ -77,7 +77,7 @@ func TestRewriteBPFCalls(t *testing.T) {
 	}
 }
 
-func TestBPFFunc(t *testing.T) {
+func TestBPFIdent(t *testing.T) {
 	tests := []struct {
 		name string
 		want string
@@ -90,8 +90,8 @@ func TestBPFFunc(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := bpfFunc(tt.name); got != tt.want {
-				t.Errorf("bpfFunc() = %q, want %q", got, tt.want)
+			if got := bpfIdent(tt.name); got != tt.want {
+				t.Errorf("bpfIdent() = %q, want %q", got, tt.want)
 			}
 		})
 	}

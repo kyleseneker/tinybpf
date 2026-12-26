@@ -343,7 +343,7 @@ func TestParamContext(t *testing.T) {
 	}
 }
 
-func TestCoreContext(t *testing.T) {
+func TestContextName(t *testing.T) {
 	named := func(name string) *ir.MetadataNode { return &ir.MetadataNode{Fields: map[string]string{"name": name}} }
 	tests := []struct {
 		name string
@@ -352,13 +352,15 @@ func TestCoreContext(t *testing.T) {
 	}{
 		{"none", nil, ""},
 		{"context", named("main.bpfCore__skBuff"), "__sk_buff"},
+		{"the bpf package's", named(bpfPackage + ".SkBuff"), "__sk_buff"},
+		{"struct of the bpf package's that is none", named(bpfPackage + ".BpfFlowKeys"), ""},
 		{"kernel struct that is none", named("main.bpfCoreTaskStruct"), ""},
 		{"struct of the program's own", named("main.xdpMd"), ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := coreContext(tt.typ); got != tt.want {
-				t.Errorf("coreContext() = %q, want %q", got, tt.want)
+			if got := contextName(tt.typ); got != tt.want {
+				t.Errorf("contextName() = %q, want %q", got, tt.want)
 			}
 		})
 	}

@@ -1,7 +1,7 @@
 //go:build ignore
 
-// gen.go generates bpfhelpers_gen.go, and the helper declarations and map type constants of the bpf package, from
-// the kernel's bpf.h header.
+// gen.go generates bpfhelpers_gen.go, and the helper declarations, map type constants, and context structs of the bpf
+// package, from the kernel's bpf.h header.
 //
 // Usage:
 //
@@ -15,6 +15,7 @@ import (
 	"go/format"
 	"io"
 	"log"
+	"maps"
 	"net/http"
 	"os"
 	"regexp"
@@ -23,11 +24,16 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/kyleseneker/tinybpf/internal/progtype"
 )
 
 const headerURLTemplate = "https://api.github.com/repos/torvalds/linux/contents/include/uapi/linux/bpf.h?ref=%s"
 
 var reFuncEntry = regexp.MustCompile(`FN\((\w+),\s*(\d+)`)
+
+// valueStructs are the structs a map value holds that the bpf package declares with methods, and so by hand.
+var valueStructs = []string{"bpf_spin_lock", "bpf_task_work", "bpf_timer", "bpf_wq"}
 
 type helper struct {
 	Name string
@@ -54,10 +60,24 @@ func main() {
 		log.Fatal(err)
 	}
 
-	if err := writeGenerated(helpers, protos, *version); err != nil {
+	structs, err := parseContexts(src)
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	for _, name := range valueStructs {
+		if !strings.Contains(src, "\nstruct "+name+" {\n") {
+			log.Fatalf("struct %s not found in header", name)
+		}
+	}
+
+	if err := writeGenerated(helpers, protos, structs, *version); err != nil {
 		log.Fatal(err)
 	}
 	if err := writeBPFPackage(src, helpers, protos, *version); err != nil {
+		log.Fatal(err)
+	}
+	if err := writeContexts(structs, *version); err != nil {
 		log.Fatal(err)
 	}
 
@@ -139,8 +159,8 @@ func parseHelpers(src string) ([]helper, error) {
 	return helpers, nil
 }
 
-// writeGenerated emits bpfhelpers_gen.go with the bpfHelperNames array.
-func writeGenerated(helpers []helper, protos map[string]prototype, version string) error {
+// writeGenerated emits bpfhelpers_gen.go: the tables of helpers, and the names of the context structs.
+func writeGenerated(helpers []helper, protos map[string]prototype, structs []cStruct, version string) error {
 	maxID := helpers[len(helpers)-1].ID
 	idWidth := len(strconv.Itoa(maxID))
 
@@ -172,6 +192,18 @@ func writeGenerated(helpers []helper, protos map[string]prototype, version strin
 		if i := callbackParam(protos[h.Name]); i >= 0 {
 			fmt.Fprintf(&b, "\t%d: {arg: %d, context: %t}, // %s\n", h.ID, i, takesContext(protos[h.Name], i), h.Name)
 		}
+	}
+	b.WriteString("}\n\n")
+
+	b.WriteString("// bpfKernelStructs gives the kernel's name of each struct of the bpf package that is one of the kernel's.\n")
+	b.WriteString("var bpfKernelStructs = map[string]string{\n")
+	names := slices.Clone(valueStructs)
+	for _, s := range structs {
+		names = append(names, s.name)
+	}
+	slices.Sort(names)
+	for _, name := range names {
+		fmt.Fprintf(&b, "\t%q: %q,\n", goName(name), name)
 	}
 	b.WriteString("}\n")
 
@@ -348,13 +380,13 @@ func goType(cType string) (string, error) {
 		return "uint64", nil
 	case "u32", "__u32", "__wsum", "__be32":
 		return "uint32", nil
-	case "u16", "__be16":
+	case "u16", "__u16", "__be16":
 		return "uint16", nil
-	case "u8":
+	case "u8", "__u8":
 		return "uint8", nil
 	case "s64", "long":
 		return "int64", nil
-	case "s32", "int":
+	case "s32", "__s32", "int":
 		return "int32", nil
 	}
 	return "", fmt.Errorf("no Go type for C type %q", cType)
@@ -602,6 +634,271 @@ func parseMapTypes(src string) ([]mapType, error) {
 		return nil, fmt.Errorf("no entries found in enum bpf_map_type")
 	}
 	return types, nil
+}
+
+// otherContexts are the contexts of progtype.Types that the bpf package's generated structs leave out: those that other
+// headers define, and the raw tracepoints' array of arguments, which a program declares as parameters.
+var otherContexts = []string{"bpf_nf_ctx", "bpf_perf_event_data", "bpf_raw_tracepoint_args", "bpf_user_pt_regs_t"}
+
+// cStruct is a struct of bpf.h that the bpf package declares.
+type cStruct struct {
+	name     string
+	members  []cMember
+	sections []string // the program types whose context it is, or none if a context points to it
+}
+
+// cMember is a member of a C struct or union.
+type cMember struct {
+	name    string // "" for padding, or for an anonymous struct or union
+	typ     string // its Go type
+	size    int
+	comment string
+	members []cMember // those of an anonymous struct or union
+	union   bool
+}
+
+// parseContexts returns the structs of the contexts of progtype.Types, and those they point to, sorted by name.
+func parseContexts(src string) ([]cStruct, error) {
+	sections := make(map[string][]string)
+	for typ, t := range progtype.Types {
+		if t.Context != "" && !slices.Contains(otherContexts, t.Context) {
+			sections[t.Context] = append(sections[t.Context], typ)
+		}
+	}
+	structs := make(map[string]cStruct)
+	for todo := slices.Sorted(maps.Keys(sections)); len(todo) > 0; todo = todo[1:] {
+		name := todo[0]
+		if _, ok := structs[name]; ok {
+			continue
+		}
+		_, body, ok := strings.Cut(src, "\nstruct "+name+" {")
+		if !ok {
+			return nil, fmt.Errorf("struct %s not found in header", name)
+		}
+		members, pointees, _, err := parseMembers(body)
+		if err != nil {
+			return nil, fmt.Errorf("struct %s: %w", name, err)
+		}
+		structs[name] = cStruct{name: name, members: members, sections: slices.Sorted(slices.Values(sections[name]))}
+		todo = append(todo, pointees...)
+	}
+	return slices.SortedFunc(maps.Values(structs), func(a, b cStruct) int { return strings.Compare(a.name, b.name) }), nil
+}
+
+var (
+	// reAnonymous matches the start of an anonymous struct or union.
+	reAnonymous = regexp.MustCompile(`^(struct|union)\s*\{`)
+	// reMdPtr matches a pointer in a context, such as "__bpf_md_ptr(struct bpf_sock *, sk)", which takes 8 bytes.
+	reMdPtr = regexp.MustCompile(`^__bpf_md_ptr\((?:struct (\w+)|void) \*, (\w+)\)$`)
+	// reMember matches an integer or an array of them, such as "__u32 cb[5]".
+	reMember = regexp.MustCompile(`^(\w+)\s+(\w+)(?:\[(\d+)\])?$`)
+	// rePadding matches an unnamed bit field, such as "__u32 :24".
+	rePadding = regexp.MustCompile(`^\w+\s+:(\d+)$`)
+)
+
+// parseMembers parses the members of a struct or union from src, which starts after its opening brace. It returns them,
+// the names of the structs they point to, and what follows its closing brace. A member's comment is the one after it on
+// its line, or else the one right before it.
+func parseMembers(src string) (members []cMember, pointees []string, rest string, err error) {
+	comment := "" // the one before the next member
+	for {
+		trimmed := strings.TrimLeft(src, " \t\n")
+		space := src[:len(src)-len(trimmed)]
+		if strings.Contains(space, "\n\n") {
+			comment = ""
+		}
+		src = trimmed
+		if text, ok := strings.CutPrefix(src, "/*"); ok {
+			text, after, _ := strings.Cut(text, "*/")
+			if last := len(members) - 1; last >= 0 && !strings.Contains(space, "\n") {
+				members[last].comment = text
+			} else {
+				comment = text
+			}
+			src = after
+			continue
+		}
+		if after, ok := strings.CutPrefix(src, "}"); ok {
+			return members, pointees, strings.TrimPrefix(after, ";"), nil
+		}
+		if m := reAnonymous.FindStringSubmatch(src); m != nil {
+			inner, points, after, err := parseMembers(src[len(m[0]):])
+			if err != nil {
+				return nil, nil, "", err
+			}
+			members = append(members, anonymousMember(inner, m[1] == "union"))
+			pointees, src, comment = append(pointees, points...), after, ""
+			continue
+		}
+		decl, after, ok := strings.Cut(src, ";")
+		if !ok {
+			return nil, nil, "", errors.New("it has no closing brace")
+		}
+		member, pointee, err := parseMember(strings.TrimSpace(decl))
+		if err != nil {
+			return nil, nil, "", err
+		}
+		if pointee != "" {
+			pointees = append(pointees, pointee)
+		}
+		member.comment = comment
+		members, src, comment = append(members, member), after, ""
+	}
+}
+
+// anonymousMember returns the anonymous struct, or union, of members.
+func anonymousMember(members []cMember, union bool) cMember {
+	m := cMember{members: members, union: union}
+	for _, inner := range members {
+		if union {
+			m.size = max(m.size, inner.size)
+		} else {
+			m.size += inner.size
+		}
+	}
+	return m
+}
+
+// parseMember parses the declaration of a member, and returns it, with the name of the struct it points to, if any.
+func parseMember(decl string) (member cMember, pointee string, err error) {
+	if m := reMdPtr.FindStringSubmatch(decl); m != nil {
+		typ := "unsafe.Pointer"
+		if m[1] != "" {
+			typ = "*" + goName(m[1])
+		}
+		return cMember{name: m[2], typ: typ, size: 8}, m[1], nil
+	}
+	if m := rePadding.FindStringSubmatch(decl); m != nil {
+		bits, _ := strconv.Atoi(m[1])
+		return cMember{typ: fmt.Sprintf("[%d]byte", bits/8), size: bits / 8}, "", nil
+	}
+	m := reMember.FindStringSubmatch(decl)
+	if m == nil {
+		return cMember{}, "", fmt.Errorf("cannot parse its member %q", decl)
+	}
+	typ, err := goType(m[1])
+	if err != nil {
+		return cMember{}, "", err
+	}
+	bits, _ := strconv.Atoi(strings.TrimLeft(typ, "uint"))
+	member = cMember{name: m[2], typ: typ, size: bits / 8}
+	if m[3] != "" {
+		n, _ := strconv.Atoi(m[3])
+		member.typ, member.size = fmt.Sprintf("[%d]%s", n, typ), n*member.size
+	}
+	return member, "", nil
+}
+
+// writeContexts emits the bpf package's context structs.
+func writeContexts(structs []cStruct, version string) error {
+	var b strings.Builder
+	fmt.Fprintf(&b, "// Code generated by internal/transform/gen.go from kernel %s; DO NOT EDIT.\n\n", version)
+	b.WriteString("package bpf\n\nimport \"unsafe\"\n")
+	for _, s := range structs {
+		doc := fmt.Sprintf("%s is struct %s, which a context points to.", goName(s.name), s.name)
+		if n := len(s.sections); n > 0 {
+			sections := s.sections[n-1]
+			if n > 1 {
+				sections = strings.Join(s.sections[:n-1], ", ") + " and " + sections
+			}
+			doc = fmt.Sprintf("%s is struct %s, the context of %s programs.", goName(s.name), s.name, sections)
+		}
+		fmt.Fprintf(&b, "\n%stype %s struct {\n", goComment(doc), goName(s.name))
+		var methods strings.Builder
+		writeMembers(&b, &methods, goName(s.name), s.members)
+		b.WriteString("}\n" + methods.String())
+	}
+	return writeGoFile(bpfPackageDir+"/contexts.go", b.String())
+}
+
+// maxTrailingComment is the length of the longest comment that writeMembers puts after a field rather than before it.
+const maxTrailingComment = 60
+
+// writeMembers writes the fields of the Go struct named typ for members to fields. Go has no unions, so a union's
+// largest member is a field, the first of them if several are, and each other one a method, written to methods, that
+// returns a pointer to it.
+func writeMembers(fields, methods *strings.Builder, typ string, members []cMember) {
+	for _, m := range members {
+		if !m.union {
+			name, before, after := "_", "", goComment(memberDoc(m))
+			if m.name != "" {
+				name = goName(m.name)
+			}
+			if len(after) > maxTrailingComment {
+				before, after = after, ""
+			}
+			fmt.Fprintf(fields, "%s\t%s %s %s\n", before, name, m.typ, strings.TrimSpace(after))
+			continue
+		}
+		largest := slices.IndexFunc(m.members, func(inner cMember) bool { return inner.size == m.size })
+		stored := structMembers(m.members[largest])
+		writeMembers(fields, methods, typ, stored)
+		for i, inner := range m.members {
+			if i == largest {
+				continue
+			}
+			offset := 0
+			for _, view := range structMembers(inner) {
+				first := goName(stored[0].name)
+				doc := fmt.Sprintf("%s returns a pointer to %s, a union with %s", goName(view.name), view.name, first)
+				if d := memberDoc(view); d != "" {
+					doc += " (" + d + ")"
+				}
+				pointer := fmt.Sprintf("unsafe.Pointer(&c.%s)", first)
+				if offset > 0 {
+					pointer = fmt.Sprintf("unsafe.Add(%s, %d)", pointer, offset)
+				}
+				fmt.Fprintf(methods, "\n%sfunc (c *%s) %s() *%s { return (*%s)(%s) }\n", goComment(doc+"."), typ,
+					goName(view.name), view.typ, view.typ, pointer)
+				offset += view.size
+			}
+		}
+	}
+}
+
+// structMembers returns the members of m if it is an anonymous struct, and otherwise m.
+func structMembers(m cMember) []cMember {
+	if m.members != nil {
+		return m.members
+	}
+	return []cMember{m}
+}
+
+// reHere matches a comment on the members up to another, such as "... from here to ...", which says nothing of one.
+var reHere = regexp.MustCompile(`\bhere\b`)
+
+// memberDoc returns the first paragraph of m's comment, on one line.
+func memberDoc(m cMember) string {
+	var words []string
+	for _, line := range strings.Split(m.comment, "\n") {
+		text := strings.Fields(strings.TrimPrefix(strings.TrimSpace(line), "*"))
+		if len(text) == 0 && len(words) > 0 {
+			break
+		}
+		words = append(words, text...)
+	}
+	doc := strings.Join(words, " ")
+	if reHere.MatchString(doc) {
+		return ""
+	}
+	return strings.TrimSuffix(doc, ".")
+}
+
+// goComment returns text as a Go comment, wrapped, or "" if it is empty.
+func goComment(text string) string {
+	if text == "" {
+		return ""
+	}
+	var b strings.Builder
+	line := "//"
+	for _, word := range strings.Fields(text) {
+		if len(line)+1+len(word) > 116 {
+			b.WriteString(line + "\n")
+			line = "//"
+		}
+		line += " " + word
+	}
+	return b.String() + line + "\n"
 }
 
 // writeGoFile gofmts src and writes it to path.

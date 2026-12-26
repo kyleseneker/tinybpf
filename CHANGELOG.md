@@ -4,6 +4,9 @@ All notable changes to tinybpf are documented in this file. Format follows [Keep
 
 ## [Unreleased]
 
+### Added
+- `bpf.XDPMd`, `bpf.SkBuff`, `bpf.BpfSockAddr`, and the other contexts of network and cgroup programs
+
 ### Fixed
 - The `xdp` example counts every CPU's first packet from a new address
 

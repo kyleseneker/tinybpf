@@ -22,12 +22,12 @@ func rewriteBPFCalls(m *ir.Module, rewrites map[string]callRewrite) []error {
 			for _, inst := range block.Instructions {
 				callee := inst.CalleeName()
 				for _, ref := range ir.GlobalRefs(inst.String()) {
-					if name := bpfFunc(ref); rewrites[name] != nil && ref != callee {
+					if name := bpfIdent(ref); rewrites[name] != nil && ref != callee {
 						errs = append(errs, fmt.Errorf("bpf.%s is used other than by a call%s; call it", name,
 							goLine(sourceLoc(m, inst))))
 					}
 				}
-				rewrite := rewrites[bpfFunc(callee)]
+				rewrite := rewrites[bpfIdent(callee)]
 				if rewrite == nil {
 					insts = append(insts, inst)
 					continue
@@ -44,9 +44,9 @@ func rewriteBPFCalls(m *ir.Module, rewrites map[string]callRewrite) []error {
 	return errs
 }
 
-// bpfFunc returns the Go name of the function of the bpf package that the one named name is, or is an instance of, such
-// as CoreEnumValue for bpf.CoreEnumValue[named:main.bpfCoreCgroupSubsysID], or "" if it is none.
-func bpfFunc(name string) string {
+// bpfIdent returns the Go name of the function or type of the bpf package that the one named name is, or is an instance
+// of, such as CoreEnumValue for bpf.CoreEnumValue[named:main.bpfCoreCgroupSubsysID], or "" if it is none.
+func bpfIdent(name string) string {
 	ident, ok := strings.CutPrefix(name, bpfPackage+".")
 	if !ok {
 		return ""
