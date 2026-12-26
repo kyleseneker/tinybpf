@@ -282,6 +282,7 @@ and repeat the workload. See [Debugging Verifier Rejections](verifier-debugging.
 
 ## Next
 
+- [Test the program](testing.md#attach-the-others) with `go test`.
 - [Configure a generated loader](cli-reference.md#using-the-loader) to change map capacity before loading.
 - [Choose a map](writing-go-for-ebpf.md#maps) or send individual events through a ring buffer.
 - [bootstrap](https://github.com/kyleseneker/tinybpf/tree/main/examples/bootstrap) pairs exec and exit events to measure process lifetimes.

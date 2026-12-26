@@ -1,8 +1,8 @@
 name: E2E
 
 # On the runner's kernel: minimal through TinyGo, tinybpf link, and the verifier by hand (e2e.sh), then a tinybpf init
-# project, the tutorial's code, and every example, each run and checked against what it reports. Every example's
-# verifier load, with each toolchain, is compat's; every kernel's, kernel-matrix's.
+# project, the code of the tutorial and the testing page, and every example, each run and checked against what it
+# reports. Every example's verifier load, with each toolchain, is compat's; every kernel's, kernel-matrix's.
 
 on:
   push:
@@ -40,6 +40,9 @@ jobs:
 
       - name: tutorial smoke (docs/tutorial.md's code counts a known program's execs, and its verifier rejection happens)
         run: sudo -E env "PATH=$PATH" ./scripts/tutorial-smoke.sh
+
+      - name: testing smoke (docs/testing.md's tests pass, and fail for a program with a bug)
+        run: sudo -E env "PATH=$PATH" ./scripts/testing-smoke.sh
 
       - name: examples smoke (each example's scripts/smoke.sh runs it and checks what it reports)
         run: sudo -E env "PATH=$PATH" ./scripts/smoke-examples.sh

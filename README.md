@@ -208,6 +208,7 @@ and [language limits](docs/writing-go-for-ebpf.md#unsupported) before porting a 
 | [Toolchain Install](docs/getting-started.md) | Check the tools and build your first probe |
 | [Tutorial](docs/tutorial.md) | Count successful execs, read a map, and diagnose a rejected program |
 | [Writing Go for eBPF](docs/writing-go-for-ebpf.md) | Maps, helpers, program arguments, loops, CO-RE, and kfuncs |
+| [Testing Programs](docs/testing.md) | Run a program on a made-up packet in a Go test, or attach it and cause its event |
 | [Debugging Verifier Rejections](docs/verifier-debugging.md) | Get the full log and trace a failing instruction to Go |
 | [Troubleshooting](docs/troubleshooting.md) | Isolate setup, build, load, and attachment failures |
 | [CLI Reference](docs/cli-reference.md) | Commands, flags, and defaults |

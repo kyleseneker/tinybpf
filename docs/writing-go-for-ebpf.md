@@ -16,6 +16,7 @@ After the first program, snippets show individual declarations or parts of a fun
 | Process many items | [Callbacks](#callbacks), [kernel iterators](#kernel-iterators), [tail calls](#tail-calls) |
 | Configure a program at load time | [Global variables](#global-variables), [generated loaders](cli-reference.md#using-the-loader) |
 | Read hook arguments, packets, or kernel fields | [Program context](#program-context), [CO-RE](#co-re), [kernel checks](#kernel-checks) |
+| Test a program | [Testing Programs](testing.md) |
 | Use a kernel interface | [struct_ops](#struct_ops), [kfuncs](#kfuncs), [configuration and symbols](#kernel-configuration-and-symbols), [limitations](#not-supported) |
 
 ## C to Go

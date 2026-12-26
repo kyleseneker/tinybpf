@@ -41,6 +41,7 @@ flowchart LR
 |-------|------------------|
 | [Writing Go for eBPF](writing-go-for-ebpf.md) | Maps, helpers, program arguments, loops, CO-RE, and kfuncs |
 | [Generated Loaders](cli-reference.md#using-the-loader) | Embedded objects, loading from a path, and configuring a collection |
+| [Testing Programs](testing.md) | Run a program on a made-up packet in a Go test, or attach it and cause its event |
 | [Debugging Verifier Rejections](verifier-debugging.md) | Get the full log and trace a failing instruction to Go |
 | [Troubleshooting](troubleshooting.md) | Isolate setup, build, load, and attachment failures |
 | [CLI Reference](cli-reference.md) | Commands, flags, and defaults |

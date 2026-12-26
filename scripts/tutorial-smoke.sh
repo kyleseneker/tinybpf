@@ -4,33 +4,15 @@
 # build and be refused by the verifier as the page shows.
 #
 # Usage: sudo ./scripts/tutorial-smoke.sh
-#
-# The project uses this checkout of tinybpf, as scaffold-smoke.sh does.
 set -euo pipefail
 source "$(dirname -- "${BASH_SOURCE[0]}")/lib.sh"
 need_bpf
-TUTORIAL="${REPO_ROOT}/docs/tutorial.md"
 LOG="${WORK}/execcount.log"
 
-# block LANG N prints the Nth (from 0) code block fenced as LANG in the tutorial.
-block() {
-  awk -v lang="$1" -v want="$2" '
-    $0 == "```" lang { n++; if (n - 1 == want) { on = 1; next } }
-    on && /^```$/ { exit }
-    on { print }
-  ' "${TUTORIAL}"
-}
-
-mkdir -p "${WORK}/execcount"
-cd "${WORK}/execcount"
-go mod init execcount
-go mod edit -require=github.com/kyleseneker/tinybpf@v0.0.0 -replace="github.com/kyleseneker/tinybpf=${REPO_ROOT}" \
-  -tool=github.com/kyleseneker/tinybpf/cmd/tinybpf
-go mod tidy
-go tool tinybpf init execcount
-block go 0 >bpf/execcount.go
-block json 0 >tinybpf.json
-block go 1 >main.go
+project execcount
+block tutorial.md go 0 >bpf/execcount.go
+block tutorial.md json 0 >tinybpf.json
+block tutorial.md go 1 >main.go
 make build
 make generate
 go mod tidy
@@ -47,7 +29,7 @@ grep -Eq '^  tutorialprobe +50$' "${LOG}" || fail "execcount didn't count 50 exe
 
 # The page drops the nil check by putting its next Go block in place of the if statement and what follows it, through
 # the return after the Update.
-block go 2 >"${WORK}/nocheck"
+block tutorial.md go 2 >"${WORK}/nocheck"
 awk -v nocheck="${WORK}/nocheck" '
   /^\tif n := execs\.Lookup\(&comm\); n != nil \{$/ { while ((getline line < nocheck) > 0) print line; skip = 1; next }
   skip && updated && /^\treturn 0$/ { skip = 0; next }

@@ -116,7 +116,7 @@ make docs-serve
 The preview server stays in the foreground until Ctrl+C. Keep titles and headings in `docs/` in title
 case. Link between pages with relative `.md` paths. Use full GitHub URLs for files outside `docs/`.
 
-Two pages have additional checks.
+Three pages have additional checks.
 
 - [Architecture](docs/architecture.md) lists the transform stages in execution order. Run
   `go test ./internal/transform` when changing the tables.
@@ -125,3 +125,6 @@ Two pages have additional checks.
   block, and the lookup through the return after the update. Keep the script in sync when changing the
   walkthrough. On the Linux test host run `sudo ./scripts/tutorial-smoke.sh`. For scaffold changes run
   `sudo ./scripts/scaffold-smoke.sh` as well.
+- [Testing Programs](docs/testing.md) supplies the source for [testing-smoke.sh](scripts/testing-smoke.sh), which
+  extracts the first JSON block and the first, second, and fifth Go blocks. The fifth tests the tutorial's program.
+  Run `sudo ./scripts/testing-smoke.sh` when changing either page.

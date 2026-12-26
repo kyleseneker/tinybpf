@@ -76,6 +76,7 @@ nav:
       - Tutorial: tutorial.md
   - Guides:
       - Writing Go for eBPF: writing-go-for-ebpf.md
+      - Testing Programs: testing.md
       - Debugging Verifier Rejections: verifier-debugging.md
       - Troubleshooting: troubleshooting.md
   - Reference:

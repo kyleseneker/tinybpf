@@ -5,24 +5,13 @@
 #
 # Usage: sudo ./scripts/scaffold-smoke.sh
 #
-# The project uses this checkout of tinybpf, or with TINYBPF_VERSION set, that
-# published version, as a user's would.
+# Environment:
+#   TINYBPF_VERSION  the published version of tinybpf the project uses; by default, this checkout
 set -euo pipefail
 source "$(dirname -- "${BASH_SOURCE[0]}")/lib.sh"
 need_bpf
 
-mkdir -p "${WORK}/my_probe"
-cd "${WORK}/my_probe"
-go mod init my_probe
-if [[ -n "${TINYBPF_VERSION:-}" ]]; then
-  go get -tool "github.com/kyleseneker/tinybpf/cmd/tinybpf@${TINYBPF_VERSION}"
-else
-  go mod edit -require=github.com/kyleseneker/tinybpf@v0.0.0 -replace="github.com/kyleseneker/tinybpf=${REPO_ROOT}" \
-    -tool=github.com/kyleseneker/tinybpf/cmd/tinybpf
-  go mod tidy
-fi
-go tool tinybpf version
-go tool tinybpf init my_probe
+project my_probe
 make build
 # The generate commands of docs/cli-reference.md, for an object the loader embeds and for one it takes the path of.
 go tool tinybpf generate --package main build/my_probe.bpf.o

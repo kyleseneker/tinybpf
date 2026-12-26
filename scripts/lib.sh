@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # What the checks that run BPF programs and read what they report share: each example's scripts/smoke.sh,
-# scaffold-smoke.sh, tutorial-smoke.sh, and kernel-tests.sh. Source it after set -euo pipefail.
+# scaffold-smoke.sh, tutorial-smoke.sh, testing-smoke.sh, and kernel-tests.sh. Source it after set -euo pipefail.
 #
 # A check starts its commands with start, waits for them with ready, stops them with stop, and reads their logs in
 # $WORK, calling fail, which prints the end of every log, at the first wrong one. When the check exits, the processes it
@@ -61,6 +61,32 @@ example() {
 program_tests() {
   (cd "${BUILD_DIR}/../bpf" && "${BUILD_DIR}/bpf.test" -test.v) >"${WORK}/bpf.test.log" 2>&1 ||
     fail "the tests of the example's programs"
+}
+
+# project NAME makes a project NAME in $WORK, as docs/tutorial.md does, and changes to its directory. It uses this
+# checkout of tinybpf, or with TINYBPF_VERSION set, that published version, as a user's would.
+project() {
+  mkdir -p "${WORK}/$1"
+  cd "${WORK}/$1" || exit
+  go mod init "$1"
+  if [[ -n "${TINYBPF_VERSION:-}" ]]; then
+    go get -tool "github.com/kyleseneker/tinybpf/cmd/tinybpf@${TINYBPF_VERSION}"
+  else
+    go mod edit -require=github.com/kyleseneker/tinybpf@v0.0.0 -replace="github.com/kyleseneker/tinybpf=${REPO_ROOT}" \
+      -tool=github.com/kyleseneker/tinybpf/cmd/tinybpf
+    go mod tidy
+  fi
+  go tool tinybpf version
+  go tool tinybpf init "$1"
+}
+
+# block PAGE LANG N prints the Nth (from 0) code block fenced as LANG in docs/PAGE.
+block() {
+  awk -v lang="$2" -v want="$3" '
+    $0 == "```" lang { n++; if (n - 1 == want) { on = 1; next } }
+    on && /^```$/ { exit }
+    on { print }
+  ' "${REPO_ROOT}/docs/$1"
 }
 
 # fail reports that the check failed, and why, prints the end of each log in $WORK, and exits.

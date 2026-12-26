@@ -15,6 +15,7 @@ All notable changes to tinybpf are documented in this file. Format follows [Keep
 - `bpf.DevcgAccWrite` and the other constants of `cgroup/dev` programs, and `bpf.FSysctlBaseName`
 - `bpf.NfDrop`, `bpf.LwtDrop`, and the other results of `netfilter`, `lwt`, and `flow_dissector` programs
 - `bpf.BpfDynptr`, for a variable that holds a `struct bpf_dynptr`
+- A guide to testing programs with `go test`
 
 ### Fixed
 - The `xdp` example counts every CPU's first packet from a new address
