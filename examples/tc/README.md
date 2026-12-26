@@ -50,7 +50,7 @@ ping -c 3 127.0.0.1
             ping-4242    [002] b..1.  1802.411353: bpf_trace_printk: Got IP packet: tot_len: 84, ttl: 64
 ```
 
-`scripts/smoke.sh` (run in CI) pings the loopback address and checks the reported total length and TTL, and that the qdisc the command created is gone after it exits.
+`scripts/smoke.sh` (run in CI) pings the loopback address and checks the reported total length and TTL, and that the qdisc the command created is gone after it exits. It also runs `bpf/tc_test.go`, which runs the program on an IPv4 packet and one of another protocol, and checks what each prints.
 
 ## How it works
 

@@ -1,9 +1,12 @@
 #!/usr/bin/env bash
-# Checks tc's trace pipe output for loopback pings, whose IPv4 total length
-# and TTL are known, and that the qdisc it created is removed on exit.
+# Runs the program's tests, then checks tc's trace pipe output for loopback
+# pings, whose IPv4 total length and TTL are known, and that the qdisc it
+# created is removed on exit.
 set -euo pipefail
 source "$(dirname -- "${BASH_SOURCE[0]}")/../../../scripts/lib.sh"
 example tc
+
+program_tests
 
 loopback
 # The C version leaves a qdisc it did not create, so start from none to check that its own is removed.
