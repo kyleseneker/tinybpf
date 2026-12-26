@@ -30,11 +30,6 @@ var xdpStatsMap = bpf.Map[uint32, uint32]{ // source IPv4 address to packet coun
 	MaxEntries: maxMapEntries,
 }
 
-// xdpMd is struct xdp_md, the context of an XDP program.
-type xdpMd struct {
-	Data, DataEnd, DataMeta, IngressIfindex, RxQueueIndex, EgressIfindex uint32
-}
-
 // ethHdr is struct ethhdr.
 type ethHdr struct {
 	Dest, Source [6]byte
@@ -52,7 +47,7 @@ type ipHdr struct {
 }
 
 // parseIPSrcAddr returns the packet's IPv4 source address in network byte order, and false if it has no IPv4 header.
-func parseIPSrcAddr(ctx *xdpMd) (uint32, bool) {
+func parseIPSrcAddr(ctx *bpf.XDPMd) (uint32, bool) {
 	data, dataEnd := uintptr(ctx.Data), uintptr(ctx.DataEnd)
 
 	// First, parse the ethernet header.
@@ -96,8 +91,8 @@ func countPacket(ip uint32) {
 // xdp_prog_func counts the packet by its IPv4 source address, and passes every packet on.
 //
 //export xdp_prog_func
-func xdp_prog_func(ctx unsafe.Pointer) int32 { //nolint:revive
-	ip, ok := parseIPSrcAddr((*xdpMd)(ctx))
+func xdp_prog_func(ctx *bpf.XDPMd) int32 { //nolint:revive
+	ip, ok := parseIPSrcAddr(ctx)
 	if !ok {
 		// Not an IPv4 packet, so don't count it.
 		return bpf.XDPPass

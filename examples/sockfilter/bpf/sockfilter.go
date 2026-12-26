@@ -42,12 +42,6 @@ type soEvent struct {
 	Ifindex uint32
 }
 
-// skBuff is the start of struct __sk_buff, the context of a socket filter, through ifindex.
-type skBuff struct {
-	Len, PktType, Mark, QueueMapping, Protocol, VlanPresent, VlanTci, VlanProto uint32
-	Priority, IngressIfindex, Ifindex                                           uint32
-}
-
 // rb is the ring buffer for packet events sent to userspace.
 var rb = bpf.MapDef{
 	Type:       bpf.MapTypeRingbuf,
@@ -65,8 +59,8 @@ func ipIsFragment(skb unsafe.Pointer, nhoff uint32) bool {
 // whole packet for the socket.
 //
 //export socket_handler
-func socket_handler(ctx unsafe.Pointer) int32 { //nolint:revive
-	skb := (*skBuff)(ctx)
+func socket_handler(skb *bpf.SkBuff) int32 { //nolint:revive
+	ctx := unsafe.Pointer(skb)
 	const nhoff = ethHLen
 
 	var proto uint16

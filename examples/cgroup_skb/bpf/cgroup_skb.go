@@ -14,7 +14,6 @@ package main
 
 import (
 	"sync/atomic"
-	"unsafe"
 
 	"github.com/kyleseneker/tinybpf/bpf"
 )
@@ -28,7 +27,7 @@ var pktCount = bpf.Map[uint32, uint64]{
 // count_egress_packets counts each packet that a process in the cgroup sends, and allows it.
 //
 //export count_egress_packets
-func count_egress_packets(skb unsafe.Pointer) int32 { //nolint:revive
+func count_egress_packets(skb *bpf.SkBuff) int32 { //nolint:revive
 	key := uint32(0)
 	initVal := uint64(1)
 

@@ -77,11 +77,6 @@ var rdnsXdpProgs = bpf.ProgArray{
 //go:section .rodata
 var bpfDebug uint8
 
-// xdpMd is struct xdp_md, the context of an XDP program.
-type xdpMd struct {
-	Data, DataEnd, DataMeta, IngressIfindex, RxQueueIndex, EgressIfindex uint32
-}
-
 // ethHdr is struct ethhdr.
 type ethHdr struct {
 	Dest, Source [6]byte
@@ -122,7 +117,7 @@ func getBit(word, offset uint8) uint8 {
 }
 
 // ethHeader returns the address of the packet's Ethernet header, or 0 if the packet is too short for one.
-func ethHeader(ctx *xdpMd) uintptr {
+func ethHeader(ctx *bpf.XDPMd) uintptr {
 	data := uintptr(ctx.Data)
 	if data+unsafe.Sizeof(ethHdr{}) > uintptr(ctx.DataEnd) {
 		return 0
@@ -131,7 +126,7 @@ func ethHeader(ctx *xdpMd) uintptr {
 }
 
 // ip4Header returns the address of the packet's IPv4 header, or 0 if the packet is too short for one.
-func ip4Header(ctx *xdpMd) uintptr {
+func ip4Header(ctx *bpf.XDPMd) uintptr {
 	data := uintptr(ctx.Data) + unsafe.Sizeof(ethHdr{})
 	if data+unsafe.Sizeof(ipHdr{}) > uintptr(ctx.DataEnd) {
 		return 0
@@ -140,7 +135,7 @@ func ip4Header(ctx *xdpMd) uintptr {
 }
 
 // ip6Header returns the address of the packet's IPv6 header, or 0 if the packet is too short for one.
-func ip6Header(ctx *xdpMd) uintptr {
+func ip6Header(ctx *bpf.XDPMd) uintptr {
 	data := uintptr(ctx.Data) + unsafe.Sizeof(ethHdr{})
 	if data+unsafe.Sizeof(ipv6Hdr{}) > uintptr(ctx.DataEnd) {
 		return 0
@@ -149,7 +144,7 @@ func ip6Header(ctx *xdpMd) uintptr {
 }
 
 // udp4Header returns the address of the UDP header of an IPv4 packet, or 0 if it has none.
-func udp4Header(ctx *xdpMd) uintptr {
+func udp4Header(ctx *bpf.XDPMd) uintptr {
 	iph := ip4Header(ctx)
 	if iph == 0 {
 		return 0
@@ -168,7 +163,7 @@ func udp4Header(ctx *xdpMd) uintptr {
 
 // udp6Header returns the address of the UDP header of an IPv6 packet, after at most four extension headers, or 0 if
 // it has none.
-func udp6Header(ctx *xdpMd) uintptr {
+func udp6Header(ctx *bpf.XDPMd) uintptr {
 	iph := ip6Header(ctx)
 	if iph == 0 {
 		return 0
@@ -207,7 +202,7 @@ func udp6Header(ctx *xdpMd) uintptr {
 }
 
 // udpHeader returns the address of the UDP header of an IPv4 or IPv6 packet, or 0 if it has none.
-func udpHeader(ctx *xdpMd) uintptr {
+func udpHeader(ctx *bpf.XDPMd) uintptr {
 	eth := ethHeader(ctx)
 	if eth == 0 {
 		return 0
@@ -223,7 +218,7 @@ func udpHeader(ctx *xdpMd) uintptr {
 
 // validateQSection returns the size of the DNS question section at data, or 0 if it does not fit in the packet with
 // a byte after it, or its name has more than 16 labels.
-func validateQSection(ctx *xdpMd, data uintptr) uint32 {
+func validateQSection(ctx *bpf.XDPMd, data uintptr) uint32 {
 	var size uint32
 	// try at most 16 sections
 	for range 16 {
@@ -249,7 +244,7 @@ func validateQSection(ctx *xdpMd, data uintptr) uint32 {
 // submitDNSPacket sends the DNS message at data, to the end of the packet, to userspace through the ring buffer, in a
 // record of rbRecordLen bytes. It copies the message a byte at a time, checking each against the packet's end, so
 // the verifier can track each access, where bpf_xdp_load_bytes needs Linux 5.18.
-func submitDNSPacket(ctx *xdpMd, data uintptr) {
+func submitDNSPacket(ctx *bpf.XDPMd, data uintptr) {
 	end := uintptr(ctx.DataEnd)
 	dataLen := uint32(end-data) & 0xffff
 	if dataLen == 0 || dataLen > rbRecordLen {
@@ -278,7 +273,7 @@ func submitDNSPacket(ctx *xdpMd, data uintptr) {
 // parse_dns_response checks that the UDP datagram whose offset dns_response_tracker stored looks like a DNS response,
 // with valid question sections, and sends it to userspace. dns_response_tracker tail calls it.
 func parse_dns_response(ctx unsafe.Pointer) int32 { //nolint:revive // the C program's name
-	xdp := (*xdpMd)(ctx)
+	xdp := (*bpf.XDPMd)(ctx)
 	zero := uint32(0)
 	offset := dataOffStorage.Lookup(&zero)
 	if offset == nil {
@@ -350,8 +345,7 @@ func parse_dns_response(ctx unsafe.Pointer) int32 { //nolint:revive // the C pro
 // UDP header, and tail calls parse_dns_response. It passes every packet on.
 //
 //export dns_response_tracker
-func dns_response_tracker(ctx unsafe.Pointer) int32 { //nolint:revive // the C program's name
-	xdp := (*xdpMd)(ctx)
+func dns_response_tracker(xdp *bpf.XDPMd) int32 { //nolint:revive // the C program's name
 	// Get UDP header
 	udp := udpHeader(xdp)
 	if udp == 0 {
@@ -382,7 +376,7 @@ func dns_response_tracker(ctx unsafe.Pointer) int32 { //nolint:revive // the C p
 		return bpf.XDPPass
 	}
 	*offset = uint32(udp - uintptr(xdp.Data))
-	rdnsXdpProgs.TailCall(ctx, tailParseDNSResponse)
+	rdnsXdpProgs.TailCall(unsafe.Pointer(xdp), tailParseDNSResponse)
 	return bpf.XDPPass
 }
 

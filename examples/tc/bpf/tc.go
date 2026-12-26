@@ -19,14 +19,6 @@ import (
 
 const ethPIP = 0x0800 // ETH_P_IP
 
-// skBuff is the start of struct __sk_buff, the context of a TC program, through data_end.
-type skBuff struct {
-	Len, PktType, Mark, QueueMapping, Protocol, VlanPresent, VlanTci, VlanProto uint32
-	Priority, IngressIfindex, Ifindex, TcIndex                                  uint32
-	Cb                                                                          [5]uint32
-	Hash, TcClassid, Data, DataEnd                                              uint32
-}
-
 // ethHdr is struct ethhdr.
 type ethHdr struct {
 	Dest, Source [6]byte
@@ -46,8 +38,7 @@ type ipHdr struct {
 // tc_ingress prints the total length and TTL of each IPv4 packet, after checking both headers lie within the packet.
 //
 //export tc_ingress
-func tc_ingress(ctx unsafe.Pointer) int32 { //nolint:revive
-	skb := (*skBuff)(ctx)
+func tc_ingress(skb *bpf.SkBuff) int32 { //nolint:revive
 	data, dataEnd := uintptr(skb.Data), uintptr(skb.DataEnd)
 
 	if skb.Protocol != uint32(bpf.Htons(ethPIP)) {
