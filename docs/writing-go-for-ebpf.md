@@ -795,6 +795,7 @@ func tc_ingress(skb *bpf.SkBuff) int32 {
 - To use a field that some of your kernels lack, read it through a `bpfCore` struct after [checking for it](#kernel-checks), as [`examples/flows`](https://github.com/kyleseneker/tinybpf/tree/main/examples/flows) does.
 - The members of a C union share a field, and the others are methods that return a pointer: `*ctx.Reply() = 1` sets `reply` of `struct bpf_sock_ops`.
 - Pass a helper the context as `unsafe.Pointer(skb)`.
+- Convert the pointer that a helper returns to the struct it points to: `(*bpf.BpfTCPSock)(bpf.TCPSock(unsafe.Pointer(sk)))`. Check it for `nil` before reading a field.
 
 ### Program Arguments
 

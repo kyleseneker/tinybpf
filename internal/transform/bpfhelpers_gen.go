@@ -284,6 +284,7 @@ var bpfKernelStructs = map[string]string{
 	"BpfSpinLock":     "bpf_spin_lock",
 	"BpfSysctl":       "bpf_sysctl",
 	"BpfTaskWork":     "bpf_task_work",
+	"BpfTCPSock":      "bpf_tcp_sock",
 	"BpfTimer":        "bpf_timer",
 	"BpfWq":           "bpf_wq",
 	"SkMsgMd":         "sk_msg_md",

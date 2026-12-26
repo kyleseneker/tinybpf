@@ -323,7 +323,7 @@ func testPrograms(t *testing.T, programs map[string]program) {
 	}
 }
 
-// contexts are the bpf package's contexts, and what they point to, by the kernel's names.
+// contexts are the bpf package's contexts, and what they and helpers point to, by the kernel's names.
 var contexts = map[string]reflect.Type{
 	"__sk_buff":          reflect.TypeFor[bpf.SkBuff](),
 	"bpf_cgroup_dev_ctx": reflect.TypeFor[bpf.BpfCgroupDevCtx](),
@@ -334,6 +334,7 @@ var contexts = map[string]reflect.Type{
 	"bpf_sock_ops":       reflect.TypeFor[bpf.BpfSockOps](),
 	"bpf_sockopt":        reflect.TypeFor[bpf.BpfSockopt](),
 	"bpf_sysctl":         reflect.TypeFor[bpf.BpfSysctl](),
+	"bpf_tcp_sock":       reflect.TypeFor[bpf.BpfTCPSock](),
 	"sk_msg_md":          reflect.TypeFor[bpf.SkMsgMd](),
 	"sk_reuseport_md":    reflect.TypeFor[bpf.SkReuseportMd](),
 	"xdp_md":             reflect.TypeFor[bpf.XDPMd](),

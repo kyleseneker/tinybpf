@@ -119,23 +119,56 @@ func getsockname6(ctx *bpf.BpfSockAddr) int32 { return report(rewrite6(ctx)) }
 //export getsockname_unix
 func getsockname_unix(ctx *bpf.BpfSockAddr) int32 { return report(rewriteUnix(ctx)) }
 
-// sock_ops_states leaves in result the states that an end of a connection to port n goes through, 4 bits for each: the
+// newState returns the state that an end of a connection to port n goes to, or 0 if ctx is for something else: the
 // client's, or, if k is set, the server's.
-//
-//export sock_ops_states
-func sock_ops_states(ctx *bpf.BpfSockOps) int32 {
+func newState(ctx *bpf.BpfSockOps) uint32 {
 	port, start := bpf.Ntohl(ctx.RemotePort), uint32(bpf.SockOpsTCPConnectCb)
 	if k != 0 {
 		port, start = ctx.LocalPort, bpf.SockOpsPassiveEstablishedCb
 	}
 	if port != n {
-		return 1
+		return 0
 	}
 	switch ctx.Op {
 	case start:
 		bpf.SockOpsCbFlagsSet(unsafe.Pointer(ctx), bpf.SockOpsStateCbFlag)
 	case bpf.SockOpsStateCb:
-		result = result<<4 | ctx.Args[1]
+		return ctx.Args[1]
+	}
+	return 0
+}
+
+// sock_ops_states leaves in result the states that newState gives, 4 bits for each.
+//
+//export sock_ops_states
+func sock_ops_states(ctx *bpf.BpfSockOps) int32 {
+	if state := newState(ctx); state != 0 {
+		result = result<<4 | state
+	}
+	return 1
+}
+
+// sock_ops_bytes leaves in result how many bytes the client of port n has sent once it has closed the connection, or, if
+// k is set, how many the server has received.
+//
+//export sock_ops_bytes
+func sock_ops_bytes(ctx *bpf.BpfSockOps) int32 {
+	state := newState(ctx)
+	if state != bpf.TCPFinWait2 && state != bpf.TCPCloseWait {
+		return 1
+	}
+	sk := ctx.Sk
+	if sk == nil {
+		return 1
+	}
+	tcp := (*bpf.BpfTCPSock)(bpf.TCPSock(unsafe.Pointer(sk)))
+	if tcp == nil {
+		return 1
+	}
+	if k == 0 {
+		result = uint32(tcp.BytesAcked)
+	} else {
+		result = uint32(tcp.BytesReceived)
 	}
 	return 1
 }

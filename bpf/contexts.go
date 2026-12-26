@@ -295,6 +295,42 @@ type BpfSysctl struct {
 	FilePos uint32
 }
 
+// BpfTCPSock is struct bpf_tcp_sock, which TCPSock returns a pointer to.
+type BpfTCPSock struct {
+	SndCwnd        uint32 // Sending congestion window
+	SrttUs         uint32 // smoothed round trip time << 3 in usecs
+	RttMin         uint32
+	SndSsthresh    uint32 // Slow start size threshold
+	RcvNxt         uint32 // What we want to receive next
+	SndNxt         uint32 // Next sequence we send
+	SndUna         uint32 // First byte we want an ack for
+	MssCache       uint32 // Cached effective mss, not including SACKS
+	EcnFlags       uint32 // ECN status bits
+	RateDelivered  uint32 // saved rate sample: packets delivered
+	RateIntervalUs uint32 // saved rate sample: time elapsed
+	PacketsOut     uint32 // Packets which are "in flight"
+	RetransOut     uint32 // Retransmitted packets out
+	TotalRetrans   uint32 // Total retransmits for entire connection
+	SegsIn         uint32 // RFC4898 tcpEStatsPerfSegsIn total number of segments in
+	// RFC4898 tcpEStatsPerfDataSegsIn total number of data segments in
+	DataSegsIn uint32
+	// RFC4898 tcpEStatsPerfSegsOut The total number of segments sent
+	SegsOut uint32
+	// RFC4898 tcpEStatsPerfDataSegsOut total number of data segments sent
+	DataSegsOut uint32
+	LostOut     uint32 // Lost packets
+	SackedOut   uint32 // SACK'd packets
+	// RFC4898 tcpEStatsAppHCThruOctetsReceived sum(delta(rcv_nxt)), or how many bytes were acked
+	BytesReceived uint64
+	// RFC4898 tcpEStatsAppHCThruOctetsAcked sum(delta(snd_una)), or how many bytes were acked
+	BytesAcked uint64
+	// RFC4898 tcpEStatsStackDSACKDups total number of DSACK blocks received
+	DsackDups       uint32
+	Delivered       uint32 // Total data packets delivered incl. rexmits
+	DeliveredCe     uint32 // Like the above but only ECE marked packets
+	IcskRetransmits uint32 // Number of unrecovered [RTO] timeouts
+}
+
 // SkMsgMd is struct sk_msg_md, the context of sk_msg programs.
 type SkMsgMd struct {
 	Data       unsafe.Pointer

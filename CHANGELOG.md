@@ -6,6 +6,7 @@ All notable changes to tinybpf are documented in this file. Format follows [Keep
 
 ### Added
 - `bpf.XDPMd`, `bpf.SkBuff`, `bpf.BpfSockAddr`, and the other contexts of network and cgroup programs
+- `bpf.BpfTCPSock`, for the TCP socket that `bpf.TCPSock` returns
 - `bpf.SockOpsStateCb` and the other constants of `sockops` programs, with TCP's states, such as `bpf.TCPEstablished`
 - `bpf.SkPass`, `bpf.SkDrop`, and `bpf.FIngress`, for programs that pass, drop, or redirect a socket's data
 - `bpf.SkLookupFReplace` and `bpf.SkLookupFNoReuseport`, for `sk_lookup` programs

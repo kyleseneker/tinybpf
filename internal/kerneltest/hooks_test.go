@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/netip"
 	"os"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -50,6 +51,18 @@ var hooks = map[string]program{
 				l.t.Fatalf("reading from a closed connection gives %v", err)
 			}
 			server.Close()
+			l.wantSoon(want)
+		}
+	}},
+	"sock_ops_bytes": {section: "sockops", check: func(l *loaded) {
+		l.attach("sock_ops_bytes")
+		text := strings.Repeat("a", 1000)
+		for k, want := range map[uint32]uint32{0: 1002, 1: 1001} { // TCP counts a SYN and a FIN as a byte each
+			l.set("result", uint32(0))
+			client, server := l.connect(k)
+			write(l.t, client, text)
+			wantRead(l.t, server, text)
+			client.Close()
 			l.wantSoon(want)
 		}
 	}},
