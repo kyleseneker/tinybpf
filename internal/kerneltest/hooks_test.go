@@ -17,6 +17,7 @@ import (
 	"syscall"
 	"testing"
 	"time"
+	"unsafe"
 
 	"github.com/cilium/ebpf"
 	"github.com/cilium/ebpf/link"
@@ -99,7 +100,7 @@ var hooks = map[string]program{
 		l.attachSockets("msg_verdict", "sockets")
 		client, server := l.connect(0)
 		other, _ := l.connect(0)
-		l.putSockets(client.(*net.TCPConn), other.(*net.TCPConn))
+		l.putSockets("sockets", client.(*net.TCPConn), other.(*net.TCPConn))
 		write(l.t, client, "redirected")
 		wantRead(l.t, other, "redirected")
 		write(l.t, client, "passed")
@@ -124,7 +125,7 @@ var hooks = map[string]program{
 		l.attachSockets("stream_verdict", "sockets")
 		client, proxy := l.connect(0)
 		upstream, server := l.connect(0)
-		l.putSockets(proxy.(*net.TCPConn), upstream.(*net.TCPConn))
+		l.putSockets("sockets", proxy.(*net.TCPConn), upstream.(*net.TCPConn))
 		for i, text := range []string{"redirected", "dropped", "passed"} {
 			write(l.t, client, text)
 			l.wantSoon(uint32(i + 1))
@@ -138,7 +139,7 @@ var hooks = map[string]program{
 		client, proxy := l.connect(0)
 		upstream, server := l.connect(0)
 		l.give(0, uint32(len("redirected")))
-		l.putSockets(proxy.(*net.TCPConn), upstream.(*net.TCPConn))
+		l.putSockets("sockets", proxy.(*net.TCPConn), upstream.(*net.TCPConn))
 		write(l.t, client, "redir")
 		write(l.t, client, "ected")
 		wantRead(l.t, server, "redirected")
@@ -149,7 +150,7 @@ var hooks = map[string]program{
 		server := listenPacket(l.t, "udp4", anyAddress("udp4")).(*net.UDPConn)
 		client := dial(l.t, "udp4", server.LocalAddr().String())
 		other := dial(l.t, "udp4", server.LocalAddr().String())
-		l.putSockets(server, other.(*net.UDPConn))
+		l.putSockets("sockets", server, other.(*net.UDPConn))
 		for i, text := range []string{"redirected", "dropped", "passed"} {
 			write(l.t, client, text)
 			l.wantSoon(uint32(i + 1))
@@ -258,7 +259,7 @@ var hooks = map[string]program{
 	}},
 	"cgroup_ingress": {section: "cgroup_skb/ingress", check: func(l *loaded) {
 		l.attach("cgroup_ingress")
-		client, server := l.texts()
+		client, server := l.texts(anyAddress("udp4"))
 		write(l.t, client, "dropped")
 		write(l.t, client, "passed")
 		wantRead(l.t, server, "passed")
@@ -266,7 +267,7 @@ var hooks = map[string]program{
 	}},
 	"cgroup_egress": {section: "cgroup_skb/egress", check: func(l *loaded) {
 		l.attach("cgroup_egress")
-		client, server := l.texts()
+		client, server := l.texts(anyAddress("udp4"))
 		_, err := client.Write([]byte("dropped"))
 		wantError(l.t, err, syscall.EPERM)
 		write(l.t, client, "passed")
@@ -276,7 +277,7 @@ var hooks = map[string]program{
 	"cgroup_skb": {section: "cgroup/skb", check: func(l *loaded) {
 		l.attachCgroup("cgroup_skb", ebpf.AttachCGroupInetIngress)
 		l.attachCgroup("cgroup_skb", ebpf.AttachCGroupInetEgress)
-		client, server := l.texts()
+		client, server := l.texts(anyAddress("udp4"))
 		write(l.t, client, "passed")
 		wantRead(l.t, server, "passed")
 		l.want(2 * (headersSize + 6))
@@ -378,7 +379,131 @@ var hooks = map[string]program{
 		_, err := syscall.GetsockoptInt(fd, syscall.IPPROTO_IP, syscall.IP_TTL)
 		wantError(l.t, err, syscall.EPERM)
 	}},
+	"reuseport_select": {section: "sk_reuseport", check: func(l *loaded) {
+		config := net.ListenConfig{Control: sharePort}
+		var servers [2]*net.UDPConn
+		at := anyAddress("udp4")
+		for i := range servers {
+			server, err := config.ListenPacket(l.t.Context(), "udp4", at)
+			if err != nil {
+				l.t.Fatal(err)
+			}
+			defer server.Close()
+			servers[i], at = server.(*net.UDPConn), server.LocalAddr().String()
+		}
+		l.attachGroup(servers[0], servers[1])
+		client := dial(l.t, "udp4", at)
+		write(l.t, client, "dropped")
+		_, err := read(l.t, client, 1)
+		wantError(l.t, err, syscall.ECONNREFUSED)
+		for _, text := range []string{"0 first", "1 first", "1 second", "0 second"} {
+			write(l.t, client, text)
+		}
+		wantRead(l.t, servers[0], "0 first")
+		wantRead(l.t, servers[0], "0 second")
+		wantRead(l.t, servers[1], "1 first")
+		wantRead(l.t, servers[1], "1 second")
+	}},
+	"reuseport_migrate": {section: "sk_reuseport/migrate", since: version(5, 14), check: func(l *loaded) {
+		first := listen(l.t, "tcp4", anyAddress("tcp4"))
+		second := listen(l.t, "tcp4", first.Addr().String())
+		l.attachGroup(first.(*net.TCPListener), second.(*net.TCPListener))
+		client := dial(l.t, "tcp4", first.Addr().String())
+		first.Close()
+		write(l.t, client, "hello")
+		wantRead(l.t, accept(l.t, second), "hello")
+	}},
+	"dissect": {section: "flow_dissector", with: "hash_packet", check: func(l *loaded) {
+		loopback(l.t)
+		packet := udpPacket("192.0.2.1:1000", "192.0.2.2:2000")
+		otherPorts, otherHost := udpPacket("192.0.2.1:3000", "192.0.2.2:4000"), udpPacket("192.0.2.1:1000", "192.0.2.3:2000")
+		keys := make([]byte, unsafe.Sizeof(bpf.BpfFlowKeys{}))
+		if _, err := l.Programs["dissect"].Run(&ebpf.RunOptions{Data: packet, DataOut: keys}); err != nil {
+			l.t.Fatal(err)
+		}
+		source, dest := address("192.0.2.1:1000"), address("192.0.2.2:2000")
+		want := bpf.BpfFlowKeys{Nhoff: 14, Thoff: 14 + 20, AddrProto: 0x0800, IPProto: syscall.IPPROTO_UDP, NProto: bpf.Htons(0x0800),
+			Sport: uint16(source.Port), Dport: uint16(dest.Port), Ipv6Src: [4]uint32{source.IP[0], dest.IP[0]}}
+		if got := *(*bpf.BpfFlowKeys)(unsafe.Pointer(&keys[0])); got != want {
+			l.t.Errorf("dissect gives\n%+v, want\n%+v", got, want)
+		}
+
+		l.attach("dissect")
+		if l.hash(packet) == l.hash(otherPorts) || l.hash(packet) == l.hash(otherHost) {
+			l.t.Error("packets with different ports or addresses have the same hash")
+		}
+		l.set("k", uint32(1))
+		if l.hash(packet) != l.hash(otherPorts) || l.hash(packet) == l.hash(otherHost) {
+			l.t.Error("the hash is not of just the addresses")
+		}
+	}},
+	"leave_dissection": {section: "flow_dissector", since: version(6, 1), with: "hash_packet", check: func(l *loaded) {
+		loopback(l.t)
+		packet := udpPacket("192.0.2.1:1000", "192.0.2.2:2000")
+		want := l.hash(packet)
+		l.attach("leave_dissection")
+		if got := l.hash(packet); got != want {
+			l.t.Errorf("the hash is %d, want the kernel's, %d", got, want)
+		}
+		l.want(1)
+	}},
+	"nf_verdict": {section: "netfilter", since: version(6, 4), needs: "bpf_nf_link_attach", check: func(l *loaded) {
+		loopback(l.t)
+		attached, err := link.AttachNetfilter(link.NetfilterOptions{
+			Program: l.Programs["nf_verdict"], ProtocolFamily: link.NetfilterProtoIPv4, Hook: link.NetfilterInetLocalIn, Priority: 1,
+		})
+		if err != nil {
+			l.t.Fatal(err)
+		}
+		defer attached.Close()
+		client, server := l.texts(anyAddress("udp4"))
+		l.texted(client, server, nil, "passed")
+		l.want(uint32(link.NetfilterInetLocalIn))
+	}},
+	"route_in": {section: "lwt_in", needs: "bpf_xmit", check: func(l *loaded) {
+		client, server := l.texts(l.route(lwtIn))
+		l.texted(client, server, nil, "passed")
+		l.want(headersSize + 6)
+	}},
+	"route_out": {section: "lwt_out", needs: "bpf_xmit", check: func(l *loaded) {
+		client, server := l.texts(l.route(lwtOut))
+		l.texted(client, server, syscall.EPERM, "passed")
+		l.want(headersSize + 6)
+	}},
+	"route_xmit": {section: "lwt_xmit", needs: "bpf_xmit", check: func(l *loaded) {
+		client, server := l.texts(l.route(lwtXmit))
+		l.texted(client, server, syscall.EPERM, "Passed")
+
+		const elsewhere = "127.0.0.2"
+		l.set("to", address(elsewhere+":0"))
+		tunnel := listenPacket(l.t, "ip4:4", elsewhere).(*net.IPConn) // IPPROTO_IPIP
+		write(l.t, client, "rerouted")
+		if got, err := read(l.t, tunnel, 20+headersSize+8); err != nil || !bytes.HasSuffix(got, []byte("rerouted")) {
+			l.t.Errorf("the tunnel gets %q, %v", got, err)
+		}
+		l.set("to", address("192.0.2.2:0"))
+		_, err := client.Write([]byte("rerouted"))
+		wantError(l.t, err, syscall.ENETUNREACH)
+	}},
+	"route_segment": {section: "lwt_seg6local", since: version(6, 7), needs: "input_action_end_bpf", check: func(l *loaded) {
+		by, at := l.segment()
+		client, server := l.texts(at)
+		control(l.t, client.(*net.UDPConn), func(fd int) error {
+			const routingHeader = 57                                                 // IPV6_RTHDR
+			header := append([]byte{1: 4, 2: 4, 3: 1, 4: 1, 23: 0}, by.AsSlice()...) // the packet's way is by, then at
+			return syscall.SetsockoptString(fd, syscall.IPPROTO_IPV6, routingHeader, string(header))
+		})
+		l.texted(client, server, nil, "passed")
+		l.want(1)
+	}},
 }
+
+// The hooks of a route that run a program, by their attributes in a request for the route.
+const (
+	lwtIn   = 1 // LWT_BPF_IN
+	lwtOut  = 2 // LWT_BPF_OUT
+	lwtXmit = 3 // LWT_BPF_XMIT
+)
 
 const (
 	headersSize = 20 + 8 // of IPv4 and UDP
@@ -511,12 +636,64 @@ func verdicts(hook ebpf.AttachType) func(l *loaded) {
 	}
 }
 
-// texts gives the program a server's port, and returns a client of the server, and the server.
-func (l *loaded) texts() (client, server net.Conn) {
+// texts gives the program the port of a server at an address, and returns a client of the server, and the server.
+func (l *loaded) texts(at string) (client, server net.Conn) {
 	l.t.Helper()
-	server = listenPacket(l.t, "udp4", anyAddress("udp4")).(*net.UDPConn)
+	server = listenPacket(l.t, "udp", at).(*net.UDPConn)
 	l.give(0, port(server.LocalAddr()))
-	return dial(l.t, "udp4", server.LocalAddr().String()), server
+	return dial(l.t, "udp", server.LocalAddr().String()), server
+}
+
+// texted sends a server a text that the program drops, for which the client gets refusal, and one that the server gets
+// as want.
+func (l *loaded) texted(client, server net.Conn, refusal error, want string) {
+	l.t.Helper()
+	_, err := client.Write([]byte("dropped"))
+	wantError(l.t, err, refusal)
+	write(l.t, client, "passed")
+	wantRead(l.t, server, want)
+}
+
+// hash returns the kernel's hash of a packet.
+func (l *loaded) hash(packet []byte) uint32 {
+	l.t.Helper()
+	hash, err := l.Programs["hash_packet"].Run(&ebpf.RunOptions{Data: packet})
+	if err != nil {
+		l.t.Fatal(err)
+	}
+	return hash
+}
+
+// udpPacket returns a UDP packet over IPv4 from one address to another, as an interface receives it.
+func udpPacket(from, to string) []byte {
+	source, dest := netip.MustParseAddrPort(from), netip.MustParseAddrPort(to)
+	packet := make([]byte, 12, 64)
+	packet = append(packet, 8, 0, 4<<4|5, 0, 0, headersSize+16, 0, 0, 0, 0, 64, syscall.IPPROTO_UDP, 0, 0)
+	packet = append(append(packet, source.Addr().AsSlice()...), dest.Addr().AsSlice()...)
+	packet = binary.BigEndian.AppendUint16(binary.BigEndian.AppendUint16(packet, source.Port()), dest.Port())
+	return append(append(packet, 0, 8+16, 0, 0), make([]byte, 16)...)
+}
+
+// attachGroup has the program choose which of the sockets that share a port gets what arrives.
+func (l *loaded) attachGroup(conns ...syscall.Conn) {
+	l.t.Helper()
+	l.putSockets("group", conns...)
+	const attachReuseport = 52 // SO_ATTACH_REUSEPORT_EBPF
+	control(l.t, conns[0], func(fd int) error {
+		return syscall.SetsockoptInt(fd, syscall.SOL_SOCKET, attachReuseport, l.Programs[l.name].FD())
+	})
+}
+
+// control calls f with a connection's file descriptor.
+func control(t *testing.T, conn syscall.Conn, f func(fd int) error) {
+	t.Helper()
+	raw, err := conn.SyscallConn()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if controlErr := raw.Control(func(fd uintptr) { err = f(int(fd)) }); controlErr != nil || err != nil {
+		t.Fatal(controlErr, err)
+	}
 }
 
 // xdp runs the program that name names for what the loopback interface of a new network receives, gives it a server's
@@ -529,7 +706,7 @@ func (l *loaded) xdp(name string) (lo *net.Interface, client, server net.Conn) {
 		l.t.Fatal(err)
 	}
 	l.t.Cleanup(func() { attached.Close() })
-	client, server = l.texts()
+	client, server = l.texts(anyAddress("udp4"))
 	return lo, client, server
 }
 
@@ -554,7 +731,7 @@ func (l *loaded) choose(network string, refuses net.Addr, servers ...syscall.Con
 	at, _ = addresses(l.t, network)
 	l.set("from", address(at))
 	l.set("to", address(refuses.String()))
-	l.putSockets(servers...)
+	l.putSockets("sockets", servers...)
 	return at
 }
 
@@ -568,28 +745,18 @@ func (l *loaded) attachSockets(name, sockets string) {
 	}
 }
 
-// putSockets puts connections in the map of sockets, from 0.
-func (l *loaded) putSockets(conns ...syscall.Conn) {
+// putSockets puts connections in the map that name names, from 0.
+func (l *loaded) putSockets(name string, conns ...syscall.Conn) {
 	l.t.Helper()
 	for i, conn := range conns {
-		raw, err := conn.SyscallConn()
-		if err != nil {
-			l.t.Fatal(err)
-		}
-		if err := raw.Control(func(fd uintptr) {
-			if err := l.Maps["sockets"].Put(uint32(i), uint32(fd)); err != nil {
-				l.t.Errorf("putting socket %d in the map: %v", i, err)
-			}
-		}); err != nil {
-			l.t.Fatal(err)
-		}
+		control(l.t, conn, func(fd int) error { return l.Maps[name].Put(uint32(i), uint32(fd)) })
 	}
 }
 
-// attach runs the program that name names for the sockets of every process.
+// attach runs the program that name names for the sockets of every process, or the packets of the test's network.
 func (l *loaded) attach(name string) {
 	l.t.Helper()
-	if l.Programs[name].Type() == ebpf.SkLookup {
+	if typ := l.Programs[name].Type(); typ == ebpf.SkLookup || typ == ebpf.FlowDissector {
 		network, err := os.Open("/proc/thread-self/ns/net") // self's is its first thread's, which interfaces may move
 		if err != nil {
 			l.t.Fatal(err)
@@ -686,16 +853,19 @@ func anyAddress(network string) string {
 	return "127.0.0.1:0"
 }
 
+// sharePort lets other sockets have the port of an Internet one.
+func sharePort(network, _ string, conn syscall.RawConn) (err error) {
+	const reusePort = 15 // SO_REUSEPORT, which the syscall package lacks
+	if network != "unix" {
+		err = conn.Control(func(fd uintptr) { syscall.SetsockoptInt(int(fd), syscall.SOL_SOCKET, reusePort, 1) })
+	}
+	return err
+}
+
 // listen starts a server at an address, whose port others can share.
 func listen(t *testing.T, network, at string) net.Listener {
 	t.Helper()
-	const reusePort = 15 // SO_REUSEPORT, which the syscall package lacks
-	config := net.ListenConfig{Control: func(network, _ string, conn syscall.RawConn) (err error) {
-		if network[:3] == "tcp" {
-			err = conn.Control(func(fd uintptr) { syscall.SetsockoptInt(int(fd), syscall.SOL_SOCKET, reusePort, 1) })
-		}
-		return err
-	}}
+	config := net.ListenConfig{Control: sharePort}
 	config.SetMultipathTCP(false) // whose sockets a sockmap refuses
 	server, err := config.Listen(t.Context(), network, at)
 	if err != nil {

@@ -378,21 +378,28 @@ type ethernet struct {
 type datagram struct {
 	_        [9]byte
 	Protocol uint8
-	_        [10]byte
+	_        [2]byte
+	SourceIP uint32
+	DestIP   uint32
 	Source   uint16
 	Dest     uint16
 	_        [4]byte
 	Text     [1]byte
 }
 
-const protocolUDP = 17 // IPPROTO_UDP
+// isText reports whether p carries text to port n.
+func (p *datagram) isText() bool { return p.Protocol == protocolUDP && p.Dest == bpf.Htons(uint16(n)) }
+
+const (
+	etherTypeIPv4 = 0x0800 // ETH_P_IP
+	protocolUDP   = 17     // IPPROTO_UDP
+)
 
 // textPacket returns what follows the ethernet header of the packet from data to end if it carries text to port n, or
 // nil.
 func textPacket(data, end uint32) *datagram {
-	const ipv4 = 0x0800
 	p := (*ethernet)(unsafe.Pointer(uintptr(data)))
-	if uintptr(data)+unsafe.Sizeof(*p) > uintptr(end) || p.EtherType != bpf.Htons(ipv4) {
+	if uintptr(data)+unsafe.Sizeof(*p) > uintptr(end) || p.EtherType != bpf.Htons(etherTypeIPv4) {
 		return nil
 	}
 	return textDatagram(uintptr(data)+unsafe.Sizeof(*p), uintptr(end))
@@ -401,7 +408,7 @@ func textPacket(data, end uint32) *datagram {
 // textDatagram returns the IPv4 packet from data to end if it carries text to port n, or nil.
 func textDatagram(data, end uintptr) *datagram {
 	p := (*datagram)(unsafe.Pointer(data))
-	if data+unsafe.Sizeof(*p) > end || p.Protocol != protocolUDP || p.Dest != bpf.Htons(uint16(n)) {
+	if data+unsafe.Sizeof(*p) > end || !p.isText() {
 		return nil
 	}
 	return p
@@ -746,4 +753,190 @@ func get_option(ctx *bpf.BpfSockopt) int32 {
 		ctx.Retval = 0 // the kernel's error
 	}
 	return 1
+}
+
+// group are the sockets that share a port, which reuseport_select and reuseport_migrate choose from.
+var group = bpf.Map[uint32, uint32]{Type: bpf.MapTypeReuseportSockarray, MaxEntries: 2}
+
+// reuseport_select gives a text to the socket of group whose number it starts with, and drops one that starts with a d.
+//
+//export reuseport_select
+func reuseport_select(ctx *bpf.SkReuseportMd) int32 {
+	const header = 8 // of UDP
+	if uintptr(unsafe.Add(ctx.Data, header+1)) > uintptr(ctx.DataEnd) {
+		return bpf.SkPass
+	}
+	first := *(*byte)(unsafe.Add(ctx.Data, header))
+	if first == 'd' {
+		return bpf.SkDrop
+	}
+	key := uint32(first - '0')
+	if bpf.SkSelectReuseport(unsafe.Pointer(ctx), unsafe.Pointer(&group), unsafe.Pointer(&key), 0) != 0 {
+		return bpf.SkDrop
+	}
+	return bpf.SkPass
+}
+
+// reuseport_migrate gives a new connection to the socket at 0 in group, and one whose socket closes to that at 1.
+//
+//export reuseport_migrate
+func reuseport_migrate(ctx *bpf.SkReuseportMd) int32 {
+	key := uint32(0)
+	if ctx.MigratingSk != nil {
+		key = 1
+	}
+	if bpf.SkSelectReuseport(unsafe.Pointer(ctx), unsafe.Pointer(&group), unsafe.Pointer(&key), 0) != 0 {
+		return bpf.SkDrop
+	}
+	return bpf.SkPass
+}
+
+// dissect gives the kernel the addresses of a UDP packet over IPv4, and, unless k is set, its ports. It drops others.
+//
+//export dissect
+func dissect(skb *bpf.SkBuff) int32 {
+	keys := skb.FlowKeys
+	offset := uintptr(keys.Nhoff)
+	if offset > 0xffff-unsafe.Sizeof(datagram{}) { // which the verifier has to know
+		return bpf.FlowDissectorDrop
+	}
+	start := uintptr(skb.Data) + offset
+	p := (*datagram)(unsafe.Pointer(start))
+	if start+unsafe.Sizeof(*p) > uintptr(skb.DataEnd) || p.Protocol != protocolUDP {
+		return bpf.FlowDissectorDrop
+	}
+	keys.Thoff = keys.Nhoff + 20
+	keys.AddrProto = etherTypeIPv4
+	keys.IPProto = p.Protocol
+	*keys.Ipv4Src() = p.SourceIP
+	*keys.Ipv4Dst() = p.DestIP
+	if k == 0 {
+		keys.Sport = p.Source
+		keys.Dport = p.Dest
+	}
+	return bpf.FlowDissectorOK
+}
+
+// leave_dissection counts in result the packets that it leaves to the kernel to dissect.
+//
+//export leave_dissection
+func leave_dissection(*bpf.SkBuff) int32 {
+	result++
+	return bpf.FlowDissectorContinue
+}
+
+// hash_packet returns a packet's hash, for which the kernel dissects it.
+//
+//export hash_packet
+func hash_packet(skb *bpf.SkBuff) int32 { return int32(bpf.GetHashRecalc(unsafe.Pointer(skb))) }
+
+// bpfCoreBpfNfCtx is struct bpf_nf_ctx, a netfilter program's context.
+type bpfCoreBpfNfCtx struct {
+	State *bpfCoreNfHookState
+	Skb   *bpfCoreSkBuff
+}
+
+// bpfCoreNfHookState is struct nf_hook_state.
+type bpfCoreNfHookState struct {
+	Hook uint8
+}
+
+// bpfCoreSkBuff is struct sk_buff.
+type bpfCoreSkBuff struct {
+	Len uint32
+}
+
+func bpfKfuncBpfDynptrFromSkb(skb *bpfCoreSkBuff, flags uint64, p *bpf.BpfDynptr) int32
+
+// nf_verdict drops text that starts with a d, and leaves in result the hook that it runs at.
+//
+//export nf_verdict
+func nf_verdict(ctx *bpfCoreBpfNfCtx) int32 {
+	var packet bpf.BpfDynptr
+	var p datagram
+	if bpfKfuncBpfDynptrFromSkb(ctx.Skb, 0, &packet) != 0 ||
+		bpf.DynptrRead(unsafe.Pointer(&p), uint32(unsafe.Sizeof(p)), unsafe.Pointer(&packet), 0, 0) != 0 || !p.isText() {
+		return bpf.NfAccept
+	}
+	result = uint32(ctx.State.Hook)
+	if p.Text[0] == 'd' {
+		return bpf.NfDrop
+	}
+	return bpf.NfAccept
+}
+
+// routed drops text that starts with a d, and adds the size of the other packets that carry some to result.
+func routed(skb *bpf.SkBuff) int32 {
+	if admit(skb) == 0 {
+		return bpf.LwtDrop
+	}
+	return bpf.LwtOK
+}
+
+//export route_in
+func route_in(skb *bpf.SkBuff) int32 { return routed(skb) }
+
+//export route_out
+func route_out(skb *bpf.SkBuff) int32 { return routed(skb) }
+
+// ipv4 is an IPv4 header.
+type ipv4 struct {
+	VersionLength uint8
+	_             uint8
+	Length        uint16
+	_             [4]byte
+	TTL           uint8
+	Protocol      uint8
+	Checksum      uint16
+	Source, Dest  uint32
+}
+
+// route_xmit drops text that starts with a d, sends that which starts with an r to the address in to instead, inside
+// another packet, and capitalizes the rest.
+//
+//export route_xmit
+func route_xmit(skb *bpf.SkBuff) int32 {
+	p := textDatagram(uintptr(skb.Data), uintptr(skb.DataEnd))
+	if p == nil {
+		return bpf.LwtOK
+	}
+	switch p.Text[0] {
+	case 'd':
+		return bpf.LwtDrop
+	case 'r':
+		const protocolIPIP = 4
+		outer := ipv4{VersionLength: 4<<4 | 5, TTL: 64, Protocol: protocolIPIP, Source: to.IP[0], Dest: to.IP[0]}
+		outer.Length = bpf.Htons(uint16(skb.Len) + uint16(unsafe.Sizeof(outer)))
+		if bpf.LwtPushEncap(unsafe.Pointer(skb), bpf.LwtEncapIP, unsafe.Pointer(&outer), uint32(unsafe.Sizeof(outer))) != 0 {
+			return bpf.LwtDrop
+		}
+		return bpf.LwtReroute
+	}
+	p.Text[0] -= 'a' - 'A'
+	return bpf.LwtOK
+}
+
+// segmented is the start of a UDP packet over IPv6 that carries text by way of another address.
+type segmented struct {
+	_    [40 + 8 + 2*16 + 2]byte
+	Dest uint16
+	_    [4]byte
+	Text [1]byte
+}
+
+// route_segment drops text that starts with a d, and sends the rest on through the host in to, counting it in result.
+//
+//export route_segment
+func route_segment(skb *bpf.SkBuff) int32 {
+	p := (*segmented)(unsafe.Pointer(uintptr(skb.Data)))
+	if uintptr(skb.Data)+unsafe.Sizeof(*p) > uintptr(skb.DataEnd) || p.Dest != bpf.Htons(uint16(n)) {
+		return bpf.LwtOK
+	}
+	const endX = 2 // SEG6_LOCAL_ACTION_END_X
+	if p.Text[0] == 'd' ||
+		bpf.LwtSeg6Action(unsafe.Pointer(skb), endX, unsafe.Pointer(&to.IP), uint32(unsafe.Sizeof(to.IP))) != 0 {
+		return bpf.LwtDrop
+	}
+	result++
+	return bpf.LwtRedirect
 }

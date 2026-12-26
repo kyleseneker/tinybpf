@@ -229,7 +229,7 @@ var programs = map[string]program{
 var parts = map[string]string{
 	"call_first": rawTracepoint, "call_second": rawTracepoint, "replace_scale": "freplace/scale",
 	"replace_length": "freplace/length", "add_ends": "sockops", "count_texts": "tcx/ingress",
-	"redirect_to_devices": "xdp", "redirect_to_cpu": "xdp", "close_socket": "cgroup/sock_release",
+	"redirect_to_devices": "xdp", "redirect_to_cpu": "xdp", "close_socket": "cgroup/sock_release", "hash_packet": "tc",
 }
 
 func TestBuild(t *testing.T) {

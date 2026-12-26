@@ -13,6 +13,8 @@ All notable changes to tinybpf are documented in this file. Format follows [Keep
 - `bpf.BpfDevmapVal`, `bpf.BpfCpumapVal`, `bpf.FBroadcast`, and `bpf.FExcludeIngress`, for XDP redirects
 - `bpf.SkLookupFReplace` and `bpf.SkLookupFNoReuseport`, for `sk_lookup` programs
 - `bpf.DevcgAccWrite` and the other constants of `cgroup/dev` programs, and `bpf.FSysctlBaseName`
+- `bpf.NfDrop`, `bpf.LwtDrop`, and the other results of `netfilter`, `lwt`, and `flow_dissector` programs
+- `bpf.BpfDynptr`, for a variable that holds a `struct bpf_dynptr`
 
 ### Fixed
 - The `xdp` example counts every CPU's first packet from a new address

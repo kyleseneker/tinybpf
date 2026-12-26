@@ -29,6 +29,9 @@ After the first program, snippets show individual declarations or parts of a fun
 | `skops->op == BPF_SOCK_OPS_STATE_CB`, `skops->reply = 1` | `ctx.Op == bpf.SockOpsStateCb`, `*ctx.Reply() = 1` | [TCP connections](#tcp-connections) |
 | `bpf_msg_redirect_hash(msg, &sockets, &key, BPF_F_INGRESS)`, `return SK_PASS;` | `bpf.MsgRedirectHash(unsafe.Pointer(ctx), unsafe.Pointer(&sockets), unsafe.Pointer(&key), bpf.FIngress)`, `return bpf.SkPass` | [Data between sockets](#data-between-sockets) |
 | `bpf_sk_assign(ctx, sk, 0)`, `bpf_sk_release(sk)` | `bpf.SkAssign(unsafe.Pointer(ctx), sk, 0)`, `bpf.SkRelease(sk)` | [The socket that receives](#the-socket-that-receives) |
+| `bpf_sk_select_reuseport(ctx, &workers, &key, 0)` | `bpf.SkSelectReuseport(unsafe.Pointer(ctx), unsafe.Pointer(&workers), unsafe.Pointer(&key), 0)` | [The socket that receives](#the-socket-that-receives) |
+| `struct bpf_dynptr packet;`, `return NF_DROP;` | `var packet bpf.BpfDynptr`, `return bpf.NfDrop` | [Netfilter hooks](#netfilter-hooks) |
+| `return BPF_DROP;`, `return BPF_LWT_REROUTE;` | `return bpf.LwtDrop`, `return bpf.LwtReroute` | [Routes](#routes) |
 | `(ctx->access_type >> 16) & BPF_DEVCG_ACC_WRITE`, `bpf_set_retval(-EACCES)` | `ctx.AccessType>>16&bpf.DevcgAccWrite`, `bpf.SetRetval(-13)` | [Cgroup hooks](#cgroup-hooks) |
 | A map with `__type(key, u32)` and `__type(value, struct stats)` | `var counts = bpf.Map[uint32, stats]{...}` | [Maps](#maps) |
 | `bpf_map_lookup_elem(&counts, &key)` | `counts.Lookup(&key)` | [Maps](#maps) |
@@ -792,6 +795,7 @@ func tc_ingress(skb *bpf.SkBuff) int32 {
 | `cgroup/getsockopt`, `cgroup/setsockopt` | `*bpf.BpfSockopt` |
 | `cgroup/sysctl` | `*bpf.BpfSysctl` |
 | `cgroup/dev` | `*bpf.BpfCgroupDevCtx` |
+| `netfilter` | A `bpfCore` struct that you declare, as in [netfilter hooks](#netfilter-hooks) |
 
 - A program that takes the context of another section's programs fails the build.
 - The kernel lets each program type read and write only some of the fields, and refuses a program that uses another with `invalid bpf_context access`.
@@ -989,6 +993,11 @@ An interface can receive a packet in several buffers, such as a jumbo frame. Put
 section `xdp.frags`, which needs Linux 5.18. `ctx.DataEnd` is then the end of the first buffer. `bpf.XDPGetBuffLen`
 returns the length of the whole packet, and `bpf.XDPLoadBytes` and `bpf.XDPStoreBytes` reach all of it.
 
+A `flow_dissector` program finds the addresses and ports that the kernel hashes packets by. It fills in `skb.FlowKeys` from
+the header at `skb.Data` plus `skb.FlowKeys.Nhoff`, and returns `bpf.FlowDissectorOK`, or, from Linux 6.1,
+`bpf.FlowDissectorContinue` to leave the packet to the kernel. The verifier needs a limit on `Nhoff`, such as 1000, before
+you add it. Attach the program to a network namespace with cilium/ebpf's `link.AttachNetNs`.
+
 ### XDP Redirects
 
 An XDP program can redirect a packet to an interface in a `bpf.MapTypeDevmap` map, or to a CPU in a `bpf.MapTypeCPUMap`
@@ -1140,6 +1149,27 @@ func choose_server(ctx *bpf.BpfSkLookup) int32 {
 - A sockmap refuses the multipath TCP sockets that Go's `net.Listen` makes. Listen with a `net.ListenConfig` after its
   `SetMultipathTCP(false)`.
 
+An `sk_reuseport` program chooses among the sockets that share a port through `SO_REUSEPORT`:
+
+```go
+var workers = bpf.Map[uint32, uint32]{Type: bpf.MapTypeReuseportSockarray, MaxEntries: 4}
+
+//export choose_worker
+func choose_worker(ctx *bpf.SkReuseportMd) int32 {
+    key := ctx.Hash % 4
+    if bpf.SkSelectReuseport(unsafe.Pointer(ctx), unsafe.Pointer(&workers), unsafe.Pointer(&key), 0) != 0 {
+        return bpf.SkDrop
+    }
+    return bpf.SkPass
+}
+```
+
+- Put the sockets' file descriptors in the map once they are bound, then set the socket option `SO_ATTACH_REUSEPORT_EBPF`
+  of one of them to the program's.
+- If the program returns `bpf.SkPass` without choosing a socket, the kernel chooses one.
+- In the section `sk_reuseport/migrate`, from Linux 5.14, the program also chooses a new socket for each connection that
+  waits in one that closes. `ctx.MigratingSk` is then not `nil`.
+
 ### Cgroup Hooks
 
 A program in a `cgroup` section runs when a process in its cgroup, or in one below that, does what the section names. It
@@ -1180,6 +1210,76 @@ func protect_disks(ctx *bpf.BpfCgroupDevCtx) int32 { // in the section cgroup/de
   error.
 - In a `cgroup/sysctl` program, `bpf.SysctlGetName` gives a name such as `net/ipv4/ip_forward`, or `ip_forward` with
   `bpf.FSysctlBaseName`.
+
+### Netfilter Hooks
+
+A `netfilter` program accepts or drops a packet where an iptables or nftables rule would, from Linux 6.4. Its context holds
+the kernel's own packet, which it reads through a `bpf.BpfDynptr`. This one drops TCP packets to port 23:
+
+```go
+// bpfCoreBpfNfCtx is struct bpf_nf_ctx.
+type bpfCoreBpfNfCtx struct {
+    Skb *bpfCoreSkBuff
+}
+
+// bpfCoreSkBuff is struct sk_buff.
+type bpfCoreSkBuff struct {
+    Len uint32
+}
+
+func bpfKfuncBpfDynptrFromSkb(skb *bpfCoreSkBuff, flags uint64, packet *bpf.BpfDynptr) int32
+
+//export block_telnet
+func block_telnet(ctx *bpfCoreBpfNfCtx) int32 {
+    var packet bpf.BpfDynptr
+    var start [24]byte // an IPv4 header without options, and the ports
+    if bpfKfuncBpfDynptrFromSkb(ctx.Skb, 0, &packet) != 0 ||
+        bpf.DynptrRead(unsafe.Pointer(&start), uint32(len(start)), unsafe.Pointer(&packet), 0, 0) != 0 {
+        return bpf.NfAccept
+    }
+    const tcp = 6
+    if start[9] == tcp && start[22] == 0 && start[23] == 23 {
+        return bpf.NfDrop
+    }
+    return bpf.NfAccept
+}
+```
+
+Attach it with cilium/ebpf's `link.AttachNetfilter`, which takes the protocol family, the hook, and the priority.
+
+### Routes
+
+An `lwt_in`, `lwt_out`, or `lwt_xmit` program runs for the packets that a route receives or sends. Only `lwt_xmit` can
+change them. This one sends them inside others, through an IPIP tunnel to 192.0.2.1:
+
+```go
+type ipv4 struct {
+    VersionLength, TOS uint8
+    Length             uint16
+    ID, Fragment       uint16
+    TTL, Protocol      uint8
+    Checksum           uint16 // which the kernel fills in
+    Source, Dest       uint32
+}
+
+//export tunnel
+func tunnel(skb *bpf.SkBuff) int32 {
+    outer := ipv4{VersionLength: 0x45, TTL: 64, Protocol: 4} // IPPROTO_IPIP
+    outer.Length = bpf.Htons(uint16(skb.Len + 20))
+    outer.Source = bpf.Htonl(0xc6336401) // 198.51.100.1
+    outer.Dest = bpf.Htonl(0xc0000201)   // 192.0.2.1
+    if bpf.LwtPushEncap(unsafe.Pointer(skb), bpf.LwtEncapIP, unsafe.Pointer(&outer), 20) != 0 {
+        return bpf.LwtDrop
+    }
+    return bpf.LwtReroute
+}
+```
+
+- Attach it with a route: `ip route add 10.1.0.0/16 encap bpf xmit obj tunnel.o section lwt_xmit dev eth0`.
+- `bpf.LwtReroute` has the kernel route the packet by its new header. `bpf.LwtOK` sends it on as the route says.
+- `skb.Data` starts at the IP header.
+- An `lwt_seg6local` program runs for packets with an IPv6 segment routing header. After `bpf.LwtSeg6Action` chooses where
+  the packet goes, return `bpf.LwtRedirect`.
 
 ### User Memory
 

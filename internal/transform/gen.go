@@ -33,8 +33,8 @@ const headerURLTemplate = "https://api.github.com/repos/torvalds/linux/contents/
 
 var reFuncEntry = regexp.MustCompile(`FN\((\w+),\s*(\d+)`)
 
-// valueStructs are the structs a map value holds that the bpf package declares with methods, and so by hand.
-var valueStructs = []string{"bpf_spin_lock", "bpf_task_work", "bpf_timer", "bpf_wq"}
+// opaqueStructs are the structs whose members only the kernel uses, which the bpf package declares by hand.
+var opaqueStructs = []string{"bpf_dynptr", "bpf_spin_lock", "bpf_task_work", "bpf_timer", "bpf_wq"}
 
 type helper struct {
 	Name string
@@ -66,7 +66,7 @@ func main() {
 		log.Fatal(err)
 	}
 
-	for _, name := range valueStructs {
+	for _, name := range opaqueStructs {
 		if !strings.Contains(src, "\nstruct "+name+" {\n") {
 			log.Fatalf("struct %s not found in header", name)
 		}
@@ -198,7 +198,7 @@ func writeGenerated(helpers []helper, protos map[string]prototype, structs []cSt
 
 	b.WriteString("// bpfKernelStructs gives the kernel's name of each struct of the bpf package that is one of the kernel's.\n")
 	b.WriteString("var bpfKernelStructs = map[string]string{\n")
-	names := slices.Clone(valueStructs)
+	names := slices.Clone(opaqueStructs)
 	for _, s := range structs {
 		names = append(names, s.name)
 	}
@@ -609,7 +609,7 @@ var (
 	// reEnumEntry matches an entry of an enum, with its value if it has one, and the comment before it or after it.
 	reEnumEntry = regexp.MustCompile(`(?:/\*((?:[^*]|\*[^/])*)\*/\s*)?\b(\w+)\s*(?:=\s*([^,/]+?)\s*)?,(?:[ \t]*/\*((?:[^*]|\*[^/])*)\*/)?`)
 	// reShift matches a value such as "(1<<2)".
-	reShift = regexp.MustCompile(`^\(?1(?:U?LL)?\s*<<\s*(\d+)\)?$`)
+	reShift = regexp.MustCompile(`^\(?1U?(?:LL)?\s*<<\s*(\d+)\)?$`)
 )
 
 // parseEnum returns the entries of the enum of bpf.h that has the entry that name names, but for the kernel's own: those
@@ -822,6 +822,9 @@ var contextEnums = map[string][]struct{ entry, doc string }{
 	"bpf_cgroup_dev_ctx": {
 		{"BPF_DEVCG_ACC_MKNOD", "Accesses to a device, the upper 16 bits of BpfCgroupDevCtx.AccessType."},
 		{"BPF_DEVCG_DEV_BLOCK", "Kinds of device, the lower 16 bits of BpfCgroupDevCtx.AccessType."},
+	},
+	"bpf_flow_keys": {
+		{"BPF_FLOW_DISSECTOR_F_PARSE_1ST_FRAG", "Flags that the kernel sets in BpfFlowKeys.Flags, for how far a flow_dissector program is to go."},
 	},
 	"bpf_sock_ops": {
 		{"BPF_SOCK_OPS_VOID", "Operations that the kernel calls a sockops program for, the values of BpfSockOps.Op. Arg1 is Args[0], " +

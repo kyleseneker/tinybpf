@@ -90,6 +90,13 @@ func (c *BpfFlowKeys) Ipv4Src() *uint32 { return (*uint32)(unsafe.Pointer(&c.Ipv
 // Ipv4Dst returns a pointer to ipv4_dst, a union with Ipv6Src.
 func (c *BpfFlowKeys) Ipv4Dst() *uint32 { return (*uint32)(unsafe.Add(unsafe.Pointer(&c.Ipv6Src), 4)) }
 
+// Flags that the kernel sets in BpfFlowKeys.Flags, for how far a flow_dissector program is to go.
+const (
+	FlowDissectorFParse1stFrag    = 1 << 0
+	FlowDissectorFStopAtFlowLabel = 1 << 1
+	FlowDissectorFStopAtEncap     = 1 << 2
+)
+
 // BpfSkLookup is struct bpf_sk_lookup, the context of sk_lookup programs.
 type BpfSkLookup struct {
 	Sk             *BpfSock  // Selected socket

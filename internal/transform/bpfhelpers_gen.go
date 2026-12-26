@@ -275,6 +275,7 @@ var bpfHelperCallbacks = map[int64]helperCallback{
 var bpfKernelStructs = map[string]string{
 	"SkBuff":          "__sk_buff",
 	"BpfCgroupDevCtx": "bpf_cgroup_dev_ctx",
+	"BpfDynptr":       "bpf_dynptr",
 	"BpfFlowKeys":     "bpf_flow_keys",
 	"BpfSkLookup":     "bpf_sk_lookup",
 	"BpfSock":         "bpf_sock",

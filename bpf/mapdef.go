@@ -130,3 +130,31 @@ const (
 	SkDrop = 0
 	SkPass = 1
 )
+
+// Results of lwt_in, lwt_out, lwt_xmit, and lwt_seg6local programs, from enum bpf_ret_code.
+const (
+	LwtOK       = 0   // BPF_OK: go on with the packet
+	LwtDrop     = 2   // BPF_DROP
+	LwtRedirect = 7   // BPF_REDIRECT: what Redirect returns, and to send the packet where LwtSeg6Action has it go
+	LwtReroute  = 128 // BPF_LWT_REROUTE: route the packet again, by the header that the program gave it
+)
+
+// Results of flow_dissector programs, from enum bpf_ret_code.
+const (
+	FlowDissectorOK       = 0   // BPF_OK: use the BpfFlowKeys that the program filled in
+	FlowDissectorDrop     = 2   // BPF_DROP: the packet can't be dissected
+	FlowDissectorContinue = 129 // BPF_FLOW_DISSECTOR_CONTINUE: have the kernel dissect the packet
+)
+
+// Results of netfilter programs, from include/uapi/linux/netfilter.h.
+const (
+	NfDrop   = 0
+	NfAccept = 1
+)
+
+// Kinds of header for LwtPushEncap, from enum bpf_lwt_encap_mode.
+const (
+	LwtEncapSeg6       = 0
+	LwtEncapSeg6Inline = 1
+	LwtEncapIP         = 2
+)
