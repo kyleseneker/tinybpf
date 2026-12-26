@@ -74,6 +74,25 @@ func parseIPSrcAddr(ctx *xdpMd) (uint32, bool) {
 	return ip.Saddr, true
 }
 
+// countPacket adds a packet to the count of those from the address ip.
+func countPacket(ip uint32) {
+	pktCount := xdpStatsMap.Lookup(&ip)
+	if pktCount == nil {
+		// No entry in the map for this IP address yet, so set the initial value to 1.
+		initPktCount := uint32(1)
+		if xdpStatsMap.Update(&ip, &initPktCount, bpf.NoExist) == 0 {
+			return
+		}
+		// Another CPU added the entry first, so count the packet there, unless the map evicted it since.
+		pktCount = xdpStatsMap.Lookup(&ip)
+		if pktCount == nil {
+			return
+		}
+	}
+	// Entry already exists for this IP address, so increment it atomically.
+	atomic.AddUint32(pktCount, 1)
+}
+
 // xdp_prog_func counts the packet by its IPv4 source address, and passes every packet on.
 //
 //export xdp_prog_func
@@ -84,15 +103,7 @@ func xdp_prog_func(ctx unsafe.Pointer) int32 { //nolint:revive
 		return bpf.XDPPass
 	}
 
-	pktCount := xdpStatsMap.Lookup(&ip)
-	if pktCount == nil {
-		// No entry in the map for this IP address yet, so set the initial value to 1.
-		initPktCount := uint32(1)
-		xdpStatsMap.Update(&ip, &initPktCount, bpf.Any)
-	} else {
-		// Entry already exists for this IP address, so increment it atomically.
-		atomic.AddUint32(pktCount, 1)
-	}
+	countPacket(ip)
 
 	// Try changing this to bpf.XDPDrop and see what happens!
 	return bpf.XDPPass

@@ -34,9 +34,9 @@ need_bpf() {
 }
 
 # example builds the example whose scripts/smoke.sh calls it, with make build, and the commands in its cmd directory
-# that the check runs, into its build directory, BUILD_DIR, and sets OBJ to its object there. GOOS and GOARCH pick the
-# commands' platform, not tinybpf's, which runs here. With SMOKE_STEP=build it exits after building; with
-# SMOKE_STEP=run it builds nothing, and uses what SMOKE_STEP=build built. Then it calls need_bpf.
+# that the check runs, and any tests of its programs, into its build directory, BUILD_DIR, and sets OBJ to its object
+# there. GOOS and GOARCH pick the commands' platform, not tinybpf's, which runs here. With SMOKE_STEP=build it exits
+# after building; with SMOKE_STEP=run it builds nothing, and uses what SMOKE_STEP=build built. Then it calls need_bpf.
 example() {
   local dir cmd
   dir="$(cd -- "$(dirname -- "$0")/.." && pwd)"
@@ -47,11 +47,20 @@ example() {
     for cmd in "$@"; do
       (cd "${dir}" && CGO_ENABLED=0 go build -o "${BUILD_DIR}/${cmd}" "./cmd/${cmd}")
     done
+    if compgen -G "${dir}/bpf/*_test.go" >/dev/null; then
+      (cd "${dir}" && CGO_ENABLED=0 go test -c -o "${BUILD_DIR}/bpf.test" ./bpf)
+    fi
   fi
   if [[ "${SMOKE_STEP:-}" == build ]]; then
     exit 0
   fi
   need_bpf
+}
+
+# program_tests runs the example's tests of its programs, bpf/*_test.go, which run them in the kernel.
+program_tests() {
+  (cd "${BUILD_DIR}/../bpf" && "${BUILD_DIR}/bpf.test" -test.v) >"${WORK}/bpf.test.log" 2>&1 ||
+    fail "the tests of the example's programs"
 }
 
 # fail reports that the check failed, and why, prints the end of each log in $WORK, and exits.

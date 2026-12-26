@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
-# Attaches xdp to the loopback interface, pings it, and checks that the map
-# counts both the echo requests and the replies from 127.0.0.1, and that the
-# program is detached on exit.
+# Runs the program's tests, then attaches xdp to the loopback interface, pings
+# it, and checks that the map counts both the echo requests and the replies
+# from 127.0.0.1, and that the program is detached on exit.
 set -euo pipefail
 source "$(dirname -- "${BASH_SOURCE[0]}")/../../../scripts/lib.sh"
 example xdp
 LOG="${WORK}/xdp.log"
 PINGS=3
+
+program_tests
 
 loopback
 start xdp "${BUILD_DIR}/xdp" --object "${OBJ}" lo

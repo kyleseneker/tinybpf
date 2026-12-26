@@ -4,6 +4,9 @@ All notable changes to tinybpf are documented in this file. Format follows [Keep
 
 ## [Unreleased]
 
+### Fixed
+- The `xdp` example counts every CPU's first packet from a new address
+
 ## [0.13.1] - 2026-12-24
 
 ### Fixed

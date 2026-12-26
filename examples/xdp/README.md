@@ -46,16 +46,16 @@ ping -c 3 127.0.0.1
 	127.0.0.1 => 6
 ```
 
-Each ping counts twice on `lo`: the echo request and the echo reply both come from 127.0.0.1. `scripts/smoke.sh` (run in CI) pings the loopback address and checks the count, and that the program is detached after the command exits.
+Each ping counts twice on `lo`: the echo request and the echo reply both come from 127.0.0.1. `scripts/smoke.sh` (run in CI) pings the loopback address and checks the count, and that the program is detached after the command exits. It also runs `bpf/xdp_test.go`, which runs the program on a packet for a new address, a known one, and one that another CPU adds first.
 
 ## How it works
 
 `xdp_prog_func` runs for each packet the interface receives, before the kernel allocates a socket buffer for it. Its context is `struct xdp_md`, whose `data` and `data_end` bound the packet. The program reads the Ethernet header, returns early unless the packet is IPv4, then reads the source address from the IPv4 header, after checking that each header lies within the packet, as the verifier requires.
 
-For a new address the program writes 1 with `bpf.Any`. For a known address it increments the value
-with `atomic.AddUint32`. Two CPUs can both see a missing key and overwrite each other's first count.
-The 16-entry LRU map can also evict older entries. Treat these as approximate counts. For a hash map
-that retries a concurrent insert, see the [tutorial](../../docs/tutorial.md#write-the-program).
+For a known address the program increments the value with `atomic.AddUint32`. For a new one it writes 1
+with `bpf.NoExist`, which fails if another CPU added the address first. The program then increments that
+CPU's entry. The 16-entry LRU map evicts older entries to make room, and an evicted address starts again
+from 1, so treat these as approximate counts.
 
 The program returns `XDP_PASS` for every packet, including non-IPv4 traffic.
 
@@ -64,6 +64,7 @@ The command attaches the program through a BPF link, in native mode when the int
 ## Differences from the C version
 
 - The command takes the object's path with `--object`, before the interface name.
+- A new address is added with `bpf.NoExist` and a retry. The C version uses `BPF_ANY`, so two CPUs that see a new address at once overwrite each other's first count.
 - `atomic.AddUint32` replaces `__sync_fetch_and_add`. tinybpf compiles it to BPF's non-fetching atomic add when its result is unused, which every supported kernel accepts.
 
 See [Troubleshooting](../../docs/troubleshooting.md) for general guidance.
