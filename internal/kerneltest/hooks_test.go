@@ -1,0 +1,251 @@
+package kerneltest
+
+import (
+	"encoding/binary"
+	"errors"
+	"net"
+	"net/netip"
+	"os"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/cilium/ebpf/link"
+
+	"github.com/kyleseneker/tinybpf/testdata/kernel/shared"
+)
+
+// hooks are the programs that a network hook runs.
+var hooks = map[string]program{
+	"bind4":            {section: "cgroup/bind4", check: binds("tcp4")},
+	"bind6":            {section: "cgroup/bind6", check: binds("tcp6")},
+	"connect4":         {section: "cgroup/connect4", check: connects("tcp4")},
+	"connect6":         {section: "cgroup/connect6", check: connects("tcp6")},
+	"connect_unix":     {section: "cgroup/connect_unix", since: version(6, 7), check: connects("unix")},
+	"sendmsg4":         {section: "cgroup/sendmsg4", check: sends("udp4")},
+	"sendmsg6":         {section: "cgroup/sendmsg6", check: sends("udp6")},
+	"sendmsg_unix":     {section: "cgroup/sendmsg_unix", since: version(6, 7), check: sends("unixgram")},
+	"recvmsg4":         {section: "cgroup/recvmsg4", check: receives("udp4")},
+	"recvmsg6":         {section: "cgroup/recvmsg6", check: receives("udp6")},
+	"recvmsg_unix":     {section: "cgroup/recvmsg_unix", since: version(6, 7), check: receives("unixgram")},
+	"getpeername4":     {section: "cgroup/getpeername4", check: namesPeer("tcp4")},
+	"getpeername6":     {section: "cgroup/getpeername6", check: namesPeer("tcp6")},
+	"getpeername_unix": {section: "cgroup/getpeername_unix", since: version(6, 7), check: namesPeer("unix")},
+	"getsockname4":     {section: "cgroup/getsockname4", check: namesSocket("tcp4")},
+	"getsockname6":     {section: "cgroup/getsockname6", check: namesSocket("tcp6")},
+	"getsockname_unix": {section: "cgroup/getsockname_unix", since: version(6, 7), check: namesSocket("unix")},
+}
+
+// binds checks a program that changes, or refuses, the address that a socket binds to.
+func binds(network string) func(l *loaded) {
+	return func(l *loaded) {
+		here, elsewhere := addresses(l.t, network)
+		l.rewrite(elsewhere, here)
+		wantAddress(l.t, "the server's", listen(l.t, network, elsewhere), here)
+
+		l.give(1, 0)
+		_, err := net.Listen(network, elsewhere)
+		wantRefused(l.t, err)
+	}
+}
+
+// connects checks a program that changes, or refuses, the address that a socket connects to.
+func connects(network string) func(l *loaded) {
+	return func(l *loaded) {
+		here, elsewhere := addresses(l.t, network)
+		listen(l.t, network, here)
+		l.rewrite(elsewhere, here)
+		wantAddress(l.t, "the peer's", dial(l.t, network, elsewhere), here)
+
+		l.give(1, 0)
+		_, err := net.Dial(network, elsewhere)
+		wantRefused(l.t, err)
+	}
+}
+
+// sends checks a program that changes, or refuses, the address that a socket sends a message to.
+func sends(network string) func(l *loaded) {
+	return func(l *loaded) {
+		here, elsewhere := addresses(l.t, network)
+		receiver, sender := listenPacket(l.t, network, here), listenPacket(l.t, network, anyAddress(network))
+		l.rewrite(elsewhere, here)
+		if err := send(sender, network, elsewhere); err != nil {
+			l.t.Fatal(err)
+		}
+		wantAddress(l.t, "the sender's", receive(l.t, receiver), sender.LocalAddr().String())
+
+		l.give(1, 0)
+		wantRefused(l.t, send(sender, network, elsewhere))
+	}
+}
+
+// receives checks a program that changes the address that a message is said to come from.
+func receives(network string) func(l *loaded) {
+	return func(l *loaded) {
+		here, elsewhere := addresses(l.t, network)
+		sender, receiver := listenPacket(l.t, network, here), listenPacket(l.t, network, anyAddress(network))
+		l.rewrite(here, elsewhere)
+		if err := send(sender, network, receiver.LocalAddr().String()); err != nil {
+			l.t.Fatal(err)
+		}
+		wantAddress(l.t, "the sender's", receive(l.t, receiver), elsewhere)
+	}
+}
+
+// namesPeer checks a program that changes the address that a socket is said to be connected to.
+func namesPeer(network string) func(l *loaded) {
+	return func(l *loaded) {
+		here, elsewhere := addresses(l.t, network)
+		listen(l.t, network, here)
+		l.rewrite(here, elsewhere)
+		wantAddress(l.t, "the peer's", dial(l.t, network, here), elsewhere)
+	}
+}
+
+// namesSocket checks a program that changes the address that a socket is said to have.
+func namesSocket(network string) func(l *loaded) {
+	return func(l *loaded) {
+		here, elsewhere := addresses(l.t, network)
+		l.rewrite(here, elsewhere)
+		wantAddress(l.t, "the server's", listen(l.t, network, here), elsewhere)
+	}
+}
+
+// rewrite runs the program for the sockets of every process, to change from to to.
+func (l *loaded) rewrite(from, to string) {
+	l.t.Helper()
+	l.set("from", address(from))
+	l.set("to", address(to))
+	attached, err := link.AttachCgroup(link.CgroupOptions{
+		Path: os.Getenv("TINYBPF_CGROUP"), Attach: l.spec.Programs[l.name].AttachType, Program: l.Programs[l.name],
+	})
+	if err != nil {
+		l.t.Fatal(err)
+	}
+	l.t.Cleanup(func() { attached.Close() })
+}
+
+// address returns a as the programs have it.
+func address(a string) shared.Address {
+	var to shared.Address
+	if a[0] == '@' {
+		copy(to.Path[1:], a[1:])
+		return to
+	}
+	ip := netip.MustParseAddrPort(a)
+	for i, b := range ip.Addr().AsSlice() {
+		to.IP[i/4] |= uint32(b) << (i % 4 * 8)
+	}
+	to.Port = uint32(binary.NativeEndian.Uint16(binary.BigEndian.AppendUint16(nil, ip.Port())))
+	return to
+}
+
+// addresses returns an address of network that a socket can have, and one that is not this host's.
+func addresses(t *testing.T, network string) (here, elsewhere string) {
+	t.Helper()
+	switch network {
+	case "unix", "unixgram":
+		return "@tinybpf-tests-1", "@tinybpf-tests-2"
+	case "tcp6", "udp6":
+		elsewhere = "[2001:db8::1]:7001"
+	default:
+		elsewhere = "192.0.2.1:7001"
+	}
+	if network[:3] == "udp" {
+		free, err := net.ListenPacket(network, anyAddress(network))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer free.Close()
+		return free.LocalAddr().String(), elsewhere
+	}
+	free, err := net.Listen(network, anyAddress(network))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer free.Close()
+	return free.Addr().String(), elsewhere
+}
+
+// anyAddress returns an address of network for a socket whose address says nothing.
+func anyAddress(network string) string {
+	switch network {
+	case "unix", "unixgram":
+		return "@tinybpf-tests-3"
+	case "tcp6", "udp6":
+		return "[::1]:0"
+	}
+	return "127.0.0.1:0"
+}
+
+// listen starts a server at an address, and returns the address that it is said to have.
+func listen(t *testing.T, network, at string) net.Addr {
+	t.Helper()
+	server, err := net.Listen(network, at)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { server.Close() })
+	return server.Addr()
+}
+
+// dial connects to a server, and returns the address that it is said to have.
+func dial(t *testing.T, network, to string) net.Addr {
+	t.Helper()
+	conn, err := net.DialTimeout(network, to, 5*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { conn.Close() })
+	return conn.RemoteAddr()
+}
+
+// listenPacket returns a socket for messages at an address.
+func listenPacket(t *testing.T, network, at string) net.PacketConn {
+	t.Helper()
+	conn, err := net.ListenPacket(network, at)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { conn.Close() })
+	return conn
+}
+
+// send sends a message from a socket of network to an address.
+func send(from net.PacketConn, network, to string) error {
+	var addr net.Addr = &net.UnixAddr{Name: to, Net: network}
+	if to[0] != '@' {
+		addr = net.UDPAddrFromAddrPort(netip.MustParseAddrPort(to))
+	}
+	_, err := from.WriteTo([]byte("hello"), addr)
+	return err
+}
+
+// receive waits for a message, and returns the address that it is said to come from.
+func receive(t *testing.T, at net.PacketConn) net.Addr {
+	t.Helper()
+	if err := at.SetReadDeadline(time.Now().Add(5 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	_, from, err := at.ReadFrom(make([]byte, 16))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return from
+}
+
+// wantAddress checks whose address got is.
+func wantAddress(t *testing.T, whose string, got net.Addr, want string) {
+	t.Helper()
+	if got.String() != want {
+		t.Errorf("%s address is %s, want %s", whose, got, want)
+	}
+}
+
+// wantRefused checks that err is what a program's refusal gives.
+func wantRefused(t *testing.T, err error) {
+	t.Helper()
+	if !errors.Is(err, syscall.EPERM) {
+		t.Errorf("the error is %v, want %v", err, syscall.EPERM)
+	}
+}

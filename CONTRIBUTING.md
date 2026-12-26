@@ -71,7 +71,8 @@ diff and include the expected changes with the implementation.
 
 For changes to program behavior, add a case in [testdata/kernel](testdata/kernel/) and register it in
 [internal/kerneltest](internal/kerneltest/). Shared functions check that BPF results match ordinary Go.
-Kernel-specific programs exercise interfaces such as iterators, timers, and `freplace`.
+Kernel-specific programs exercise interfaces such as iterators, timers, and `freplace`. Programs for network
+hooks run on real sockets, and their checks look at what those then do.
 
 Run privileged tests on a dedicated Linux test host or VM. Some examples change network filters, deny
 `bpf()`, or replace the scheduler while running. [E2E CI](.github/workflows/e2e.yml) also runs the

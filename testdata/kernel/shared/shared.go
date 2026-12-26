@@ -23,6 +23,14 @@ type Record struct {
 	Key   Key
 }
 
+// Address is the address of a socket: of an Internet one, as a context holds it, in network byte order, where an IPv4
+// address is one word; or of a Unix one, in Linux's abstract namespace, where a path starts with a zero byte.
+type Address struct {
+	IP   [4]uint32
+	Port uint32
+	Path [16]byte
+}
+
 // Key is a struct whose fields are not all aligned to its size.
 type Key struct {
 	ID   uint32

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # What the checks that run BPF programs and read what they report share: each example's scripts/smoke.sh,
-# scaffold-smoke.sh, and tutorial-smoke.sh. Source it after set -euo pipefail.
+# scaffold-smoke.sh, tutorial-smoke.sh, and kernel-tests.sh. Source it after set -euo pipefail.
 #
 # A check starts its commands with start, waits for them with ready, stops them with stop, and reads their logs in
 # $WORK, calling fail, which prints the end of every log, at the first wrong one. When the check exits, the processes it

@@ -1,5 +1,6 @@
 // Package kerneltest builds the programs in testdata/kernel with tinybpf, under every optimization profile, and runs them
-// in the running kernel: those that use Go's language, against what Go gives, and those that use the kernel.
+// in the running kernel: those that use Go's language, against what Go gives, those that use the kernel, and those that
+// network hooks run.
 //
 // scripts/kernel-tests.sh runs it, in two steps that TINYBPF_KERNEL names, build and run, since a VM that boots another
 // kernel only runs what was built outside.
@@ -230,8 +231,10 @@ func TestBuild(t *testing.T) {
 	for name := range language {
 		sections[name] = rawTracepoint
 	}
-	for name, p := range programs {
-		sections[name] = p.section
+	for _, programs := range []map[string]program{programs, hooks} {
+		for name, p := range programs {
+			sections[name] = p.section
+		}
 	}
 	for name, section := range parts {
 		sections[name] = section
@@ -275,7 +278,13 @@ func TestLanguage(t *testing.T) {
 	}
 }
 
-func TestPrograms(t *testing.T) {
+func TestPrograms(t *testing.T) { testPrograms(t, programs) }
+
+func TestHooks(t *testing.T) { testPrograms(t, hooks) }
+
+// testPrograms checks each of programs that this kernel can run.
+func testPrograms(t *testing.T, programs map[string]program) {
+	t.Helper()
 	for _, profile := range profiles {
 		t.Run(profile, func(t *testing.T) {
 			spec := built(t, profile)

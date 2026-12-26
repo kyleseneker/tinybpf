@@ -9,7 +9,7 @@
 #   --run    only run what --build built, as kernel-matrix.sh does in a VM booting another kernel
 set -euo pipefail
 
-REPO_ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
+source "$(dirname -- "${BASH_SOURCE[0]}")/lib.sh"
 cd "${REPO_ROOT}/internal/kerneltest"
 TEST="${REPO_ROOT}/build/kernel-tests/kernel.test"
 
@@ -18,6 +18,10 @@ if [[ "${1:-}" != --run ]]; then
   CGO_ENABLED=0 go test -c -o "${TEST}" .
 fi
 if [[ "${1:-}" != --build ]]; then
+  need_bpf
+  loopback
+  TINYBPF_CGROUP="$(cgroup2)"
+  export TINYBPF_CGROUP
   echo "kernel tests: kernel $(uname -r)"
   # -test.v names a test when it starts, and what it reports follows.
   TINYBPF_KERNEL=run "${TEST}" -test.v -test.skip '^TestBuild$' 2>&1 |

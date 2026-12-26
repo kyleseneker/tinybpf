@@ -62,6 +62,7 @@ func built(t *testing.T, profile string) *ebpf.CollectionSpec {
 // loaded is a program that runs in the kernel, with what it uses.
 type loaded struct {
 	*ebpf.Collection
+	name string
 	t    *testing.T
 	spec *ebpf.CollectionSpec // of every program
 }
@@ -69,7 +70,7 @@ type loaded struct {
 // load loads the program that name names, and only the maps and programs that it uses, as the kernel may lack others'.
 func load(t *testing.T, spec *ebpf.CollectionSpec, name string) *loaded {
 	t.Helper()
-	l := &loaded{t: t, spec: spec}
+	l := &loaded{name: name, t: t, spec: spec}
 	l.Collection = l.load(name, func(*ebpf.ProgramSpec) {})
 	return l
 }
