@@ -35,6 +35,7 @@ All notable changes to tinybpf are documented in this file. Format follows [Keep
 - A helper used as a function value, and a call of a function chosen at run time, fail the build and `verify`
 - A `math/bits` call between a string's conversion and its comparison no longer fails the build
 - An atomic add whose result is unused compiles to one that kernels before 5.12 accept when debug information names it
+- An exported function that returns a float and that programs call fails the build
 
 ## [0.13.1] - 2026-12-24
 

@@ -550,6 +550,8 @@ func TestCheckIntegerResult(t *testing.T) {
 		{"pointer", "ptr", "it returns a pointer"},
 		{"several", "{ i32, i1 }", "it returns a struct or several values"},
 		{"array", "[2 x i32]", "it returns a struct or several values"},
+		{"float32", "float", "it returns a floating-point number"},
+		{"float64", "double", "it returns a floating-point number"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

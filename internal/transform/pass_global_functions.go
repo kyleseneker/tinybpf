@@ -241,6 +241,8 @@ func checkIntegerResult(fn *ir.Function) error {
 		return errors.New("it returns a pointer")
 	case isAggregateType(ret):
 		return errors.New("it returns a struct or several values")
+	case intBits(ret) == 0:
+		return errors.New("it returns a floating-point number")
 	}
 	return nil
 }

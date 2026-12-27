@@ -23,7 +23,7 @@ func funcBTFModule(m *ir.Module) {
 			continue
 		}
 		ret, ok := retTypeRef(m, fn.RetType)
-		if !ok {
+		if !ok { // an aggregate, which BTF needs no type for
 			continue
 		}
 		sub := m.Meta(sp.Fields["type"])
@@ -74,8 +74,8 @@ func nameParams(m *ir.Module, fn *ir.Function, sp *ir.MetadataNode, params []str
 }
 
 // retTypeRef returns a reference to a debug type in m for the IR type t, as a function's return type, and whether
-// it has one: null for void, a basic type for an integer, and an untyped pointer for a pointer. An aggregate has none;
-// a function returning one is inlined into its callers and gets no BTF of its own.
+// it has one: null for void, a basic type for a number, and an untyped pointer for a pointer. An aggregate has none; a
+// function returning one is inlined into its callers and gets no BTF of its own.
 func retTypeRef(m *ir.Module, t string) (string, bool) {
 	switch t = strings.TrimSpace(t); t {
 	case "", "void":
@@ -87,6 +87,10 @@ func retTypeRef(m *ir.Module, t string) (string, bool) {
 	case "i8", "i16", "i32", "i64":
 		bits := strings.TrimPrefix(t, "i")
 		return m.AddMetadata(fmt.Sprintf(`!DIBasicType(name: "int%s", size: %s, encoding: DW_ATE_signed)`, bits, bits)), true
+	case "float":
+		return m.AddMetadata(`!DIBasicType(name: "float32", size: 32, encoding: DW_ATE_float)`), true
+	case "double":
+		return m.AddMetadata(`!DIBasicType(name: "float64", size: 64, encoding: DW_ATE_float)`), true
 	}
 	return "", false
 }

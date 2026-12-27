@@ -164,7 +164,8 @@ func TestRetTypeRef(t *testing.T) {
 		{"i1", `!DIBasicType(name: "bool", size: 8, encoding: DW_ATE_boolean)`, true},
 		{"ptr", "!DIDerivedType(tag: DW_TAG_pointer_type, baseType: null, size: 64, align: 64)", true},
 		{"{ i32, i32 }", "", false},
-		{"double", "", false},
+		{"float", `!DIBasicType(name: "float32", size: 32, encoding: DW_ATE_float)`, true},
+		{"double", `!DIBasicType(name: "float64", size: 64, encoding: DW_ATE_float)`, true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.irType, func(t *testing.T) {
