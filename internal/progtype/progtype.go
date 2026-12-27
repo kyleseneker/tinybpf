@@ -31,64 +31,74 @@ type Type struct {
 	// kprobe's bpf_user_pt_regs_t is its typedef of the architecture's registers.
 	Context   string
 	Arguments Arguments
+	// Target is whether a "/" and a target, such as the function a kprobe is on, can follow the type's name.
+	Target bool
 }
 
-// Types holds the BPF program types tinybpf builds, by name. The names are libbpf's section names, without what
-// follows a "/" (a section "kprobe/do_unlinkat" has type "kprobe"), except where libbpf's name includes it, and only
-// those cilium/ebpf, which generated loaders load objects with, gives a type: it skips a program of no type.
+// Types holds the BPF program types tinybpf builds, by name. The names are libbpf's section names, without a target (a
+// section "kprobe/do_unlinkat" has type "kprobe"), and only those cilium/ebpf, which generated loaders load objects with,
+// gives a type: it skips a program of no type.
 var Types = map[string]Type{
 	"socket":                  {Context: "__sk_buff"},
 	"sk_reuseport":            {Context: "sk_reuseport_md"},
-	"kprobe":                  {Context: "bpf_user_pt_regs_t", Arguments: Registers},
-	"kretprobe":               {Context: "bpf_user_pt_regs_t", Arguments: Result},
-	"kprobe.multi":            {Context: "bpf_user_pt_regs_t", Arguments: Registers},
-	"kretprobe.multi":         {Context: "bpf_user_pt_regs_t", Arguments: Result},
-	"kprobe.session":          {Context: "bpf_user_pt_regs_t", Arguments: Registers},
-	"ksyscall":                {Context: "bpf_user_pt_regs_t", Arguments: SyscallRegisters},
-	"kretsyscall":             {Context: "bpf_user_pt_regs_t", Arguments: Result},
-	"uprobe":                  {Context: "bpf_user_pt_regs_t", Arguments: Registers},
-	"uretprobe":               {Context: "bpf_user_pt_regs_t", Arguments: Result},
-	"uprobe.s":                {Context: "bpf_user_pt_regs_t", Arguments: Registers},
-	"uretprobe.s":             {Context: "bpf_user_pt_regs_t", Arguments: Result},
-	"uprobe.multi":            {Context: "bpf_user_pt_regs_t", Arguments: Registers},
-	"uretprobe.multi":         {Context: "bpf_user_pt_regs_t", Arguments: Result},
-	"uprobe.multi.s":          {Context: "bpf_user_pt_regs_t", Arguments: Registers},
-	"uretprobe.multi.s":       {Context: "bpf_user_pt_regs_t", Arguments: Result},
-	"uprobe.session":          {Context: "bpf_user_pt_regs_t", Arguments: Registers},
-	"uprobe.session.s":        {Context: "bpf_user_pt_regs_t", Arguments: Registers},
-	"usdt":                    {Context: "bpf_user_pt_regs_t"},
-	"usdt.s":                  {Context: "bpf_user_pt_regs_t"},
-	"tracepoint":              {},
-	"tp":                      {},
-	"raw_tracepoint":          {Context: "bpf_raw_tracepoint_args", Arguments: Slots},
-	"raw_tp":                  {Context: "bpf_raw_tracepoint_args", Arguments: Slots},
-	"raw_tracepoint.w":        {Context: "bpf_raw_tracepoint_args", Arguments: Slots},
-	"raw_tp.w":                {Context: "bpf_raw_tracepoint_args", Arguments: Slots},
-	"tp_btf":                  {Arguments: Slots},
-	"fentry":                  {Arguments: Slots},
-	"fexit":                   {Arguments: Slots},
-	"fmod_ret":                {Arguments: Slots},
-	"fentry.s":                {Arguments: Slots},
-	"fexit.s":                 {Arguments: Slots},
-	"fmod_ret.s":              {Arguments: Slots},
-	"fsession":                {Arguments: Slots},
-	"fsession.s":              {Arguments: Slots},
-	"freplace":                {Arguments: Parameters},
-	"lsm":                     {Arguments: Slots},
-	"lsm.s":                   {Arguments: Slots},
-	"lsm_cgroup":              {Arguments: Slots},
-	"iter":                    {Arguments: Slots},
-	"iter.s":                  {Arguments: Slots},
-	"struct_ops":              {Arguments: Slots},
-	"struct_ops.s":            {Arguments: Slots},
+	"sk_reuseport/migrate":    {Context: "sk_reuseport_md"},
+	"kprobe":                  {Context: "bpf_user_pt_regs_t", Arguments: Registers, Target: true},
+	"kretprobe":               {Context: "bpf_user_pt_regs_t", Arguments: Result, Target: true},
+	"kprobe.multi":            {Context: "bpf_user_pt_regs_t", Arguments: Registers, Target: true},
+	"kretprobe.multi":         {Context: "bpf_user_pt_regs_t", Arguments: Result, Target: true},
+	"kprobe.session":          {Context: "bpf_user_pt_regs_t", Arguments: Registers, Target: true},
+	"ksyscall":                {Context: "bpf_user_pt_regs_t", Arguments: SyscallRegisters, Target: true},
+	"kretsyscall":             {Context: "bpf_user_pt_regs_t", Arguments: Result, Target: true},
+	"uprobe":                  {Context: "bpf_user_pt_regs_t", Arguments: Registers, Target: true},
+	"uretprobe":               {Context: "bpf_user_pt_regs_t", Arguments: Result, Target: true},
+	"uprobe.s":                {Context: "bpf_user_pt_regs_t", Arguments: Registers, Target: true},
+	"uretprobe.s":             {Context: "bpf_user_pt_regs_t", Arguments: Result, Target: true},
+	"uprobe.multi":            {Context: "bpf_user_pt_regs_t", Arguments: Registers, Target: true},
+	"uretprobe.multi":         {Context: "bpf_user_pt_regs_t", Arguments: Result, Target: true},
+	"uprobe.multi.s":          {Context: "bpf_user_pt_regs_t", Arguments: Registers, Target: true},
+	"uretprobe.multi.s":       {Context: "bpf_user_pt_regs_t", Arguments: Result, Target: true},
+	"uprobe.session":          {Context: "bpf_user_pt_regs_t", Arguments: Registers, Target: true},
+	"uprobe.session.s":        {Context: "bpf_user_pt_regs_t", Arguments: Registers, Target: true},
+	"usdt":                    {Context: "bpf_user_pt_regs_t", Target: true},
+	"usdt.s":                  {Context: "bpf_user_pt_regs_t", Target: true},
+	"tracepoint":              {Target: true},
+	"tp":                      {Target: true},
+	"raw_tracepoint":          {Context: "bpf_raw_tracepoint_args", Arguments: Slots, Target: true},
+	"raw_tp":                  {Context: "bpf_raw_tracepoint_args", Arguments: Slots, Target: true},
+	"raw_tracepoint.w":        {Context: "bpf_raw_tracepoint_args", Arguments: Slots, Target: true},
+	"raw_tp.w":                {Context: "bpf_raw_tracepoint_args", Arguments: Slots, Target: true},
+	"tp_btf":                  {Arguments: Slots, Target: true},
+	"fentry":                  {Arguments: Slots, Target: true},
+	"fexit":                   {Arguments: Slots, Target: true},
+	"fmod_ret":                {Arguments: Slots, Target: true},
+	"fentry.s":                {Arguments: Slots, Target: true},
+	"fexit.s":                 {Arguments: Slots, Target: true},
+	"fmod_ret.s":              {Arguments: Slots, Target: true},
+	"fsession":                {Arguments: Slots, Target: true},
+	"fsession.s":              {Arguments: Slots, Target: true},
+	"freplace":                {Arguments: Parameters, Target: true},
+	"lsm":                     {Arguments: Slots, Target: true},
+	"lsm.s":                   {Arguments: Slots, Target: true},
+	"lsm_cgroup":              {Arguments: Slots, Target: true},
+	"iter":                    {Arguments: Slots, Target: true},
+	"iter.s":                  {Arguments: Slots, Target: true},
+	"struct_ops":              {Arguments: Slots, Target: true},
+	"struct_ops.s":            {Arguments: Slots, Target: true},
 	"syscall":                 {},
 	"xdp":                     {Context: "xdp_md"},
+	"xdp/devmap":              {Context: "xdp_md"},
+	"xdp/cpumap":              {Context: "xdp_md"},
 	"xdp.frags":               {Context: "xdp_md"},
+	"xdp.frags/devmap":        {Context: "xdp_md"},
+	"xdp.frags/cpumap":        {Context: "xdp_md"},
 	"perf_event":              {Context: "bpf_perf_event_data"},
 	"tc":                      {Context: "__sk_buff"},
+	"tc/ingress":              {Context: "__sk_buff"},
+	"tc/egress":               {Context: "__sk_buff"},
 	"classifier":              {Context: "__sk_buff"},
 	"action":                  {Context: "__sk_buff"},
-	"tcx":                     {Context: "__sk_buff"},
+	"tcx/ingress":             {Context: "__sk_buff"},
+	"tcx/egress":              {Context: "__sk_buff"},
 	"netkit/primary":          {Context: "__sk_buff"},
 	"netkit/peer":             {Context: "__sk_buff"},
 	"lwt_in":                  {Context: "__sk_buff"},
@@ -136,19 +146,19 @@ var Types = map[string]Type{
 	"cgroup/dev":              {Context: "bpf_cgroup_dev_ctx"},
 }
 
-// Of returns the program type section names, such as "kprobe" for "kprobe/sys_open", preferring the longest
-// ("sk_skb/stream_parser" over "sk_skb"), or "" if it names none.
+// Of returns the program type section names, such as "kprobe" for "kprobe/sys_open", or "" if it names none, as libbpf
+// takes it: "xdp/devmp" names none, though cilium/ebpf takes it for "xdp".
 func Of(section string) string {
-	best := ""
-	for name := range Types {
-		if Matches(section, name) && len(name) > len(best) {
-			best = name
-		}
+	if _, ok := Types[section]; ok {
+		return section
 	}
-	return best
+	if name, _, ok := strings.Cut(section, "/"); ok && Types[name].Target {
+		return name
+	}
+	return ""
 }
 
-// Matches reports whether section is programType's, or a child of it.
+// Matches reports whether section is programType's, or below it, as "xdp/devmap" is below "xdp".
 func Matches(section, programType string) bool {
 	return section == programType || strings.HasPrefix(section, programType+"/")
 }

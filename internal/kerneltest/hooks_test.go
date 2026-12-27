@@ -191,6 +191,10 @@ var hooks = map[string]program{
 		}
 		l.want(port(server.Addr())<<16 | uint32(syscall.EEXIST))
 	}},
+	"tc_ingress": {section: "tc/ingress", since: version(6, 7), needs: "netkit_xmit", with: "count_texts",
+		check: verdicts(ebpf.AttachTCXIngress)},
+	"tc_egress": {section: "tc/egress", since: version(6, 7), needs: "netkit_xmit", with: "count_texts",
+		check: verdicts(ebpf.AttachTCXEgress)},
 	"tcx_ingress": {section: "tcx/ingress", since: version(6, 7), needs: "netkit_xmit", with: "count_texts",
 		check: verdicts(ebpf.AttachTCXIngress)},
 	"tcx_egress": {section: "tcx/egress", since: version(6, 7), needs: "netkit_xmit", with: "count_texts",
@@ -221,26 +225,9 @@ var hooks = map[string]program{
 		}
 		l.want(uint32(len(data)))
 	}},
-	"devmap_entry": {section: "xdp/devmap", with: "redirect_to_devices", check: func(l *loaded) {
-		lo, client, server := l.xdp("redirect_to_devices")
-		for i := range uint32(2) {
-			l.put("devices", i, bpf.BpfDevmapVal{Ifindex: uint32(lo.Index), BpfProg: uint32(l.Programs["devmap_entry"].FD())})
-		}
-		write(l.t, client, "dropped")
-		write(l.t, client, "redirected")
-		wantRead(l.t, server, "Redirected")
-		l.want(uint32(lo.Index))
-
-		l.set("k", uint32(bpf.FBroadcast))
-		write(l.t, client, "broadcast")
-		wantRead(l.t, server, "Broadcast")
-		wantRead(l.t, server, "Broadcast")
-
-		l.set("k", uint32(bpf.FBroadcast|bpf.FExcludeIngress))
-		write(l.t, client, "excluded")
-		write(l.t, client, "Passed")
-		wantRead(l.t, server, "Passed")
-	}},
+	"devmap_entry": {section: "xdp/devmap", with: "redirect_to_devices", check: entersDevices("redirect_to_devices")},
+	"devmap_frags_entry": {section: "xdp.frags/devmap", since: version(5, 18), with: "redirect_frags_to_devices",
+		check: entersDevices("redirect_frags_to_devices")},
 	"cpumap_entry": {section: "xdp/cpumap", with: "redirect_to_cpu", check: func(l *loaded) {
 		_, client, server := l.xdp("redirect_to_cpu")
 		for cpu := range uint32(min(runtime.NumCPU(), 2)) {
@@ -633,6 +620,30 @@ func verdicts(hook ebpf.AttachType) func(l *loaded) {
 		wantRead(l.t, receiver, "passed")
 		wantRead(l.t, back, "redirected")
 		l.want(1) // the one that it left
+	}
+}
+
+// entersDevices returns a check of a program that runs for what the program that redirects names sends to an interface.
+func entersDevices(redirects string) func(l *loaded) {
+	return func(l *loaded) {
+		lo, client, server := l.xdp(redirects)
+		for i := range uint32(2) {
+			l.put("devices", i, bpf.BpfDevmapVal{Ifindex: uint32(lo.Index), BpfProg: uint32(l.Programs[l.name].FD())})
+		}
+		write(l.t, client, "dropped")
+		write(l.t, client, "redirected")
+		wantRead(l.t, server, "Redirected")
+		l.want(uint32(lo.Index))
+
+		l.set("k", uint32(bpf.FBroadcast))
+		write(l.t, client, "broadcast")
+		wantRead(l.t, server, "Broadcast")
+		wantRead(l.t, server, "Broadcast")
+
+		l.set("k", uint32(bpf.FBroadcast|bpf.FExcludeIngress))
+		write(l.t, client, "excluded")
+		write(l.t, client, "Passed")
+		wantRead(l.t, server, "Passed")
 	}
 }
 

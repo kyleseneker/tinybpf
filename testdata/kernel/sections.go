@@ -111,3 +111,9 @@ func see_sk_skb(skb *bpf.SkBuff) int32 {
 	see(int32(skb.Len))
 	return bpf.SkPass
 }
+
+//export see_xdp_frags_cpumap
+func see_xdp_frags_cpumap(ctx *bpf.XDPMd) int32 {
+	see(int32(ctx.RxQueueIndex))
+	return bpf.XDPPass
+}

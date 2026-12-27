@@ -164,7 +164,8 @@ it. The last column links to examples, or to the kernel tests' programs, to star
 | `raw_tracepoint.w` | Loads | [`see_raw_tracepoint_w`](https://github.com/kyleseneker/tinybpf/blob/main/testdata/kernel/sections.go) |
 | `sk_lookup` | Tested | [`lookup_exact`](https://github.com/kyleseneker/tinybpf/blob/main/testdata/kernel/hooks.go), [`lookup_socket`](https://github.com/kyleseneker/tinybpf/blob/main/testdata/kernel/hooks.go) |
 | `sk_msg` | Tested | [`msg_redirect`](https://github.com/kyleseneker/tinybpf/blob/main/testdata/kernel/hooks.go), [`msg_verdict`](https://github.com/kyleseneker/tinybpf/blob/main/testdata/kernel/hooks.go) |
-| `sk_reuseport` | Tested | [`reuseport_migrate`](https://github.com/kyleseneker/tinybpf/blob/main/testdata/kernel/hooks.go), [`reuseport_select`](https://github.com/kyleseneker/tinybpf/blob/main/testdata/kernel/hooks.go) |
+| `sk_reuseport` | Tested | [`reuseport_select`](https://github.com/kyleseneker/tinybpf/blob/main/testdata/kernel/hooks.go) |
+| `sk_reuseport/migrate` | Tested | [`reuseport_migrate`](https://github.com/kyleseneker/tinybpf/blob/main/testdata/kernel/hooks.go) |
 | `sk_skb` | Loads | [`see_sk_skb`](https://github.com/kyleseneker/tinybpf/blob/main/testdata/kernel/sections.go) |
 | `sk_skb/stream_parser` | Tested | [`stream_parser`](https://github.com/kyleseneker/tinybpf/blob/main/testdata/kernel/hooks.go) |
 | `sk_skb/stream_verdict` | Tested | [`stream_verdict`](https://github.com/kyleseneker/tinybpf/blob/main/testdata/kernel/hooks.go) |
@@ -175,7 +176,10 @@ it. The last column links to examples, or to the kernel tests' programs, to star
 | `struct_ops.s` | Tested | [`start`](https://github.com/kyleseneker/tinybpf/blob/main/testdata/kernel/kernel.go) |
 | `syscall` | Loads | [`see_syscall`](https://github.com/kyleseneker/tinybpf/blob/main/testdata/kernel/sections.go) |
 | `tc` | Tested | [flows](https://github.com/kyleseneker/tinybpf/tree/main/examples/flows), [tc](https://github.com/kyleseneker/tinybpf/tree/main/examples/tc) |
-| `tcx` | Tested | [`count_texts`](https://github.com/kyleseneker/tinybpf/blob/main/testdata/kernel/hooks.go), [`tcx_egress`](https://github.com/kyleseneker/tinybpf/blob/main/testdata/kernel/hooks.go), [`tcx_ingress`](https://github.com/kyleseneker/tinybpf/blob/main/testdata/kernel/hooks.go) |
+| `tc/egress` | Tested | [`tc_egress`](https://github.com/kyleseneker/tinybpf/blob/main/testdata/kernel/hooks.go) |
+| `tc/ingress` | Tested | [`tc_ingress`](https://github.com/kyleseneker/tinybpf/blob/main/testdata/kernel/hooks.go) |
+| `tcx/egress` | Tested | [`tcx_egress`](https://github.com/kyleseneker/tinybpf/blob/main/testdata/kernel/hooks.go) |
+| `tcx/ingress` | Tested | [`count_texts`](https://github.com/kyleseneker/tinybpf/blob/main/testdata/kernel/hooks.go), [`tcx_ingress`](https://github.com/kyleseneker/tinybpf/blob/main/testdata/kernel/hooks.go) |
 | `tp` | Tested | [attach-types](https://github.com/kyleseneker/tinybpf/tree/main/examples/attach-types), [minimal](https://github.com/kyleseneker/tinybpf/tree/main/examples/minimal) |
 | `tp_btf` | Tested | [attach-types](https://github.com/kyleseneker/tinybpf/tree/main/examples/attach-types), [off_cpu](https://github.com/kyleseneker/tinybpf/tree/main/examples/off_cpu) |
 | `tracepoint` | Tested | [bootstrap](https://github.com/kyleseneker/tinybpf/tree/main/examples/bootstrap), [execsnoop](https://github.com/kyleseneker/tinybpf/tree/main/examples/execsnoop) |
@@ -192,4 +196,8 @@ it. The last column links to examples, or to the kernel tests' programs, to star
 | `usdt` | Loads | [`see_usdt`](https://github.com/kyleseneker/tinybpf/blob/main/testdata/kernel/sections.go) |
 | `usdt.s` | Loads | [`see_usdt_s`](https://github.com/kyleseneker/tinybpf/blob/main/testdata/kernel/sections.go) |
 | `xdp` | Tested | [rdns](https://github.com/kyleseneker/tinybpf/tree/main/examples/rdns), [xdp](https://github.com/kyleseneker/tinybpf/tree/main/examples/xdp) |
-| `xdp.frags` | Tested | [`xdp_frags`](https://github.com/kyleseneker/tinybpf/blob/main/testdata/kernel/hooks.go) |
+| `xdp.frags` | Tested | [`redirect_frags_to_devices`](https://github.com/kyleseneker/tinybpf/blob/main/testdata/kernel/hooks.go), [`xdp_frags`](https://github.com/kyleseneker/tinybpf/blob/main/testdata/kernel/hooks.go) |
+| `xdp.frags/cpumap` | Loads | [`see_xdp_frags_cpumap`](https://github.com/kyleseneker/tinybpf/blob/main/testdata/kernel/sections.go) |
+| `xdp.frags/devmap` | Tested | [`devmap_frags_entry`](https://github.com/kyleseneker/tinybpf/blob/main/testdata/kernel/hooks.go) |
+| `xdp/cpumap` | Tested | [`cpumap_entry`](https://github.com/kyleseneker/tinybpf/blob/main/testdata/kernel/hooks.go) |
+| `xdp/devmap` | Tested | [`devmap_entry`](https://github.com/kyleseneker/tinybpf/blob/main/testdata/kernel/hooks.go) |

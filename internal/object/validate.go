@@ -15,6 +15,7 @@ import (
 
 	"github.com/kyleseneker/tinybpf/diag"
 	"github.com/kyleseneker/tinybpf/internal/fail"
+	"github.com/kyleseneker/tinybpf/internal/progtype"
 )
 
 // Validate checks that f is a BPF object that loaders can load, and returns what it holds for them: cilium/ebpf's
@@ -50,14 +51,19 @@ func Validate(f, debug *File) (*Contents, error) {
 }
 
 // validateSpec checks that each of spec's programs has a type, which cilium/ebpf gives a program by its section and
-// without which its loaders skip the program, and that spec holds a program, or a struct_ops map, which an object of
-// struct_ops maps alone, such as a sched_ext scheduler with the kernel's default operations, holds instead.
+// without which its loaders skip the program, that the section is one of that type's, as cilium/ebpf takes xdp/devmp for
+// xdp, and that spec holds a program, or a struct_ops map, which an object of struct_ops maps alone, such as a sched_ext
+// scheduler with the kernel's default operations, holds instead.
 func validateSpec(spec *ebpf.CollectionSpec) error {
 	var errs []error
 	for _, name := range slices.Sorted(maps.Keys(spec.Programs)) {
-		if p := spec.Programs[name]; p.Type == ebpf.UnspecifiedProgram {
+		switch p := spec.Programs[name]; {
+		case p.Type == ebpf.UnspecifiedProgram:
 			errs = append(errs, fmt.Errorf("program %s is in section %s, which names no program type that loaders know, "+
 				"so they would skip it", name, p.SectionName))
+		case progtype.Of(strings.TrimPrefix(p.SectionName, "?")) == "": // which libbpf's names of optional programs have
+			errs = append(errs, fmt.Errorf("program %s is in section %s, which names no program type, but which loaders "+
+				"take for that of a %s program", name, p.SectionName, p.Type))
 		}
 	}
 	if err := fail.WrapErrors(diag.StageValidate, errs,

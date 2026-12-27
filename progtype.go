@@ -48,19 +48,25 @@ func checkSection(fn, section, programType string) error {
 }
 
 // suggestSection returns a question suggesting section with the nearest program type's name in place of its own, or
-// "" when no name is near enough to be a misspelling of it.
+// without its target if its type takes none, or "" when no name is near enough to be a misspelling of it.
 func suggestSection(section string) string {
-	segments := strings.Split(section, "/")
+	typ, target, targeted := strings.Cut(section, "/")
+	isType := isKnownType(typ)
 	best, bestDist := "", 0
 	for _, name := range slices.Sorted(maps.Keys(progtype.Types)) {
-		n := strings.Count(name, "/") + 1
-		if n > len(segments) {
+		given, suggested := section, name
+		switch {
+		case targeted && !isType && progtype.Types[name].Target:
+			given, suggested = typ, name+"/"+target
+		case strings.Contains(name, "/") != targeted:
 			continue
 		}
-		d := suggest.Distance(strings.Join(segments[:n], "/"), name)
-		if d <= max(1, len(name)/3) && (best == "" || d < bestDist) {
-			best, bestDist = strings.Join(append([]string{name}, segments[n:]...), "/"), d
+		if d := suggest.Distance(given, name); d <= max(1, len(name)/3) && (best == "" || d < bestDist) {
+			best, bestDist = suggested, d
 		}
+	}
+	if best == "" && isType {
+		best = typ
 	}
 	if best == "" {
 		return ""

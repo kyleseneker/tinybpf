@@ -3,6 +3,7 @@ package progtype
 import (
 	"fmt"
 	"maps"
+	"path"
 	"slices"
 	"strings"
 	"testing"
@@ -49,8 +50,9 @@ var kernelContexts = map[ebpf.ProgramType]string{
 }
 
 // TestTypes checks each program type tinybpf builds against cilium/ebpf, which generated loaders load objects with
-// and which skips a program whose section names no type it knows: a program in the type's section, or in a section
-// below it for a type that takes a target, as kprobe/<function> does, must get a type, whose context is the kernel's.
+// and which skips a program whose section names no type it knows: a program in the type's section must get a type, whose
+// context is the kernel's; what follows the section's name must be its target if the type takes one; and a section below
+// another type's, such as xdp/devmap, must get another attach type, as cilium/ebpf takes a misspelled one for the other.
 func TestTypes(t *testing.T) {
 	names := slices.Sorted(maps.Keys(Types))
 	var ir strings.Builder
@@ -64,9 +66,15 @@ func TestTypes(t *testing.T) {
 	}
 	for i, name := range names {
 		t.Run(name, func(t *testing.T) {
-			typ := spec.Programs[fmt.Sprintf("p%d", 2*i)].Type
-			if typ == ebpf.UnspecifiedProgram {
-				typ = spec.Programs[fmt.Sprintf("p%d", 2*i+1)].Type
+			p, below := spec.Programs[fmt.Sprintf("p%d", 2*i)], spec.Programs[fmt.Sprintf("p%d", 2*i+1)]
+			typ := p.Type
+			// A struct_ops program's target is only a name, which libbpf and cilium/ebpf ignore.
+			if got := below.AttachTo == "x"; got != Types[name].Target && typ != ebpf.StructOps {
+				t.Errorf("cilium/ebpf gives %s/x the target %q, but Target is %v", name, below.AttachTo, Types[name].Target)
+			}
+			if parent := slices.Index(names, path.Dir(name)); parent >= 0 &&
+				p.AttachType == spec.Programs[fmt.Sprintf("p%d", 2*parent)].AttachType {
+				t.Errorf("cilium/ebpf gives %s the attach type of %s, %s", name, names[parent], p.AttachType)
 			}
 			want, ok := kernelContexts[typ]
 			if !ok {
@@ -95,7 +103,7 @@ func TestOf(t *testing.T) {
 		{"lsm.s/bprm_check_security", "lsm.s"},
 		{"fentry/do_sys_openat2", "fentry"},
 		{"cgroup/connect4", "cgroup/connect4"},
-		{"classifier/ingress", "classifier"},
+		{"classifier/ingress", ""},
 		{"cgroup_skb/egress", "cgroup_skb/egress"},
 		{"netkit/primary", "netkit/primary"},
 		{"tp.s/sched/sched_switch", ""},
@@ -106,10 +114,15 @@ func TestOf(t *testing.T) {
 		{"tp/syscalls/sys_enter_execve", "tp"},
 		{"kprobe.multi/do_*", "kprobe.multi"},
 		{"fentry.s/do_sys_openat2", "fentry.s"},
-		{"tcx/ingress", "tcx"},
+		{"tcx/ingress", "tcx/ingress"},
+		{"tcx/ingres", ""},
+		{"tcx", ""},
+		{"xdp/devmp", ""},
+		{"sk_reuseport/migrate", "sk_reuseport/migrate"},
+		{"sk_reuseport/migrte", ""},
 		{"iter/task", "iter"},
 		{"iter.s/task_file", "iter.s"},
-		{"xdp.frags/devmap", "xdp.frags"},
+		{"xdp.frags/devmap", "xdp.frags/devmap"},
 		{"struct_ops/running", "struct_ops"},
 		{"struct_ops.s/init", "struct_ops.s"},
 		{"sk_skb/stream_parser", "sk_skb/stream_parser"},
@@ -137,6 +150,7 @@ func TestMatches(t *testing.T) {
 		{"cgroup/connect4", "cgroup/connect4", true},
 		{"kprobe.multi/do_*", "kprobe", false},
 		{"kprobe", "kprobe/do_unlinkat", false},
+		{"xdp/devmap", "xdp", true},
 		{"tc", "xdp", false},
 	}
 	for _, tt := range tests {

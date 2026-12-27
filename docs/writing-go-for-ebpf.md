@@ -787,7 +787,7 @@ func tc_ingress(skb *bpf.SkBuff) int32 {
 | Section | Context |
 |---------|---------|
 | `xdp` | `*bpf.XDPMd` |
-| `tc`, `tcx`, `netkit`, `socket`, `sk_skb`, `cgroup_skb`, `flow_dissector`, `lwt_in` and the other `lwt` hooks | `*bpf.SkBuff` |
+| `tc`, `tcx/ingress`, `tcx/egress`, `netkit/primary`, `netkit/peer`, `socket`, `sk_skb`, `cgroup_skb/ingress`, `cgroup_skb/egress`, `flow_dissector`, `lwt_in` and the other `lwt` hooks | `*bpf.SkBuff` |
 | `sockops` | `*bpf.BpfSockOps` |
 | `sk_msg` | `*bpf.SkMsgMd` |
 | `sk_lookup` | `*bpf.BpfSkLookup` |

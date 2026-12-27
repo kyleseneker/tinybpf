@@ -250,13 +250,16 @@ var programs = map[string]program{
 	"see_syscall":           {section: "syscall"},
 	"see_action":            {section: "action"},
 	"see_sk_skb":            {section: "sk_skb"},
+	// Linux 6.15 to 7.3.6 lose the packets that a frags program on loopback redirects to a CPU, so nothing checks more.
+	"see_xdp_frags_cpumap": {section: "xdp.frags/cpumap", since: version(5, 18)},
 }
 
 // parts are the sections of the programs that others call, are replaced by, or share maps with.
 var parts = map[string]string{
 	"call_first": rawTracepoint, "call_second": rawTracepoint, "replace_scale": "freplace/scale",
 	"replace_length": "freplace/length", "add_ends": "sockops", "count_texts": "tcx/ingress",
-	"redirect_to_devices": "xdp", "redirect_to_cpu": "xdp", "close_socket": "cgroup/sock_release", "hash_packet": "tc",
+	"redirect_to_devices": "xdp", "redirect_frags_to_devices": "xdp.frags", "redirect_to_cpu": "xdp",
+	"close_socket": "cgroup/sock_release", "hash_packet": "tc",
 }
 
 func TestBuild(t *testing.T) {

@@ -6,7 +6,8 @@ import "unsafe"
 
 // SkBuff is struct __sk_buff, the context of action, cgroup/skb, cgroup_skb/egress, cgroup_skb/ingress, classifier,
 // flow_dissector, lwt_in, lwt_out, lwt_seg6local, lwt_xmit, netkit/peer, netkit/primary, sk_skb,
-// sk_skb/stream_parser, sk_skb/stream_verdict, sk_skb/verdict, socket, tc and tcx programs.
+// sk_skb/stream_parser, sk_skb/stream_verdict, sk_skb/verdict, socket, tc, tc/egress, tc/ingress, tcx/egress and
+// tcx/ingress programs.
 type SkBuff struct {
 	Len            uint32
 	PktType        uint32
@@ -371,7 +372,7 @@ type SkMsgMd struct {
 	Sk         *BpfSock  // current socket
 }
 
-// SkReuseportMd is struct sk_reuseport_md, the context of sk_reuseport programs.
+// SkReuseportMd is struct sk_reuseport_md, the context of sk_reuseport and sk_reuseport/migrate programs.
 type SkReuseportMd struct {
 	// Start of directly accessible data. It begins from the tcp/udp header
 	Data    unsafe.Pointer
@@ -391,7 +392,8 @@ type SkReuseportMd struct {
 	MigratingSk *BpfSock
 }
 
-// XDPMd is struct xdp_md, the context of xdp and xdp.frags programs.
+// XDPMd is struct xdp_md, the context of xdp, xdp.frags, xdp.frags/cpumap, xdp.frags/devmap, xdp/cpumap and
+// xdp/devmap programs.
 type XDPMd struct {
 	Data           uint32
 	DataEnd        uint32

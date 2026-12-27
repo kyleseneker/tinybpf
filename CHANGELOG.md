@@ -18,6 +18,9 @@ All notable changes to tinybpf are documented in this file. Format follows [Keep
 - A guide to testing programs with `go test`
 - A table of every program section and how far it is tested
 
+### Changed
+- A section that libbpf doesn't know, such as `xdp/devmp` or `classifier/ingress`, fails the build
+
 ### Fixed
 - The `xdp` example counts every CPU's first packet from a new address
 - Builds of the same program always write the same object

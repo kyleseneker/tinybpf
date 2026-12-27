@@ -437,6 +437,12 @@ func tcxVerdict(skb *bpf.SkBuff, flags uint64) int32 {
 	return bpf.TCXNext
 }
 
+//export tc_ingress
+func tc_ingress(skb *bpf.SkBuff) int32 { return tcxVerdict(skb, 0) }
+
+//export tc_egress
+func tc_egress(skb *bpf.SkBuff) int32 { return tcxVerdict(skb, bpf.FIngress) }
+
 //export tcx_ingress
 func tcx_ingress(skb *bpf.SkBuff) int32 { return tcxVerdict(skb, 0) }
 
@@ -506,26 +512,34 @@ func xdp_verdict(ctx *bpf.XDPMd) int32 {
 	return capitalize(ctx, bpf.XDPTx)
 }
 
-// devices are the interfaces that redirect_to_devices sends text to.
+// devices are the interfaces that toDevices sends text to.
 var devices = bpf.Map[uint32, bpf.BpfDevmapVal]{Type: bpf.MapTypeDevmap, MaxEntries: 2}
 
-// redirect_to_devices sends lowercase text to the interface at 0 in devices, or as the flags in k say.
-//
-//export redirect_to_devices
-func redirect_to_devices(ctx *bpf.XDPMd) int32 {
+// toDevices sends lowercase text to the interface at 0 in devices, or as the flags in k say.
+func toDevices(ctx *bpf.XDPMd) int32 {
 	if !isLower(ctx) {
 		return bpf.XDPPass
 	}
 	return int32(bpf.RedirectMap(unsafe.Pointer(&devices), 0, uint64(k)))
 }
 
-// devmap_entry capitalizes the text that is redirected to an interface, whose index it leaves in result.
-//
-//export devmap_entry
-func devmap_entry(ctx *bpf.XDPMd) int32 {
+//export redirect_to_devices
+func redirect_to_devices(ctx *bpf.XDPMd) int32 { return toDevices(ctx) }
+
+//export redirect_frags_to_devices
+func redirect_frags_to_devices(ctx *bpf.XDPMd) int32 { return toDevices(ctx) }
+
+// enterDevice capitalizes the text that is redirected to an interface, whose index it leaves in result.
+func enterDevice(ctx *bpf.XDPMd) int32 {
 	result = ctx.EgressIfindex
 	return capitalize(ctx, bpf.XDPPass)
 }
+
+//export devmap_entry
+func devmap_entry(ctx *bpf.XDPMd) int32 { return enterDevice(ctx) }
+
+//export devmap_frags_entry
+func devmap_frags_entry(ctx *bpf.XDPMd) int32 { return enterDevice(ctx) }
 
 // cpus are the CPUs that redirect_to_cpu can have receive text.
 var cpus = bpf.Map[uint32, bpf.BpfCpumapVal]{Type: bpf.MapTypeCPUMap, MaxEntries: 2}

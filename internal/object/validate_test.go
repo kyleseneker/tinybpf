@@ -239,9 +239,13 @@ func TestValidateSpec(t *testing.T) {
 		spec    *ebpf.CollectionSpec
 		wantErr bool
 	}{
-		{"program", &ebpf.CollectionSpec{Programs: map[string]*ebpf.ProgramSpec{"handle": {Type: ebpf.XDP}}}, false},
+		{"program", &ebpf.CollectionSpec{Programs: map[string]*ebpf.ProgramSpec{"handle": {Type: ebpf.XDP, SectionName: "xdp"}}}, false},
 		{"program of no type", &ebpf.CollectionSpec{Programs: map[string]*ebpf.ProgramSpec{
-			"handle": {Type: ebpf.XDP}, "sleep": {SectionName: "tp.s/sched/sched_switch"}}}, true},
+			"handle": {Type: ebpf.XDP, SectionName: "xdp"}, "sleep": {SectionName: "tp.s/sched/sched_switch"}}}, true},
+		{"program of a section that loaders take for another", &ebpf.CollectionSpec{Programs: map[string]*ebpf.ProgramSpec{
+			"handle": {Type: ebpf.XDP, SectionName: "xdp/devmp"}}}, true},
+		{"optional program", &ebpf.CollectionSpec{Programs: map[string]*ebpf.ProgramSpec{
+			"handle": {Type: ebpf.XDP, SectionName: "?xdp"}}}, false},
 		{"struct_ops map without programs",
 			&ebpf.CollectionSpec{Maps: map[string]*ebpf.MapSpec{"ops": {Type: ebpf.StructOpsMap}}}, false},
 		{"maps without programs", &ebpf.CollectionSpec{Maps: map[string]*ebpf.MapSpec{"counts": {Type: ebpf.Hash}}}, true},
