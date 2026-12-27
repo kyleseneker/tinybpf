@@ -42,7 +42,10 @@ func (c *Config) resolvePaths(dir string) {
 		if !strings.ContainsAny(p, "/"+string(filepath.Separator)) {
 			return p
 		}
-		return under(p)
+		if p = under(p); filepath.Base(p) == p {
+			return "." + string(filepath.Separator) + p // Join drops the "./" that makes a name a path
+		}
+		return p
 	}
 	c.Output = under(c.Output)
 	tc := &c.Toolchain

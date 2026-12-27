@@ -64,12 +64,14 @@ func TestLoadConfig(t *testing.T) {
 func TestConfigResolvePaths(t *testing.T) {
 	tests := []struct {
 		name string
+		dir  string
 		cfg  Config
 		want Config
 	}{
-		{name: "nothing to resolve"},
+		{name: "nothing to resolve", dir: "/proj"},
 		{
 			name: "relative paths in the directory",
+			dir:  "/proj",
 			cfg: Config{Output: "out/probe.bpf.o", Toolchain: Toolchain{LLVMDir: "llvm/bin", LLVMLink: "bin/llvm-link",
 				Opt: "./opt", LLC: "tools/llc", LLVMAr: "ar/llvm-ar", TinyGo: "./tinygo"}},
 			want: Config{Output: "/proj/out/probe.bpf.o", Toolchain: Toolchain{LLVMDir: "/proj/llvm/bin",
@@ -77,7 +79,14 @@ func TestConfigResolvePaths(t *testing.T) {
 				TinyGo: "/proj/tinygo"}},
 		},
 		{
+			name: "a tool's path in the working directory, which is no name",
+			dir:  ".",
+			cfg:  Config{Output: "probe.bpf.o", Toolchain: Toolchain{LLC: "./llc", Opt: "bin/opt", TinyGo: "tinygo"}},
+			want: Config{Output: "probe.bpf.o", Toolchain: Toolchain{LLC: "./llc", Opt: "bin/opt", TinyGo: "tinygo"}},
+		},
+		{
 			name: "absolute paths, and tools by name, as they are",
+			dir:  "/proj",
 			cfg:  Config{Output: "/out/probe.bpf.o", Toolchain: Toolchain{LLVMDir: "/llvm", LLC: "llc-22", TinyGo: "tinygo"}},
 			want: Config{Output: "/out/probe.bpf.o", Toolchain: Toolchain{LLVMDir: "/llvm", LLC: "llc-22", TinyGo: "tinygo"}},
 		},
@@ -85,7 +94,7 @@ func TestConfigResolvePaths(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			got := tt.cfg
-			got.resolvePaths("/proj")
+			got.resolvePaths(tt.dir)
 			if !reflect.DeepEqual(got, tt.want) {
 				t.Errorf("resolvePaths = %+v, want %+v", got, tt.want)
 			}

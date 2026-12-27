@@ -170,9 +170,10 @@ func FindTools(o ToolOverrides) (Tools, []FoundTool) {
 // tool that is neither given nor found is "".
 func (s toolSpec) find(llvmDir string) (string, error) {
 	name := strings.TrimSpace(s.override)
+	isPath := strings.ContainsRune(name, '/')
 	if name == "" && s.llvm && llvmDir != "" {
 		if inDir := filepath.Join(llvmDir, s.name); s.note == "" || exists(inDir) {
-			name = inDir
+			name, isPath = inDir, true
 		}
 	}
 	given := name != ""
@@ -181,7 +182,7 @@ func (s toolSpec) find(llvmDir string) (string, error) {
 	}
 	var path string
 	var err error
-	if strings.ContainsRune(name, '/') {
+	if isPath {
 		path, err = executable(name)
 	} else {
 		path, err = lookPath(name, s.llvm)

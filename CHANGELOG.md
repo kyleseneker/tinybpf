@@ -25,6 +25,7 @@ All notable changes to tinybpf are documented in this file. Format follows [Keep
 - The `xdp` example counts every CPU's first packet from a new address
 - Builds of the same program always write the same object
 - The kernel accepts reads and writes of different context fields in the branches of an `if` or a `switch`
+- A `./llc` in a discovered `tinybpf.json` is the file beside it, not the one on `PATH`
 
 ## [0.13.1] - 2026-12-24
 

@@ -667,11 +667,11 @@ func TestToolSpecFind(t *testing.T) {
 	with := func(s toolSpec, override string) toolSpec { s.override = override; return s }
 	tests := []struct {
 		name    string
-		spec    toolSpec // an override that starts with "ROOT/" is under root
+		spec    toolSpec // an override that starts with "ROOT/" is under root, which is the working directory
 		tools   []string // executables under root
 		files   []string // files under root that are not executable
-		llvmDir bool     // whether root/llvm is LLVMDir
-		want    string   // the path under root
+		llvmDir string
+		want    string // the path under root
 		wantErr string
 	}{
 		{name: "a path", spec: with(llc, "ROOT/tools/llc"), tools: []string{"tools/llc"}, want: "tools/llc"},
@@ -686,13 +686,15 @@ func TestToolSpecFind(t *testing.T) {
 		{name: "an optional tool found nowhere", spec: llvmAr},
 		{name: "an optional tool given, and found nowhere", spec: with(llvmAr, "ROOT/tools/llvm-ar"), wantErr: "no such file"},
 		{name: "TinyGo by name, on PATH", spec: with(tinygo, "tinygo"), tools: []string{"path/tinygo"}, want: "path/tinygo"},
-		{name: "TinyGo, never from LLVMDir or an LLVM installation", spec: tinygo, llvmDir: true,
+		{name: "TinyGo, never from LLVMDir or an LLVM installation", spec: tinygo, llvmDir: "llvm",
 			tools: []string{"llvm/tinygo", "usr/lib/llvm-22/bin/tinygo"}},
-		{name: "a required tool from LLVMDir, over PATH", spec: llc, llvmDir: true, tools: []string{"llvm/llc", "path/llc"},
+		{name: "a required tool from LLVMDir, over PATH", spec: llc, llvmDir: "llvm", tools: []string{"llvm/llc", "path/llc"},
 			want: "llvm/llc"},
-		{name: "a required tool LLVMDir lacks", spec: llc, llvmDir: true, tools: []string{"path/llc"},
+		{name: "a required tool from LLVMDir, the working directory, over PATH", spec: llc, llvmDir: ".",
+			tools: []string{"llc", "path/llc"}, want: "llc"},
+		{name: "a required tool LLVMDir lacks", spec: llc, llvmDir: "llvm", tools: []string{"path/llc"},
 			wantErr: "no such file"},
-		{name: "an optional tool LLVMDir lacks, from PATH", spec: llvmAr, llvmDir: true, tools: []string{"path/llvm-ar"},
+		{name: "an optional tool LLVMDir lacks, from PATH", spec: llvmAr, llvmDir: "llvm", tools: []string{"path/llvm-ar"},
 			want: "path/llvm-ar"},
 		{name: "a tool tinybpf does not run", spec: with(llc, "ROOT/tools/bash"), tools: []string{"tools/bash"},
 			wantErr: "not in the allowed tool set"},
@@ -709,20 +711,17 @@ func TestToolSpecFind(t *testing.T) {
 			}
 			t.Setenv("PATH", filepath.Join(root, "path"))
 			setInstallGlobs(t, root, "usr/lib/llvm-*/bin")
-			var llvmDir string
-			if tt.llvmDir {
-				llvmDir = filepath.Join(root, "llvm")
-			}
+			t.Chdir(root)
 			spec := tt.spec
 			spec.override = strings.Replace(spec.override, "ROOT", root, 1)
-			got, err := spec.find(llvmDir)
+			got, err := spec.find(tt.llvmDir)
 			if tt.wantErr != "" || err != nil {
 				if err == nil || tt.wantErr == "" || !strings.Contains(err.Error(), tt.wantErr) {
 					t.Fatalf("find error = %v, want one containing %q", err, tt.wantErr)
 				}
 				return
 			}
-			if rel, _ := filepath.Rel(root, got); got != "" && rel != tt.want || got == "" && tt.want != "" {
+			if got = strings.TrimPrefix(got, root+"/"); got != tt.want {
 				t.Errorf("find = %q, want %q under root", got, tt.want)
 			}
 		})
