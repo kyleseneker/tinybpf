@@ -86,8 +86,8 @@ The optimization cache contains LLVM's output before the post-opt stages. Those 
 input to `llc` includes the current source text for line information.
 
 The cache lives in `$XDG_CACHE_HOME/tinybpf/v1` or `~/.cache/tinybpf/v1`. Builds mark hits as used
-and evict entries unused for 30 days. Use `--cache=false` to bypass it or
-[`clean-cache`](cli-reference.md#clean-cache) to remove it.
+and evict entries unused for 30 days. With neither `XDG_CACHE_HOME` nor `HOME` set, builds run without a cache.
+Use `--cache=false` to bypass it or [`clean-cache`](cli-reference.md#clean-cache) to remove it.
 
 ## IR Transformation Pipeline
 

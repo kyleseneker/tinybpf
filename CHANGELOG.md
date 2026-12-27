@@ -39,6 +39,7 @@ All notable changes to tinybpf are documented in this file. Format follows [Keep
 - `--dump-ir` fails the build when it can't write a snapshot
 - An archive with several members of one name links each of them
 - An archive member whose name starts with `-` or `@` fails the build
+- Builds without `HOME` or `XDG_CACHE_HOME` run without a cache instead of keeping one in the temporary directory
 
 ## [0.13.1] - 2026-12-24
 

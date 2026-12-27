@@ -16,6 +16,7 @@ func TestDefaultDir(t *testing.T) {
 		name    string
 		setup   func(t *testing.T)
 		contain string
+		wantErr string
 	}{
 		{
 			name: "respects XDG_CACHE_HOME",
@@ -33,13 +34,28 @@ func TestDefaultDir(t *testing.T) {
 			},
 			contain: filepath.Join(".cache", "tinybpf", formatVersion),
 		},
+		{
+			name: "none without a home",
+			setup: func(t *testing.T) {
+				t.Helper()
+				t.Setenv("XDG_CACHE_HOME", "")
+				t.Setenv("HOME", "")
+			},
+			wantErr: "$HOME is not defined",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			tt.setup(t)
-			got := DefaultDir()
-			if !strings.Contains(got, tt.contain) {
-				t.Errorf("DefaultDir() = %q, want to contain %q", got, tt.contain)
+			got, err := DefaultDir()
+			if tt.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+					t.Fatalf("DefaultDir() = %q, %v, want an error containing %q", got, err, tt.wantErr)
+				}
+				return
+			}
+			if err != nil || !strings.Contains(got, tt.contain) {
+				t.Errorf("DefaultDir() = %q, %v, want to contain %q", got, err, tt.contain)
 			}
 		})
 	}
