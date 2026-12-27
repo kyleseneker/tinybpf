@@ -452,6 +452,12 @@ func TestELFBytes(t *testing.T) {
 			want: "ELFCLASS64 EM_BPF ET_REL | xdp, .BTF, .strtab, .symtab, .shstrtab | " +
 				"test_sym STT_FUNC STB_GLOBAL in 1, 8 bytes | XDP test_sym",
 		},
+		{
+			name: "a second BTF",
+			elf:  ELF{BTF: BTF(t, &btf.Int{Name: "int", Size: 4}), SecondBTF: BTF(t, &btf.Int{Name: "long", Size: 8})},
+			want: "ELFCLASS64 EM_BPF ET_REL | xdp, .BTF, .BTF, .strtab, .symtab, .shstrtab | " +
+				"test_sym STT_FUNC STB_GLOBAL in 1, 8 bytes | XDP test_sym",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

@@ -122,6 +122,17 @@ func TestValidate(t *testing.T) {
 			wantHint: "tinybpf bug",
 		},
 		{
+			name: "second .BTF, whose names the kernel rejects",
+			path: func(t *testing.T) string {
+				t.Helper()
+				return testutil.WriteFile(t, t.TempDir(), "twobtf.o", testutil.ELF{
+					BTF:       buildBTF(btfTestType{name: "x", kind: btfKindVar}),
+					SecondBTF: buildBTF(btfTestType{name: "main$string", kind: btfKindVar}),
+				}.Bytes())
+			},
+			wantErr: "the object has 2 .BTF sections",
+		},
+		{
 			name: "variable holding an address",
 			path: func(t *testing.T) string {
 				t.Helper()

@@ -271,6 +271,7 @@ type ELF struct {
 	NoProgram bool        // leaves out the program and its section, which leaves test_sym undefined
 	Symbols   Symbols     // what .symtab holds
 	BTF       []byte      // a .BTF section's contents; none when nil
+	SecondBTF []byte      // the contents of a .BTF section after it; none when nil
 }
 
 // Symbols is what an ELF's .symtab holds.
@@ -305,8 +306,10 @@ func (e ELF) Bytes() []byte {
 	if !e.NoProgram {
 		prog = add(elfSection{name: "xdp", typ: elf.SHT_PROGBITS, flags: elf.SHF_ALLOC | elf.SHF_EXECINSTR, data: exit})
 	}
-	if e.BTF != nil {
-		add(elfSection{name: ".BTF", typ: elf.SHT_PROGBITS, data: e.BTF})
+	for _, btf := range [][]byte{e.BTF, e.SecondBTF} {
+		if btf != nil {
+			add(elfSection{name: ".BTF", typ: elf.SHT_PROGBITS, data: btf})
+		}
 	}
 	if e.Symbols != NoSymtab {
 		names, syms := []byte{0}, make([]byte, elf.Sym64Size)

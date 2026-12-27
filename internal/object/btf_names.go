@@ -11,8 +11,18 @@ import (
 const btfMaxNameLen = 127
 
 // validateBTFNames rejects BTF names the kernel would reject when loading the object, so the build fails rather
-// than the load.
+// than the load. It rejects a second .BTF section too, since debug/elf reads the first and cilium/ebpf the last.
 func validateBTFNames(f *File) error {
+	n := 0
+	for _, s := range f.elf.Sections {
+		if s.Name == ".BTF" {
+			n++
+		}
+	}
+	if n > 1 {
+		return fail.Wrap(diag.StageValidate, fmt.Errorf("the object has %d .BTF sections", n),
+			"loaders read only one of them; no compiler or linker writes a second")
+	}
 	data, err := f.section(".BTF")
 	if err != nil {
 		return fail.Wrap(diag.StageValidate, fmt.Errorf("reading the .BTF section: %w", err), "")
