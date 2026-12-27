@@ -1084,18 +1084,25 @@ func tcp_states(ctx *bpf.BpfSockOps) int32 {
 
 An `sk_msg` program decides what becomes of the data that the sockets in a `bpf.MapTypeSockmap` or
 `bpf.MapTypeSockhash` map send, and an `sk_skb` program of the data that they receive: `bpf.SkPass`, `bpf.SkDrop`, or
-another socket in such a map. These two programs hand what a process sends straight to the process at the other end of
-its connection, if that is on the same host:
+another socket in such a map. These two programs hand what a process sends over IPv4 straight to the process at the other
+end of its connection, if that is in the same network namespace:
 
 ```go
-type connection struct{ LocalPort, RemotePort uint32 }
+// connection is what one end of a connection knows it by, which no other connection of the host shares.
+type connection struct {
+    Namespace             uint64
+    LocalIP, RemoteIP     uint32
+    LocalPort, RemotePort uint32
+}
 
 var sockets = bpf.Map[connection, uint32]{Type: bpf.MapTypeSockhash, MaxEntries: 65535}
 
 //export add_socket
 func add_socket(ctx *bpf.BpfSockOps) int32 {
-    if ctx.Op == bpf.SockOpsActiveEstablishedCb || ctx.Op == bpf.SockOpsPassiveEstablishedCb {
-        key := connection{ctx.LocalPort, bpf.Ntohl(ctx.RemotePort)}
+    const ipv4 = 2 // AF_INET
+    isNew := ctx.Op == bpf.SockOpsActiveEstablishedCb || ctx.Op == bpf.SockOpsPassiveEstablishedCb
+    if isNew && ctx.Family == ipv4 {
+        key := connection{bpf.GetNetnsCookie(unsafe.Pointer(ctx)), ctx.LocalIP4, ctx.RemoteIP4, ctx.LocalPort, bpf.Ntohl(ctx.RemotePort)}
         bpf.SockHashUpdate(unsafe.Pointer(ctx), unsafe.Pointer(&sockets), unsafe.Pointer(&key), bpf.Any)
     }
     return 1
@@ -1103,7 +1110,7 @@ func add_socket(ctx *bpf.BpfSockOps) int32 {
 
 //export send_to_peer
 func send_to_peer(ctx *bpf.SkMsgMd) int32 {
-    peer := connection{bpf.Ntohl(ctx.RemotePort), ctx.LocalPort}
+    peer := connection{bpf.GetNetnsCookie(unsafe.Pointer(ctx)), ctx.RemoteIP4, ctx.LocalIP4, bpf.Ntohl(ctx.RemotePort), ctx.LocalPort}
     bpf.MsgRedirectHash(unsafe.Pointer(ctx), unsafe.Pointer(&sockets), unsafe.Pointer(&peer), bpf.FIngress)
     return bpf.SkPass // to the peer, or through the network if the map doesn't have it
 }
@@ -1216,7 +1223,7 @@ func protect_disks(ctx *bpf.BpfCgroupDevCtx) int32 { // in the section cgroup/de
 ### Netfilter Hooks
 
 A `netfilter` program accepts or drops a packet where an iptables or nftables rule would, from Linux 6.4. Its context holds
-the kernel's own packet, which it reads through a `bpf.BpfDynptr`. This one drops TCP packets to port 23:
+the kernel's own packet, which it reads through a `bpf.BpfDynptr`. This one drops IPv4 TCP packets to port 23:
 
 ```go
 // bpfCoreBpfNfCtx is struct bpf_nf_ctx.
@@ -1234,13 +1241,21 @@ func bpfKfuncBpfDynptrFromSkb(skb *bpfCoreSkBuff, flags uint64, packet *bpf.BpfD
 //export block_telnet
 func block_telnet(ctx *bpfCoreBpfNfCtx) int32 {
     var packet bpf.BpfDynptr
-    var start [24]byte // an IPv4 header without options, and the ports
+    var ip [20]byte // an IPv4 header, up to its options
     if bpfKfuncBpfDynptrFromSkb(ctx.Skb, 0, &packet) != 0 ||
-        bpf.DynptrRead(unsafe.Pointer(&start), uint32(len(start)), unsafe.Pointer(&packet), 0, 0) != 0 {
+        bpf.DynptrRead(unsafe.Pointer(&ip), uint32(len(ip)), unsafe.Pointer(&packet), 0, 0) != 0 {
         return bpf.NfAccept
     }
     const tcp = 6
-    if start[9] == tcp && start[22] == 0 && start[23] == 23 {
+    if ip[9] != tcp || ip[6]&0x1f != 0 || ip[7] != 0 { // only the first fragment of a packet has the ports
+        return bpf.NfAccept
+    }
+    var port [2]byte
+    tcpHeader := uint32(ip[0]&0xf) * 4 // after the options
+    if bpf.DynptrRead(unsafe.Pointer(&port), uint32(len(port)), unsafe.Pointer(&packet), tcpHeader+2, 0) != 0 {
+        return bpf.NfAccept
+    }
+    if port[0] == 0 && port[1] == 23 {
         return bpf.NfDrop
     }
     return bpf.NfAccept

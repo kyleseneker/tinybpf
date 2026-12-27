@@ -64,7 +64,8 @@ func udpfilter(ctx *bpf.XDPMd) int32 {
 		return bpf.XDPPass
 	}
 	packet := (*udpPacket)(unsafe.Pointer(data))
-	if packet.EthProto != bpf.Htons(0x0800) || packet.VersionIHL != 0x45 || packet.Protocol != 17 {
+	if packet.EthProto != bpf.Htons(0x0800) || packet.VersionIHL != 0x45 || packet.Protocol != 17 ||
+		packet.Frag&bpf.Htons(0x1fff) != 0 { // only the first fragment of a packet has the ports
 		return bpf.XDPPass
 	}
 	port := bpf.Ntohs(packet.DstPort)
@@ -123,6 +124,7 @@ func TestUDPFilter(t *testing.T) {
 		{"another port", ipv4Packet(udp, 54), bpf.XDPPass, 0},
 		{"the blocked port over TCP", ipv4Packet(tcp, 53), bpf.XDPPass, 0},
 		{"a UDP header cut short", ipv4Packet(udp, 53)[:41], bpf.XDPPass, 0},
+		{"a later fragment", laterFragment(ipv4Packet(udp, 53)), bpf.XDPPass, 0},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -162,6 +164,12 @@ func ipv4Packet(protocol byte, port uint16) []byte {
 	binary.BigEndian.PutUint16(packet[36:], port)
 	return packet
 }
+
+// laterFragment makes an IPv4 packet a later fragment of one, which has data where the first has the ports.
+func laterFragment(packet []byte) []byte {
+	packet[21] = 1 // the fragment's offset, in 8 bytes
+	return packet
+}
 ```
 
 Build the object and its loader, then run the test on Linux. `-exec sudo` compiles the test as you and runs it as root.
@@ -178,6 +186,7 @@ go test -exec sudo -v .
     --- PASS: TestUDPFilter/another_port (0.00s)
     --- PASS: TestUDPFilter/the_blocked_port_over_TCP (0.00s)
     --- PASS: TestUDPFilter/a_UDP_header_cut_short (0.00s)
+    --- PASS: TestUDPFilter/a_later_fragment (0.00s)
 ```
 
 - Write the packet's bytes out in the test. If it shared the program's `udpPacket`, a field in the wrong place would be

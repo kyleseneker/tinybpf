@@ -21,7 +21,7 @@ rm main.go
 block testing.md go 0 >bpf/udpfilter.go
 block testing.md json 0 >tinybpf.json
 block testing.md go 1 >udpfilter_test.go
-passes TestUDPFilter 4
+passes TestUDPFilter 5
 
 sed -i 's/return bpf.XDPDrop/return bpf.XDPPass/' bpf/udpfilter.go
 make generate
