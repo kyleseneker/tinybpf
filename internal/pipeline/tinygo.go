@@ -15,9 +15,10 @@ import (
 )
 
 // compile compiles the package, if the build is of one, with TinyGo, for Linux on the architecture to build for, as the
-// object's kernels run, to the IR the pipeline links, which the LLVM tools must be new enough to read. The target sets
-// the layout of bpf.PtRegs and the values of the syscall package's constants. It then reads the package's Go: it fails
-// on a directive TinyGo ignored, and gives the IR the types TinyGo leaves out of it, as transform.Describe does.
+// object's kernels run, to the IR the pipeline links, once it knows that tinybpf and the LLVM tools are new enough to
+// read what they are given. The target sets the layout of bpf.PtRegs and the values of the syscall package's constants.
+// It then reads the package's Go: it fails on a directive TinyGo ignored, and gives the IR the types TinyGo leaves out
+// of it, as transform.Describe does.
 func (rc *runContext) compile() error {
 	if rc.cfg.Package == "" {
 		return nil
@@ -26,7 +27,7 @@ func (rc *runContext) compile() error {
 		return fail.Wrap(diag.StageCompile, fmt.Errorf("package %s needs TinyGo, which is not installed", rc.cfg.Package),
 			"install TinyGo from https://tinygo.org/getting-started/install/, or name it with Config.Toolchain.TinyGo")
 	}
-	if err := rc.cfg.Tools.CheckTinyGoLLVM(rc.ctx, rc.cfg.Timeout); err != nil {
+	if err := rc.cfg.Tools.CheckTinyGo(rc.ctx, rc.cfg.Timeout); err != nil {
 		return err
 	}
 	args := slices.Concat([]string{"build"}, transform.TinyGoFlags, []string{"-o", rc.artifacts.CompiledLL, rc.cfg.Package})

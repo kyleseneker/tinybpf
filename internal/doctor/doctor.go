@@ -52,7 +52,7 @@ func Run(ctx context.Context, cfg Config) error {
 		warnings = append(warnings, w)
 	}
 
-	if w := llvmVersionWarning(ctx, cfg, tools, llvmMajor, tinygoLine); w != "" {
+	if w := versionWarning(ctx, cfg, tools, llvmMajor, tinygoLine); w != "" {
 		warnings = append(warnings, w)
 	}
 
@@ -173,11 +173,12 @@ func tinygoVersionWarning(line string) string {
 	return ""
 }
 
-// llvmVersionWarning returns a warning when tools' LLVM is older than TinyGo's, whose version line is tinygoLine, as a
-// package build checks, or, TinyGo's unknown, when llvmMajor, the LLVM tools', is older than minLLVMMajor.
-func llvmVersionWarning(ctx context.Context, cfg Config, tools llvm.Tools, llvmMajor int, tinygoLine string) string {
+// versionWarning returns a warning when the Go on PATH is newer than tinybpf's, or tools' LLVM older than TinyGo's,
+// whose version line is tinygoLine, as a package build checks, or, TinyGo's unknown, when llvmMajor, the LLVM tools',
+// is older than minLLVMMajor.
+func versionWarning(ctx context.Context, cfg Config, tools llvm.Tools, llvmMajor int, tinygoLine string) string {
 	var e *diag.Error
-	if errors.As(tools.CheckTinyGoLLVM(ctx, cfg.Timeout), &e) {
+	if errors.As(tools.CheckTinyGo(ctx, cfg.Timeout), &e) {
 		return fmt.Sprintf("%v; %s", e.Err, e.Hint)
 	}
 	if _, ok := llvm.Major(tinygoLine); ok || llvmMajor <= 0 || llvmMajor >= minLLVMMajor {

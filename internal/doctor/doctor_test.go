@@ -436,7 +436,7 @@ func TestPrintSummary(t *testing.T) {
 	}
 }
 
-func TestLLVMVersionWarning(t *testing.T) {
+func TestVersionWarning(t *testing.T) {
 	const tinygo22 = "tinygo version 0.45.0 darwin/arm64 (using go version go1.26.2 and LLVM version 22.1.4)"
 	tests := []struct {
 		name   string
@@ -448,6 +448,8 @@ func TestLLVMVersionWarning(t *testing.T) {
 		{name: "newer than TinyGo's", major: 23, tinygo: tinygo22},
 		{name: "older than TinyGo's", major: 20, tinygo: tinygo22,
 			want: "llvm-link is LLVM 20's, older than TinyGo's LLVM 22, whose IR it can't read; install LLVM 22 or newer"},
+		{name: "a Go newer than tinybpf's", major: 22, tinygo: "tinygo version 0.45.0 (using go version go1.999.1 and LLVM version 22.1.4)",
+			want: "can't read the source of go1.999.1"},
 		{name: "no TinyGo, at the floor", major: 22},
 		{name: "no TinyGo, newer", major: 25},
 		{name: "no TinyGo, below the floor", major: 18, want: "LLVM 18 detected; tinybpf requires LLVM 22+"},
@@ -466,9 +468,9 @@ func TestLLVMVersionWarning(t *testing.T) {
 			if tt.tinygo != "" {
 				tools.TinyGo = testutil.MakeFakeTool(t, t.TempDir(), "tinygo", "echo '"+tt.tinygo+"'")
 			}
-			got := llvmVersionWarning(context.Background(), Config{Timeout: 5 * time.Second}, tools, tt.major, tt.tinygo)
+			got := versionWarning(context.Background(), Config{Timeout: 5 * time.Second}, tools, tt.major, tt.tinygo)
 			if (got == "") != (tt.want == "") || !strings.Contains(got, tt.want) {
-				t.Errorf("llvmVersionWarning = %q, want one with %q", got, tt.want)
+				t.Errorf("versionWarning = %q, want one with %q", got, tt.want)
 			}
 		})
 	}

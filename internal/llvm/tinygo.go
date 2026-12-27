@@ -3,6 +3,9 @@ package llvm
 import (
 	"context"
 	"fmt"
+	"go/version"
+	"regexp"
+	"runtime"
 	"strings"
 	"time"
 
@@ -25,27 +28,39 @@ func TinyGoRefusesGo(stderr string) bool {
 // TinyGoGoAdvice is the advice for a TinyGo that refuses the Go on PATH.
 const TinyGoGoAdvice = "put a Go it accepts first on PATH, or upgrade TinyGo (see docs/support-matrix.md)"
 
-// CheckTinyGoLLVM returns an error if llvm-link, opt, or llc, which read the IR TinyGo writes or IR made from it, is
-// of an LLVM older than TinyGo's, which can't read it. A version it can't read, TinyGo's or a tool's, it takes to be
-// new enough.
-func (t Tools) CheckTinyGoLLVM(ctx context.Context, timeout time.Duration) error {
-	// llvmMajor returns the LLVM major version bin's version output, with flag, names.
-	llvmMajor := func(bin, flag string) (int, bool) {
-		res, err := Run(ctx, timeout, nil, bin, flag)
-		if err != nil {
-			return 0, false
-		}
-		return Major(res.Stdout)
-	}
+// reTinyGoGo matches the version of the Go on PATH in TinyGo's version output.
+var reTinyGoGo = regexp.MustCompile(`using go version (go[^\s)]+)`)
+
+// CheckTinyGo returns an error if what TinyGo builds with or writes is too new to read: the Go on PATH, for the type
+// checker built into tinybpf, which is that of the Go that built it, or TinyGo's IR, for llvm-link, opt, or llc of an
+// older LLVM. A version it can't read, TinyGo's or a tool's, it takes to be fine.
+func (t Tools) CheckTinyGo(ctx context.Context, timeout time.Duration) error {
 	if t.TinyGo == "" {
 		return nil
 	}
-	tinygoMajor, ok := llvmMajor(t.TinyGo, "version")
+	tinygo, err := Run(ctx, timeout, nil, t.TinyGo, "version")
+	if err != nil {
+		return nil //nolint:nilerr // the build reports a TinyGo that fails
+	}
+	if m := reTinyGoGo.FindStringSubmatch(tinygo.Stdout); m != nil {
+		built, _, _ := strings.Cut(runtime.Version(), " ") // without the experiments it was built with
+		if version.IsValid(built) && version.Compare(version.Lang(m[1]), version.Lang(built)) > 0 {
+			return fail.Wrap(diag.StageDiscover,
+				fmt.Errorf("this tinybpf was built with %s, so it can't read the source of %s, the Go on PATH", built, m[1]),
+				fmt.Sprintf("install a tinybpf built with %s or newer, as go install does with the Go on PATH, or put an "+
+					"older Go first on PATH", version.Lang(m[1])))
+		}
+	}
+	tinygoMajor, ok := Major(tinygo.Stdout)
 	if !ok {
 		return nil
 	}
 	for _, bin := range []string{t.LLVMLink, t.Opt, t.LLC} {
-		if major, ok := llvmMajor(bin, "--version"); ok && major < tinygoMajor {
+		res, err := Run(ctx, timeout, nil, bin, "--version")
+		if err != nil {
+			continue
+		}
+		if major, ok := Major(res.Stdout); ok && major < tinygoMajor {
 			return fail.Wrap(diag.StageDiscover,
 				fmt.Errorf("%s is LLVM %d's, older than TinyGo's LLVM %d, whose IR it can't read", bin, major, tinygoMajor),
 				fmt.Sprintf("install LLVM %d or newer, or name its directory with Config.Toolchain.LLVMDir", tinygoMajor))

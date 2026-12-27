@@ -52,6 +52,12 @@ An error like `requires go version ...` means the selected TinyGo cannot compile
 it found. Compare `tinygo version` and `go version` with the [support matrix](support-matrix.md#toolchain).
 Check `command -v go` and the TinyGo path reported by `doctor` before changing either installation.
 
+### tinybpf Is Older Than Your Go
+
+An error like `this tinybpf was built with go1.26.11, so it can't read the source of go1.27.5` means a standalone
+binary predates the Go on `PATH`. Reinstall it with `go install`, or download a newer release. `go tool tinybpf` is
+always built with your Go.
+
 ### TinyGo Not Found
 
 `doctor` can warn about a missing TinyGo and still exit successfully. [Install TinyGo](https://tinygo.org/getting-started/install/)

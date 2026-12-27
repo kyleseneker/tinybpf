@@ -43,6 +43,7 @@ All notable changes to tinybpf are documented in this file. Format follows [Keep
 - Builds without `HOME` or `XDG_CACHE_HOME` run without a cache instead of keeping one in the temporary directory
 - `verify` and `generate` reject an object with two `.BTF` sections
 - The released binaries build packages with Go 1.27
+- `build` and `doctor` say when the Go on `PATH` is newer than the one that built tinybpf
 
 ## [0.13.1] - 2026-12-24
 
