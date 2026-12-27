@@ -105,6 +105,10 @@ func (rc *runContext) expandArchive(in input) ([]string, error) {
 		if name == "" {
 			continue
 		}
+		if name[0] == '-' || name[0] == '@' {
+			return nil, fail.Wrap(diag.StageInput, fmt.Errorf("%s has a member named %q, which llvm-ar would take for "+
+				"an option or a file of arguments", in.name, name), "rename the member's file and make the archive again")
+		}
 		nth[name]++
 		work := in.work + "_" + strconv.Itoa(i) + "_" + sanitizeName(name)
 		member := input{path: filepath.Join(rc.workDir, work), name: in.name + "(" + name + ")", work: work}

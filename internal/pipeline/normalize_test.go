@@ -247,6 +247,16 @@ func TestExpandArchive(t *testing.T) {
 			wantErr: "llvm-ar failed",
 		},
 		{
+			name:    "a member llvm-ar would read as an option",
+			archive: archive("x.bc", "--output=dir.bc"),
+			wantErr: `lib.a has a member named "--output=dir.bc"`,
+		},
+		{
+			name:    "a member llvm-ar would read as a file of arguments",
+			archive: archive("x.bc", "@args.bc"),
+			wantErr: `lib.a has a member named "@args.bc"`,
+		},
+		{
 			name:    "a member no input can be",
 			archive: archive("x.bc", "readme.txt"),
 			wantErr: `unsupported input format "lib.a(readme.txt)"`,

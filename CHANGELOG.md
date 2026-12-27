@@ -38,6 +38,7 @@ All notable changes to tinybpf are documented in this file. Format follows [Keep
 - An exported function that returns a float and that programs call fails the build
 - `--dump-ir` fails the build when it can't write a snapshot
 - An archive with several members of one name links each of them
+- An archive member whose name starts with `-` or `@` fails the build
 
 ## [0.13.1] - 2026-12-24
 
