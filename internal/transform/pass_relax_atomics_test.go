@@ -54,6 +54,12 @@ func TestRelaxUnusedAtomicAddsModule(t *testing.T) {
 			want: "  %1 = atomicrmw add ptr %0, i32 1 monotonic, align 4",
 		},
 		{
+			name: "result only a debug record names, as of a variable the program does not read",
+			body: "  %1 = atomicrmw add ptr %0, i32 1 seq_cst, align 4\n" +
+				"    #dbg_value(i32 %1, !5, !DIExpression(), !6)\n  ret i32 2",
+			want: "  %1 = atomicrmw add ptr %0, i32 1 monotonic, align 4",
+		},
+		{
 			name: "other operations keep their ordering",
 			body: "  %1 = atomicrmw or ptr %0, i32 1 seq_cst, align 4\n  ret i32 2",
 			want: "  %1 = atomicrmw or ptr %0, i32 1 seq_cst, align 4",

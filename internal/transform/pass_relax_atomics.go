@@ -16,22 +16,12 @@ func relaxUnusedAtomicAddsModule(m *ir.Module) {
 
 // relaxUnusedAtomicAdds gives monotonic ordering to fn's seq_cst atomic adds whose results are unused.
 func relaxUnusedAtomicAdds(fn *ir.Function) {
-	used := map[string]bool{}
-	var adds []*ir.Instruction
 	for _, block := range fn.Blocks {
 		for _, inst := range block.Instructions {
-			if inst.Op == "atomicrmw" && inst.Pred == "add" && inst.Ordering == "seq_cst" {
-				adds = append(adds, inst)
-			}
-			for _, v := range inst.Values() {
-				used[v] = true
+			if inst.Op == "atomicrmw" && inst.Pred == "add" && inst.Ordering == "seq_cst" &&
+				len(usesOf(fn, inst.SSAName)) == 0 {
+				inst.Ordering = "monotonic"
 			}
 		}
-	}
-	for _, inst := range adds {
-		if used[inst.SSAName] {
-			continue
-		}
-		inst.Ordering = "monotonic"
 	}
 }
