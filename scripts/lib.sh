@@ -11,13 +11,18 @@
 REPO_ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 WORK="$(mktemp -d)"
 STARTED=""
+CGROUPS=()
 
-# cleanup kills the processes start started, continuing any that are stopped, and removes $WORK.
+# cleanup kills the processes start started, continuing any that are stopped, and removes the cgroups cgroup made, once
+# the processes in them have exited, and $WORK.
 cleanup() {
-  local pid
+  local pid dir
   for pid in ${STARTED}; do
     kill "${pid}" 2>/dev/null || true
     kill -CONT "${pid}" 2>/dev/null || true
+  done
+  for dir in ${CGROUPS[@]+"${CGROUPS[@]}"}; do
+    eventually rmdir "${dir}" 2>/dev/null || rmdir "${dir}"
   done
   rm -rf "${WORK}"
 }
@@ -186,6 +191,17 @@ cgroup2() {
   awk '$3 == "cgroup2" { print $2; found = 1; exit } END { exit !found }' /proc/mounts && return
   mount -t cgroup2 none /sys/fs/cgroup
   echo /sys/fs/cgroup
+}
+
+# cgroup DIR makes the cgroup DIR, which is removed when the check exits.
+cgroup() {
+  mkdir "$1"
+  CGROUPS+=("$1")
+}
+
+# run_in_cgroup DIR COMMAND... runs COMMAND in the cgroup DIR.
+run_in_cgroup() {
+  sh -c 'echo $$ >"$0/cgroup.procs"; exec "$@"' "$@"
 }
 
 # bpftool runs a bpftool built for any kernel when there is one: Ubuntu's /usr/sbin/bpftool runs the bpftool of the

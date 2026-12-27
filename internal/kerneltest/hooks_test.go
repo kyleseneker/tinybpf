@@ -764,7 +764,7 @@ func (l *loaded) putSockets(name string, conns ...syscall.Conn) {
 	}
 }
 
-// attach runs the program that name names for the sockets of every process, or the packets of the test's network.
+// attach runs the program that name names for the sockets of the test's cgroup, or the packets of its network.
 func (l *loaded) attach(name string) {
 	l.t.Helper()
 	if typ := l.Programs[name].Type(); typ == ebpf.SkLookup || typ == ebpf.FlowDissector {
@@ -783,7 +783,7 @@ func (l *loaded) attach(name string) {
 	l.attachCgroup(name, l.spec.Programs[name].AttachType)
 }
 
-// attachCgroup runs the program that name names at a hook of the cgroup that every process is in.
+// attachCgroup runs the program that name names at a hook of the test's cgroup, which kernel-tests.sh runs it in.
 func (l *loaded) attachCgroup(name string, hook ebpf.AttachType) {
 	l.t.Helper()
 	attached, err := link.AttachCgroup(link.CgroupOptions{

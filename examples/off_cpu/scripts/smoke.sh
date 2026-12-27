@@ -20,16 +20,10 @@ if kernel_before 5.11; then
   exit 0
 fi
 
-# The cgroups the check makes, and the v1 hierarchy it mounts, outside $WORK, are removed on exit, once the processes
-# in them are killed.
-CGROUPS=()
+# The v1 hierarchy the check mounts, outside $WORK, is unmounted on exit, once cleanup has removed the cgroup in it.
 V1="$(mktemp -d)"
 undo() {
-  local dir
   cleanup
-  for dir in "${CGROUPS[@]}"; do
-    eventually rmdir "${dir}" 2>/dev/null || rmdir "${dir}"
-  done
   if mountpoint -q "${V1}"; then
     umount "${V1}"
   fi
@@ -40,8 +34,7 @@ trap undo EXIT
 # record CGROUP runs the workload in the cgroup directory CGROUP and records it, setting WORKLOAD to its pid, SAMPLES
 # and TOTALS to what off_cpu reported, and CGROUP_ID to the cgroup's id, its directory's inode.
 record() {
-  mkdir "$1"
-  CGROUPS+=("$1")
+  cgroup "$1"
   CGROUP_ID="$(stat -c %i "$1")"
   # The workload stops itself until off_cpu is recording it.
   start workload sh -c 'kill -STOP $$; sleep 1; for i in 1 2 3 4 5; do sleep 0.05; done'

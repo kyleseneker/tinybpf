@@ -9,16 +9,6 @@ source "$(dirname -- "${BASH_SOURCE[0]}")/../../../scripts/lib.sh"
 example bindsnoop
 LOG="${WORK}/bindsnoop.log"
 
-# The cgroup the check makes, outside $WORK, is removed on exit, once the process in it has exited.
-CGROUP=""
-undo() {
-  cleanup
-  if [[ -n "${CGROUP}" ]]; then
-    eventually rmdir "${CGROUP}" 2>/dev/null || rmdir "${CGROUP}"
-  fi
-}
-trap undo EXIT
-
 # binds PORT binds, in one process: a TCP socket with SO_REUSEADDR and SO_REUSEPORT to 127.0.0.1:PORT; a UDP socket
 # with IP_FREEBIND, IP_TRANSPARENT, and IP_BIND_ADDRESS_NO_PORT to 127.0.0.1:PORT+1; a TCP socket bound to device lo
 # to [::1]:PORT+2; and a TCP socket to 127.0.0.1:PORT again, which fails with EADDRINUSE.
@@ -124,10 +114,9 @@ check_not python3 0 TCP ..... 0 40442 127.0.0.1
 pass "--pid: only the bind of pid ${BINDER}"
 
 CGROUP="$(cgroup2)/tinybpf-bindsnoop"
-mkdir "${CGROUP}"
+cgroup "${CGROUP}"
 run_bindsnoop --cgroup "${CGROUP}"
-sh -c 'echo $$ >"$0/cgroup.procs"; exec python3 -c "import socket; socket.socket().bind((\"127.0.0.1\", 40451))"' \
-  "${CGROUP}"
+run_in_cgroup "${CGROUP}" python3 -c 'import socket; socket.socket().bind(("127.0.0.1", 40451))'
 bind_tcp 40452
 sleep 0.5
 stop "${PID}"

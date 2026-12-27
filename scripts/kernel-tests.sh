@@ -20,11 +20,13 @@ fi
 if [[ "${1:-}" != --build ]]; then
   need_bpf
   loopback
-  TINYBPF_CGROUP="$(cgroup2)"
+  # The programs at a cgroup's hooks run for the processes in a cgroup of the test's own.
+  TINYBPF_CGROUP="$(cgroup2)/tinybpf-kernel-tests"
+  cgroup "${TINYBPF_CGROUP}"
   export TINYBPF_CGROUP
   echo "kernel tests: kernel $(uname -r)"
   # -test.v names a test when it starts, and what it reports follows.
-  TINYBPF_KERNEL=run "${TEST}" -test.v -test.skip '^TestBuild$' 2>&1 |
+  TINYBPF_KERNEL=run run_in_cgroup "${TINYBPF_CGROUP}" "${TEST}" -test.v -test.skip '^TestBuild$' 2>&1 |
     awk '/^=== RUN/ { name = $3; next }
          /_test\.go:/ { print "kernel tests: " name }
          !/--- PASS: / { print "kernel tests: " $0 }'
