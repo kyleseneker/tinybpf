@@ -35,15 +35,21 @@ need_bpf() {
 
 # example builds the example whose scripts/smoke.sh calls it, with make build, and the commands in its cmd directory
 # that the check runs, and any tests of its programs, into its build directory, BUILD_DIR, and sets OBJ to its object
-# there. GOOS and GOARCH pick the commands' platform, not tinybpf's, which runs here. With SMOKE_STEP=build it exits
-# after building; with SMOKE_STEP=run it builds nothing, and uses what SMOKE_STEP=build built. Then it calls need_bpf.
+# there. GOOS picks the commands' system, not tinybpf's, which runs here. All are for this machine's architecture. With
+# SMOKE_STEP=build it exits after building; with SMOKE_STEP=run it builds nothing, and uses what SMOKE_STEP=build built.
+# Then it calls need_bpf.
 example() {
-  local dir cmd
+  local dir cmd arch
   dir="$(cd -- "$(dirname -- "$0")/.." && pwd)"
   BUILD_DIR="${dir}/build"
   OBJ="${BUILD_DIR}/$(basename "${dir}").bpf.o"
   if [[ "${SMOKE_STEP:-}" != run ]]; then
-    env -u GOOS -u GOARCH make -C "${dir}" build
+    arch="$(go env GOHOSTARCH)"
+    if [[ "${GOARCH:-${arch}}" != "${arch}" ]]; then
+      echo "unset GOARCH: the example's object is for ${arch}, this machine's architecture" >&2
+      exit 1
+    fi
+    env -u GOOS make -C "${dir}" build
     for cmd in "$@"; do
       (cd "${dir}" && CGO_ENABLED=0 go build -o "${BUILD_DIR}/${cmd}" "./cmd/${cmd}")
     done
