@@ -48,6 +48,10 @@ entry:
   %e = call i1 @recurses(ptr %s, i64 %n)
   ret i1 %e
 }
+declare i64 @llvm.bswap.i64(i64) #0
+declare void @llvm.memset.p0.i64(ptr, i8, i64, i1) #1
+attributes #0 = { nounwind willreturn memory(none) }
+attributes #1 = { nounwind willreturn memory(argmem: write) }
 `
 		constant4 = "  %slice = insertvalue { ptr, i64, i64 } undef, i64 4, 1\n  %four = extractvalue { ptr, i64, i64 } %slice, 1\n"
 	)
@@ -95,6 +99,15 @@ entry:
 			name: "converted and compared before a write in a loop",
 			body: "  br label %x\nx:\n" + convert + "  br label %y\ny:\n  %a" + compare + write + "  br i1 %a, label %x, label %z\nz:\n",
 			want: "  br label %x\nx:\n" + inPlace + "  br label %y\ny:\n  %a" + compare + write + "  br i1 %a, label %x, label %z\nz:\n",
+		},
+		{
+			name: "compared after an LLVM intrinsic that writes nothing",
+			body: convert + "  %swapped = call i64 @llvm.bswap.i64(i64 %n)\n  %a" + compare,
+			want: inPlace + "  %swapped = call i64 @llvm.bswap.i64(i64 %n)\n  %a" + compare,
+		},
+		{
+			name: "compared after an LLVM intrinsic that writes",
+			body: convert + "  call void @llvm.memset.p0.i64(ptr %q, i8 0, i64 4, i1 false)\n  %a" + compare,
 		},
 		{
 			name: "compared after a call",
