@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/kyleseneker/tinybpf/diag"
+	"github.com/kyleseneker/tinybpf/internal/fail"
 	"github.com/kyleseneker/tinybpf/internal/llvm"
 )
 
@@ -24,7 +25,6 @@ type Config struct {
 	Tools   llvm.ToolOverrides // the tools to check
 	Arch    string             // the architecture a package build has TinyGo build for
 	Stdout  io.Writer
-	Stderr  io.Writer
 	Timeout time.Duration
 }
 
@@ -65,9 +65,6 @@ func normalizeConfig(cfg *Config) {
 	if cfg.Stdout == nil {
 		cfg.Stdout = io.Discard
 	}
-	if cfg.Stderr == nil {
-		cfg.Stderr = io.Discard
-	}
 	if cfg.Timeout <= 0 {
 		cfg.Timeout = 10 * time.Second
 	}
@@ -89,14 +86,21 @@ func reportTools(ctx context.Context, cfg Config, found []llvm.FoundTool) (llvmM
 			continue
 		}
 		fmt.Fprintf(cfg.Stdout, "  %-14s %s\n", label, t.Path)
+		flag := "--version"
 		if t.Name == "tinygo" {
-			tinygo, tinygoLine = t.Path, getToolVersion(ctx, cfg, t.Path, t.Name, "version")
-			fmt.Fprintf(cfg.Stdout, "  [OK]   %s: %s\n", t.Name, tinygoLine)
+			flag = "version"
+		}
+		line, err := toolVersion(ctx, cfg, t.Path, flag)
+		if err != nil {
+			fmt.Fprintf(cfg.Stdout, "  [FAIL] %s: (unusable; see the error below)\n", t.Name)
+			errs = append(errs, fail.Wrap(diag.StageDiscover, fmt.Errorf("%s %s: %w", t.Path, flag, err),
+				"the file is not a working "+t.Name+"; reinstall it, or name another"))
 			continue
 		}
-		line := getToolVersion(ctx, cfg, t.Path, t.Name, "--version")
 		fmt.Fprintf(cfg.Stdout, "  [OK]   %s: %s\n", t.Name, line)
-		if major, ok := llvm.Major(line); ok && llvmMajor == 0 {
+		if t.Name == "tinygo" {
+			tinygo, tinygoLine = t.Path, line
+		} else if major, ok := llvm.Major(line); ok && llvmMajor == 0 {
 			llvmMajor = major
 		}
 	}
@@ -120,21 +124,16 @@ func tinygoGoWarning(ctx context.Context, cfg Config, path string) string {
 	return fmt.Sprintf("TinyGo can't build: tinygo info failed: %s", msg)
 }
 
-// getToolVersion gets the version of a tool.
-func getToolVersion(ctx context.Context, cfg Config, path, name, flag string) string {
-	res, runErr := llvm.Run(ctx, cfg.Timeout, nil, path, flag)
-	if runErr != nil {
-		fmt.Fprintf(cfg.Stderr, "  [FAIL] %s --version: %v\n", name, runErr)
-		return "(version check failed)"
+// toolVersion returns the first line the tool at path prints when run with flag, or an error if it fails.
+func toolVersion(ctx context.Context, cfg Config, path, flag string) (string, error) {
+	res, err := llvm.Run(ctx, cfg.Timeout, nil, path, flag)
+	if err != nil {
+		if line := firstNonEmptyLine(res.Stderr); line != "" {
+			err = fmt.Errorf("%w: %s", err, line)
+		}
+		return "", err
 	}
-	line := firstNonEmptyLine(res.Stdout)
-	if line == "" {
-		line = firstNonEmptyLine(res.Stderr)
-	}
-	if line == "" {
-		line = "(no version output)"
-	}
-	return line
+	return cmp.Or(firstNonEmptyLine(res.Stdout), firstNonEmptyLine(res.Stderr), "(no version output)"), nil
 }
 
 // printSummary prints the warnings and the counts of failed checks and warnings.

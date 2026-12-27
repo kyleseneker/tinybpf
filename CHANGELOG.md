@@ -26,6 +26,7 @@ All notable changes to tinybpf are documented in this file. Format follows [Keep
 - Builds of the same program always write the same object
 - The kernel accepts reads and writes of different context fields in the branches of an `if` or a `switch`
 - A `./llc` in a discovered `tinybpf.json` is the file beside it, not the one on `PATH`
+- `tinybpf doctor` fails for a tool that can't run
 
 ## [0.13.1] - 2026-12-24
 

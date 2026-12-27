@@ -43,12 +43,12 @@ func TestNormalizeConfig(t *testing.T) {
 		check func(t *testing.T, cfg Config)
 	}{
 		{
-			name: "nil writers default to non-nil",
+			name: "a nil writer defaults to a non-nil one",
 			cfg:  Config{},
 			check: func(t *testing.T, cfg Config) {
 				t.Helper()
-				if cfg.Stdout == nil || cfg.Stderr == nil {
-					t.Error("expected non-nil writers")
+				if cfg.Stdout == nil {
+					t.Error("expected a non-nil writer")
 				}
 			},
 		},
@@ -74,7 +74,7 @@ func TestNormalizeConfig(t *testing.T) {
 		},
 		{
 			name: "explicit values preserved",
-			cfg:  Config{Stdout: io.Discard, Stderr: io.Discard, Timeout: 30 * time.Second},
+			cfg:  Config{Stdout: io.Discard, Timeout: 30 * time.Second},
 			check: func(t *testing.T, cfg Config) {
 				t.Helper()
 				if cfg.Timeout != 30*time.Second {
@@ -101,10 +101,10 @@ func TestRun(t *testing.T) {
 		tools       func(t *testing.T) llvm.ToolOverrides
 		tinygo      func(t *testing.T) string // the given tinygo; nil for PATH's
 		setupPath   func(t *testing.T)
-		nilWriters  bool
+		nilWriter   bool
 		wantErr     bool
+		wantErrText string // in the error, if there is one
 		wantStdout  []string
-		wantStderr  []string
 		notInStdout []string
 	}{
 		{
@@ -184,16 +184,19 @@ esac`})
 			wantStdout: []string{"TinyGo 0.44.0 is not the TinyGo tinybpf supports, 0.45.x"},
 		},
 		{
-			name: "version check failure",
+			name: "tools whose version check fails are unusable",
 			tools: func(t *testing.T) llvm.ToolOverrides {
 				t.Helper()
-				return fakeToolOverrides(t, "exit 1")
+				return fakeToolOverrides(t, "echo 'no libLLVM.so' >&2; exit 1")
 			},
-			wantStderr: []string{"[FAIL]"},
+			wantErr:     true,
+			wantErrText: "exit status 1: no libLLVM.so",
+			wantStdout:  []string{"[FAIL] llvm-link:", "[FAIL] opt:", "[FAIL] llc:", "3 tool(s) unusable"},
+			notInStdout: []string{"all checks passed", "[OK]   llc"},
 		},
 		{
-			name:       "nil writers and default timeout",
-			nilWriters: true,
+			name:      "nil writer and default timeout",
+			nilWriter: true,
 			tools: func(t *testing.T) llvm.ToolOverrides {
 				t.Helper()
 				return fakeToolOverrides(t, "echo ok")
@@ -257,7 +260,7 @@ esac`})
 			wantStdout: []string{"tinygo:", "(not found, needed for package builds)", "TinyGo is not installed"},
 		},
 		{
-			name: "tinygo version check failure",
+			name: "a TinyGo whose version check fails is unusable",
 			tools: func(t *testing.T) llvm.ToolOverrides {
 				t.Helper()
 				return fakeToolOverrides(t, "echo 'LLVM version 22.1.4'")
@@ -266,7 +269,10 @@ esac`})
 				t.Helper()
 				addFakeToolsToPath(t, map[string]string{"tinygo": "exit 1"})
 			},
-			wantStderr: []string{"[FAIL] tinygo"},
+			wantErr:     true,
+			wantErrText: "tinygo version: exit status 1",
+			wantStdout:  []string{"[OK]   llc:", "[FAIL] tinygo:", "1 tool(s) unusable"},
+			notInStdout: []string{"[OK]   tinygo", "TinyGo is not installed"},
 		},
 		{
 			name: "tinygo version on stderr",
@@ -342,20 +348,18 @@ esac`})
 				tt.setupPath(t)
 			}
 
-			var stdout, stderr bytes.Buffer
+			var stdout bytes.Buffer
 			cfg := Config{
 				Tools:   tt.tools(t),
 				Arch:    "arm64",
 				Stdout:  &stdout,
-				Stderr:  &stderr,
-				Timeout: 5 * time.Second,
+				Timeout: time.Minute, // a machine busy with other tests can take seconds to start a tool
 			}
 			if tt.tinygo != nil {
 				cfg.Tools.TinyGo = tt.tinygo(t)
 			}
-			if tt.nilWriters {
+			if tt.nilWriter {
 				cfg.Stdout = nil
-				cfg.Stderr = nil
 				cfg.Timeout = 0
 			}
 
@@ -363,14 +367,12 @@ esac`})
 			if (err != nil) != tt.wantErr {
 				t.Fatalf("Run error = %v, want an error: %v", err, tt.wantErr)
 			}
+			if err != nil && !strings.Contains(err.Error(), tt.wantErrText) {
+				t.Errorf("Run error = %q, want one containing %q", err, tt.wantErrText)
+			}
 			for _, want := range tt.wantStdout {
 				if !strings.Contains(stdout.String(), want) {
 					t.Errorf("stdout missing %q, got:\n%s", want, stdout.String())
-				}
-			}
-			for _, want := range tt.wantStderr {
-				if !strings.Contains(stderr.String(), want) {
-					t.Errorf("stderr missing %q, got:\n%s", want, stderr.String())
 				}
 			}
 			for _, absent := range tt.notInStdout {

@@ -32,7 +32,6 @@ func doctorCommand(fs *flag.FlagSet) action {
 			Tools:   llvm.ToolOverrides(cfg.Toolchain),
 			Arch:    cfg.Arch,
 			Stdout:  settingsWriter{c.stdout, flags, file},
-			Stderr:  c.stderr,
 			Timeout: timeout,
 		}); err != nil {
 			return c.errorf("%s", nameSettings(err.Error(), flags, file))
