@@ -90,20 +90,23 @@ func runStages(ctx context.Context, m *ir.Module, stages []moduleStage, dumped i
 			return err
 		}
 		if opts.DumpDir != "" {
-			dumpModule(m, filepath.Join(opts.DumpDir, fmt.Sprintf("%02d-%s.ll", dumped+i+1, s.name)), opts)
+			path := filepath.Join(opts.DumpDir, fmt.Sprintf("%02d-%s.ll", dumped+i+1, s.name))
+			if err := dumpModule(m, path, opts); err != nil {
+				return fail.Wrap(stage, fmt.Errorf("writing a --dump-ir snapshot: %w", err), "")
+			}
 		}
 	}
 	return nil
 }
 
-// dumpModule writes m to path, a --dump-ir snapshot, logging the write, or its failure, in verbose mode.
-func dumpModule(m *ir.Module, path string, opts Options) {
+// dumpModule writes m to path, a --dump-ir snapshot, and logs it in verbose mode.
+func dumpModule(m *ir.Module, path string, opts Options) error {
 	data := ir.Serialize(m)
 	if err := files.Write(path, []byte(data)); err != nil {
-		fmt.Fprintf(opts.log(), "[dump-ir] failed to write %s: %v\n", path, err)
-		return
+		return err
 	}
 	fmt.Fprintf(opts.log(), "[dump-ir] %s (%d lines)\n", filepath.Base(path), len(strings.Split(data, "\n")))
+	return nil
 }
 
 // log returns the writer for progress messages: Stdout in verbose mode, and otherwise none.

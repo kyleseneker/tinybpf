@@ -36,6 +36,7 @@ All notable changes to tinybpf are documented in this file. Format follows [Keep
 - A `math/bits` call between a string's conversion and its comparison no longer fails the build
 - An atomic add whose result is unused compiles to one that kernels before 5.12 accept when debug information names it
 - An exported function that returns a float and that programs call fails the build
+- `--dump-ir` fails the build when it can't write a snapshot
 
 ## [0.13.1] - 2026-12-24
 

@@ -729,6 +729,7 @@ func TestRunPostOpt(t *testing.T) {
 		name    string
 		ir      string
 		dump    bool
+		badDump bool // a directory it cannot write snapshots to
 		want    string
 		wantErr string
 	}{
@@ -742,6 +743,12 @@ func TestRunPostOpt(t *testing.T) {
 			ir:   "define i32 @prog() section \"xdp\" {\nentry:\n  ret i32 0\n}\n",
 			dump: true,
 			want: "ret i32 0",
+		},
+		{
+			name:    "snapshots it cannot write",
+			ir:      "define i32 @prog() section \"xdp\" {\nentry:\n  ret i32 0\n}\n",
+			badDump: true,
+			wantErr: "writing a --dump-ir snapshot: mkdir",
 		},
 		{
 			name: "helper given a variable",
@@ -778,6 +785,9 @@ func TestRunPostOpt(t *testing.T) {
 				if err := os.Mkdir(opts.DumpDir, 0o700); err != nil {
 					t.Fatal(err)
 				}
+			}
+			if tt.badDump {
+				opts.DumpDir = testutil.BadPath("dump-ir")
 			}
 			err := RunPostOpt(context.Background(), path, path, opts)
 			if tt.wantErr != "" {
@@ -817,22 +827,32 @@ func TestDumpModule(t *testing.T) {
 		path    func(t *testing.T) string
 		verbose bool
 		wantLog string
+		wantErr string
 	}{
 		{name: "snapshot", path: snapshotPath, verbose: true, wantLog: "[dump-ir] 01-x.ll (5 lines)\n"},
 		{name: "snapshot without verbose", path: snapshotPath},
 		{name: "directory that does not exist", path: func(*testing.T) string { return testutil.BadPath("01-x.ll") },
-			verbose: true, wantLog: "[dump-ir] failed to write"},
+			wantErr: "not a directory"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			var log bytes.Buffer
 			path := tt.path(t)
-			dumpModule(m, path, Options{Verbose: tt.verbose, Stdout: &log})
+			err := dumpModule(m, path, Options{Verbose: tt.verbose, Stdout: &log})
+			if tt.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+					t.Errorf("dumpModule() = %v, want %q", err, tt.wantErr)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
 			if !strings.HasPrefix(log.String(), tt.wantLog) || tt.wantLog == "" && log.Len() > 0 {
 				t.Errorf("log = %q, want it to start with %q", log.String(), tt.wantLog)
 			}
-			if data, err := os.ReadFile(path); err == nil && string(data) != ir.Serialize(m) {
-				t.Errorf("snapshot = %q, want the module", data)
+			if data, err := os.ReadFile(path); err != nil || string(data) != ir.Serialize(m) {
+				t.Errorf("snapshot = %q, %v, want the module", data, err)
 			}
 		})
 	}
