@@ -35,7 +35,7 @@ func (w *copyWriter) fillVariable(dst address, size string, value func(at offset
 // ascend writes op from the lowest byte up: in words of its width, and then in what its size is a multiple of.
 func (w *copyWriter) ascend(op variableOp) {
 	at, size := "0", w.unlinked(op.size)
-	for width, rest := op.width, min(op.width, w.multipleOf(op.size, make(map[string]bool))); ; width = rest {
+	for width, rest := op.width, min(op.width, w.multipleOf(op.size)); ; width = rest {
 		at = w.words(at, size, width, func(end string) { op.move(offset{end, -width}, width) })
 		if width == rest {
 			return
@@ -45,7 +45,7 @@ func (w *copyWriter) ascend(op variableOp) {
 
 // descend writes op from the highest byte down, in what its size is a multiple of, of up to its width.
 func (w *copyWriter) descend(op variableOp) {
-	size, width := w.unlinked(op.size), min(op.width, w.multipleOf(op.size, make(map[string]bool)))
+	size, width := w.unlinked(op.size), min(op.width, w.multipleOf(op.size))
 	w.words("0", size, width, func(end string) {
 		first := w.name()
 		w.emit("%s = sub nuw nsw i64 %s, %s", first, size, end)

@@ -218,6 +218,13 @@ func TestCopiesModule(t *testing.T) {
 				words(16, "%copy.4.end", "%copy.10", "%copy.0", 1, up(1)),
 		},
 		{
+			name: "a length that is a loop's index times itself, in words and then in bytes",
+			body: "  br label %x\nx:\n  %j = phi i64 [ %n, %entry ]\n  %b = mul i64 %j, %j\n" +
+				call("memcpy", "align 8 %p", "align 8 %q", "%b"),
+			want: "  br label %x\nx:\n  %j = phi i64 [ %n, %entry ]\n  %b = mul i64 %j, %j\n" + unlink(0, "%b") +
+				words(1, "%x", "0", "%copy.0", 8, up(8)) + words(16, "%copy.4.end", "%copy.10", "%copy.0", 1, up(1)),
+		},
+		{
 			name: "a length known only at run time up in one object",
 			body: "  %a = getelementptr i8, ptr %p, i64 1\n" + call("memmove", "%a", "%p", "%n"),
 			want: "  %a = getelementptr i8, ptr %p, i64 1\n" + unlink(0, "%n") +

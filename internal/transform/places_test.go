@@ -1,6 +1,8 @@
 package transform
 
 import (
+	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/kyleseneker/tinybpf/internal/ir"
@@ -119,6 +121,72 @@ entry:
 	for _, tt := range tests {
 		if got, offset := f.baseOf(tt.ptr); got != tt.want || offset != tt.wantOffset {
 			t.Errorf("baseOf(%s) = %s, %d, want %s, %d", tt.ptr, got, offset, tt.want, tt.wantOffset)
+		}
+	}
+}
+
+func TestMultipleOf(t *testing.T) {
+	// %off.40 is what a parser has read after 40 fields of 4 bytes, each of which may be missing.
+	var fields strings.Builder
+	for i := range 40 {
+		fmt.Fprintf(&fields, "  br i1 %%c, label %%has.%[1]d, label %%field.%[2]d\nhas.%[1]d:\n"+
+			"  %%read.%[1]d = add i64 %%off.%[1]d, 4\n  br label %%field.%[2]d\nfield.%[2]d:\n"+
+			"  %%off.%[2]d = phi i64 [ %%off.%[1]d, %%field.%[1]d ], [ %%read.%[1]d, %%has.%[1]d ]\n", i, i+1)
+	}
+	m := mustParse(t, `define i32 @prog(ptr %p, i64 %n, i1 %c) {
+entry:
+  %n4 = shl i64 %n, 2
+  %n12 = mul i64 %n, 12
+  %n64 = shl i64 %n, 6
+  %few = call i64 @llvm.umin.i64(i64 %n4, i64 6)
+  %loaded = load i64, ptr %p, align 8
+  br label %loop
+loop:
+  %i = phi i64 [ 0, %entry ], [ %next, %loop ]
+  %by2 = phi i64 [ 0, %entry ], [ %next2, %loop ]
+  %by4 = phi i64 [ 8, %entry ], [ %next4, %loop ]
+  %last = phi i64 [ 0, %entry ], [ %i, %loop ]
+  %squared = mul i64 %i, %i
+  %squared2 = mul i64 %by2, %by2
+  %sum = add i64 %by4, %by4
+  %mixed = add i64 %by4, %i
+  %next = add i64 %i, 1
+  %next2 = add i64 %by2, 2
+  %next4 = add i64 %by4, 4
+  br i1 %c, label %loop, label %field.0
+field.0:
+  %off.0 = phi i64 [ 0, %loop ]
+`+fields.String()+`  ret i32 0
+}
+`)
+	f := newPlaces(m).of(m.Functions[0])
+	tests := []struct {
+		v    string
+		want int
+	}{
+		{"0", 8},
+		{"6", 2},
+		{"7", 1},
+		{"16", 8},
+		{"%n", 1},
+		{"%loaded", 1},
+		{"%n4", 4},
+		{"%n12", 4},
+		{"%n64", 8},
+		{"%few", 2},
+		{"%i", 1},
+		{"%by2", 2},
+		{"%by4", 4},
+		{"%last", 1},
+		{"%squared", 1},
+		{"%squared2", 4},
+		{"%sum", 4},
+		{"%mixed", 1},
+		{"%off.40", 4},
+	}
+	for _, tt := range tests {
+		if got := f.multipleOf(tt.v); got != tt.want {
+			t.Errorf("multipleOf(%s) = %d, want %d", tt.v, got, tt.want)
 		}
 	}
 }

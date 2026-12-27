@@ -28,7 +28,8 @@ func (p *places) of(fn *ir.Function) *placeFinder {
 // placeFinder finds what the addresses in a function lead to.
 type placeFinder struct {
 	*places
-	defs map[string]*ir.Instruction
+	defs      map[string]*ir.Instruction
+	multiples map[string]int // phiMultiples', once multipleOf has computed it
 }
 
 // address is an address that an instruction is given.
@@ -184,16 +185,19 @@ func (f *placeFinder) stepOf(gep *ir.Instruction) int {
 	if err != nil {
 		return 1
 	}
-	return alignOf(8, size*f.multipleOf(gep.Operands[1].Value, make(map[string]bool)))
+	return alignOf(8, size*f.multipleOf(gep.Operands[1].Value))
 }
 
-// multipleOf returns a power of 2, of up to 8, that v, an integer, is a multiple of. seen holds the phis it follows.
-func (f *placeFinder) multipleOf(v string, seen map[string]bool) int {
+// multipleOf returns a power of 2, of up to 8, that v, an integer, is a multiple of.
+func (f *placeFinder) multipleOf(v string) int {
+	if f.multiples == nil {
+		f.phiMultiples()
+	}
 	if n, err := strconv.Atoi(v); err == nil {
 		return alignOf(8, n)
 	}
-	if seen[v] {
-		return 8 // as far as v's other values are
+	if n, ok := f.multiples[v]; ok {
+		return n
 	}
 	def := f.defs[v]
 	if def == nil {
@@ -201,27 +205,49 @@ func (f *placeFinder) multipleOf(v string, seen map[string]bool) int {
 	}
 	of := def.Operands
 	switch def.Op {
-	case "phi":
-		seen[v] = true
 	case "mul":
-		return min(f.multipleOf(of[0].Value, seen)*f.multipleOf(of[1].Value, seen), 8)
+		return min(f.multipleOf(of[0].Value)*f.multipleOf(of[1].Value), 8)
 	case "shl":
 		by, err := strconv.Atoi(of[1].Value)
 		if err != nil {
 			return 1
 		}
-		return min(f.multipleOf(of[0].Value, seen)<<min(by, 3), 8)
+		return min(f.multipleOf(of[0].Value)<<min(by, 3), 8)
 	case "add", "zext", "trunc":
 	default:
 		if of = lowestOf(def); of == nil {
 			return 1
 		}
 	}
+	return f.multipleOfAll(of)
+}
+
+// multipleOfAll returns a power of 2, of up to 8, that each of ops, integers, is a multiple of.
+func (f *placeFinder) multipleOfAll(ops []ir.Operand) int {
 	multiple := 8
-	for _, operand := range of {
-		multiple = min(multiple, f.multipleOf(operand.Value, seen))
+	for _, op := range ops {
+		multiple = min(multiple, f.multipleOf(op.Value))
 	}
 	return multiple
+}
+
+// phiMultiples sets f.multiples to a power of 2, of up to 8, that each phi of the function is a multiple of, by its name.
+// A loop computes a phi's next value from its last, so it takes each for a multiple of 8 until one of its values is not.
+func (f *placeFinder) phiMultiples() {
+	f.multiples = make(map[string]int)
+	for name, def := range f.defs {
+		if def.Op == "phi" {
+			f.multiples[name] = 8
+		}
+	}
+	for changed := true; changed; {
+		changed = false
+		for name, before := range f.multiples {
+			if n := f.multipleOfAll(f.defs[name].Operands); n < before {
+				f.multiples[name], changed = n, true
+			}
+		}
+	}
 }
 
 // isKnown reports whether v is computed only from constants, as the index of a loop from 0 is, so that the verifier knows
