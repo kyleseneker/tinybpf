@@ -70,7 +70,7 @@ fixtures:
 	$(call FIXTURE,examples/bootstrap,./bpf,testdata/tinygo_core.ll)
 	$(call FIXTURE,.,./testdata/kitchensink,testdata/tinygo_kitchensink.ll)
 
-# go generate's output, which CI regenerates and fails on a diff: the helper tables, from the kernel's bpf.h, and each
+# The generated files, which CI regenerates and fails on a diff: the helper tables, from the kernel's bpf.h, and each
 # example's loader, from its object.
 generate:
 	go generate ./internal/transform

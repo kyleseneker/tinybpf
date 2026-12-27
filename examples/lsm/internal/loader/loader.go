@@ -3,8 +3,6 @@
 // see lsm_bpf.go.
 package loader
 
-//go:generate go tool tinybpf generate -o lsm_bpf.go ../../build/lsm.bpf.o
-
 import (
 	"errors"
 	"fmt"

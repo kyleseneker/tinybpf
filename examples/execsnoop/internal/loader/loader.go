@@ -3,8 +3,6 @@
 // see execsnoop_bpf.go.
 package loader
 
-//go:generate go tool tinybpf generate -o execsnoop_bpf.go ../../build/execsnoop.bpf.o
-
 import (
 	"fmt"
 	"math"

@@ -3,8 +3,6 @@
 // see fsdist_bpf.go.
 package loader
 
-//go:generate go tool tinybpf generate -o fsdist_bpf.go ../../build/fsdist.bpf.o
-
 import (
 	"fmt"
 	"math"

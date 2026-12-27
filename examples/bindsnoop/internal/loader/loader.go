@@ -3,8 +3,6 @@
 // see bindsnoop_bpf.go.
 package loader
 
-//go:generate go tool tinybpf generate -o bindsnoop_bpf.go ../../build/bindsnoop.bpf.o
-
 import (
 	"fmt"
 	"math"

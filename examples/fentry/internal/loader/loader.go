@@ -3,8 +3,6 @@
 // see fentry_bpf.go.
 package loader
 
-//go:generate go tool tinybpf generate -o fentry_bpf.go ../../build/fentry.bpf.o
-
 import (
 	"errors"
 	"fmt"

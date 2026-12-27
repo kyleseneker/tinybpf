@@ -4,13 +4,14 @@
 # on PATH instead. make can't see all the object is built from, such as the bpf package and tinybpf itself, so build
 # always runs tinybpf, which caches its work.
 TINYBPF   ?= go tool tinybpf
+NAME      := $(notdir $(CURDIR))
 BUILD_DIR := build
 
 build:
 	$(TINYBPF) build --verbose ./bpf
 
 generate: build
-	go generate ./internal/loader
+	$(TINYBPF) generate --output internal/loader/$(NAME)_bpf.go $(BUILD_DIR)/$(NAME).bpf.o
 
 clean:
 	rm -rf $(BUILD_DIR)

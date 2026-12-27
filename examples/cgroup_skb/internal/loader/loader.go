@@ -8,8 +8,6 @@
 // see cgroup_skb_bpf.go.
 package loader
 
-//go:generate go tool tinybpf generate -o cgroup_skb_bpf.go ../../build/cgroup_skb.bpf.o
-
 import (
 	"fmt"
 

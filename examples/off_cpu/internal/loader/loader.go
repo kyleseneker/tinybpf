@@ -3,8 +3,6 @@
 // `tinybpf generate`; see off_cpu_bpf.go.
 package loader
 
-//go:generate go tool tinybpf generate -o off_cpu_bpf.go ../../build/off_cpu.bpf.o
-
 import (
 	"errors"
 	"fmt"

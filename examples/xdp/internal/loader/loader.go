@@ -8,8 +8,6 @@
 // see xdp_bpf.go.
 package loader
 
-//go:generate go tool tinybpf generate -o xdp_bpf.go ../../build/xdp.bpf.o
-
 import (
 	"fmt"
 

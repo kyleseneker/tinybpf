@@ -3,8 +3,6 @@
 // see uprobe_bpf.go.
 package loader
 
-//go:generate go tool tinybpf generate -o uprobe_bpf.go ../../build/uprobe.bpf.o
-
 import (
 	"fmt"
 	"os"
