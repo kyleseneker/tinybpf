@@ -37,6 +37,9 @@ func Types(c *object.Contents, names []string) ([]btf.Type, error) {
 		}
 	}
 	for _, name := range names {
+		if c.Spec.Types == nil {
+			return nil, fmt.Errorf("type %s: the object has no BTF, which describes its types", name)
+		}
 		typ, err := c.Spec.Types.AnyTypeByName(name)
 		if err != nil {
 			return nil, fmt.Errorf("type %s: %w", name, err)
@@ -129,8 +132,8 @@ func fields(names []string) []field {
 
 // Generate returns the formatted Go source of a loader for c.
 func Generate(c *object.Contents, opts Options) ([]byte, error) {
-	if !token.IsIdentifier(opts.Package) {
-		return nil, fmt.Errorf("package name %q is not a Go identifier", opts.Package)
+	if !token.IsIdentifier(opts.Package) || opts.Package == "_" {
+		return nil, fmt.Errorf("package name %q is not a Go identifier that a package can have", opts.Package)
 	}
 	if opts.Ident != "" && !token.IsIdentifier(opts.Ident) {
 		return nil, fmt.Errorf("identifier prefix %q is not a Go identifier", opts.Ident)
@@ -200,6 +203,9 @@ func typeDeclarations(types []btf.Type, n names, embedded bool) ([]string, bool,
 		if what, ok := taken[name]; ok {
 			return nil, false, fmt.Errorf("type %s would be named %s, as %s is", typ.TypeName(), name, what)
 		}
+		if err := checkMembers(typ); err != nil {
+			return nil, false, fmt.Errorf("type %s: %w", typ.TypeName(), err)
+		}
 		taken[name] = "type " + typ.TypeName()
 		typeNames[typ] = name
 		namePointers(typeNames, typ)
@@ -217,6 +223,31 @@ func typeDeclarations(types []btf.Type, n names, embedded bool) ([]string, bool,
 		needsStructs = needsStructs || isStruct
 	}
 	return decls, needsStructs, nil
+}
+
+// checkMembers fails if two members of a struct that t declares would be one Go field, as src_ip and srcIp would.
+func checkMembers(t btf.Type) error {
+	var members []btf.Member
+	switch u := btf.UnderlyingType(t).(type) {
+	case *btf.Array:
+		return checkMembers(u.Type)
+	case *btf.Struct:
+		members = u.Members
+	case *btf.Union:
+		members = u.Members[:min(1, len(u.Members))] // Go declares a union as its first member
+	}
+	fields := make(map[string]string, len(members))
+	for _, m := range members {
+		field := ExportedName(m.Name)
+		if other, ok := fields[field]; ok && field != "_" {
+			return fmt.Errorf("its members %s and %s would both be named %s", other, m.Name, field)
+		}
+		fields[field] = m.Name
+		if err := checkMembers(m.Type); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // namePointers names uint64 in typeNames each pointer that t holds.

@@ -206,6 +206,12 @@ func TestTypes(t *testing.T) {
 			wantErr: `package name "my-loader" is not a Go identifier`,
 		},
 		{
+			name:    "the blank identifier as the package name",
+			pkg:     "_",
+			obj:     &object.Contents{Programs: []string{"handler"}},
+			wantErr: `package name "_" is not a Go identifier that a package can have`,
+		},
+		{
 			name:      "an embed path that Go can't embed",
 			pkg:       "loader",
 			obj:       &object.Contents{Programs: []string{"handler"}},
@@ -641,6 +647,12 @@ func TestTypes(t *testing.T) {
 			names:    []string{"xdp_md"},
 			want:     []string{"job", "stat", "tick", "xdp_md"},
 		},
+		{
+			name:     "a type of an object without BTF",
+			contents: func(*testing.T) *object.Contents { return &object.Contents{Spec: &ebpf.CollectionSpec{}} },
+			names:    []string{"event"},
+			wantErr:  "type event: the object has no BTF",
+		},
 		{name: "a type the object lacks", contents: kitchenSink, names: []string{"nosuch"}, wantErr: "type nosuch"},
 		{
 			name:     "a type Go has",
@@ -815,6 +827,31 @@ func TestTypeDeclarations(t *testing.T) {
 			name:    "two types of one name",
 			types:   []btf.Type{eventType, &btf.Typedef{Name: "event_", Type: eventType}},
 			wantErr: "type event_ would be named Event, as type event is",
+		},
+		{
+			name: "two members of one name",
+			types: []btf.Type{&btf.Struct{Name: "flow", Size: 8, Members: []btf.Member{
+				{Name: "src_ip", Type: u32}, {Name: "srcIp", Type: u32, Offset: 32},
+			}}},
+			wantErr: "type flow: its members src_ip and srcIp would both be named SrcIp",
+		},
+		{
+			name: "two members of one name, in an array of a struct's structs",
+			types: []btf.Type{&btf.Struct{Name: "flows", Size: 8, Members: []btf.Member{
+				{Name: "ends", Type: &btf.Array{Nelems: 1, Type: &btf.Struct{Size: 8, Members: []btf.Member{
+					{Name: "ip", Type: u32}, {Name: "Ip", Type: u32, Offset: 32},
+				}}}},
+			}}},
+			wantErr: "type flows: its members ip and Ip would both be named Ip",
+		},
+		{
+			name: "two members of one name in a union, of which Go declares the first",
+			types: []btf.Type{&btf.Struct{Name: "word", Size: 4, Members: []btf.Member{
+				{Name: "u", Type: &btf.Union{Size: 4, Members: []btf.Member{{Name: "ip", Type: u32}, {Name: "Ip", Type: u32}}}},
+			}}},
+			want: []string{"type Word struct {\n\t_ structs.HostLayout\n\tU struct {\n\t\t_  structs.HostLayout\n" +
+				"\t\tIp uint32\n\t}\n}"},
+			wantNeedsStructs: true,
 		},
 		{
 			name: "a type Go can't declare",

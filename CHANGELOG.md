@@ -27,6 +27,8 @@ All notable changes to tinybpf are documented in this file. Format follows [Keep
 - The kernel accepts reads and writes of different context fields in the branches of an `if` or a `switch`
 - A `./llc` in a discovered `tinybpf.json` is the file beside it, not the one on `PATH`
 - `tinybpf doctor` fails for a tool that can't run
+- `tinybpf generate --type` reports an object without BTF instead of crashing
+- `tinybpf generate` rejects the package name `_` and struct members that would be one Go field
 
 ## [0.13.1] - 2026-12-24
 
