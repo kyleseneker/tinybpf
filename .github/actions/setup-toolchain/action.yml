@@ -41,6 +41,7 @@ runs:
       uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
       with:
         go-version: ${{ steps.versions.outputs.go }}
+        check-latest: true # the runner's own copy can lack the latest patch, and its security fixes
         cache: false
 
     - name: Install TinyGo (Linux)
