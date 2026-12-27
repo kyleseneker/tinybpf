@@ -3,6 +3,7 @@ package transform
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -191,14 +192,24 @@ func checkContextParam(m *ir.Module, sp *ir.MetadataNode, section string) error 
 		context := progtype.ContextOf(section)
 		isRegisters := context == progtype.Types["kprobe"].Context
 		kernel, _, _ := strings.Cut(kernelStructName(pointee.Fields["name"]), "___") // without a flavor
-		if kernel == context || isRegisters && slices.Contains(registerStructs, kernel) ||
-			context == "" && progtype.ArgumentsOf(section) == progtype.NoArguments {
+		if kernel == context || isRegisters && slices.Contains(registerStructs, kernel) {
+			return nil
+		}
+		// A tracepoint's context is its record, a struct of the kernel's of any name but another type's context's.
+		if context == "" && progtype.ArgumentsOf(section) == progtype.NoArguments && !isContext(kernel) {
 			return nil
 		}
 		name = "*" + sourceName(pointee.Fields["name"])
 	}
 	return fmt.Errorf("its first parameter, %s %s, is not its context", paramVariables(m, sp)[1].Fields["name"],
 		strings.TrimSpace(name))
+}
+
+// isContext reports whether the kernel's struct of the given name is the context of a program type.
+func isContext(name string) bool {
+	return name != "" && slices.ContainsFunc(slices.Collect(maps.Values(progtype.Types)), func(t progtype.Type) bool {
+		return t.Context == name
+	}) || slices.Contains(registerStructs, name)
 }
 
 // describeOnlyContext gives the function of m whose DISubprogram is sp the prototype of a program that takes only its

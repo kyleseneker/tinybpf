@@ -347,6 +347,10 @@ func TestCheckContextParam(t *testing.T) {
 		{name: "iterator's", section: "iter/bpf_map_elem", typ: "*main.bpfCoreBpfIter__bpfMapElem"},
 		{name: "another iterator's", section: "iter.s/task", typ: "*main.bpfCoreBpfIter__taskFile",
 			wantErr: "its first parameter, p *bpfCoreBpfIter__taskFile, is not its context"},
+		{name: "another type's context for a tracepoint", section: "tp/sched/sched_process_exec", typ: "*" + bpfPackage + ".XDPMd",
+			wantErr: "its first parameter, p *bpf.XDPMd, is not its context"},
+		{name: "registers for a tracepoint", section: "tp/sched/sched_process_exec", typ: "*main.bpfCorePtRegs",
+			wantErr: "its first parameter, p *bpfCorePtRegs, is not its context"},
 		{name: "tracepoint's record", section: "tp/sched/sched_process_exec", typ: "*main.bpfCoreTraceEventRawSchedProcessExec"},
 	}
 	for _, tt := range tests {
@@ -378,6 +382,26 @@ func TestCheckContextParam(t *testing.T) {
 			}
 			if got != tt.wantErr {
 				t.Errorf("checkContextParam error = %q, want %q", got, tt.wantErr)
+			}
+		})
+	}
+}
+
+func TestIsContext(t *testing.T) {
+	tests := []struct {
+		name string
+		want bool
+	}{
+		{"xdp_md", true},
+		{"__sk_buff", true},
+		{"pt_regs", true},
+		{"trace_event_raw_sched_switch", false},
+		{"", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := isContext(tt.name); got != tt.want {
+				t.Errorf("isContext(%q) = %v, want %v", tt.name, got, tt.want)
 			}
 		})
 	}
