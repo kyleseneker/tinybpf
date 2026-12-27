@@ -95,8 +95,12 @@ func writePlannedFiles(baseDir string, out io.Writer, plan []plannedFile) error 
 // reProgramName matches a name the kernel takes for a BPF program and Go for a function.
 var reProgramName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
-// bpfPackageNames are the names the project's bpf package declares or imports besides the program's.
-var bpfPackageNames = []string{"main", "events", "unsafe", "bpf"}
+// bpfPackageNames are the names the project's bpf package declares or imports besides the program's, and init, which
+// Go gives a meaning.
+var bpfPackageNames = []string{"main", "init", "events", "unsafe", "bpf"}
+
+// loaderStructs are the structs that the loader's Objects embeds, which would hide the program's field in main.go.
+var loaderStructs = []string{"Programs", "Maps", "Variables"}
 
 // validateProgramName returns an error for a name the project could not build or generate a loader for, as its
 // program's Go function, BPF program, source file, and loader field are named after it.
@@ -110,6 +114,11 @@ func validateProgramName(name string) error {
 		return fmt.Errorf("program name %q is one of Go's own", name)
 	case slices.Contains(bpfPackageNames, name):
 		return fmt.Errorf("program name %q is one the bpf package already has", name)
+	case slices.Contains(loaderStructs, codegen.ExportedName(name)):
+		return fmt.Errorf("program name %q gives the field %s, which the loader's Objects already has", name,
+			codegen.ExportedName(name))
+	case strings.HasPrefix(name, "tinygo_"):
+		return fmt.Errorf("program name %q starts with tinygo_, as the functions that TinyGo itself exports do", name)
 	case strings.HasSuffix(name, "_test") || !buildsForLinux(name+".go"):
 		return fmt.Errorf("program name %q gives bpf/%s.go, a file Go leaves out of a build for Linux", name, name)
 	}

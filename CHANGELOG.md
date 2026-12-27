@@ -29,6 +29,7 @@ All notable changes to tinybpf are documented in this file. Format follows [Keep
 - `tinybpf doctor` fails for a tool that can't run
 - `tinybpf generate --type` reports an object without BTF instead of crashing
 - `tinybpf generate` rejects the package name `_` and struct members that would be one Go field
+- `tinybpf init` rejects `init`, `programs`, `maps`, `variables`, and names that start with `tinygo_`
 
 ## [0.13.1] - 2026-12-24
 
