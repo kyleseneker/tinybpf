@@ -32,7 +32,7 @@ func bitcodeObject(t *testing.T) []byte {
 }
 
 // fakeAr writes an llvm-ar to dir for archives that are lists of member names, one a line. It prints each member from
-// members, and fails to print one members lacks.
+// members, and fails to print one members lacks, and to extract any.
 func fakeAr(t *testing.T, dir string, members map[string][]byte) string {
 	t.Helper()
 	store := filepath.Join(dir, "members")
@@ -43,12 +43,25 @@ func fakeAr(t *testing.T, dir string, members map[string][]byte) string {
 		testutil.WriteFile(t, store, name, data)
 	}
 	return testutil.MakeFakeTool(t, dir, "llvm-ar",
-		fmt.Sprintf(`case "$1" in t) cat "$2";; p) cat %q/"$3";; esac`, store))
+		fmt.Sprintf(`case "$1" in t) cat "$2";; p) cat %q/"$3";; *) exit 1;; esac`, store))
 }
 
 // archive returns an archive, for fakeAr, of the members named names.
 func archive(names ...string) []byte {
 	return []byte(strings.Join(names, "\n") + "\n")
+}
+
+// realArchive returns an archive that llvm-ar reads, of members, each a name and its contents.
+func realArchive(members ...[2]string) []byte {
+	var b bytes.Buffer
+	b.WriteString("!<arch>\n")
+	for _, m := range members {
+		fmt.Fprintf(&b, "%-16s%-12d%-6d%-6d%-8s%-10d`\n%s", m[0]+"/", 0, 0, 0, "644", len(m[1]), m[1])
+		if len(m[1])%2 == 1 {
+			b.WriteByte('\n')
+		}
+	}
+	return b.Bytes()
 }
 
 // checkInputErr fails t unless err is from stage input and contains want, and has hint, if it isn't empty.
@@ -200,6 +213,7 @@ func TestExpandArchive(t *testing.T) {
 		tools   func(t *testing.T, dir string) llvm.Tools
 		badWork bool
 		want    []string // the modules' names in the work dir
+		holding []string // what those modules hold, if not nil
 		wantErr string
 	}{
 		{
@@ -214,8 +228,23 @@ func TestExpandArchive(t *testing.T) {
 		},
 		{
 			name:    "past empty lines",
-			archive: []byte("x.bc\n\nx.bc\n"),
-			want:    []string{"0_lib.a_0_x.bc", "0_lib.a_2_x.bc"},
+			archive: []byte("x.bc\n\ny.o\n"),
+			want:    []string{"0_lib.a_0_x.bc", "0_lib.a_2_y.o.bc"},
+		},
+		{
+			name:    "members of the same name, each its own contents",
+			archive: realArchive([2]string{"x.ll", "; one"}, [2]string{"y.ll", "; two"}, [2]string{"x.ll", "; three"}),
+			tools: func(t *testing.T, _ string) llvm.Tools {
+				t.Helper()
+				return llvm.Tools{LLVMAr: llvmtest.Tool(t, "llvm-ar")}
+			},
+			want:    []string{"0_lib.a_0_x.ll", "0_lib.a_1_y.ll", "0_lib.a_2_x.ll"},
+			holding: []string{"; one", "; two", "; three"},
+		},
+		{
+			name:    "a member of a repeated name that llvm-ar cannot extract",
+			archive: archive("x.bc", "x.bc"),
+			wantErr: "llvm-ar failed",
 		},
 		{
 			name:    "a member no input can be",
@@ -283,6 +312,11 @@ func TestExpandArchive(t *testing.T) {
 			}
 			if err != nil || !slices.Equal(got, want) {
 				t.Fatalf("expandArchive = %q, %v; want %q", got, err, want)
+			}
+			for i, holds := range tt.holding {
+				if data, err := os.ReadFile(got[i]); err != nil || string(data) != holds {
+					t.Errorf("%s holds %q, %v; want %q", got[i], data, err, holds)
+				}
 			}
 		})
 	}

@@ -99,18 +99,20 @@ func (rc *runContext) expandArchive(in input) ([]string, error) {
 		return nil, err
 	}
 	var modules []string
+	nth := make(map[string]int) // how many members of each name came so far
 	for i, line := range strings.Split(strings.TrimSpace(list.Stdout), "\n") {
 		name := strings.TrimSpace(line)
 		if name == "" {
 			continue
 		}
-		res, err := rc.runTool(diag.StageInput, nil, rc.cfg.Tools.LLVMAr, []string{"p", in.path, name}, nil)
+		nth[name]++
+		work := in.work + "_" + strconv.Itoa(i) + "_" + sanitizeName(name)
+		member := input{path: filepath.Join(rc.workDir, work), name: in.name + "(" + name + ")", work: work}
+		data, err := rc.readMember(in.path, name, nth[name], work)
 		if err != nil {
 			return nil, err
 		}
-		work := in.work + "_" + strconv.Itoa(i) + "_" + sanitizeName(name)
-		member := input{path: filepath.Join(rc.workDir, work), name: in.name + "(" + name + ")", work: work}
-		if err := files.Write(member.path, []byte(res.Stdout)); err != nil {
+		if err := files.Write(member.path, data); err != nil {
 			return nil, fail.Wrap(diag.StageInput, fmt.Errorf("writing %s: %w", member.name, err), "")
 		}
 		mods, err := rc.normalizeInput(member)
@@ -123,6 +125,32 @@ func (rc *runContext) expandArchive(in input) ([]string, error) {
 		return nil, fail.Wrap(diag.StageInput, fmt.Errorf("archive %q has no members", in.name), "")
 	}
 	return modules, nil
+}
+
+// readMember returns the contents of the nth, from 1, of the members named name of the archive at path. llvm-ar prints
+// only the first of them, so it extracts the others, to work.x in the work dir. It extracts nothing from a thin archive,
+// whose members it can only print, but their names are paths, which differ.
+func (rc *runContext) readMember(path, name string, nth int, work string) ([]byte, error) {
+	if nth == 1 {
+		res, err := rc.runTool(diag.StageInput, nil, rc.cfg.Tools.LLVMAr, []string{"p", path, name}, nil)
+		if err != nil {
+			return nil, err
+		}
+		return []byte(res.Stdout), nil
+	}
+	dir := filepath.Join(rc.workDir, work+".x")
+	if err := os.MkdirAll(dir, 0o750); err != nil {
+		return nil, fail.Wrap(diag.StageInput, err, "")
+	}
+	args := []string{"xN", strconv.Itoa(nth), "--output", dir, path, name}
+	if _, err := rc.runTool(diag.StageInput, nil, rc.cfg.Tools.LLVMAr, args, nil); err != nil {
+		return nil, err
+	}
+	data, err := os.ReadFile(filepath.Join(dir, filepath.Base(name)))
+	if err != nil {
+		return nil, fail.Wrap(diag.StageInput, fmt.Errorf("reading an archive's member: %w", err), "")
+	}
+	return data, nil
 }
 
 // bitcodeHint is the hint of an object input that holds no LLVM bitcode.
