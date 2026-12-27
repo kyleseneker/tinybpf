@@ -20,6 +20,7 @@ All notable changes to tinybpf are documented in this file. Format follows [Keep
 
 ### Changed
 - A section that libbpf doesn't know, such as `xdp/devmp` or `classifier/ingress`, fails the build
+- `tinybpf.json` is looked for no higher than the module's `go.mod`, and outside a module only in the working directory
 
 ### Fixed
 - The `xdp` example counts every CPU's first packet from a new address

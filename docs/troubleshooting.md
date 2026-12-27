@@ -76,8 +76,9 @@ the error, such as `append` inside `strings.Repeat`. See [Unsupported](writing-g
 ### Program Sections
 
 For `program prog has no section`, ensure the `//export` name matches a key in `build.programs`. Check the
-config in the current directory and its parents. Supplying even one `--program` or `--section` replaces all
-the file's mappings. For the first probe, supply the full mapping to isolate config issues.
+config in the current directory and its parents, up to the module's `go.mod`. Supplying even one `--program`
+or `--section` replaces all the file's mappings. For the first probe, supply the full mapping to isolate
+config issues.
 
 ```bash
 go tool tinybpf build --section my_probe=tracepoint/syscalls/sys_enter_execve ./bpf

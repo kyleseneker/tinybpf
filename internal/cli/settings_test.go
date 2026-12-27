@@ -176,6 +176,7 @@ func TestResolveConfigPath(t *testing.T) {
 				}
 			}
 			testutil.WriteFile(t, filepath.Join(root, tt.config), tinybpf.ConfigFile, "{}")
+			testutil.WriteFile(t, root, "go.mod", "module x\n")
 			t.Chdir(filepath.Join(root, tt.wd))
 			got, err := resolveConfigPath(tt.explicit)
 			if err != nil || got != tt.want {

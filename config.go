@@ -55,22 +55,41 @@ func (c *Config) resolvePaths(dir string) {
 	}
 }
 
-// FindConfig returns the path of the tinybpf.json in dir or the nearest directory above it, or "" if there is none.
+// FindConfig returns the path of the tinybpf.json in dir or the nearest directory above it, up to the root of dir's
+// module, or "" if there is none. In no module it looks only in dir, since the directories above may be others'.
 func FindConfig(dir string) (string, error) {
 	dir, err := filepath.Abs(dir)
 	if err != nil {
 		return "", err
 	}
+	root := moduleRoot(dir)
 	for {
 		candidate := filepath.Join(dir, ConfigFile)
 		if _, err := os.Stat(candidate); err == nil {
 			return candidate, nil
 		}
-		parent := filepath.Dir(dir)
-		if parent == dir {
+		if dir == root {
 			return "", nil
 		}
-		dir = parent
+		dir = filepath.Dir(dir)
+	}
+}
+
+// moduleRoot returns the root of the module the absolute path dir is in, or dir if it is in none. As the go command
+// does, it takes a go.mod in the system's temporary directory, where anyone can put one, for no module.
+func moduleRoot(dir string) string {
+	for root := dir; ; root = filepath.Dir(root) {
+		if fi, err := os.Stat(filepath.Join(root, "go.mod")); err == nil && !fi.IsDir() {
+			at, atErr := os.Stat(root)
+			temp, tempErr := os.Stat(os.TempDir())
+			if atErr == nil && tempErr == nil && os.SameFile(at, temp) {
+				return dir
+			}
+			return root
+		}
+		if root == filepath.Dir(root) {
+			return dir
+		}
 	}
 }
 

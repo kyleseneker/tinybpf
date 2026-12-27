@@ -106,13 +106,18 @@ func TestFindConfig(t *testing.T) {
 	tests := []struct {
 		name   string
 		config string // where a tinybpf.json is, under the root; "" for none
+		module string // where a go.mod is, under the root; "" for none
+		temp   bool   // whether the root is the system's temporary directory
 		start  string // the directory to start from, under the root
 		want   string // the path found, under the root; "" for none
 	}{
 		{name: "in the directory", config: ".", start: ".", want: ConfigFile},
-		{name: "in a parent", config: ".", start: "sub/deep", want: ConfigFile},
-		{name: "the nearest", config: "sub", start: "sub/deep", want: filepath.Join("sub", ConfigFile)},
-		{name: "none", start: "sub"},
+		{name: "in a parent", config: ".", module: ".", start: "sub/deep", want: ConfigFile},
+		{name: "the nearest", config: "sub", module: ".", start: "sub/deep", want: filepath.Join("sub", ConfigFile)},
+		{name: "above the module", config: ".", module: "sub", start: "sub/deep"},
+		{name: "in a parent, in no module", config: ".", start: "sub/deep"},
+		{name: "in the temporary directory, whose go.mod makes no module", config: ".", module: ".", temp: true, start: "sub/deep"},
+		{name: "none", module: ".", start: "sub"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -125,6 +130,12 @@ func TestFindConfig(t *testing.T) {
 				if tt.config != "." { // a tinybpf.json above the nearest is not found
 					testutil.WriteFile(t, root, ConfigFile, "{}")
 				}
+			}
+			if tt.module != "" {
+				testutil.WriteFile(t, filepath.Join(root, tt.module), "go.mod", "module x\n")
+			}
+			if tt.temp {
+				t.Setenv("TMPDIR", root)
 			}
 			want := ""
 			if tt.want != "" {

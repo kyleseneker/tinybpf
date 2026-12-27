@@ -5,8 +5,12 @@ on each invocation. When building from Go, [load the file explicitly](#building-
 
 ## Auto-Discovery
 
-`build`, `link`, and `doctor` look for `tinybpf.json` in the current working directory, then each parent.
-The first match wins. Without a file, defaults and CLI flags apply. Use `--config` to select a file directly.
+`build`, `link`, and `doctor` look for `tinybpf.json` in the current working directory, then each parent up to the
+one with the module's `go.mod`. Outside a module, they look only in the working directory. The first match wins.
+Without a file, defaults and CLI flags apply. Use `--config` to select a file directly.
+
+A config can name the programs these commands run, in its [toolchain fields](#toolchain-fields). In a repository you
+don't trust, read its `tinybpf.json` first, as you would a Makefile.
 
 ```bash
 tinybpf build --config configs/dev.json ./bpf
@@ -205,7 +209,7 @@ func Compile(ctx context.Context) (*tinybpf.Result, error) {
 }
 ```
 
-Use `tinybpf.FindConfig(".")` for the CLI's parent search. An empty path means it found no file.
+Use `tinybpf.FindConfig(".")` for the CLI's search. An empty path means it found no file.
 Set exactly one of `Package` and `Inputs`. For a build without JSON, supply `Programs` in the
 [Go config](https://github.com/kyleseneker/tinybpf#library-usage). `Config.Override` applies nonzero fields,
 replacing whole slices and maps. Set `cfg.Cache = new(false)` to disable caching.
