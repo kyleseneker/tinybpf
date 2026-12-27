@@ -63,16 +63,16 @@ jobs:
           args: check
 
       - name: Audit support matrix
-        # docs/support-matrix.md must give each version toolchain.env does, which compat tests.
+        # docs/support-matrix.md must give each version toolchain.env does, and go.mod's Go, which compat tests.
         run: |
           . ./toolchain.env
           status=0
           has() {
             grep -E "^\| $1 \|" docs/support-matrix.md | grep -qw -- "$2" \
-              || { echo "::error::docs/support-matrix.md's $1 row lacks $2, which toolchain.env gives"; status=1; }
+              || { echo "::error::docs/support-matrix.md's $1 row lacks $2, which toolchain.env or go.mod gives"; status=1; }
           }
+          has Go "$(sed -nE 's/^go ([0-9]+\.[0-9]+).*/\1/p' go.mod).x"
           has Go "${GO_VERSION}.x"
-          has Go "${GO_NEWER}.x"
           has TinyGo "${TINYGO_VERSION%.*}.x"
           has TinyGo "LLVM ${LLVM_VERSION}"
           for tool in llvm-link opt llc llvm-ar; do

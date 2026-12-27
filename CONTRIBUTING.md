@@ -22,7 +22,8 @@ fixtures. Building examples from Go also needs TinyGo. See [Docs site](#docs-sit
 
 When changing supported versions, update `toolchain.env` and the [support matrix](docs/support-matrix.md)
 together. The setup script, Dockerfile, Makefile, and CI read the environment file. CI checks the documented
-versions and `doctor` output against it.
+versions and `doctor` output against it. `GO_VERSION` is the newest supported Go, which builds releases. The
+oldest is the `go` line of `go.mod`.
 
 ## Conventions
 

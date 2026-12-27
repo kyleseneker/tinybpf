@@ -22,7 +22,8 @@ on the supported toolchains without a deprecation or backport period.
   [kernel.org](https://kernel.org/category/releases.html). Individual features have additional requirements.
 - **Loaders** target current cilium/ebpf, libbpf, and bpftool.
 
-[toolchain.env](https://github.com/kyleseneker/tinybpf/blob/main/toolchain.env) supplies the build versions.
+[toolchain.env](https://github.com/kyleseneker/tinybpf/blob/main/toolchain.env) supplies the build versions, and
+[go.mod](https://github.com/kyleseneker/tinybpf/blob/main/go.mod) the oldest supported Go.
 A non-blocking canary in the [compatibility workflow](https://github.com/kyleseneker/tinybpf/blob/main/.github/workflows/compat.yml)
 also tests the newest releases to flag upcoming changes.
 

@@ -42,6 +42,7 @@ All notable changes to tinybpf are documented in this file. Format follows [Keep
 - An archive member whose name starts with `-` or `@` fails the build
 - Builds without `HOME` or `XDG_CACHE_HOME` run without a cache instead of keeping one in the temporary directory
 - `verify` and `generate` reject an object with two `.BTF` sections
+- The released binaries build packages with Go 1.27
 
 ## [0.13.1] - 2026-12-24
 

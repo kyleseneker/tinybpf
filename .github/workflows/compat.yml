@@ -2,8 +2,8 @@ name: Compat Matrix
 
 # Compatibility sweep for the support policy in docs/support-matrix.md, on every
 # push to main, every pull request, and weekly: toolchain.env's TinyGo, with each
-# of its Go releases and LLVM majors. Every cell runs the test suite
-# and builds every example; on Linux amd64 and arm64 each example is also
+# of its LLVM majors and with its Go and go.mod's, the oldest. Every cell runs the
+# test suite and builds every example; on Linux amd64 and arm64 each example is also
 # loaded through the kernel verifier and the kernel tests run, on macOS it is
 # compile-only.
 #
@@ -32,8 +32,8 @@ permissions:
   contents: read
 
 jobs:
-  # The cells, from toolchain.env: each Go with each LLVM on Linux amd64 and arm64, the newer Go with TinyGo's LLVM on
-  # macOS, and the canary.
+  # The cells: go.mod's Go and toolchain.env's with each LLVM on Linux amd64 and arm64, toolchain.env's Go with
+  # TinyGo's LLVM on macOS, and the canary.
   toolchains:
     runs-on: ubuntu-24.04
     outputs:
@@ -46,16 +46,17 @@ jobs:
         id: matrix
         run: |
           . ./toolchain.env
+          oldest_go=$(sed -nE 's/^go ([0-9]+\.[0-9]+).*/\1/p' go.mod)
           cell() { printf '{"runner": "%s", "toolchain": {"go": "%s.x", "llvm": "%s"}},' "$@"; }
           cells=""
           for runner in ubuntu-24.04 ubuntu-24.04-arm; do
-            for go in "$GO_VERSION" "$GO_NEWER"; do
+            for go in "$oldest_go" "$GO_VERSION"; do
               for llvm in "$LLVM_VERSION" "$LLVM_NEWER"; do
                 cells+=$(cell "$runner" "$go" "$llvm")
               done
             done
           done
-          cells+=$(cell macos-latest "$GO_NEWER" "$LLVM_VERSION")
+          cells+=$(cell macos-latest "$GO_VERSION" "$LLVM_VERSION")
           cells+='{"runner": "ubuntu-24.04", "toolchain": {"canary": true}}'
           echo "matrix={\"include\": [${cells}]}" | tee -a "$GITHUB_OUTPUT"
 
