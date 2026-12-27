@@ -21,6 +21,44 @@ func llcObject(t *testing.T, ir string) string {
 	return llvmtest.Object(t, ir+"\n"+prog)
 }
 
+// callsIR has a program in section xdp whose calls are those of body, at line 9 of prog.go, and functions it can call.
+func callsIR(body string) string {
+	return `declare i64 @missing()
+@chosen = global i32 0, section ".data", align 4
+
+define i32 @prog(ptr %ctx) section "xdp" !dbg !4 {
+entry:
+  %n = load i32, ptr @chosen, align 4, !dbg !5
+  %c = icmp eq i32 %n, 0, !dbg !5
+` + body + `  ret i32 0, !dbg !6
+}
+
+define internal i64 @one(i32 %i, ptr %data) noinline section ".text" !dbg !7 {
+entry:
+  ret i64 1, !dbg !8
+}
+
+define internal i64 @two(i32 %i, ptr %data) noinline section ".text" !dbg !9 {
+entry:
+  ret i64 0, !dbg !10
+}
+
+!llvm.dbg.cu = !{!0}
+!llvm.module.flags = !{!2}
+!0 = distinct !DICompileUnit(language: DW_LANG_C99, file: !1, emissionKind: FullDebug)
+!1 = !DIFile(filename: "prog.go", directory: "/src")
+!2 = !{i32 2, !"Debug Info Version", i32 3}
+!3 = !DISubroutineType(types: !{null})
+!4 = distinct !DISubprogram(name: "prog", scope: !1, file: !1, line: 7, type: !3, unit: !0, spFlags: DISPFlagDefinition)
+!5 = !DILocation(line: 9, column: 2, scope: !4)
+!6 = !DILocation(line: 10, column: 2, scope: !4)
+!7 = distinct !DISubprogram(name: "one", scope: !1, file: !1, line: 13, type: !3, unit: !0, spFlags: DISPFlagDefinition)
+!8 = !DILocation(line: 14, column: 2, scope: !7)
+!9 = distinct !DISubprogram(name: "two", scope: !1, file: !1, line: 17, type: !3, unit: !0, spFlags: DISPFlagDefinition)
+!10 = !DILocation(line: 18, column: 2, scope: !9)
+`
+}
+
 func TestValidate(t *testing.T) {
 	tests := []struct {
 		name       string
@@ -177,6 +215,52 @@ func TestValidate(t *testing.T) {
 			},
 			wantErr:  "program sleep is in section tp.s/sched/sched_switch, which names no program type that loaders know",
 			wantHint: "tracepoint/<category>/<event>",
+		},
+		{
+			name: "call through a value that is one function or another",
+			path: func(t *testing.T) string {
+				t.Helper()
+				return llvmtest.Object(t, callsIR("  %f = select i1 %c, ptr @one, ptr @two, !dbg !5\n"+
+					"  %r = call i64 %f(i32 0, ptr null), !dbg !5\n"))
+			},
+			wantErr:  "program prog calls a function that it chooses at run time (prog.go:9)",
+			wantHint: "cases of a switch",
+		},
+		{
+			name: "call through a value, without debug information",
+			path: func(t *testing.T) string {
+				t.Helper()
+				return llvmtest.Object(t, "@f = global ptr null, section \".data\", align 8\n"+
+					"define i32 @prog(ptr %ctx) section \"xdp\" {\n  %v = load ptr, ptr @f, align 8\n"+
+					"  %r = call i32 %v(ptr %ctx)\n  ret i32 %r\n}\n")
+			},
+			wantErr: "program prog calls a function that it chooses at run time",
+			wantNot: "(",
+		},
+		{
+			name: "call of a function that the object does not define",
+			path: func(t *testing.T) string {
+				t.Helper()
+				return llvmtest.Object(t, callsIR("  %r = call i64 @missing(), !dbg !5\n"))
+			},
+			wantErr:  "program prog uses function missing, which the object does not define (prog.go:9)",
+			wantHint: "__ksym",
+		},
+		{
+			name: "calls of a function by its name, and of helpers, one of them given a function",
+			path: func(t *testing.T) string {
+				t.Helper()
+				return llvmtest.Object(t, callsIR("  %a = call i64 @one(i32 0, ptr null), !dbg !5\n"+
+					"  %b = call i64 inttoptr (i64 5 to ptr)(), !dbg !5\n"+
+					"  %d = call i64 inttoptr (i64 181 to ptr)(i32 4, ptr @two, ptr null, i64 0), !dbg !5\n"))
+			},
+		},
+		{
+			name: "call of a kfunc",
+			path: func(t *testing.T) string {
+				t.Helper()
+				return llvmtest.Object(t, testutil.KfuncIR("/src"))
+			},
 		},
 		{
 			// A program array's relocations are no variable's, but loaders read a .maps section by its BTF.

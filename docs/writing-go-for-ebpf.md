@@ -163,6 +163,8 @@ A runtime dependency in a BPF program can cause a build error such as `Go maps a
 | Concatenating strings, or `range` over a string | A `[N]byte`, or an index loop |
 | Keeping a string of a number of bytes known only at run time | A string of a [constant number of bytes](#strings), or a `[N]byte` |
 | `defer` | The cleanup on each return path |
+| Calling a function value that may be one function or another at run time | A `switch` that calls each function by its name |
+| A helper as a function value, such as `f(bpf.KtimeGetNs)` | A function literal that calls it |
 | Interfaces, type assertions, and type switches | Concrete types, or generics |
 | `print`, `println`, and `fmt` | [`bpf.Printk`](#printing-to-the-trace-pipe) |
 | Goroutines, channels, and `select` | Move concurrent work to the userspace command |

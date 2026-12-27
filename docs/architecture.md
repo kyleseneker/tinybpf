@@ -139,7 +139,7 @@ the module partially rewritten. **None** means the stage itself returns no error
 | 33 | **string-debug-info** | Omit BTF variables for string literals by stripping their debug declarations. | None |
 | 34 | **kernel-structs** | Give kernel-defined types such as `BpfSpinLock` and `BpfTimer` their kernel names and struct references. | None |
 | 35 | **btf-names** | Normalize symbol and type names for BTF, set global function linkage, and reject variable name collisions. | Collect-all |
-| 36 | **closed-world** | Reject unresolved calls outside the known helpers, kfuncs, and intrinsics. Reject containers that hold undeclared maps. | Collect-all |
+| 36 | **closed-world** | Reject uses of functions without a body other than the known helpers, kfuncs, and intrinsics, and helpers used as function values. Reject containers that hold undeclared maps. | Collect-all |
 | 37 | **kfuncs** | Merge matching declarations, report conflicting prototypes, remove Go context arguments, and emit kernel-named externs in `.ksyms`. | Collect-all |
 | 38 | **license** | Preserve a single text license through optimization. Supply `GPL` if none is declared. | Fail-fast |
 | 39 | **cleanup** | Run `globaldce` and `strip-dead-prototypes` to discard unused definitions and declarations. | None |

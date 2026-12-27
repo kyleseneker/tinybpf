@@ -12,6 +12,8 @@ import (
 	"strings"
 
 	"github.com/cilium/ebpf"
+	"github.com/cilium/ebpf/asm"
+	"github.com/cilium/ebpf/btf"
 
 	"github.com/kyleseneker/tinybpf/diag"
 	"github.com/kyleseneker/tinybpf/internal/fail"
@@ -21,7 +23,8 @@ import (
 // Validate checks that f is a BPF object that loaders can load, and returns what it holds for them: cilium/ebpf's
 // LoadCollectionSpec, which generated loaders load objects with, reads it, gives each program a type, and finds a
 // program or a struct_ops map. It also checks what loaders leave to the kernel and to the programs: the kernel rejects
-// BTF names that aren't C identifiers, and a program would read the addresses in a variable without the relocations
+// BTF names that aren't C identifiers and calls of functions through values, no loader finds a function that f neither
+// defines nor declares as the kernel's, and a program would read the addresses in a variable without the relocations
 // loaders don't apply. It names such a variable at its Go line from the DWARF of debug: f, or the object f was
 // rewritten from without it.
 func Validate(f, debug *File) (*Contents, error) {
@@ -41,6 +44,9 @@ func Validate(f, debug *File) (*Contents, error) {
 				fail.BugHint)
 	}
 	if err := validateSpec(spec); err != nil {
+		return nil, err
+	}
+	if err := validateCalls(spec); err != nil {
 		return nil, err
 	}
 	c, err := contentsOf(f, spec)
@@ -82,6 +88,56 @@ func validateSpec(spec *ebpf.CollectionSpec) error {
 	return fail.Wrap(diag.StageValidate, errors.New("the object holds no programs or struct_ops maps"),
 		"verify input IR contains at least one BPF program function section or a bpf.StructOps variable")
 }
+
+// validateCalls rejects what spec's programs, with the functions they call, do that cilium/ebpf reads but no kernel can
+// load: a call through a value, and a use of a function that is neither the object's own nor, as a kfunc, declared as the
+// kernel's. It names each at its line, when the object's BTF has it.
+func validateCalls(spec *ebpf.CollectionSpec) error {
+	var errs []error
+	var hints []string
+	report := func(hint, format string, args ...any) {
+		err := fmt.Errorf(format, args...)
+		if !slices.ContainsFunc(errs, func(e error) bool { return e.Error() == err.Error() }) {
+			errs = append(errs, err)
+		}
+		if !slices.Contains(hints, hint) {
+			hints = append(hints, hint)
+		}
+	}
+	for _, name := range slices.Sorted(maps.Keys(spec.Programs)) {
+		insns := spec.Programs[name].Instructions
+		defined := make(map[string]bool)
+		for _, ins := range insns {
+			defined[ins.Symbol()] = true
+		}
+		where := ""
+		for _, ins := range insns {
+			line, ok := ins.Source().(*btf.Line)
+			switch {
+			case ok:
+				where = fmt.Sprintf(" (%s:%d)", filepath.Base(line.FileName()), line.LineNumber())
+			case ins.Symbol() != "": // the start of a function without lines
+				where = ""
+			}
+			switch {
+			case ins.OpCode.JumpOp() == asm.Call && ins.OpCode.Source() == asm.RegSource:
+				report(valueCallHint, "program %s calls a function that it chooses at run time%s", name, where)
+			case ins.IsFunctionReference() && ins.Constant == -1 && !defined[ins.Reference()]:
+				report(undefinedFunctionHint, "program %s uses function %s, which the object does not define%s", name,
+					ins.Reference(), where)
+			}
+		}
+	}
+	return fail.WrapErrors(diag.StageValidate, errs, strings.Join(hints, "; "))
+}
+
+// valueCallHint is the hint for calls through values that opt could not make direct.
+const valueCallHint = "the kernel must know which function each call is of: call each by its name, as in the cases of a " +
+	"switch, rather than through a variable that may hold one or another"
+
+// undefinedFunctionHint is the hint for functions that an object uses but does not define.
+const undefinedFunctionHint = "a program can use only functions of its own object, BPF helpers, and kfuncs, which C " +
+	"declares with __ksym: link the object or module that defines the function"
 
 // dataAddressHint is the hint for variables whose values hold addresses.
 const dataAddressHint = "a loader sets a variable's bytes but does not relocate the addresses in them, so a program " +

@@ -32,6 +32,7 @@ All notable changes to tinybpf are documented in this file. Format follows [Keep
 - `tinybpf init` rejects `init`, `programs`, `maps`, `variables`, and names that start with `tinygo_`
 - A tracepoint program that takes another section's context fails the build
 - `copy` of a length that a loop multiplies by itself, such as `i*i`, copies its last bytes
+- A helper used as a function value, and a call of a function chosen at run time, fail the build and `verify`
 
 ## [0.13.1] - 2026-12-24
 

@@ -45,6 +45,13 @@ func TestClosedWorldModule(t *testing.T) {
 			wantHint: []string{"bpfKfuncBpfTaskFromPid"},
 		},
 		{
+			name: "helper used as a function value",
+			ir: "declare i64 @main.bpfKtimeGetNs(ptr)\n\ndefine i32 @probe(ptr %ctx) {\nentry:\n" +
+				"  store ptr @main.bpfKtimeGetNs, ptr %ctx, align 8\n  ret i32 0\n}\n",
+			wantErrs: 1,
+			wantHint: []string{"func() uint64 { return bpf.KtimeGetNs() }"},
+		},
+		{
 			name:     "array of maps",
 			ir:       arrayOfMaps + "define i32 @probe(ptr %ctx) {\nentry:\n  ret i32 0\n}\n",
 			wantErrs: 1,
@@ -86,11 +93,12 @@ func TestClosedWorldModule(t *testing.T) {
 	}
 }
 
-func TestUnclaimedCalls(t *testing.T) {
+func TestUnclaimedUses(t *testing.T) {
 	tests := []struct {
-		name string
-		ir   string
-		want []string
+		name        string
+		ir          string
+		want        []string
+		wantHelpers []string
 	}{
 		{
 			name: "defined function",
@@ -131,6 +139,35 @@ func TestUnclaimedCalls(t *testing.T) {
 			want: []string{"example.com/fork/bpf.GetCurrentPidTgid has no body, and is not a BPF helper, a kfunc, or an " +
 				"LLVM intrinsic"},
 		},
+		{
+			name: "helper given to a function, and one stored, each reported once",
+			ir: "declare i64 @\"github.com/kyleseneker/tinybpf/bpf.KtimeGetNs\"(ptr)\ndeclare i32 @main.bpfGetPrandomU32(ptr)\n\n" +
+				"define i32 @probe(ptr %ctx) !dbg !4 {\nentry:\n" +
+				"  %0 = call i64 @main.run(ptr undef, ptr @\"github.com/kyleseneker/tinybpf/bpf.KtimeGetNs\"), !dbg !5\n" +
+				"  store ptr @main.bpfGetPrandomU32, ptr %ctx, align 8, !dbg !6\n" +
+				"  store ptr @main.bpfGetPrandomU32, ptr %ctx, align 8, !dbg !6\n  ret i32 0\n}\n\n" +
+				"define internal i64 @main.run(ptr %context, ptr %f) {\nentry:\n  %0 = call i64 %f(ptr %context)\n  ret i64 %0\n}\n",
+			wantHelpers: []string{"bpf.KtimeGetNs is used other than by a call (prog.go:9); call it",
+				"bpfGetPrandomU32 is used other than by a call (prog.go:11); call it"},
+		},
+		{
+			name: "function without a body used as a value",
+			ir: "declare i64 @main.missing(ptr)\n\ndefine i32 @probe(ptr %ctx) !dbg !4 {\nentry:\n" +
+				"  store ptr @main.missing, ptr %ctx, align 8, !dbg !5\n  ret i32 0\n}\n",
+			want: []string{"missing has no body, and is not a BPF helper, a kfunc, or an LLVM intrinsic (prog.go:9)"},
+		},
+		{
+			name: "kfunc compared with nil, and one given to a function",
+			ir: "declare ptr @main.bpfKfuncBpfTaskFromPid(i32, ptr)\n\ndefine i32 @probe(ptr %ctx) {\nentry:\n" +
+				"  %0 = icmp ne ptr @main.bpfKfuncBpfTaskFromPid, null\n" +
+				"  %1 = call i64 @main.run(ptr undef, ptr @main.bpfKfuncBpfTaskFromPid)\n  ret i32 0\n}\n\n" +
+				"define internal i64 @main.run(ptr %context, ptr %f) {\nentry:\n  ret i64 0\n}\n",
+		},
+		{
+			name: "helper that only a debug record names",
+			ir: "declare i64 @main.bpfKtimeGetNs(ptr)\n\ndefine i32 @probe(ptr %ctx) !dbg !4 {\nentry:\n" +
+				"    #dbg_value(ptr @main.bpfKtimeGetNs, !10, !DIExpression(), !5)\n  ret i32 0\n}\n",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -138,12 +175,19 @@ func TestUnclaimedCalls(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			var got []string
-			for _, e := range unclaimedCalls(m) {
-				got = append(got, e.Error())
+			texts := func(errs []error) []string {
+				var s []string
+				for _, e := range errs {
+					s = append(s, e.Error())
+				}
+				return s
 			}
-			if !slices.Equal(got, tt.want) {
-				t.Errorf("unclaimedCalls() = %q, want %q", got, tt.want)
+			unclaimed, helpers := unclaimedUses(m)
+			if got := texts(unclaimed); !slices.Equal(got, tt.want) {
+				t.Errorf("unclaimedUses() = %q, want %q", got, tt.want)
+			}
+			if got := texts(helpers); !slices.Equal(got, tt.wantHelpers) {
+				t.Errorf("unclaimedUses() helpers = %q, want %q", got, tt.wantHelpers)
 			}
 		})
 	}
