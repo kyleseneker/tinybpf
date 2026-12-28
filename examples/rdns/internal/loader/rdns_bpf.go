@@ -84,10 +84,8 @@ func LoadWithOptions(objectPath string, configure func(*Specs) error, opts *ebpf
 	if err != nil {
 		return nil, fmt.Errorf("load BPF spec: %w", err)
 	}
-	if configure != nil {
-		if err := configureSpec(spec, configure); err != nil {
-			return nil, err
-		}
+	if err := configureSpec(spec, configure); err != nil {
+		return nil, err
 	}
 	if opts == nil {
 		opts = &ebpf.CollectionOptions{}
@@ -113,13 +111,16 @@ func LoadWithOptions(objectPath string, configure func(*Specs) error, opts *ebpf
 	}, nil
 }
 
-// configureSpec calls configure with the Specs of spec, then removes each program whose spec configure set to
-// nil, and empties the program array slots that held it, which cilium/ebpf would fail to fill. It leaves a
-// struct_ops operation that held it unset.
+// configureSpec calls configure (if non-nil) with the Specs of spec, then removes each program whose spec
+// configure set to nil, and empties the program array slots that held it, which cilium/ebpf would fail to fill. It
+// leaves a struct_ops operation that held it unset. It fails if spec lacks a program, map, or variable of Specs.
 func configureSpec(spec *ebpf.CollectionSpec, configure func(*Specs) error) error {
 	var specs Specs
 	if err := spec.Assign(&specs); err != nil {
-		return fmt.Errorf("assign specs: %w", err)
+		return fmt.Errorf("the object is not the one the loader was generated from: %w", err)
+	}
+	if configure == nil {
+		return nil
 	}
 	if err := configure(&specs); err != nil {
 		return fmt.Errorf("configure specs: %w", err)
