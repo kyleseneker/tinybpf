@@ -463,7 +463,7 @@ func parse_dns(ctx unsafe.Pointer) int32 {
 - Leave `//export` off a target you put in `Programs`. TinyGo needs to use it as a function value.
 - The loader puts each program in the array when it loads the object, as libbpf and cilium/ebpf do for C. Userspace can replace them through the map.
 - A `TailCall` with a constant index keeps it, as `bpf_tail_call_static` does, and the kernel compiles it to a direct jump.
-- `TailCall` returns only when it can't jump, such as to an index without a program. See [`examples/rdns`](https://github.com/kyleseneker/tinybpf/tree/main/examples/rdns).
+- `TailCall` returns only when it can't jump, such as to an index without a program. The program can then call the target, as in `return parse_dns(ctx)`, which compiles a copy of it in. See [`examples/rdns`](https://github.com/kyleseneker/tinybpf/tree/main/examples/rdns).
 
 ### Maps of Maps
 

@@ -79,7 +79,7 @@ var jobs = bpf.Map[uint32, job]{Type: bpf.MapTypeArray, MaxEntries: 1}
 
 var visits = bpf.Map[uint32, visit]{Type: bpf.MapTypeArray, MaxEntries: 1}
 
-var calls = bpf.ProgArray{MaxEntries: 4, Programs: []bpf.Program{call_first, call_second}}
+var calls = bpf.ProgArray{MaxEntries: 4, Programs: []bpf.Program{call_first, call_second, 3: call_sum}}
 
 // scale is a global function that takes a pointer to its caller's memory.
 //
@@ -399,6 +399,26 @@ func tail_calls(ctx unsafe.Pointer) int32 {
 	}
 	result = 3
 	return 0
+}
+
+// call_sum adds words in an order n gives, and then 100/k, which ends the program if k is 0.
+func call_sum(unsafe.Pointer) int32 {
+	for i := uint32(0); i < 16; i++ {
+		result += in.Words[(i*n+3)&15] ^ i
+	}
+	result += 100 / k
+	return 1
+}
+
+// program_calls calls a program it can also jump to, twice, so that opt would leave a call.
+//
+//export program_calls
+func program_calls(ctx unsafe.Pointer) int32 {
+	result = 0
+	calls.TailCall(ctx, 2)
+	ret := call_sum(ctx)
+	result += uint32(ret)
+	return ret + call_sum(ctx)
 }
 
 // context_fields writes n to one of two fields of its context, and reads one of the two, in branches that opt could merge.
