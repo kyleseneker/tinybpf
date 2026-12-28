@@ -110,7 +110,7 @@ the module partially rewritten. **None** means the stage itself returns no error
 | 3 | **func-btf** | Restore missing return types and parameter names in function debug signatures before struct_ops processing. | None |
 | 4 | **struct-ops** | Move `bpf.StructOps` declarations to `.struct_ops.link` and turn function members into programs in `struct_ops/` or `struct_ops.s/` sections. | Collect-all |
 | 5 | **prog-arrays** | Promote `bpf.ProgArray` targets to programs and preserve the slot references for map BTF. | Collect-all |
-| 6 | **initializers** | Report runtime initialization left in `runtime.initAll` before dead-code elimination can silently discard it. | Collect-all |
+| 6 | **initializers** | Report initialization of package `main` left in `runtime.initAll` before dead-code elimination can silently discard it. Record the other packages' variables that it sets, or may set, for `unsupported`. | Collect-all |
 | 7 | **core-enum-value** | Create enum debug types and `llvm.bpf.preserve.enum.value` intrinsics for named CO-RE enum checks. | Collect-all |
 | 8 | **ksym-exists** | Make optional symbols weak and replace `KsymExists` with a non-null address check. Reject kconfig variables here. | Collect-all |
 | 9 | **inline-asm** | Lower `CanLoop` to `may_goto` and `BarrierVar` to an inline assembly barrier on an integer or pointer. | Collect-all |
@@ -120,7 +120,7 @@ the module partially rewritten. **None** means the stage itself returns no error
 | 13 | **array-comparisons** | Replace `runtime.memequal` with word comparisons that stop on the first difference. Use a loop above 128 bytes. | None |
 | 14 | **string-conversions** | Reuse read-only bytes for short-lived strings and lower constant-length conversions that need a copy to allocation and copy operations. | None |
 | 15 | **slice-lengths** | Mark length and capacity subtractions after bounds checks as non-wrapping so later passes can infer copy limits. | None |
-| 16 | **unsupported** | Report unsupported runtime operations at the source line, including calls through library code. | Collect-all |
+| 16 | **unsupported** | Report unsupported runtime operations, and uses of variables that only startup code sets, at the source line, including calls through library code. | Collect-all |
 | 17 | **panics** | Preserve panic paths across optimization using an opaque non-returning call. The post-opt `unreachable` stage handles their exits. | None |
 | 18 | **rewrite-helpers** | Replace helper declarations at call sites with calls through numeric BPF helper IDs and drop the hidden Go context. | Collect-all |
 | 19 | **core-access** | Preserve accesses through pointers to `bpfCore` structs to their fields, nested members, and elements of arrays of structs. Reject reads through Go-owned copies. | Collect-all |

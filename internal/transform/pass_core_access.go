@@ -187,7 +187,7 @@ func pointerRecord(m *ir.Module, inst *ir.Instruction) (string, string, *ir.Meta
 	if ptr.Type != "ptr" || !ir.IsLocal(ptr.Value) || v == nil || v.Kind != "DILocalVariable" {
 		return "", "", nil, nil
 	}
-	return ptr.Value, v.Fields["name"], pointerBase(m, m.Meta(v.Fields["type"])), m.Meta(inst.Operands[3].Value)
+	return ptr.Value, v.Fields["name"], pointerBase(m, m.Meta(v.Fields["type"])), location(m, inst)
 }
 
 // derive returns the SSA pointer inst defines and the debug type it points to, if inst is the address of a field or

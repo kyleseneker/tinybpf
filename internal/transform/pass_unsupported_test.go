@@ -13,6 +13,8 @@ import (
 const unsupportedIR = `@"main$string" = internal unnamed_addr constant [4 x i8] c"bash", align 1
 @"reflect/types.type:basic:uint32" = linkonce_odr constant { i8, ptr } { i8 7, ptr null }, align 8
 @counts = global ptr null
+@os.Args = global { ptr, i64, i64 } zeroinitializer
+@crc32.IEEETable = global ptr null
 
 define i32 @prog(ptr %ctx) !dbg !10 {
 entry:
@@ -31,6 +33,7 @@ declare void @llvm.memset.p0.i64(ptr, i8, i64, i1)
 !12 = !DILocation(line: 19, scope: !10)
 !13 = !DILocation(line: 20, scope: !10)
 !14 = !DILocation(line: 0, scope: !10)
+!15 = !DILocalVariable(name: "s", scope: !10, file: !1, line: 18)
 !30 = distinct !DISubprogram(name: "strconv.Itoa", scope: !2, file: !2, line: 214, spFlags: DISPFlagDefinition)
 !31 = !DILocation(line: 215, scope: !30)
 `
@@ -101,6 +104,19 @@ func TestUnsupportedModule(t *testing.T) {
 				"internal/strconv.Itoa at number.go:215 (probe.go:19)"},
 		},
 		{
+			name: "library function no program calls, reported only without others",
+			body: "  %m = call i64 @runtime.nanotime(ptr undef), !dbg !11",
+			lib:  itoaLib,
+			want: []string{"runtime.nanotime is not supported in BPF programs (probe.go:18)"},
+		},
+		{
+			name: "library function that the program calls where there is no line, reported with others",
+			body: "  %r = call { ptr, i64 } @strconv.Itoa(i64 0, ptr undef)\n  %m = call i64 @runtime.nanotime(ptr undef), !dbg !11",
+			lib:  itoaLib,
+			want: []string{"runtime.nanotime is not supported in BPF programs (probe.go:18)",
+				"strconv.Itoa is not supported in BPF programs: it needs internal/strconv.Itoa at number.go:215"},
+		},
+		{
 			name: "library function no program calls",
 			lib:  itoaLib,
 			want: []string{"strconv.Itoa is not supported in BPF programs: it needs " +
@@ -122,6 +138,36 @@ func TestUnsupportedModule(t *testing.T) {
 			want: []string{"ranging over a string is not supported in BPF programs (probe.go:19)"},
 		},
 		{
+			name: "block at line 0 takes the last line of the block before",
+			body: "  %x = load ptr, ptr @counts, align 8, !dbg !11\n" +
+				"    #dbg_value(ptr %x, !15, !DIExpression(), !12)\n" +
+				"  br label %loop, !dbg !14\nloop:\n" +
+				"  %y = call { i1, i64, i32 } @runtime.stringNext(ptr %x, i64 1, ptr null, ptr undef), !dbg !14",
+			want: []string{"ranging over a string is not supported in BPF programs (probe.go:19)"},
+		},
+		{
+			name: "blocks before without a line are passed over",
+			body: "  br label %a, !dbg !12\na:\n  br label %loop, !dbg !14\nloop:\n" +
+				"  %y = call { i1, i64, i32 } @runtime.stringNext(ptr null, i64 1, ptr null, ptr undef), !dbg !14",
+			want: []string{"ranging over a string is not supported in BPF programs (probe.go:19)"},
+		},
+		{
+			name: "no line in the function",
+			body: "  br label %loop\nloop:\n" +
+				"  %y = call { i1, i64, i32 } @runtime.stringNext(ptr null, i64 1, ptr null, ptr undef), !dbg !14",
+			want: []string{"ranging over a string is not supported in BPF programs"},
+		},
+		{
+			name: "variable set when the program starts",
+			body: "  %x = load ptr, ptr @os.Args, align 8, !dbg !12",
+			want: []string{"os.Args, which is set when the program starts, is not supported in BPF programs (probe.go:19)"},
+		},
+		{
+			name: "variable that may be set when the program starts",
+			body: "  %x = load ptr, ptr @crc32.IEEETable, align 8, !dbg !12",
+			want: []string{"crc32.IEEETable, which may be set when the program starts, is not supported in BPF programs (probe.go:19)"},
+		},
+		{
 			name: "runtime function tinybpf does not know",
 			body: "  %t = call i64 @runtime.nanotime(ptr undef), !dbg !11",
 			want: []string{"runtime.nanotime is not supported in BPF programs (probe.go:18)"},
@@ -133,7 +179,7 @@ func TestUnsupportedModule(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			err = unsupportedModule(m)
+			err = unsupportedModule(m, map[string]bool{"os.Args": true, "crc32.IEEETable": false})
 			var got []string
 			var derrs *diag.Errors
 			if errors.As(err, &derrs) {

@@ -152,6 +152,9 @@ func closures(unsafe.Pointer) int32 { return run(shared.Closures) }
 //export arithmetic
 func arithmetic(unsafe.Pointer) int32 { return run(shared.Arithmetic) }
 
+//export compare_times
+func compare_times(unsafe.Pointer) int32 { return run(shared.CompareTimes) }
+
 //export multiply_wide
 func multiply_wide(unsafe.Pointer) int32 { return run(shared.MultiplyWide) }
 

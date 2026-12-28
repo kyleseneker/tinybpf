@@ -9,6 +9,7 @@ import (
 	"math/bits"
 	"strings"
 	"sync/atomic"
+	"time"
 )
 
 // Record is what the functions read and write. It has no padding, so that a loader can set it whole.
@@ -502,6 +503,23 @@ func Arithmetic(in, out *Record, k, n uint32) uint32 {
 	out.Longs[1] = in.Longs[k&7] % uint64(n+1)
 	out.Longs[2] = uint64(int64(int8(x)) >> 3)
 	return bits.RotateLeft32(x, int(n&31)) ^ uint32(bits.LeadingZeros32(k)+bits.OnesCount32(n))
+}
+
+// CompareTimes counts times by how long they are, in constants of the time package, some of whose variables are set only
+// when a Go program starts.
+func CompareTimes(in, out *Record, k, n uint32) uint32 {
+	elapsed := time.Duration(in.Longs[n&7] >> (k & 63))
+	switch {
+	case elapsed < 0:
+		out.Longs[0]++
+	case elapsed < 10*time.Microsecond:
+		out.Longs[1]++
+	case elapsed < time.Second:
+		out.Longs[2]++
+	default:
+		out.Longs[3]++
+	}
+	return uint32(uint64(elapsed) / uint64(time.Millisecond))
 }
 
 // MultiplyWide multiplies to more than 64 bits, checks that a product has no more, and sums a loop's counter, which opt

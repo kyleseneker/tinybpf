@@ -78,6 +78,38 @@ func (w *memoryWrites) onlyReads(name string) bool {
 	return w.reads[name]
 }
 
+// mayWriteThrough reports whether memory may be written through an address that inst, an instruction of fn, uses: whether
+// it does more than load from it, compare it, compute an address within it that is used for no more, or give it to a
+// function that only reads. A call that makes a number of it, which it may return, may lead to a write.
+func (w *memoryWrites) mayWriteThrough(fn *ir.Function, inst *ir.Instruction) bool {
+	switch inst.Op {
+	case "load", "icmp":
+		return false
+	case "call":
+		return !w.onlyReads(inst.CalleeName()) || inst.Call.RetType != "void" &&
+			(w.convertsPointer(inst.CalleeName(), make(map[string]bool)) ||
+				slices.ContainsFunc(inst.Call.Args, func(arg ir.Operand) bool { return strings.Contains(arg.Value, "ptrtoint (") }))
+	case "getelementptr":
+		return slices.ContainsFunc(usesOf(fn, inst.SSAName), func(u use) bool { return w.mayWriteThrough(fn, u.inst) })
+	}
+	return true
+}
+
+// convertsPointer reports whether the function named name, or one that it calls, converts a pointer to a number. It has
+// looked into the functions of seen.
+func (w *memoryWrites) convertsPointer(name string, seen map[string]bool) bool {
+	fn := w.funcs[name]
+	if fn == nil || seen[name] {
+		return false
+	}
+	seen[name] = true
+	return slices.ContainsFunc(fn.Blocks, func(block *ir.BasicBlock) bool {
+		return slices.ContainsFunc(block.Instructions, func(inst *ir.Instruction) bool {
+			return inst.Op == "ptrtoint" || w.convertsPointer(inst.CalleeName(), seen)
+		})
+	})
+}
+
 // between reports whether fn may write memory on a way from from, whose value to uses, to to.
 func (w *memoryWrites) between(fn *ir.Function, from, to use) bool {
 	written := func(block *ir.BasicBlock, end int) bool {

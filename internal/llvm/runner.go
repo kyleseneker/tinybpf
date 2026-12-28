@@ -18,6 +18,7 @@ import (
 	"strings"
 	"syscall"
 	"time"
+	"unicode"
 
 	"github.com/kyleseneker/tinybpf/diag"
 	"github.com/kyleseneker/tinybpf/internal/fail"
@@ -385,12 +386,12 @@ func formatCommand(env []string, bin string, args []string) string {
 	return strings.Join(parts, " ")
 }
 
-// shellQuote quotes a string if it contains special characters.
+// shellQuote quotes v if it is empty or has a character that a shell may not take as it is.
 func shellQuote(v string) string {
-	if v == "" {
-		return "''"
+	special := func(c rune) bool {
+		return !unicode.IsLetter(c) && !unicode.IsDigit(c) && !strings.ContainsRune("%+,-./:=@_", c)
 	}
-	if !strings.ContainsAny(v, " \t\n\"'\\") {
+	if v != "" && !strings.ContainsFunc(v, special) {
 		return v
 	}
 	return "'" + strings.ReplaceAll(v, "'", "'\"'\"'") + "'"

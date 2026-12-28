@@ -46,6 +46,14 @@ entry:
   ret i64 %old
 }
 
+define i1 @aligned(ptr %p) {
+entry:
+  %a = ptrtoint ptr %p to i64
+  %b = and i64 %a, 7
+  %z = icmp eq i64 %b, 0
+  ret i1 %z
+}
+
 define ptr @next(ptr %p) {
 entry:
   %q = getelementptr i8, ptr %p, i64 8
@@ -113,6 +121,7 @@ func TestOnlyReads(t *testing.T) {
 		{"clears", false},
 		{"adds", false},
 		{"next", false}, // it returns a pointer
+		{"aligned", true},
 		{"prog", false},
 		{"main.bpfKtimeGetNs", false}, // it has no body
 	}
@@ -120,6 +129,49 @@ func TestOnlyReads(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			if got := w.onlyReads(tt.name); got != tt.want {
 				t.Errorf("onlyReads(%q) = %v, want %v", tt.name, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestMayWriteThrough(t *testing.T) {
+	const element = "  %e = getelementptr inbounds [4 x i32], ptr @lib.table, i32 0, i64 %n\n"
+	tests := []struct {
+		name string
+		body string // whose first instruction is the one checked
+		want bool
+	}{
+		{"load", "  %v = load i32, ptr @lib.x, align 4", false},
+		{"comparison", "  %v = icmp eq ptr @lib.x, null", false},
+		{"store", "  store i32 1, ptr @lib.x, align 4", true},
+		{"atomic operation", "  %v = atomicrmw add ptr @lib.x, i32 5 seq_cst, align 4", true},
+		{"function without a body", "  call void @set(ptr @lib.x)", true},
+		{"function that only reads", "  %v = call i32 @get(ptr @lib.x)", false},
+		{"function that only reads, given a variable named so", "  %v = call i32 @get(ptr @lib.ptrtoint)", false},
+		{"function that only reads, given a number", "  %v = call i64 @same(i64 ptrtoint (ptr @lib.x to i64))", true},
+		{"function that only reads, given a sum", "  %v = call i64 @same(i64 add (i64 ptrtoint (ptr @lib.x to i64), i64 8))", true},
+		{"function that returns the address as a number", "  %v = call i64 @address(ptr @lib.x)", true},
+		{"function that has another return it", "  %v = call i64 @passes(ptr @lib.x)", true},
+		{"function that calls itself before it panics", "  %v = call i64 @panics(ptr @lib.x, i1 true)", false},
+		{"function that makes a number of it and returns nothing", "  call void @checks(ptr @lib.x)", false},
+		{"element that is loaded", element + "  %z = icmp eq ptr %e, null\n  %v = load i32, ptr %e, align 4", false},
+		{"element that is loaded and stored to", element + "  %v = load i32, ptr %e, align 4\n  store i32 1, ptr %e, align 4", true},
+		{"part of an element that is stored to", element + "  %f = getelementptr i8, ptr %e, i64 1\n  store i8 1, ptr %f, align 1", true},
+		{"element whose address is chosen", element + "  %f = select i1 true, ptr %e, ptr null", true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m := mustParse(t, "define void @f(i64 %n) {\nentry:\n"+tt.body+"\n  ret void\n}\n"+
+				"define i32 @get(ptr %p) {\nentry:\n  %0 = load i32, ptr %p, align 4\n  ret i32 %0\n}\n"+
+				"define i64 @same(i64 %n) {\nentry:\n  ret i64 %n\n}\n"+
+				"define i64 @address(ptr %p) {\nentry:\n  %a = ptrtoint ptr %p to i64\n  ret i64 %a\n}\n"+
+				"define i64 @passes(ptr %p) {\nentry:\n  %a = call i64 @address(ptr %p)\n  ret i64 %a\n}\n"+
+				"define i64 @panics(ptr %p, i1 %c) {\nentry:\n  br i1 %c, label %a, label %b\na:\n"+
+				"  %a1 = call i64 @panics(ptr %p, i1 false)\n  unreachable\nb:\n  ret i64 0\n}\n"+
+				"define void @checks(ptr %p) {\nentry:\n  %a = ptrtoint ptr %p to i64\n  ret void\n}\ndeclare void @set(ptr)\n")
+			fn := m.Functions[0]
+			if got := newMemoryWrites(m).mayWriteThrough(fn, fn.Blocks[0].Instructions[0]); got != tt.want {
+				t.Errorf("mayWriteThrough() = %v, want %v", got, tt.want)
 			}
 		})
 	}

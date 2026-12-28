@@ -73,9 +73,14 @@ func globalTypeName(m *ir.Module, g *ir.Global) string {
 	return typeName(m, globalType(m, g), g.Type)
 }
 
-// location returns the DILocation attached to inst, an instruction of m, or nil.
+// location returns the DILocation of inst, an instruction of m or a debug record, which has it as its last operand, or
+// nil.
 func location(m *ir.Module, inst *ir.Instruction) *ir.MetadataNode {
-	if loc := m.Meta(inst.Metadata.Get("dbg")); loc != nil && loc.Kind == "DILocation" {
+	ref := inst.Metadata.Get("dbg")
+	if inst.DebugRecord() && len(inst.Operands) > 0 {
+		ref = inst.Operands[len(inst.Operands)-1].Value
+	}
+	if loc := m.Meta(ref); loc != nil && loc.Kind == "DILocation" {
 		return loc
 	}
 	return nil

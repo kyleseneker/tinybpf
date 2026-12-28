@@ -731,6 +731,8 @@ depends on a writable variable.
   the loader cannot relocate. For a fixed string, use a Go `const`.
 - Keep initializers computable at compile time. One initializer that calls a helper or computes an address
   can force the entire package to need startup code, which BPF programs lack.
+- From a package you import, use constants, such as `time.Second`. Using a variable that needs startup code,
+  such as `os.Args`, fails the build.
 - Put `//go:section` or `//go:extern` immediately above a standalone `var` declaration. TinyGo ignores
   directives inside `var (...)` blocks and tinybpf reports them. See also [Program License](#program-license).
 
