@@ -708,6 +708,53 @@ entry:
 }`,
 			opts: Options{Programs: myFuncSections},
 		},
+		{
+			name: "a variable that the program reads and startup code sets, by its address as a number",
+			input: `@lib.x = internal global i32 7, align 4
+
+define i32 @my_func(ptr %ctx) {
+entry:
+  %v = load i32, ptr @lib.x, align 4
+  ret i32 %v
+}
+
+define internal void @runtime.initAll(ptr %context) {
+entry:
+  %a = call i64 @lib.address(ptr @lib.x, ptr undef)
+  %p = inttoptr i64 %a to ptr
+  store i32 9, ptr %p, align 4
+  ret void
+}
+
+define internal i64 @lib.address(ptr %p, ptr %context) {
+entry:
+  %a = ptrtoint ptr %p to i64
+  ret i64 %a
+}`,
+			opts:    Options{Programs: myFuncSections},
+			wantErr: "lib.x, which may be set when the program starts, is not supported in BPF programs",
+		},
+		{
+			name: "a variable that the program and startup code read",
+			input: `@lib.x = internal global i32 7, align 4
+@lib.y = internal global i32 0, align 4
+
+define i32 @my_func(ptr %ctx) {
+entry:
+  %v = load i32, ptr @lib.x, align 4
+  ret i32 %v
+}
+
+define internal void @runtime.initAll(ptr %context) {
+entry:
+  %v = load i32, ptr @lib.x, align 4
+  store i32 %v, ptr @lib.y, align 4
+  ret void
+}`,
+			opts:     Options{Programs: myFuncSections},
+			contains: []string{"@lib_x = internal global i32 7", "load i32, ptr @lib_x"},
+			absent:   []string{"lib_y", "initAll"},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

@@ -281,6 +281,7 @@ func TestLocation(t *testing.T) {
 		{"  ret i32 0, !dbg !1", 0},
 		{"  ret i32 0, !dbg !9", 0},
 		{"  ret i32 0", 0},
+		{"    #dbg_value(i32 0, !1, !DIExpression(), !2)", 2},
 	}
 	for _, tt := range tests {
 		t.Run(tt.inst, func(t *testing.T) {

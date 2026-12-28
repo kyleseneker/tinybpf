@@ -62,14 +62,36 @@ func (e *Error) Error() string {
 // toolName returns the name of the program a command runs, without its directory or the environment assignments,
 // such as GOOS=linux, before it.
 func toolName(command string) string {
-	fields := strings.Fields(command)
-	for len(fields) > 1 && strings.Contains(fields[0], "=") && !strings.Contains(fields[0], "/") {
-		fields = fields[1:]
+	word, rest := cutWord(command)
+	for rest != "" {
+		if name, _, ok := strings.Cut(word, "="); !ok || strings.Contains(name, "/") {
+			break
+		}
+		word, rest = cutWord(rest)
 	}
-	if len(fields) == 0 {
+	if word == "" {
 		return command
 	}
-	return filepath.Base(fields[0])
+	return filepath.Base(word)
+}
+
+// cutWord returns the first word of command, as a shell reads it, without its quotes, and the words after it.
+func cutWord(command string) (word, rest string) {
+	var b strings.Builder
+	var quote rune
+	for i, c := range command {
+		switch {
+		case quote != 0 && c == quote:
+			quote = 0
+		case quote == 0 && (c == '\'' || c == '"'):
+			quote = c
+		case quote == 0 && c == ' ':
+			return b.String(), strings.TrimLeft(command[i:], " ")
+		default:
+			b.WriteRune(c)
+		}
+	}
+	return b.String(), ""
 }
 
 // indent indents each line of s by two spaces.

@@ -71,6 +71,9 @@ All notable changes to tinybpf are documented in this file. Format follows [Keep
 - `bits.Mul64`, a check such as `a > math.MaxUint64/b`, and a loop that sums its counter no longer fail the build
 - A `switch` with many cases builds with `--cpu v4`
 - A loop that keeps the `&T{}` of each pass can call a function that nothing else calls
+- Importing a package for its constants, such as `time`, no longer fails the build
+- Errors for variables set at program start, and for loops over a string, give the program's line
+- An error names the tool that failed when its path has a space, and prints a command that a shell can run
 
 ## [0.13.1] - 2026-12-24
 

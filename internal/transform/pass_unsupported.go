@@ -1,6 +1,7 @@
 package transform
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"slices"
@@ -77,22 +78,23 @@ func constructOf(sym string) goConstruct {
 // append, or defer, naming the construct and its source line. TinyGo compiles one to a call to a runtime function,
 // which extract-programs removes, or, for an interface, to a reference to a type's descriptor, so the build would
 // fail later with an error about the IR. The runtime calls that later passes rewrite, panics and allocations of a
-// constant size, are left to them.
-func unsupportedModule(m *ir.Module) error {
+// constant size, are left to them. So does each use of a variable of startup, one that is set when the program starts,
+// which a BPF program never does, or, if it maps to false, one that may be.
+func unsupportedModule(m *ir.Module, startup map[string]bool) error {
 	defined := definedSymbols(m)
 	var graph *callGraph
 	var reports []unsupportedReport
 	for _, fn := range m.Functions {
-		for _, block := range fn.Blocks {
+		for b, block := range fn.Blocks {
 			for i := range block.Instructions {
-				c, frame, ok := unsupportedUse(block.Instructions, i, defined)
+				c, frame, ok := unsupportedUse(block.Instructions, i, defined, startup)
 				if !ok {
 					continue
 				}
 				if graph == nil {
 					graph = newCallGraph(m)
 				}
-				r := describeUse(m, fn, instLoc(m, block.Instructions, i), c, graph)
+				r := describeUse(m, fn, instLoc(m, fn.Blocks[:b+1], i), c, graph)
 				r.frame = frame
 				reports = append(reports, r)
 			}
@@ -107,21 +109,25 @@ type unsupportedReport struct {
 	key, msg, loc string
 	// library reports a use in a library, of which one per key is kept.
 	library bool
+	// uncalled reports a use in a library function that no call of the program's leads to.
+	uncalled bool
 	// frame reports TinyGo's setup or run of a function's defers, which is dropped for the defer's own line.
 	frame bool
 }
 
 // selectReports returns the errors of reports, in source order, without repeats: the first of a library's reports
-// with one key, and a defer frame's report only if its function has no report of the defer itself.
+// with one key, that of a library function that no call of the program's leads to only if there is no other, since it
+// comes with what the others name, and a defer frame's only if its function has no report of the defer itself.
 func selectReports(reports []unsupportedReport) []error {
-	hasUse := make(map[string]bool)
+	hasUse, hasCalled := make(map[string]bool), false
 	for _, r := range reports {
 		hasUse[r.key] = hasUse[r.key] || !r.frame
+		hasCalled = hasCalled || !r.uncalled
 	}
 	var kept []unsupportedReport
 	seenKey, seenMsg := make(map[string]bool), make(map[string]bool)
 	for _, r := range reports {
-		if r.frame && hasUse[r.key] || r.library && seenKey[r.key] || seenMsg[r.msg] {
+		if r.frame && hasUse[r.key] || r.library && seenKey[r.key] || r.uncalled && hasCalled || seenMsg[r.msg] {
 			continue
 		}
 		seenKey[r.key], seenMsg[r.msg] = true, true
@@ -148,9 +154,12 @@ func compareLocs(a, b string) int {
 	return atoiOrZero(lineA) - atoiOrZero(lineB)
 }
 
-// instLoc returns the source location of insts[i], instructions of m, or, if it has none or is at line 0, as TinyGo
-// puts some of the calls it makes, that of the nearest instruction before it, or after it, that has one.
-func instLoc(m *ir.Module, insts []*ir.Instruction, i int) string {
+// instLoc returns the source location of the i-th instruction of the last of blocks, a function of m's up to it, or, if
+// it has none or is at line 0, as TinyGo puts some of the calls it makes, that of the nearest instruction of the block
+// before it, or after it, that has one. For a block without any, as TinyGo makes of a loop over a string, it is the last
+// line of the block before.
+func instLoc(m *ir.Module, blocks []*ir.BasicBlock, i int) string {
+	insts := blocks[len(blocks)-1].Instructions
 	valid := func(j int) string {
 		if loc := sourceLoc(m, insts[j]); loc != "" && !strings.HasSuffix(loc, ":0") {
 			return loc
@@ -167,7 +176,18 @@ func instLoc(m *ir.Module, insts []*ir.Instruction, i int) string {
 			return loc
 		}
 	}
-	return ""
+	if len(blocks) == 1 {
+		return ""
+	}
+	blocks = blocks[:len(blocks)-1]
+	insts = blocks[len(blocks)-1].Instructions
+	last := ""
+	for j := range insts {
+		if loc := valid(j); loc != "" && (last == "" || compareLocs(loc, last) > 0) {
+			last = loc
+		}
+	}
+	return cmp.Or(last, instLoc(m, blocks, 0))
 }
 
 // definedSymbols returns the names the module defines or declares and does not remove.
@@ -189,10 +209,10 @@ func definedSymbols(m *ir.Module) map[string]bool {
 }
 
 // unsupportedUse returns the Go construct of the first unsupported symbol that insts[i] refers to: one the module
-// does not define, or a type descriptor. A panic path, and an allocation of a constant size, are supported. It also
-// reports whether the use is TinyGo's setup of the function's defers, at its first line, or their run, at a return,
-// rather than a defer's own line.
-func unsupportedUse(insts []*ir.Instruction, i int, defined map[string]bool) (c goConstruct, frame, ok bool) {
+// does not define, a type descriptor, or a variable of startup. A panic path, and an allocation of a constant size, are
+// supported. It also reports whether the use is TinyGo's setup of the function's defers, at its first line, or their run,
+// at a return, rather than a defer's own line.
+func unsupportedUse(insts []*ir.Instruction, i int, defined, startup map[string]bool) (c goConstruct, frame, ok bool) {
 	inst := insts[i]
 	switch {
 	case inst.DebugRecord() || inst.CalleeName() == "abort" || isRuntimePanicCall(insts, i):
@@ -206,6 +226,13 @@ func unsupportedUse(insts []*ir.Instruction, i int, defined map[string]bool) (c 
 		return runtimeSizedAlloc, false, true
 	}
 	for _, sym := range ir.GlobalRefs(inst.String()) {
+		if isSet, ok := startup[sym]; ok {
+			which := "may be"
+			if isSet {
+				which = "is"
+			}
+			return goConstruct{goVarName(sym) + ", which " + which + " set when the program starts,", false}, false, true
+		}
 		if pkg, _ := symbolPackage(sym); pkg == "reflect/types" || !defined[sym] && !isLLVMName(sym) {
 			c := constructOf(sym)
 			return c, c == deferConstruct, true
@@ -244,7 +271,7 @@ func describeUse(m *ir.Module, fn *ir.Function, loc string, c goConstruct, graph
 		msg += " at " + loc
 	}
 	return unsupportedReport{key: boundary + "\x00" + callLoc, msg: msg + goLine(callLoc), loc: callLoc,
-		library: true}
+		library: true, uncalled: !ok}
 }
 
 // callGraph records, for each function, the instructions of other functions that refer to it.

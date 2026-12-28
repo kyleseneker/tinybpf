@@ -784,6 +784,11 @@ func TestShellQuote(t *testing.T) {
 		{"", "''"},
 		{"simple", "simple"},
 		{"has space", "'has space'"},
+		{"it's", `'it'"'"'s'`},
+		{"/opt/llvm@22/bin/opt", "/opt/llvm@22/bin/opt"},
+		{"-passes=default<O2>", "'-passes=default<O2>'"},
+		{"/src/R&D/$x", "'/src/R&D/$x'"},
+		{"/src/über", "/src/über"},
 	}
 	for _, tt := range tests {
 		got := shellQuote(tt.in)

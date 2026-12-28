@@ -57,6 +57,10 @@ func TestToolName(t *testing.T) {
 		{"llvm-link a.ll", "llvm-link"},
 		{"GOOS=linux GOARCH=arm64 /usr/local/bin/tinygo build ./bpf", "tinygo"},
 		{"/opt/a=b/tool -x", "tool"},
+		{"GOROOT=/usr/local/go /usr/local/bin/tinygo build", "tinygo"},
+		{"GOFLAGS='-mod=mod -v' tinygo build", "tinygo"},
+		{"'/opt/my tools/llc' -march=bpf in.ll", "llc"},
+		{`'/opt/it'"'"'s/llc' in.ll`, "llc"},
 		{"", ""},
 	}
 	for _, tt := range tests {

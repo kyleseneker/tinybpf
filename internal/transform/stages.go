@@ -14,13 +14,14 @@ type moduleStage struct {
 // file pass_<name>.go.
 func preOptStages(opts Options) []moduleStage {
 	programs := make(programSet)
+	startup := make(map[string]bool) // the package variables that TinyGo sets when the program starts
 	return []moduleStage{
 		{"module-rewrite", moduleRewriteModule},
 		{"atomics", infallible(atomicsModule)},
 		{"func-btf", infallible(funcBTFModule)},
 		{"struct-ops", func(m *ir.Module) error { return structOpsModule(m, opts.Programs, programs) }},
 		{"prog-arrays", func(m *ir.Module) error { return progArraysModule(m, programs) }},
-		{"initializers", initializersModule},
+		{"initializers", func(m *ir.Module) error { return initializersModule(m, startup) }},
 		{"core-enum-value", rewriteCoreEnumValueModule},
 		{"ksym-exists", rewriteKsymExistsModule},
 		{"inline-asm", inlineAsmModule},
@@ -32,7 +33,7 @@ func preOptStages(opts Options) []moduleStage {
 		{"array-comparisons", infallible(arrayComparisonsModule)},
 		{"string-conversions", infallible(stringConversionsModule)},
 		{"slice-lengths", infallible(sliceLengthsModule)},
-		{"unsupported", unsupportedModule},
+		{"unsupported", func(m *ir.Module) error { return unsupportedModule(m, startup) }},
 		{"panics", infallible(panicsModule)},
 		{"rewrite-helpers", rewriteHelpersModule},
 		{"core-access", rewriteCoreAccessModule},
