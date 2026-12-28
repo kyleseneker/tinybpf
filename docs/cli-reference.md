@@ -219,8 +219,8 @@ package and close links and readers before closing `Objects`.
 ### Generated Names and Types
 
 Names such as `my_probe` become `MyProbe`. `generate` rejects names that collide after conversion (`a_b` and
-`aB`), a program or map named `close`, and an object path that `//go:embed` can't take, such as one with a
-quote or `*`. Compile the generated package as part of your build.
+`aB`), different types of one name, such as the `Stat` of two packages named `flow`, a program or map named
+`close`, and an object path that `//go:embed` can't take, such as one with a quote or `*`. Compile the generated package as part of your build.
 
 The loader declares the top-level structs, unions, and enums used as map keys, values, or variables.
 Nested types are inline and pointers become `uint64`. Use `--type` to request another type the object

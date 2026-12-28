@@ -22,18 +22,18 @@ import (
 
 // Types returns the types a loader for c declares in Go, as bpf2go does, sorted by name: the structs, unions, and enums
 // of the maps' keys and values and of the variables, and the types names names, such as an event struct a ring buffer
-// carries, whatever holds them.
+// carries, whatever holds them. It fails for two types of one name that Go would declare differently.
 func Types(c *object.Contents, names []string) ([]btf.Type, error) {
-	var types []btf.Type
+	var held []btf.Type
 	for _, name := range c.Maps {
 		// A struct_ops map's value is the kernel's struct of operations, which is the kernel's alone to read.
 		if m := c.Spec.Maps[name]; m.Type != ebpf.StructOpsMap {
-			types = addType(addType(types, m.Key), m.Value)
+			held = append(held, m.Key, m.Value)
 		}
 	}
 	for _, name := range c.Variables {
 		if v := c.Spec.Variables[name].Type; v != nil {
-			types = addType(types, v.Type)
+			held = append(held, v.Type)
 		}
 	}
 	for _, name := range names {
@@ -47,21 +47,52 @@ func Types(c *object.Contents, names []string) ([]btf.Type, error) {
 		if declaredType(typ) == nil {
 			return nil, fmt.Errorf("type %s is no struct, union, or enum, which a loader declares", name)
 		}
-		types = addType(types, typ)
+		held = append(held, typ)
+	}
+	var types []btf.Type
+	for _, t := range held {
+		var err error
+		if types, err = addType(types, t); err != nil {
+			return nil, err
+		}
 	}
 	slices.SortFunc(types, func(a, b btf.Type) int { return strings.Compare(a.TypeName(), b.TypeName()) })
 	return types, nil
 }
 
-// addType adds to types the type a loader declares for t, unless types holds one of its name: the struct, union, or
-// enum t is, through qualifiers and arrays, with the typedef that names it. Other types, such as integers, are Go's.
-func addType(types []btf.Type, t btf.Type) []btf.Type {
-	if t = declaredType(t); t == nil || slices.ContainsFunc(types, func(u btf.Type) bool {
-		return u.TypeName() == t.TypeName()
-	}) {
-		return types
+// addType adds to types the type a loader declares for t, unless types holds it: the struct, union, or enum t is,
+// through qualifiers and arrays, with the typedef that names it. Other types, such as integers, are Go's. It fails if
+// types holds another type of its name, as btf-names names a type of another package for the last part of its path.
+func addType(types []btf.Type, t btf.Type) ([]btf.Type, error) {
+	if t = declaredType(t); t == nil {
+		return types, nil
 	}
-	return append(types, t)
+	for _, u := range types {
+		if u.TypeName() != t.TypeName() {
+			continue
+		}
+		if !sameDeclaration(t, u) {
+			return nil, fmt.Errorf("two types named %s differ, and the loader can declare only one: name one of them in "+
+				"package main, as type other pkg.Stat does", t.TypeName())
+		}
+		return types, nil
+	}
+	return append(types, t), nil
+}
+
+// sameDeclaration reports whether Go declares a and b, types that declaredType returns, alike.
+func sameDeclaration(a, b btf.Type) bool {
+	if a == b {
+		return true
+	}
+	declare := func(t btf.Type) (string, error) {
+		typeNames := map[btf.Type]string{t: "T"}
+		namePointers(typeNames, t)
+		return (&btf.GoFormatter{Names: typeNames, Identifier: ExportedName}).TypeDeclaration("T", t)
+	}
+	inA, errA := declare(a)
+	inB, errB := declare(b)
+	return errA == nil && errB == nil && inA == inB
 }
 
 // declaredType returns the named struct, union, or enum t is, through qualifiers and arrays, keeping the typedef that
@@ -331,7 +362,8 @@ func upperFirst(s string) string {
 }
 
 // ExportedName converts a snake_case symbol name to the PascalCase field name tinybpf generate gives it, or to the blank
-// identifier for a name of underscores, such as the _ of a Go struct's padding.
+// identifier for a name of underscores, such as the _ of a Go struct's padding. A name that starts with a digit, as _1's
+// would, starts with X.
 func ExportedName(s string) string {
 	var b strings.Builder
 	for _, part := range strings.Split(s, "_") {
@@ -346,10 +378,14 @@ func ExportedName(s string) string {
 		}
 		b.WriteString(part[1:])
 	}
-	if b.Len() == 0 {
+	switch name := b.String(); {
+	case name == "":
 		return "_"
+	case name[0] >= '0' && name[0] <= '9':
+		return "X" + name
+	default:
+		return name
 	}
-	return b.String()
 }
 
 // CheckNames returns an error for a program, map, or variable whose loader field would not compile or could not be

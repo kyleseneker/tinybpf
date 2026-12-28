@@ -36,8 +36,10 @@ func TestExportedName(t *testing.T) {
 		{"a_b_c", "ABC"},
 		{"__leading_underscores", "LeadingUnderscores"},
 		{"trailing__double", "TrailingDouble"},
-		{"0init", "0init"},
-		{"123_bad", "123Bad"},
+		{"0init", "X0init"},
+		{"_1", "X1"},
+		{"_1st_word", "X1stWord"},
+		{"word_1", "Word1"},
 		{"Already_upper", "AlreadyUpper"},
 		{"_", "_"},
 		{"__", "_"},
@@ -273,6 +275,31 @@ func TestConfigureSpec(t *testing.T) {
 `,
 		},
 		{
+			name: "an object that is not the one the loader was generated from",
+			pkg:  "loader",
+			obj:  &object.Contents{Programs: []string{"probe"}, Maps: []string{"events"}},
+			test: `package loader
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/cilium/ebpf"
+)
+
+func TestConfigureSpec(t *testing.T) {
+	spec := &ebpf.CollectionSpec{Programs: map[string]*ebpf.ProgramSpec{"probe": {}}, Maps: map[string]*ebpf.MapSpec{}}
+	if err := configureSpec(spec, nil); err == nil || !strings.Contains(err.Error(), "missing map \"events\"") {
+		t.Errorf("configureSpec() = %v without the map, want an error that names it", err)
+	}
+	spec.Maps["events"] = &ebpf.MapSpec{}
+	if err := configureSpec(spec, nil); err != nil {
+		t.Errorf("configureSpec() = %v with the map", err)
+	}
+}
+`,
+		},
+		{
 			name:   "a skipped program leaves the program array slots that held it empty",
 			pkg:    "loader",
 			object: pipelinetest.KitchenSink,
@@ -489,8 +516,8 @@ func TestConfigureSpec(t *testing.T) {
 		{
 			name:    "a name whose field is no Go identifier",
 			pkg:     "test",
-			obj:     &object.Contents{Maps: []string{"_1st"}},
-			wantErr: `map "_1st" gives the field "1st", which is no exported Go identifier`,
+			obj:     &object.Contents{Maps: []string{"events.v2"}},
+			wantErr: `map "events.v2" gives the field "Events.v2", which is no exported Go identifier`,
 		},
 		{
 			name:    "a name whose field is not exported",
@@ -653,6 +680,19 @@ func TestTypes(t *testing.T) {
 			names:    []string{"event"},
 			wantErr:  "type event: the object has no BTF",
 		},
+		{
+			name: "two types of one name",
+			contents: func(*testing.T) *object.Contents {
+				other := &btf.Typedef{Name: "stat", Type: eventType}
+				return &object.Contents{
+					Spec: &ebpf.CollectionSpec{Maps: map[string]*ebpf.MapSpec{
+						"stats": {Type: ebpf.Array, Key: u32, Value: statType}, "others": {Type: ebpf.Array, Key: u32, Value: other},
+					}},
+					Maps: []string{"others", "stats"},
+				}
+			},
+			wantErr: "two types named stat differ, and the loader can declare only one",
+		},
 		{name: "a type the object lacks", contents: kitchenSink, names: []string{"nosuch"}, wantErr: "type nosuch"},
 		{
 			name:     "a type Go has",
@@ -697,20 +737,61 @@ var (
 
 func TestAddType(t *testing.T) {
 	tests := []struct {
-		name  string
-		types []btf.Type
-		t     btf.Type
-		want  []btf.Type
+		name    string
+		types   []btf.Type
+		t       btf.Type
+		want    []btf.Type
+		wantErr string
 	}{
-		{"a struct", nil, eventType, []btf.Type{eventType}},
-		{"one of a name already added", []btf.Type{statType}, &btf.Typedef{Name: "stat", Type: eventType}, []btf.Type{statType}},
-		{"an integer", []btf.Type{statType}, u32, []btf.Type{statType}},
-		{"nothing", nil, nil, nil},
+		{name: "a struct", t: eventType, want: []btf.Type{eventType}},
+		{name: "one already added", types: []btf.Type{statType}, t: &btf.Const{Type: statType}, want: []btf.Type{statType}},
+		{
+			name:    "another of its name",
+			types:   []btf.Type{eventType, statType},
+			t:       &btf.Typedef{Name: "stat", Type: eventType},
+			wantErr: "two types named stat differ",
+		},
+		{name: "an integer", types: []btf.Type{statType}, t: u32, want: []btf.Type{statType}},
+		{name: "nothing"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := addType(tt.types, tt.t); !reflect.DeepEqual(got, tt.want) {
-				t.Errorf("addType() = %v, want %v", got, tt.want)
+			got, err := addType(tt.types, tt.t)
+			if tt.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+					t.Fatalf("addType() error = %v, want %q", err, tt.wantErr)
+				}
+				return
+			}
+			if err != nil || !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("addType() = %v, %v, want %v", got, err, tt.want)
+			}
+		})
+	}
+}
+
+func TestSameDeclaration(t *testing.T) {
+	stat := func(members ...btf.Member) btf.Type {
+		return &btf.Typedef{Name: "stat", Type: &btf.Struct{Size: 8, Members: members}}
+	}
+	count := btf.Member{Name: "count", Type: u32}
+	tests := []struct {
+		name string
+		a, b btf.Type
+		want bool
+	}{
+		{"one type", statType, statType, true},
+		{"one type, read twice", statType, stat(count), true},
+		{"a pointer to other types", stat(btf.Member{Name: "p", Type: &btf.Pointer{Target: u32}}),
+			stat(btf.Member{Name: "p", Type: &btf.Pointer{Target: eventType}}), true},
+		{"another field's name", statType, stat(btf.Member{Name: "total", Type: u32}), false},
+		{"another field", statType, stat(count, btf.Member{Name: "last", Type: u32, Offset: 32}), false},
+		{"a struct and an enum", eventType, kindType, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := sameDeclaration(tt.a, tt.b); got != tt.want {
+				t.Errorf("sameDeclaration() = %v, want %v", got, tt.want)
 			}
 		})
 	}
@@ -851,6 +932,12 @@ func TestTypeDeclarations(t *testing.T) {
 			}}},
 			want: []string{"type Word struct {\n\t_ structs.HostLayout\n\tU struct {\n\t\t_  structs.HostLayout\n" +
 				"\t\tIp uint32\n\t}\n}"},
+			wantNeedsStructs: true,
+		},
+		{
+			name:             "a struct with a member that starts with an underscore and a digit",
+			types:            []btf.Type{&btf.Struct{Name: "pair", Size: 4, Members: []btf.Member{{Name: "_1", Type: u32}}}},
+			want:             []string{"type Pair struct {\n\t_  structs.HostLayout\n\tX1 uint32\n}"},
 			wantNeedsStructs: true,
 		},
 		{
