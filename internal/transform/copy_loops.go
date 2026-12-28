@@ -127,11 +127,12 @@ func (w *copyWriter) inVariable(ptr string, size int) string {
 		return ptr
 	}
 	variable, at := w.baseOf(e.array)
-	last := w.variableSize(variable) - at - e.after - size
+	last := w.variableSize(variable) - size
 	if last < 0 {
 		return ptr
 	}
-	return w.add(e.array, offset{w.lower(w.offsetOf(e), last), e.after})
+	from := w.total(offset{w.offsetOf(e), at + e.after}) // its variable part alone may be negative, as that of i-j+8 is
+	return w.add(variable, offset{by: w.lower(from, last)})
 }
 
 // lower writes the lower of v, an i64, and most, and returns it.

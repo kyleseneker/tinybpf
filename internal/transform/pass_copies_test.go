@@ -20,6 +20,8 @@ func TestCopiesModule(t *testing.T) {
 			"  %copy.1 = phi i64 [ 0, %entry ], [ %copy.3, %copy.0.loop ]\n"
 		rest = "  %left = sub nuw i64 15, %n\n  %size = call i64 @llvm.umin.i64(i64 %left, i64 %i)\n" +
 			"  %a = getelementptr i8, ptr @g, i64 %n\n  %b = getelementptr i8, ptr %a, i64 1\n"
+		above = "  %c = icmp ne i64 %n, 8\n  %size = zext i1 %c to i64\n  %a = getelementptr i8, ptr @g, i64 %n\n" +
+			"  %b = getelementptr i8, ptr %a, i64 8\n"
 		one  = "  %c = icmp ne i64 %n, 16\n  %size = zext i1 %c to i64\n  %a = getelementptr i8, ptr @g, i64 %n\n"
 		four = "  %c = icmp ult i64 %n, 13\n  %size = select i1 %c, i64 4, i64 0\n  %a = getelementptr i8, ptr %p, i64 %n\n"
 	)
@@ -263,6 +265,16 @@ func TestCopiesModule(t *testing.T) {
 				"  %copy.3 = call i64 asm \"if $0 <= $2 goto +1\\0A$0 = $2\", \"=r,0,i\"(i64 %n, i64 15)\n" +
 				"  %copy.4 = getelementptr i8, ptr @g, i64 %copy.3\n  %copy.5 = getelementptr i8, ptr %copy.4, i64 0\n" +
 				"  store i8 97, ptr %copy.5, align 1\n  br label %copy.0.end\ncopy.0.end:\n",
+		},
+		{
+			name: "one byte or none, a constant more than an index that may be negative",
+			body: above + call("memcpy", "%b", "@s", "%size"),
+			want: above + "  %copy.1 = icmp ult i64 %n, 8\n  br i1 %copy.1, label %copy.0.then, label %copy.0.not\ncopy.0.not:\n" +
+				"  %copy.2 = icmp ugt i64 %n, 8\n  br i1 %copy.2, label %copy.0.then, label %copy.0.end\ncopy.0.then:\n" +
+				"  %copy.3 = add i64 %n, 8\n" +
+				"  %copy.4 = call i64 asm \"if $0 <= $2 goto +1\\0A$0 = $2\", \"=r,0,i\"(i64 %copy.3, i64 15)\n" +
+				"  %copy.5 = getelementptr i8, ptr @g, i64 %copy.4\n  %copy.6 = getelementptr i8, ptr %copy.5, i64 0\n" +
+				"  store i8 97, ptr %copy.6, align 1\n  br label %copy.0.end\ncopy.0.end:\n",
 		},
 		{
 			name: "a constant number of bytes or none, which llc fills",

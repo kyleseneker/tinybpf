@@ -183,9 +183,12 @@ func IndexBits(in, out *Record, k, n uint32) uint32 {
 }
 
 // IndexFromEnd indexes arrays from their ends.
-func IndexFromEnd(in, _ *Record, k, n uint32) uint32 {
+func IndexFromEnd(in, out *Record, k, n uint32) uint32 {
 	var buf [40]uint32
+	var text [130]byte
 	buf[39-in.Longs[n&7]&31] = n
+	text[129-in.Data[n&63]&63] = byte(k) + 1
+	copy(out.Path[:], text[:])
 	return in.Words[15-uint64(k&7)] + buf[39-uint64(n&31)]
 }
 
@@ -233,8 +236,12 @@ func CopyElements(in, out *Record, k, n uint32) uint32 {
 	return uint32(at + copy(out.Longs[:min(n, 8)], in.Longs[:]))
 }
 
-// CopyString copies a part of a constant string.
-func CopyString(_, out *Record, _, n uint32) uint32 {
+// CopyString copies a part of a constant string, and one to a constant more than a difference that may be negative.
+func CopyString(_, out *Record, k, n uint32) uint32 {
+	var buf [16]byte
+	up, down := int(k%9), int(n&7)
+	copy(buf[up-down+8:], "/")
+	copy(out.Line[:], buf[:])
 	return uint32(copy(out.Data[:min(n, 64)], "a constant string to copy a part of"))
 }
 
@@ -348,6 +355,16 @@ func BoundMin(_, out *Record, k, n uint32) uint32 {
 		out.Data[i] = byte(i + k)
 	}
 	return m + n<<8
+}
+
+// BoundSum bounds a sum with a value that has no low bits, by a constant and by a variable.
+func BoundSum(in, out *Record, k, n uint32) uint32 {
+	aligned := in.Longs[k&7] * uint64(n) &^ 7
+	if aligned > 100 {
+		return 1
+	}
+	out.Longs[0] = min(aligned+16, uint64(n)+20)
+	return uint32(min(aligned+16, 64))
 }
 
 // BoundRange checks a value against both ends of a range.

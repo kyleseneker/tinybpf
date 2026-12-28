@@ -63,12 +63,12 @@ func clampFunction(fn *ir.Function) {
 // keepDifferences compiles each index of fn that is a constant less a value, such as 63-n, to a sub that llc can't change.
 // It would add 63 to the address of the array, less n, which the verifier rejects, as that may be before the array.
 func keepDifferences(fn *ir.Function) {
-	defs := ssaDefs(fn)
+	f := newLimitFinder(fn)
 	kept := make(map[*ir.Instruction]bool)
 	for _, block := range fn.Blocks {
 		for _, inst := range block.Instructions {
 			if inst.Op == "getelementptr" {
-				kept[defs[inst.Operands[len(inst.Operands)-1].Value]] = true
+				kept[f.defs[inst.Operands[len(inst.Operands)-1].Value]] = true
 			}
 		}
 	}
@@ -77,13 +77,14 @@ func keepDifferences(fn *ir.Function) {
 		for _, index := range slices.Clone(block.Instructions) {
 			difference := index
 			if index.Op == "zext" {
-				difference = defs[index.Operands[0].Value]
+				difference = f.defs[index.Operands[0].Value]
 			}
 			if !kept[index] || difference == nil || difference.Op != "sub" || !isInteger(difference.Operands[0]) ||
 				index != difference && !slices.Contains(difference.Flags, "nuw") {
 				continue
 			}
-			from, less, dbg := difference.Operands[0], difference.Operands[1], dbgAttachment(difference)
+			from, _ := f.limitOf("umin", difference.Operands[0]) // the constant, extended as index is
+			less, dbg := difference.Operands[1], dbgAttachment(difference)
 			var insts []*ir.Instruction
 			if index != difference {
 				wide := fmt.Sprintf("%%less.%d", n)
@@ -91,8 +92,8 @@ func keepDifferences(fn *ir.Function) {
 				insts = append(insts, ir.ParseInstruction(fmt.Sprintf("  %s = zext %s to i64%s", wide, less, dbg)))
 				less = ir.Operand{Type: "i64", Value: wide}
 			}
-			insts = append(insts, ir.ParseInstruction(fmt.Sprintf(`  %s = call i64 asm "$0 -= $2", "=r,0,r"(i64 %s, %s)%s`,
-				index.SSAName, from.Value, less, dbg)))
+			insts = append(insts, ir.ParseInstruction(fmt.Sprintf(`  %s = call i64 asm "$0 -= $2", "=r,0,r"(i64 %d, %s)%s`,
+				index.SSAName, from, less, dbg)))
 			at := slices.Index(block.Instructions, index)
 			block.Instructions = slices.Replace(block.Instructions, at, at+1, insts...)
 		}

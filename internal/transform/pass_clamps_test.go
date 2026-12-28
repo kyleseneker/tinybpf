@@ -234,6 +234,22 @@ exit:
   ret i64 0`,
 		},
 		{
+			name: "a narrower one whose constant is a negative number",
+			body: `entry:
+  %0 = trunc i64 %n to i8
+  %1 = sub nuw i8 -127, %0
+  %2 = zext i8 %1 to i64
+  %3 = getelementptr i8, ptr @digits, i64 %2
+  ret i64 0`,
+			want: `entry:
+  %0 = trunc i64 %n to i8
+  %1 = sub nuw i8 -127, %0
+  %less.0 = zext i8 %0 to i64
+  %2 = call i64 asm "$0 -= $2", "=r,0,r"(i64 129, i64 %less.0)
+  %3 = getelementptr i8, ptr @digits, i64 %2
+  ret i64 0`,
+		},
+		{
 			name: "a narrower one that may wrap is left",
 			body: `entry:
   %0 = sub i32 63, %w

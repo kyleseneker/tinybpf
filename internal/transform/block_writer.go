@@ -127,6 +127,16 @@ func (w *blockWriter) sum(name, typ, v, by string) {
 	w.emit(`%s = call %s asm "$0 += $2", "=r,0,r"(%s %s, i64 %s)`, name, typ, typ, v, by)
 }
 
+// total writes at, whose by is a value, as one value, and returns it.
+func (w *blockWriter) total(at offset) string {
+	if at.bytes == 0 {
+		return at.by
+	}
+	total := w.name()
+	w.emit("%s = add i64 %s, %d", total, at.by, at.bytes)
+	return total
+}
+
 // offsetOf returns the offset of e's element from its array, a value that it writes if there is none yet.
 func (w *blockWriter) offsetOf(e element) string {
 	if e.size == 1 {

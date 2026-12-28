@@ -122,6 +122,9 @@ func string_kept(unsafe.Pointer) int32 { return run(shared.StringKept) }
 //export bound_min
 func bound_min(unsafe.Pointer) int32 { return run(shared.BoundMin) }
 
+//export bound_sum
+func bound_sum(unsafe.Pointer) int32 { return run(shared.BoundSum) }
+
 //export bound_range
 func bound_range(unsafe.Pointer) int32 { return run(shared.BoundRange) }
 
