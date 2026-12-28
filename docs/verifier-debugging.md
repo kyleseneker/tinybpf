@@ -14,23 +14,17 @@ A load failure that wraps `*ebpf.VerifierError` is the place to start reading th
 ### With cilium/ebpf or a Generated Loader
 
 By default, cilium/ebpf retries a failed program load with logging enabled. The error message contains a
-summary. Print the wrapped verifier error with `%+v` for the full log. In the scaffold's `run` function,
-use this block, adding `"errors"` and `"github.com/cilium/ebpf"` to the imports if needed.
+summary at most. Print the wrapped verifier error with `%+v` for the full log. The `main` that `tinybpf init`
+writes and the tutorial's do this. In a command that doesn't, such as one from an older tinybpf, add it where `main`
+handles the error, and import `errors` and `github.com/cilium/ebpf`:
 
 ```go
-objs, err := Load()
-if err != nil {
-	var ve *ebpf.VerifierError
-	if errors.As(err, &ve) {
-		fmt.Fprintf(os.Stderr, "%+v\n", ve)
-	}
-	return err
+if ve, ok := errors.AsType[*ebpf.VerifierError](err); ok {
+	fmt.Fprintf(os.Stderr, "%+v\n", ve)
 }
-defer objs.Close()
 ```
 
-For a [loader that takes a path](cli-reference.md#using-the-loader), call `loader.Load(objectPath)`
-instead. The same error handling works with either loader. Use `%-20v` to print just the last 20 lines.
+Use `%-20v` to print just the last 20 lines.
 
 To compare an accepted program with a rejected one, request a log on the first load. For the
 [tutorial](tutorial.md) command, use this in place of the load block.

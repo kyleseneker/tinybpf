@@ -17,6 +17,7 @@ All notable changes to tinybpf are documented in this file. Format follows [Keep
 - `bpf.BpfDynptr`, for a variable that holds a `struct bpf_dynptr`
 - A guide to testing programs with `go test`
 - A table of every program section and how far it is tested
+- The command that `tinybpf init` writes prints the verifier's log when the kernel rejects the program
 
 ### Changed
 - A section that libbpf doesn't know, such as `xdp/devmp` or `classifier/ingress`, fails the build

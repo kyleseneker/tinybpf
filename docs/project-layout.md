@@ -21,7 +21,7 @@ See [Building From Go](config-reference.md#building-from-go) for a complete func
 
 BPF programs import [`bpf`](https://github.com/kyleseneker/tinybpf/tree/main/bpf). Build tools can inspect
 a [`*diag.Error`](https://github.com/kyleseneker/tinybpf/blob/main/diag/diag.go) with `errors.As` to get
-the failing stage, command, stderr, and hint.
+the failing stage, command, stderr, and hint, or a `*diag.Errors` for the problems that one stage found together.
 
 | In `bpf/` | Look Here For |
 |-----------|---------------|
