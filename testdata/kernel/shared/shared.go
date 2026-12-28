@@ -407,6 +407,37 @@ func BoundRange(in, out *Record, k, n uint32) uint32 {
 	return n
 }
 
+// BoundLoop checks numbers that a loop doesn't change on every pass, and uses them as indexes.
+func BoundLoop(_, out *Record, k, n uint32) uint32 {
+	var counts [16]uint32
+	m, wide, sum := n*3+1, uint64(n)*5, k
+	for i := uint32(0); i < 40; i++ {
+		sum = sum*7 + i
+		if m < 16 {
+			counts[m] += sum
+			out.Data[15-m] ^= byte(sum)
+		}
+		if wide >= 8 && wide < 16 {
+			out.Longs[wide-8] += uint64(i)
+		}
+	}
+	return sum + counts[n&15]
+}
+
+// BoundLength checks a length that a loop doesn't change on every pass, and reads as many bytes.
+func BoundLength(in, _ *Record, k, n uint32) uint32 {
+	length, sum := n*3+1, k
+	for i := uint32(0); i < 3; i++ {
+		sum = sum*7 + i
+		if length >= 2 && length <= 20 {
+			for _, b := range in.Path[:length] {
+				sum += uint32(b)
+			}
+		}
+	}
+	return sum
+}
+
 // AllocateArray keeps a pointer from each pass of a loop.
 func AllocateArray(_, _ *Record, k, n uint32) uint32 {
 	var points [3]*point

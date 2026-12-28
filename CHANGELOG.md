@@ -39,6 +39,7 @@ All notable changes to tinybpf are documented in this file. Format follows [Keep
 - `MaxEntries` and a map's other fields can be above 2147483647
 - The kernel accepts an index that is an 8- or 16-bit sum, such as `port + uint16(n)`, once a comparison bounds it
 - The kernel accepts an index that is checked to be in a range such as 8 to 15 or 16 to 31
+- The kernel accepts an index that a loop computes before it, such as `n*3 + 1`, and checks inside it
 - A helper used as a function value, and a call of a function chosen at run time, fail the build and `verify`
 - A `math/bits` call between a string's conversion and its comparison no longer fails the build
 - An atomic add whose result is unused compiles to one that kernels before 5.12 accept when debug information names it

@@ -14,13 +14,14 @@ import (
 // learns the bounds of n-8 but not those of n, and n >= 8 && n < 16 the comparison n&-8 == 8, from which that of no Linux
 // learns those of n. C programs keep the compiler from that with barrier_var. A value that the program uses only through
 // n-8 needs no others. It also compares each 8- or 16-bit value in the register that the program uses it from, for the
-// verifier to learn that one's bounds.
+// verifier to learn that one's bounds, and computes each address from such a value after the comparison.
 func rangeChecksModule(m *ir.Module) {
 	for _, fn := range m.Functions {
 		restoreComparisons(fn)
 		restoreNarrow(fn)
 		splitRangeChecks(fn)
 		widenNarrow(fn)
+		computeAfterChecks(fn)
 	}
 }
 
