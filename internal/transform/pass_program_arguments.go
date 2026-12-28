@@ -55,7 +55,7 @@ func programArgumentsModule(m *ir.Module) error {
 
 // lowerArguments makes fn, a program of m that the functions users refer to, read the arguments it declares from its
 // context.
-func lowerArguments(m *ir.Module, fn *ir.Function, users map[*ir.Function]bool) error {
+func lowerArguments(m *ir.Module, fn *ir.Function, users map[*ir.Function]int) error {
 	sp := subprogram(m, fn)
 	if sp != nil {
 		if err := checkContextParam(m, sp, fn.Section); err != nil {

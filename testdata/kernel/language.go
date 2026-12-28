@@ -146,5 +146,8 @@ func closures(unsafe.Pointer) int32 { return run(shared.Closures) }
 //export arithmetic
 func arithmetic(unsafe.Pointer) int32 { return run(shared.Arithmetic) }
 
+//export multiply_wide
+func multiply_wide(unsafe.Pointer) int32 { return run(shared.MultiplyWide) }
+
 //export atomics
 func atomics(unsafe.Pointer) int32 { return run(shared.Atomics) }

@@ -185,9 +185,9 @@ func TestLowerArguments(t *testing.T) {
 			if tt.noArch {
 				m.Entries = m.Entries[2:]
 			}
-			var users map[*ir.Function]bool
+			var users map[*ir.Function]int
 			if tt.called {
-				users = map[*ir.Function]bool{m.Functions[1]: true}
+				users = map[*ir.Function]int{m.Functions[1]: 1}
 			}
 			err := lowerArguments(m, fn, users)
 			if tt.wantErr != "" || err != nil {

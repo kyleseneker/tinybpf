@@ -27,14 +27,22 @@ var strippedAttrPrefixes = []string{
 	`uwtable`,
 }
 
-// moduleRewriteModule sets BPF target properties, strips invalid attributes, scopes atomics to the system, and
-// lowers atomic loads and stores in a single pass.
+// moduleRewriteModule sets BPF target properties, strips invalid attributes, and forbids jump tables.
 func moduleRewriteModule(m *ir.Module) error {
 	if err := retargetModule(m); err != nil {
 		return err
 	}
 	stripAttributesModule(m)
+	forbidJumpTables(m)
 	return nil
+}
+
+// forbidJumpTables marks each function of m for llc to compile its switches to comparisons, as clang's -fno-jump-tables
+// does. For CPU v4, llc would compile one of many cases to a jump table, which loaders can't read.
+func forbidJumpTables(m *ir.Module) {
+	for _, fn := range m.Functions {
+		fn.Attrs = strings.TrimSpace(fn.Attrs + ` "no-jump-tables"="true"`)
+	}
 }
 
 // retargetModule sets the module's data layout and triple to BPF's, and records the architecture it was built for, as

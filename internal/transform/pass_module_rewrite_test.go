@@ -31,9 +31,11 @@ func TestModuleRewriteModule(t *testing.T) {
 				ID:   "0",
 				Body: tt.attrBody,
 			}
+			fn := &ir.Function{Attrs: "#0"}
 			m := &ir.Module{
 				Triple:     tt.triple,
 				DataLayout: tt.dataLayout,
+				Functions:  []*ir.Function{fn},
 				AttrGroups: []*ir.AttrGroup{ag},
 			}
 			if err := moduleRewriteModule(m); err != nil {
@@ -44,6 +46,9 @@ func TestModuleRewriteModule(t *testing.T) {
 			}
 			if strings.Contains(ag.Body, tt.wantStrip) {
 				t.Errorf("%s not stripped", tt.wantStrip)
+			}
+			if want := `#0 "no-jump-tables"="true"`; fn.Attrs != want {
+				t.Errorf("function's attributes = %q, want %q", fn.Attrs, want)
 			}
 		})
 	}

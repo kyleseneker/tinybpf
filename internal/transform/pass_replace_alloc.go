@@ -2,6 +2,7 @@ package transform
 
 import (
 	"fmt"
+	"slices"
 
 	"github.com/kyleseneker/tinybpf/diag"
 	"github.com/kyleseneker/tinybpf/internal/fail"
@@ -32,12 +33,12 @@ const (
 // gives, and that nothing reads through.
 const zeroSizedPointer = "inttoptr (i64 16 to ptr)"
 
-// unrollArgs are the arguments with which opt unrolls the loops markUnroll marks, and no others: fully, if LLVM knows
-// how many passes they make, or at most, up to 512, as many as a BPF stack has bytes. sroa and gvn first find the
-// values of variables in memory: those that hold addresses, for keptAllocations, and those that count a loop's passes.
-// sccp then removes the loop's last, partial pass.
+// unrollArgs are the arguments with which opt inlines the functions that inlineCalls marks, and unrolls the loops that
+// markUnroll marks, and no others: fully, if LLVM knows how many passes they make, or at most, up to 512, as many as a
+// BPF stack has bytes. sroa and gvn first find the values of variables in memory: those that hold addresses, for
+// keptAllocations, and those that count a loop's passes. sccp then removes the loop's last, partial pass.
 var unrollArgs = []string{
-	"-passes=function(sroa,gvn,loop-unroll<no-partial;no-peeling;no-runtime;no-upperbound>,sccp)",
+	"-passes=always-inline,function(sroa,gvn,loop-unroll<no-partial;no-peeling;no-runtime;no-upperbound>,sccp)",
 	"-pragma-unroll-full-max-iterations=512",
 	"-unroll-max-upperbound=512",
 	// The sizes up to which LLVM would unroll other loops, or these in part. 0 would turn off all unrolling.
@@ -91,6 +92,25 @@ func unrollLoops(m *ir.Module, flows *pointerFlows, fn *ir.Function, allocs obje
 	}
 	for _, l := range unroll {
 		markUnroll(m, l)
+	}
+	inlineCalls(m, fn, unroll)
+}
+
+// inlineCalls marks alwaysinline each function that a loop of loops, loops of fn, a function of m, calls, and that nothing
+// else uses: LLVM leaves a loop that calls one as it is, as it expects to inline the function.
+func inlineCalls(m *ir.Module, fn *ir.Function, loops []loop) {
+	callees, users, noInline := m.FunctionsByName(), functionUsers(m), noInlineAttrRefs(m)
+	for _, block := range fn.Blocks {
+		isInLoop := slices.ContainsFunc(loopsAround(fn, block), func(l loop) bool {
+			return slices.ContainsFunc(loops, func(unrolled loop) bool { return unrolled.header == l.header })
+		})
+		for _, inst := range block.Instructions {
+			callee := callees[inst.CalleeName()]
+			if isInLoop && callee != nil && hasLocalLinkage(callee) && !isNoInline(callee, noInline) &&
+				len(users[callee.Name]) == 1 && users[callee.Name][fn] == 1 {
+				markAlwaysInline(callee)
+			}
+		}
 	}
 }
 
