@@ -127,6 +127,49 @@ func TestGlobalVar(t *testing.T) {
 	}
 }
 
+func TestTypeName(t *testing.T) {
+	m := mustParse(t, `!1 = !DIDerivedType(tag: DW_TAG_typedef, name: "main.flow", baseType: !2)
+!2 = !DICompositeType(tag: DW_TAG_structure_type, size: 192, elements: !{})
+`)
+	tests := []struct {
+		name, ref, irType string
+		want              string
+	}{
+		{"named type that LLVM's linker names otherwise", "!1", `%"github.com/kyleseneker/tinybpf/bpf.MapDef"`, "main.flow"},
+		{"type without a name", "!2", "{ i32, i32 }", ""},
+		{"no debug type", "", `%"github.com/kyleseneker/tinybpf/bpf.MapDef"`, "github.com/kyleseneker/tinybpf/bpf.MapDef"},
+		{"no debug type or name", "", "i32", ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := typeName(m, tt.ref, tt.irType); got != tt.want {
+				t.Errorf("typeName(%q, %q) = %q, want %q", tt.ref, tt.irType, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestGlobalTypeName(t *testing.T) {
+	m := mustParse(t, `@described = global %main.a zeroinitializer, !dbg !1
+@plain = global %main.a zeroinitializer
+!1 = !DIGlobalVariableExpression(var: !2, expr: !DIExpression())
+!2 = distinct !DIGlobalVariable(name: "main.described", type: !3)
+!3 = !DIDerivedType(tag: DW_TAG_typedef, name: "main.b", baseType: null)
+`)
+	tests := []struct{ global, want string }{
+		{"described", "main.b"},
+		{"plain", "main.a"},
+	}
+	globals := m.GlobalsByName()
+	for _, tt := range tests {
+		t.Run(tt.global, func(t *testing.T) {
+			if got := globalTypeName(m, globals[tt.global]); got != tt.want {
+				t.Errorf("globalTypeName(%s) = %q, want %q", tt.global, got, tt.want)
+			}
+		})
+	}
+}
+
 func TestElements(t *testing.T) {
 	src := `!1 = !DICompositeType(tag: DW_TAG_structure_type, elements: !2)
 !2 = !{!3, !4}

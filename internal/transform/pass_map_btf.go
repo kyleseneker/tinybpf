@@ -29,16 +29,16 @@ var mapFields = []mapFieldInfo{
 	{"Pinning", "pinning"},
 }
 
-// i32Values returns the values of fields, a struct initializer's fields such as "i32 4", or nil if one is not a
-// constant.
+// i32Values returns the values of fields, a struct initializer's uint32 fields such as "i32 4", or nil if one is not a
+// constant. LLVM prints one above 1<<31-1 as a negative number.
 func i32Values(fields []string) []int {
 	var vals []int
 	for _, f := range fields {
-		v, err := strconv.Atoi(strings.TrimSpace(strings.TrimPrefix(f, "i32 ")))
+		v, err := strconv.ParseInt(strings.TrimSpace(strings.TrimPrefix(f, "i32 ")), 10, 64)
 		if err != nil {
 			return nil
 		}
-		vals = append(vals, v)
+		vals = append(vals, int(uint32(v))) //nolint:gosec // the bits of an i32
 	}
 	return vals
 }
@@ -148,7 +148,8 @@ func collectTypedMaps(m *ir.Module) ([]typedMap, []error) {
 	var maps []typedMap
 	var errs []error
 	for _, e := range m.Entries {
-		if e.Kind != ir.TopGlobal || e.Global == nil || !isGenericInstance(e.Global.Type, bpfPackageMapPrefix) {
+		if e.Kind != ir.TopGlobal || e.Global == nil ||
+			!isGenericInstance(globalTypeName(m, e.Global), bpfPackageMapPrefix) {
 			continue
 		}
 		g := e.Global
@@ -293,17 +294,16 @@ type mapDef struct {
 
 // collectMapDefs returns the module's bpf.MapDef globals, each with its fields' values.
 func collectMapDefs(m *ir.Module) ([]mapDef, error) {
-	n := 0 // the fields bpf.MapDef has in the bpf package the program was built with
-	for _, td := range m.TypeDefs {
-		if td.Name == bpfPackageMapDef && td.Type != nil {
-			n = len(td.Type.Fields)
-		}
-	}
+	typeDefs := m.TypeDefsByName()
 	var maps []mapDef
 	var errs []error
 	for _, e := range m.Entries {
-		if e.Kind != ir.TopGlobal || e.Global == nil || e.Global.Type != bpfPackageMapDef {
+		if e.Kind != ir.TopGlobal || e.Global == nil || globalTypeName(m, e.Global) != bpfPackageMapDef {
 			continue
+		}
+		n := 0 // the fields bpf.MapDef has in the bpf package the program was built with
+		if td := typeDefs[e.Global.Type]; td != nil && td.Type != nil {
+			n = len(td.Type.Fields)
 		}
 		md, err := readMapDef(e.Global, n)
 		if err != nil {
@@ -323,7 +323,7 @@ func collectMapDefs(m *ir.Module) ([]mapDef, error) {
 // other than mapFields' count when the program was built with a bpf package of another version.
 func readMapDef(g *ir.Global, n int) (mapDef, error) {
 	if n != len(mapFields) {
-		return mapDef{}, fmt.Errorf("its type %s has %d fields, want %d", g.Type, n, len(mapFields))
+		return mapDef{}, fmt.Errorf("its type bpf.MapDef has %d fields, want %d", n, len(mapFields))
 	}
 	values := make([]int, n)
 	fields, ok := initializerFields(g.Initializer)

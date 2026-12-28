@@ -11,7 +11,8 @@ import (
 )
 
 // closedWorldMeta is the debug information of the calls and variables in the closed-world tests: !5 is line 9 of
-// prog.go, !6 line 11, and !7 the variable declared on line 12.
+// prog.go, !6 line 11, and !7, an integer, !10, a map, !14, an array of maps, and !18, a struct with a map, are variables
+// declared on line 12.
 const closedWorldMeta = `
 !3 = !DISubroutineType(types: !{})
 !4 = distinct !DISubprogram(name: "main.probe", scope: !102, file: !102, type: !3, unit: !100, spFlags: DISPFlagDefinition)
@@ -20,12 +21,23 @@ const closedWorldMeta = `
 !7 = !DIGlobalVariableExpression(var: !8, expr: !DIExpression())
 !8 = distinct !DIGlobalVariable(name: "main.x", scope: !102, file: !102, line: 12, type: !9, isLocal: true, isDefinition: true)
 !9 = !DIBasicType(name: "uint32", size: 32, encoding: DW_ATE_unsigned)
+!10 = !DIGlobalVariableExpression(var: !11, expr: !DIExpression())
+!11 = distinct !DIGlobalVariable(name: "main.x", scope: !102, file: !102, line: 12, type: !12, isLocal: true, isDefinition: true)
+!12 = !DIDerivedType(tag: DW_TAG_typedef, name: "github.com/kyleseneker/tinybpf/bpf.MapDef", baseType: !13)
+!13 = !DICompositeType(tag: DW_TAG_structure_type, size: 192, elements: !{})
+!14 = !DIGlobalVariableExpression(var: !15, expr: !DIExpression())
+!15 = distinct !DIGlobalVariable(name: "main.shards", scope: !102, file: !102, line: 12, type: !16, isLocal: true, isDefinition: true)
+!16 = !DICompositeType(tag: DW_TAG_array_type, baseType: !12, size: 384, elements: !{!17})
+!17 = !DISubrange(count: 2, lowerBound: 0)
+!18 = !DIGlobalVariableExpression(var: !19, expr: !DIExpression())
+!19 = distinct !DIGlobalVariable(name: "main.stats", scope: !102, file: !102, line: 12, type: !20, isLocal: true, isDefinition: true)
+!20 = !DICompositeType(tag: DW_TAG_structure_type, size: 192, elements: !{!21})
+!21 = !DIDerivedType(tag: DW_TAG_member, name: "counts", baseType: !12, size: 192)
 ` + debugUnit
 
 func TestClosedWorldModule(t *testing.T) {
 	const unclaimedCall = "declare i1 @main.bpfCoreFieldExist(ptr)\n\n" +
 		"define i32 @probe(ptr %ctx) {\nentry:\n  %0 = call i1 @main.bpfCoreFieldExist(ptr %ctx)\n  ret i32 0\n}\n"
-	const arrayOfMaps = "@shards = global [2 x %\"github.com/kyleseneker/tinybpf/bpf.MapDef\"] zeroinitializer, align 4\n\n"
 	tests := []struct {
 		name     string
 		ir       string
@@ -52,21 +64,16 @@ func TestClosedWorldModule(t *testing.T) {
 			wantHint: []string{"func() uint64 { return bpf.KtimeGetNs() }"},
 		},
 		{
-			name:     "array of maps",
-			ir:       arrayOfMaps + "define i32 @probe(ptr %ctx) {\nentry:\n  ret i32 0\n}\n",
-			wantErrs: 1,
-			wantHint: []string{"use a bpf.MapOfMaps"},
-		},
-		{
-			name:     "unclaimed call and array of maps",
-			ir:       arrayOfMaps + unclaimedCall,
+			name: "unclaimed call and helper used as a function value",
+			ir: "declare i64 @main.bpfKtimeGetNs(ptr)\n\ndefine void @f(ptr %p) {\nentry:\n" +
+				"  store ptr @main.bpfKtimeGetNs, ptr %p, align 8\n  ret void\n}\n\n" + unclaimedCall,
 			wantErrs: 2,
-			wantHint: []string{"bpfKfuncBpfTaskFromPid", "use a bpf.MapOfMaps"},
+			wantHint: []string{"bpfKfuncBpfTaskFromPid", "func() uint64 { return bpf.KtimeGetNs() }"},
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			m, err := ir.Parse(tt.ir)
+			m, err := ir.Parse(tt.ir + closedWorldMeta)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -210,93 +217,6 @@ func TestIsClaimedDeclaration(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			if got := isClaimedDeclaration(tt.name); got != tt.want {
 				t.Errorf("isClaimedDeclaration(%q) = %v, want %v", tt.name, got, tt.want)
-			}
-		})
-	}
-}
-
-func TestMapHolders(t *testing.T) {
-	const mapType = `%"github.com/kyleseneker/tinybpf/bpf.Map[uint32, uint64]"`
-	tests := []struct {
-		name string
-		ir   string
-		want []string
-	}{
-		{
-			name: "map definition",
-			ir:   `@counts = global { ptr, ptr, ptr, ptr, ptr, ptr } zeroinitializer, section ".maps", align 8`,
-		},
-		{
-			name: "map of programs",
-			ir: `@progs = global { ptr, ptr, ptr, ptr, [1 x ptr] } { ptr null, ptr null, ptr null, ptr null, ` +
-				`[1 x ptr] [ptr @f] }, section ".maps", align 8`,
-		},
-		{
-			name: "array of maps",
-			ir:   "@shards = global [2 x " + mapType + "] zeroinitializer, align 8, !dbg !7",
-			want: []string{"variable shards holds maps, but is not a map (prog.go:12)"},
-		},
-		{
-			name: "struct holding a map",
-			ir: "%main.pair = type { " + mapType + ", " + mapType + " }\n" +
-				`@"example.com/pkg.stats" = internal global %main.pair zeroinitializer, align 8`,
-			want: []string{"variable example.com/pkg.stats holds maps, but is not a map"},
-		},
-		{
-			name: "data",
-			ir:   "%main.config = type { i32, ptr }\n@cfg = global %main.config zeroinitializer, align 8",
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			m, err := ir.Parse(tt.ir + "\n\ndefine void @f() {\nentry:\n  ret void\n}\n" + closedWorldMeta)
-			if err != nil {
-				t.Fatal(err)
-			}
-			var got []string
-			for _, e := range mapHolders(m) {
-				got = append(got, e.Error())
-			}
-			if !slices.Equal(got, tt.want) {
-				t.Errorf("mapHolders() = %q, want %q", got, tt.want)
-			}
-		})
-	}
-}
-
-func TestHoldsMap(t *testing.T) {
-	const mapType = `%"github.com/kyleseneker/tinybpf/bpf.Map[uint32, uint64]"`
-	typeDefs := map[string]*ir.TypeDef{
-		"%main.pair":   {Name: "%main.pair", Type: mustParseType(t, "{ "+mapType+", i32 }")},
-		"%main.nested": {Name: "%main.nested", Type: mustParseType(t, "{ i64, %main.pair }")},
-		"%main.list":   {Name: "%main.list", Type: mustParseType(t, "{ i32, %main.list }")},
-		"%main.config": {Name: "%main.config", Type: mustParseType(t, "{ i32, ptr }")},
-		"%main.opaque": {Name: "%main.opaque"},
-	}
-	tests := []struct {
-		t    string
-		want bool
-	}{
-		{mapType, true},
-		{"[2 x " + mapType + "]", true},
-		{"[2 x [3 x " + mapType + "]]", true},
-		{"{ i32, " + mapType + " }", true},
-		{"<{ i32, " + mapType + " }>", true},
-		{"%main.pair", true},
-		{"%main.nested", true},
-		{"%main.list", false},
-		{"%main.config", false},
-		{"%main.undefined", false},
-		{"%main.opaque", false},
-		{"[4 x i32]", false},
-		{"<4 x i32>", false},
-		{"i64", false},
-		{"ptr", false},
-	}
-	for _, tt := range tests {
-		t.Run(tt.t, func(t *testing.T) {
-			if got := holdsMap(mustParseType(t, tt.t), typeDefs, make(map[string]bool)); got != tt.want {
-				t.Errorf("holdsMap(%q) = %v, want %v", tt.t, got, tt.want)
 			}
 		})
 	}

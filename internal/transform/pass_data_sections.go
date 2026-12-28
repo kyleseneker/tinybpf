@@ -19,8 +19,8 @@ func assignDataSectionsModule(m *ir.Module) error {
 	for i := range m.Entries {
 		e := &m.Entries[i]
 		g := e.Global
-		if e.Kind != ir.TopGlobal || g == nil || isRuntimeSymbol(g.Name) || isLLVMName(g.Name) || isMapType(g.Type) ||
-			tinyGoDataKind(g.Name) != "" {
+		if e.Kind != ir.TopGlobal || g == nil || isRuntimeSymbol(g.Name) || isLLVMName(g.Name) ||
+			isMapType(globalTypeName(m, g)) || tinyGoDataKind(g.Name) != "" {
 			continue
 		}
 		switch {

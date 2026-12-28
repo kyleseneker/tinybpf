@@ -1,6 +1,7 @@
 package transform
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"strconv"
@@ -64,10 +65,10 @@ func collectValuesMaps(m *ir.Module) ([]valuesMap, []error) {
 		}
 		var vm valuesMap
 		var err error
-		switch g := e.Global; {
-		case g.Type == bpfPackageProgArray:
+		switch g, t := e.Global, globalTypeName(m, e.Global); {
+		case t == bpfPackageProgArray:
 			vm, err = readProgArray(g, globals)
-		case isGenericInstance(g.Type, bpfPackageMapOfMapsPrefix):
+		case isGenericInstance(t, bpfPackageMapOfMapsPrefix):
 			vm, err = readMapOfMaps(m, g, globals)
 		default:
 			continue
@@ -158,22 +159,21 @@ func readMapOfMaps(m *ir.Module, g *ir.Global, globals map[string]*ir.Global) (v
 // refers to. It returns nil when Inner is zero, for the definition of the map of maps' first map.
 func readInnerMap(m *ir.Module, field, ref string) (*mapDefinition, error) {
 	op := ir.ParseOperand(field)
-	typ, val := op.Type, op.Value
 	var def mapDefinition
-	switch {
-	case strings.HasPrefix(typ, bpfPackageMapPrefix):
+	switch t := typeName(m, ref, op.Type); {
+	case isGenericInstance(t, bpfPackageMapPrefix):
 		members := compositeMembers(m, ref)
 		if members["key"] == "" || members["value"] == "" {
 			return nil, errors.New("the debug type of its Inner has no key and value members")
 		}
 		def.fields = typedMapFields
 		def.types = []mapTypeMember{{cName: "key", ref: members["key"]}, {cName: "value", ref: members["value"]}}
-	case typ == bpfPackageMapDef:
+	case t == bpfPackageMapDef:
 		def.fields = mapFields
 	default:
-		return nil, fmt.Errorf("its Inner, a %s, is not a bpf.Map or a bpf.MapDef", typ)
+		return nil, fmt.Errorf("its Inner, a %s, is not a bpf.Map or a bpf.MapDef", cmp.Or(t, op.Type))
 	}
-	ints, err := leadingInts(val, len(def.fields))
+	ints, err := leadingInts(op.Value, len(def.fields))
 	if err != nil {
 		return nil, fmt.Errorf("its Inner: %w", err)
 	}

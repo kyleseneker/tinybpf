@@ -2,7 +2,6 @@ package transform
 
 import (
 	"fmt"
-	"slices"
 	"strings"
 
 	"github.com/kyleseneker/tinybpf/diag"
@@ -19,15 +18,9 @@ const unclaimedUseHint = "a function without a body must be a helper of the bpf 
 const helperValueHint = "a BPF helper has a number, not an address that a function value could hold: use a function " +
 	"literal that calls it, such as func() uint64 { return bpf.KtimeGetNs() }"
 
-// mapHolderHint is the hint for variables that hold maps without being one.
-const mapHolderHint = "each map must be a package-level variable of its own, a bpf.Map, bpf.MapDef, " +
-	"bpf.MapOfMaps, or bpf.ProgArray, as C declares each map as a struct in SEC(\".maps\"); for maps a program " +
-	"picks among at run time, use a bpf.MapOfMaps"
-
 // closedWorldModule fails the build for what the transform passes left that none of them recognized, which would
 // otherwise reach llc as ordinary IR and fail at load: a use of a function without a body that is not a helper, a
-// kfunc, or an LLVM intrinsic, which a loader would look up as a kfunc, a helper used as a function value, and a
-// variable that holds maps without being one, such as an array of maps.
+// kfunc, or an LLVM intrinsic, which a loader would look up as a kfunc, and a helper used as a function value.
 func closedWorldModule(m *ir.Module) error {
 	var errs []error
 	var hints []string
@@ -37,9 +30,6 @@ func closedWorldModule(m *ir.Module) error {
 	}
 	if len(helpers) > 0 {
 		errs, hints = append(errs, helpers...), append(hints, helperValueHint)
-	}
-	if holders := mapHolders(m); len(holders) > 0 {
-		errs, hints = append(errs, holders...), append(hints, mapHolderHint)
 	}
 	return fail.WrapErrors(diag.StageTransform, errs, strings.Join(hints, "; "))
 }
@@ -85,46 +75,6 @@ func isClaimedDeclaration(name string) bool {
 	switch kind, _ := declOf(name); kind {
 	case kfuncDecl, intrinsicDecl, panicDecl:
 		return true
-	}
-	return false
-}
-
-// mapHolders returns an error for each variable outside .maps that holds maps without being one, such as an array of
-// maps, which loaders would create no maps for. The sections pass put every map in .maps.
-func mapHolders(m *ir.Module) []error {
-	typeDefs := m.TypeDefsByName()
-	var errs []error
-	for _, e := range m.Entries {
-		if e.Kind != ir.TopGlobal || e.Global == nil {
-			continue
-		}
-		g := e.Global
-		if t, err := ir.ParseType(g.Type); err == nil && g.Section != ".maps" && holdsMap(t, typeDefs, map[string]bool{}) {
-			errs = append(errs, fmt.Errorf("variable %s holds maps, but is not a map%s", g.Name,
-				goLine(globalLoc(m, g))))
-		}
-	}
-	return errs
-}
-
-// holdsMap reports whether a value of t holds a map: t is a map's type, or an array, vector, or struct with one in it.
-// typeDefs holds the module's named types, and seen those already looked into.
-func holdsMap(t *ir.Type, typeDefs map[string]*ir.TypeDef, seen map[string]bool) bool {
-	switch t.Kind {
-	case ir.NamedType:
-		if isMapType(t.Name) {
-			return true
-		}
-		td := typeDefs[t.Name]
-		if td == nil || td.Type == nil || seen[t.Name] {
-			return false
-		}
-		seen[t.Name] = true
-		return holdsMap(td.Type, typeDefs, seen)
-	case ir.StructType:
-		return slices.ContainsFunc(t.Fields, func(f *ir.Type) bool { return holdsMap(f, typeDefs, seen) })
-	case ir.ArrayType, ir.VectorType:
-		return holdsMap(t.Elem, typeDefs, seen)
 	}
 	return false
 }

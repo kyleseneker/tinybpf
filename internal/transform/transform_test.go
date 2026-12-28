@@ -200,6 +200,22 @@ declare ptr @runtime.alloc(i64, ptr, ptr)`,
 			absent:   []string{"phi ptr", "@runtime.alloc", "load i8"},
 		},
 		{
+			name: "array of maps",
+			input: `target triple = "x86_64-unknown-linux-gnu"
+
+%"github.com/kyleseneker/tinybpf/bpf.MapDef" = type { i32, i32, i32, i32, i32, i32 }
+
+@main.x = global [2 x %"github.com/kyleseneker/tinybpf/bpf.MapDef"] zeroinitializer, align 4, !dbg !14
+
+define i32 @my_func(ptr %ctx) {
+entry:
+  ret i32 0
+}
+` + closedWorldMeta,
+			opts:    Options{Programs: myFuncSections},
+			wantErr: "variable main.x holds maps, but is not a map (prog.go:12)",
+		},
+		{
 			name: "data section assignment",
 			input: `target triple = "x86_64-unknown-linux-gnu"
 

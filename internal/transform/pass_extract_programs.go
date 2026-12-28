@@ -57,7 +57,7 @@ func extractProgramsModule(m *ir.Module, opts Options, programs programSet) erro
 // globaldce keeps them.
 func exportKeptGlobals(m *ir.Module) (kept, internal []string) {
 	for _, g := range m.Globals {
-		if g.Initializer == "" || !isMapType(g.Type) && g.Section != structOpsSection && g.Section != licenseSection &&
+		if g.Initializer == "" || !isMapType(globalTypeName(m, g)) && g.Section != structOpsSection && g.Section != licenseSection &&
 			!isMainVariable(g.Name) {
 			continue
 		}
