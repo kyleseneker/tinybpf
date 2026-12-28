@@ -29,9 +29,12 @@ type bpfCoreBpfMap struct {
 
 // bpfCoreSchedExtOps is struct sched_ext_ops.
 type bpfCoreSchedExtOps struct {
-	Init func(ctx unsafe.Pointer) int32
+	Init operation
 	Name [128]byte
 }
+
+// operation is one of a scheduler's, a function of a type with a name.
+type operation func(ctx unsafe.Pointer) int32
 
 // pair is what scale's callers give it a pointer to.
 type pair struct {
