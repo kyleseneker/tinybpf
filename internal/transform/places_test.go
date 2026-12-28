@@ -307,6 +307,47 @@ entry:
 	}
 }
 
+func TestIsKnownElement(t *testing.T) {
+	const body = `define i32 @prog(ptr %p, i64 %n, i1 %c) {
+entry:
+  %first = getelementptr i8, ptr %p, i64 8
+  %any = getelementptr i32, ptr %p, i64 %n
+  %after = getelementptr i8, ptr %any, i64 4
+  %second = getelementptr [4 x [4 x i32]], ptr %p, i64 0, i64 1, i64 2
+  %inner = getelementptr [4 x [4 x i32]], ptr %p, i64 0, i64 %n, i64 2
+  %either = select i1 %c, ptr %first, ptr %any
+  %fixed = select i1 %c, ptr %first, ptr %second
+  %slice = insertvalue { ptr, i64 } undef, ptr %any, 0
+  %start = extractvalue { ptr, i64 } %slice, 0
+  %whole = insertvalue { ptr, i64 } undef, ptr %p, 0
+  %start.whole = extractvalue { ptr, i64 } %whole, 0
+  br label %loop
+loop:
+  %i = phi i64 [ 0, %entry ], [ %next, %loop ]
+  %next = add i64 %i, 1
+  %each = getelementptr [4 x i32], ptr %p, i64 %i
+  %nested = getelementptr i32, ptr %each, i64 %n
+  %later = getelementptr i32, ptr %any, i64 %i
+  %step = phi ptr [ %p, %entry ], [ %step.next, %loop ]
+  %step.next = getelementptr i32, ptr %step, i64 1
+  %jump = phi ptr [ %p, %entry ], [ %jump.next, %loop ]
+  %jump.next = getelementptr i32, ptr %jump, i64 %n
+  br label %loop
+}
+`
+	m := mustParse(t, body)
+	f := newPlaces(m).of(m.Functions[0])
+	for ptr, want := range map[string]bool{
+		"%p": true, "%first": true, "%each": true, "%any": false, "%after": false, "%nested": false, "%later": false,
+		"%second": true, "%inner": false, "%either": false, "%fixed": true, "%start": false, "%start.whole": true, "%step": true,
+		"%jump": false,
+	} {
+		if got := f.isKnownElement(ptr, make(map[string]bool)); got != want {
+			t.Errorf("isKnownElement(%s) = %v, want %v", ptr, got, want)
+		}
+	}
+}
+
 func TestLengthLeft(t *testing.T) {
 	const body = `define i32 @prog(i64 %n, i64 %i) {
 entry:

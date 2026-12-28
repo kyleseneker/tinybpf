@@ -111,13 +111,12 @@ func (w *arrayWriter) storeOf(inst *ir.Instruction) (stackStore, bool) {
 
 // stackElementOf returns the stackElement that ptr is, and whether it is one, at an index the verifier may not know.
 func (w *arrayWriter) stackElementOf(ptr string) (stackElement, bool) {
-	s, isKnown := stackElement{variable: ptr}, true
+	s := stackElement{variable: ptr}
+	if w.isKnownElement(ptr, make(map[string]bool)) {
+		return s, false
+	}
 	for e, ok := w.elementOf(ptr); ok; e, ok = w.elementOf(s.variable) {
 		s = stackElement{e.array, append(s.arrays, e), s.after + e.after}
-		isKnown = isKnown && w.isKnown(e.index, make(map[string]bool))
-	}
-	if isKnown {
-		return s, false
 	}
 	variable, offset := w.baseOf(s.variable)
 	s.variable, s.after = variable, s.after+offset

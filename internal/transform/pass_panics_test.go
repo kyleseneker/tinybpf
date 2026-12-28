@@ -127,4 +127,6 @@ const inlinedMeta = `
 !36 = !DILocation(line: 26, column: 27, scope: !34, inlinedAt: !33)
 !40 = distinct !DISubprogram(name: "main.bump", scope: !1, file: !1, line: 4)
 !43 = !DILocation(line: 5, column: 3, scope: !40, inlinedAt: !11)
+!44 = distinct !DISubprogram(name: "runtime.stringEqual", linkageName: "runtime.stringEqual", scope: !30, file: !30, line: 24)
+!45 = !DILocation(line: 29, column: 3, scope: !44, inlinedAt: !11)
 `
