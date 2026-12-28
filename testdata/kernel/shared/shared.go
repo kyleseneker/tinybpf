@@ -398,6 +398,12 @@ func BoundRange(in, out *Record, k, n uint32) uint32 {
 	if i := int32(k) - 20; i >= 0 && i < 40 {
 		out.Data[i] = 'x'
 	}
+	if k >= 8 && k < 16 { // which opt compares as k&-8 == 8
+		out.Words[k-8] = n
+	}
+	if i := n*3 + 5; i >= 32 && i < 48 {
+		out.Words[i-32] += i
+	}
 	return n
 }
 
