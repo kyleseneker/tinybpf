@@ -5,6 +5,7 @@ package shared
 import (
 	"bytes"
 	"encoding/binary"
+	"math"
 	"math/bits"
 	"strings"
 	"sync/atomic"
@@ -404,9 +405,14 @@ func BoundRange(in, out *Record, k, n uint32) uint32 {
 func AllocateArray(_, _ *Record, k, n uint32) uint32 {
 	var points [3]*point
 	for i := range points {
-		points[i] = &point{x: uint64(k) + uint64(i), y: uint64(n)}
+		points[i] = &point{x: uint64(k) + uint64(i), y: scale(i, n)}
 	}
 	return uint32(points[0].x*10000+points[1].x*100+points[2].x) + uint32(points[1].y)
+}
+
+// scale is a function that only one loop calls.
+func scale(i int, n uint32) uint64 {
+	return uint64(i+1) * uint64(n)
 }
 
 // AllocateList makes a list and walks it.
@@ -459,6 +465,21 @@ func Arithmetic(in, out *Record, k, n uint32) uint32 {
 	out.Longs[1] = in.Longs[k&7] % uint64(n+1)
 	out.Longs[2] = uint64(int64(int8(x)) >> 3)
 	return bits.RotateLeft32(x, int(n&31)) ^ uint32(bits.LeadingZeros32(k)+bits.OnesCount32(n))
+}
+
+// MultiplyWide multiplies to more than 64 bits, checks that a product has no more, and sums a loop's counter, which opt
+// computes from a product of 65 bits.
+func MultiplyWide(in, out *Record, k, n uint32) uint32 {
+	x, y := in.Longs[n&7], in.Longs[k&7]>>(n&63)
+	out.Longs[0], out.Longs[1] = bits.Mul64(x, y)
+	if y != 0 && x > math.MaxUint64/y {
+		out.Longs[2]++
+	}
+	sum := uint64(0)
+	for i := range uint64(n & 127) {
+		sum += i * uint64(k)
+	}
+	return uint32(sum) + bit(x*y/(y|1) == x, 31)
 }
 
 // Atomics uses atomic operations.

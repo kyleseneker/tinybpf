@@ -3,6 +3,7 @@ package pipeline
 import (
 	"cmp"
 	"context"
+	"fmt"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -83,6 +84,26 @@ entry:
 }
 `)
 	}
+	// manyCases is a program with a switch of more cases than llc compiles to comparisons, if it can make a jump table.
+	manyCases := func(tb testing.TB) string {
+		tb.Helper()
+		var cases, blocks strings.Builder
+		for i := range 20 {
+			fmt.Fprintf(&cases, "    i64 %d, label %%case.%d\n", i, i)
+			fmt.Fprintf(&blocks, "case.%d:\n  store volatile i64 %d, ptr %%v, align 8\n  br label %%done\n", i, i*i*7)
+		}
+		return testutil.WriteFile(tb, tb.TempDir(), "prog.ll", `target triple = "bpf"
+
+define i64 @xdp_prog(ptr %ctx) section "xdp" {
+entry:
+  %v = alloca i64, align 8
+  %n = load volatile i64, ptr %ctx, align 8
+  switch i64 %n, label %done [
+`+cases.String()+"  ]\n"+blocks.String()+`done:
+  ret i64 2
+}
+`)
+	}
 	// branchingLoop is a program with a loop, its condition at its start, whose body branches.
 	branchingLoop := func(tb testing.TB) string {
 		tb.Helper()
@@ -126,6 +147,7 @@ done:
 		programs  map[string]string
 		progType  string
 		profile   string // the default one if ""
+		cpu       string // v3 if ""
 		pipeline  string
 		wantErr   bool
 		wantStage diag.Stage
@@ -178,6 +200,7 @@ done:
 				}
 			},
 		},
+		{name: "a switch without a jump table, which loaders can't read, for CPU v4", input: manyCases, cpu: "v4"},
 		{
 			name:  "a license",
 			input: dualLicense,
@@ -200,7 +223,7 @@ done:
 			output := filepath.Join(t.TempDir(), "prog.o")
 			cfg := testConfig(output, tt.input(t))
 			cfg.Programs, cfg.ProgramType, cfg.Tools = tt.programs, tt.progType, llvmtest.Tools(t)
-			cfg.OptProfile, cfg.PassPipeline = cmp.Or(tt.profile, cfg.OptProfile), tt.pipeline
+			cfg.OptProfile, cfg.PassPipeline, cfg.CPU = cmp.Or(tt.profile, cfg.OptProfile), tt.pipeline, cmp.Or(tt.cpu, cfg.CPU)
 			artifacts, err := Run(context.Background(), cfg)
 			if tt.wantErr {
 				if err == nil {

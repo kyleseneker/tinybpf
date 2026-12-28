@@ -1,6 +1,7 @@
 package transform
 
 import (
+	"maps"
 	"reflect"
 	"slices"
 	"strings"
@@ -369,6 +370,7 @@ func TestFunctionUsers(t *testing.T) {
 entry:
   %v = call i32 @main.sum(ptr @main.total)
   %w = call i64 inttoptr (i64 181 to ptr)(i32 3, ptr @main.each, ptr %ctx, i64 0)
+  %x = call i32 @main.sum(ptr %ctx)
   ret i32 %v
 }
 
@@ -385,22 +387,21 @@ entry:
 	tests := []struct {
 		name   string
 		symbol string
-		want   []string
+		want   map[string]int // by the user's name
 	}{
-		{"function called", "main.sum", []string{"prog"}},
-		{"function given to a helper", "main.each", []string{"prog"}},
-		{"variable", "main.total", []string{"main.sum", "prog"}},
-		{"function none refers to", "prog", nil},
+		{"function called twice", "main.sum", map[string]int{"prog": 2}},
+		{"function given to a helper", "main.each", map[string]int{"prog": 1}},
+		{"variable", "main.total", map[string]int{"main.sum": 1, "prog": 1}},
+		{"function none refers to", "prog", map[string]int{}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			var got []string
-			for fn := range users[tt.symbol] {
-				got = append(got, fn.Name)
+			got := make(map[string]int)
+			for fn, n := range users[tt.symbol] {
+				got[fn.Name] = n
 			}
-			slices.Sort(got)
-			if !slices.Equal(got, tt.want) {
-				t.Errorf("functionUsers()[%s] = %q, want %q", tt.symbol, got, tt.want)
+			if !maps.Equal(got, tt.want) {
+				t.Errorf("functionUsers()[%s] = %v, want %v", tt.symbol, got, tt.want)
 			}
 		})
 	}

@@ -66,6 +66,9 @@ All notable changes to tinybpf are documented in this file. Format follows [Keep
 - An interrupted build says so, and one whose tool runs out of time names `--timeout`
 - `tinybpf.Build` returns its context's error once the context is done
 - Errors show TinyGo's output unchanged when the program names a variable `Config`
+- `bits.Mul64`, a check such as `a > math.MaxUint64/b`, and a loop that sums its counter no longer fail the build
+- A `switch` with many cases builds with `--cpu v4`
+- A loop that keeps the `&T{}` of each pass can call a function that nothing else calls
 
 ## [0.13.1] - 2026-12-24
 

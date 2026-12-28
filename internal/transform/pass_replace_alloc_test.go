@@ -36,6 +36,10 @@ func TestReplaceAllocModule(t *testing.T) {
 	}{
 		{name: "loop that keeps one of its passes' memory, unrolled", body: pass(four, alternate, "%q"), allocas: 4},
 		{name: "loop that keeps one of at most three passes' memory, unrolled", body: pass(upToThree, alternate, "%q"), allocas: 3},
+		{
+			name: "loop that keeps its passes' memory and has the only call of a function, unrolled",
+			body: pass(four, "  %w = call i64 @weight(i64 %i)\n  store i64 %w, ptr %p, align 8\n"+alternate, "%q"), allocas: 4,
+		},
 		{name: "loop that keeps only the last pass's memory", body: pass(unknown, "", "%p"), allocas: 1},
 		{
 			name: "loop that keeps the memory in a variable only for its pass",
@@ -94,7 +98,8 @@ func TestReplaceAllocModule(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			m, err := ir.Parse(allocHeader + "define void @f() {\nentry:\n" + tt.body + "\n  ret void\n}\n")
+			m, err := ir.Parse(allocHeader + "define void @f() {\nentry:\n" + tt.body + "\n  ret void\n}\n" +
+				"define internal i64 @weight(i64 %i) {\n  %w = mul i64 %i, 3\n  ret i64 %w\n}\n")
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -78,6 +78,7 @@ func postOptStages(opts Options) []moduleStage {
 		{"copies", infallible(copiesModule)},
 		{"word-comparisons", infallible(wordComparisonsModule)},
 		{"stack-arrays", infallible(stackArraysModule)},
+		{"wide-products", infallible(wideProductsModule)},
 		{"unreachable", func(m *ir.Module) error {
 			return rewriteUnreachableModule(m, opts.log())
 		}},

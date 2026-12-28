@@ -83,6 +83,7 @@ var language = map[string]func(in, out *shared.Record, k, n uint32) uint32{
 	"allocate_returned": shared.AllocateReturned,
 	"closures":          shared.Closures,
 	"arithmetic":        shared.Arithmetic,
+	"multiply_wide":     shared.MultiplyWide,
 	"atomics":           shared.Atomics,
 }
 

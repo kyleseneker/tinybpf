@@ -105,7 +105,7 @@ the module partially rewritten. **None** means the stage itself returns no error
 
 | # | Stage | Purpose | Errors |
 |---|-------|---------|--------|
-| 1 | **module-rewrite** | Check for 64-bit little-endian input. Record the source architecture in `.comment`, switch to the BPF data layout and triple, and strip target-specific attributes. | Fail-fast |
+| 1 | **module-rewrite** | Check for 64-bit little-endian input. Record the source architecture in `.comment`, switch to the BPF data layout and triple, strip target-specific attributes, and forbid jump tables. | Fail-fast |
 | 2 | **atomics** | Remove TinyGo's single-thread scope. Lower atomic loads and stores to volatile accesses. | None |
 | 3 | **func-btf** | Restore missing return types and parameter names in function debug signatures before struct_ops processing. | None |
 | 4 | **struct-ops** | Move `bpf.StructOps` declarations to `.struct_ops.link` and turn function members into programs in `struct_ops/` or `struct_ops.s/` sections. | Collect-all |
@@ -163,8 +163,9 @@ the module partially rewritten. **None** means the stage itself returns no error
 | 10 | **copies** | Lower copies and fills to aligned loads and stores or loops, preserving overlap semantics and limiting stack use. | None |
 | 11 | **word-comparisons** | Infer load alignment and split unaligned comparisons into smaller aligned parts that can short-circuit. | None |
 | 12 | **stack-arrays** | Rewrite narrow stores at variable stack indices so the verifier can track which words are initialized. | None |
-| 13 | **unreachable** | Return zero on a panic and reject panic paths left in non-inlined subprograms. Replace remaining traps and unreachable terminators. | Collect-all |
-| 14 | **source-paths** | Normalize source paths to import paths and embed source text in `DIFile` for BTF line information. | None |
+| 13 | **wide-products** | Compute products wider than 64 bits, and overflow checks of 64-bit products, from 64-bit products. BPF has no wider ones. | None |
+| 14 | **unreachable** | Return zero on a panic and reject panic paths left in non-inlined subprograms. Replace remaining traps and unreachable terminators. | Collect-all |
+| 15 | **source-paths** | Normalize source paths to import paths and embed source text in `DIFile` for BTF line information. | None |
 
 ### Fail Loud on Partial Match
 

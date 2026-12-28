@@ -680,9 +680,9 @@ out:
 declare void @runtime.lookupPanic(ptr)`,
 			opts: Options{Programs: myFuncSections},
 			contains: []string{
-				`define i32 @my_func(ptr %ctx) section "kprobe/sys_open" {`,
-				`define internal i32 @main.helper(i32 %i, ptr %context) #1 section ".text" {`,
-				"attributes #1 = { alwaysinline }",
+				`define i32 @my_func(ptr %ctx) #1 section "kprobe/sys_open" {`,
+				`define internal i32 @main.helper(i32 %i, ptr %context) #2 section ".text" {`,
+				`attributes #2 = { alwaysinline "no-jump-tables"="true" }`,
 				"call void @tinybpf.panic()\n  unreachable",
 			},
 		},
