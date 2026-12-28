@@ -70,6 +70,14 @@ type bpfCorePtpClockTime struct {
 	Nsec uint32
 }
 
+// bpfCoreTaskStruct___comm is struct task_struct, with its name.
+type bpfCoreTaskStruct___comm struct {
+	Comm [16]byte
+}
+
+//go:extern init_task
+var initTask byte
+
 var (
 	reads      count
 	numbersMap unsafe.Pointer
@@ -152,5 +160,15 @@ func core_element_row(ctx unsafe.Pointer) int32 {
 func core_element_unnamed(unsafe.Pointer) int32 {
 	task := (*bpfCoreTaskStruct___unnamed)(bpf.GetCurrentTaskBtf())
 	result = uint32(task.Signal.Rlim[7].RlimMax)
+	return 0
+}
+
+// core_symbol reads a field of a kernel symbol, the first task, whose address it hides from the compiler.
+//
+//export core_symbol
+func core_symbol(unsafe.Pointer) int32 {
+	task := bpf.BarrierVar((*bpfCoreTaskStruct___comm)(unsafe.Pointer(&initTask)))
+	name := bpf.CoreRead(&task.Comm)
+	result = uint32(name[0]) | uint32(name[1])<<8 | uint32(name[2])<<16 | uint32(name[3])<<24
 	return 0
 }

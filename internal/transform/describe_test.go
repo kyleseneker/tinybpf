@@ -78,6 +78,22 @@ func TestDescribe(t *testing.T) {
 			wantErr: "license var license holds no constant text",
 		},
 		{
+			name: "a field read at the address of a kernel symbol",
+			ir:   "target triple = \"bpf\"\n",
+			source: `package main
+
+import "unsafe"
+
+var initTask byte
+
+type bpfCoreTaskStruct struct{ Tgid int32 }
+
+func tgid() int32 { return (*bpfCoreTaskStruct)(unsafe.Pointer(&initTask)).Tgid }
+`,
+			wantErr: "a field access reads a bpfCoreTaskStruct at the address of initTask, which TinyGo makes a constant, " +
+				"so it cannot be relocated (main.go:9)",
+		},
+		{
 			name:    "IR that does not parse",
 			ir:      "declare\n",
 			wantErr: "parse TinyGo's output",

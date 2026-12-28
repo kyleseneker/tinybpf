@@ -8,6 +8,7 @@ package kerneltest
 
 import (
 	"context"
+	"encoding/binary"
 	"maps"
 	"os"
 	"path/filepath"
@@ -152,6 +153,10 @@ var programs = map[string]program{
 	"core_element_unnamed": {section: rawTracepoint, check: func(l *loaded) {
 		l.run("core_element_unnamed", 0)
 		l.want(openFiles(l.t))
+	}},
+	"core_symbol": {section: rawTracepoint, check: func(l *loaded) {
+		l.run("core_symbol", 0)
+		l.want(binary.LittleEndian.Uint32([]byte("swapper/0")))
 	}},
 	"global_functions": {section: "tc", check: func(l *loaded) {
 		l.give(6, 100)

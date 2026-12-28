@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/kyleseneker/tinybpf/diag"
+	"github.com/kyleseneker/tinybpf/internal/fail"
 	"github.com/kyleseneker/tinybpf/internal/ir"
 )
 
@@ -54,6 +56,22 @@ func (d *describer) describeReads() error {
 		}
 	}
 	return nil
+}
+
+// checkConstantReads returns an error for each access to a field of a bpfCore struct at a constant address, such as a
+// kernel symbol's, which d's module has no access of to relocate.
+func (d *describer) checkConstantReads() error {
+	var errs []error
+	for _, r := range d.prog.ConstantReads {
+		if isCoreType(r.Struct) {
+			errs = append(errs, fmt.Errorf("a field access reads a %s at the address of %s, which TinyGo makes a constant, "+
+				"so it cannot be relocated (%s:%d)", types.TypeString(r.Struct, func(*types.Package) string { return "" }),
+				r.Var.Name(), filepath.Base(r.Pos.Filename), r.Pos.Line))
+		}
+	}
+	return fail.WrapErrors(diag.StageTransform, errs, "hide the address of a kernel symbol or a map from TinyGo, as in "+
+		"task := bpf.BarrierVar((*bpfCoreTaskStruct)(unsafe.Pointer(&initTask))); a struct the program lays out itself "+
+		"takes no bpfCore prefix")
 }
 
 // pointees returns the gosrc.Program.Pointees of the field selector inst, an instruction of d's module, is the access

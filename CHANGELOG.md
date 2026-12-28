@@ -53,6 +53,7 @@ All notable changes to tinybpf are documented in this file. Format follows [Keep
 - A kernel struct with a member of no size, such as `[0]uint64`, is read at the kernel's offsets
 - Every field read from a copy of a kernel struct fails the build
 - An element of an array of kernel structs is read at the kernel's offsets when Go declares only some of the struct's fields
+- A field of a kernel struct read at the address of a kernel symbol or a map, such as `&initTask`, fails the build
 - A kernel enum is read through a pointer that no variable holds, and with `bpf.CoreRead`
 
 ## [0.13.1] - 2026-12-24
