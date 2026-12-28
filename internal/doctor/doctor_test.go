@@ -265,6 +265,25 @@ esac`})
 			wantStdout: []string{"warnings:", "LLVM 18", "warning(s)"},
 		},
 		{
+			name: "warns on an old LLVM that prints its version second, as LLVM's own releases do",
+			tools: func(t *testing.T) llvm.ToolOverrides {
+				t.Helper()
+				return fakeToolOverrides(t, "echo 'LLVM (http://llvm.org/):'; echo '  LLVM version 18.1.8'")
+			},
+			setupPath:  func(t *testing.T) { t.Helper(); t.Setenv("PATH", t.TempDir()) },
+			wantStdout: []string{"[OK]   llc: LLVM version 18.1.8", "LLVM 18 detected"},
+		},
+		{
+			name: "an llc without the BPF target is unusable",
+			tools: func(t *testing.T) llvm.ToolOverrides {
+				t.Helper()
+				return fakeToolOverrides(t, "echo 'LLVM version 22.1.4'; echo '  Registered Targets:'; echo '    arm - ARM'")
+			},
+			wantErr:     true,
+			wantErrText: "was built without the BPF target",
+			wantStdout:  []string{"[OK]   opt:", "[FAIL] llc:", "1 tool(s) unusable"},
+		},
+		{
 			name: "tinygo found",
 			tools: func(t *testing.T) llvm.ToolOverrides {
 				t.Helper()
@@ -544,6 +563,48 @@ func TestTinygoVersionWarning(t *testing.T) {
 			got := tinygoVersionWarning(tt.line)
 			if (got == "") != (tt.want == "") || !strings.Contains(got, tt.want) {
 				t.Errorf("tinygoVersionWarning(%q) = %q, want one with %q", tt.line, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestVersionLine(t *testing.T) {
+	tests := []struct {
+		name string
+		out  string
+		want string
+	}{
+		{"empty", "\n", "(no version output)"},
+		{"a distribution's LLVM", "Ubuntu LLVM version 20.1.1\n  Optimized build.\n", "Ubuntu LLVM version 20.1.1"},
+		{"LLVM's own release", "LLVM (http://llvm.org/):\n  LLVM version 22.1.0\n  Optimized build.\n", "LLVM version 22.1.0"},
+		{"TinyGo", "tinygo version 0.45.0 linux/amd64 (using go version go1.27.0 and LLVM version 22.1.0)\n",
+			"tinygo version 0.45.0 linux/amd64 (using go version go1.27.0 and LLVM version 22.1.0)"},
+		{"no LLVM version", "\ntool 1.0\nmore\n", "tool 1.0"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := versionLine(tt.out); got != tt.want {
+				t.Errorf("versionLine(%q) = %q, want %q", tt.out, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestLacksBPF(t *testing.T) {
+	const targets = "LLVM version 22.1.4\n\n  Registered Targets:\n    arm         - ARM\n"
+	tests := []struct {
+		name string
+		out  string
+		want bool
+	}{
+		{"BPF", targets + "    bpf         - BPF (host endian)\n    bpfeb       - BPF (big endian)\n", false},
+		{"other targets only", targets, true},
+		{"no target list", "LLVM version 22.1.4\n", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := lacksBPF(tt.out); got != tt.want {
+				t.Errorf("lacksBPF(%q) = %v, want %v", tt.out, got, tt.want)
 			}
 		})
 	}

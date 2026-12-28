@@ -74,6 +74,7 @@ All notable changes to tinybpf are documented in this file. Format follows [Keep
 - Importing a package for its constants, such as `time`, no longer fails the build
 - Errors for variables set at program start, and for loops over a string, give the program's line
 - An error names the tool that failed when its path has a space, and prints a command that a shell can run
+- `tinybpf doctor` fails for an `llc` without the BPF target, and shows the version of LLVM's own releases
 
 ## [0.13.1] - 2026-12-24
 

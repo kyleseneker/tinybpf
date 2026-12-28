@@ -93,13 +93,20 @@ func reportTools(ctx context.Context, cfg Config, found []llvm.FoundTool) (llvmM
 		if t.Name == "tinygo" {
 			flag = "version"
 		}
-		line, err := toolVersion(ctx, cfg, t.Path, flag)
+		out, err := toolVersion(ctx, cfg, t.Path, flag)
+		if err != nil {
+			err = fail.Wrap(diag.StageDiscover, fmt.Errorf("%s %s: %w", t.Path, flag, err),
+				"the file is not a working "+t.Name+"; reinstall it, or name another")
+		} else if t.Name == "llc" && lacksBPF(out) {
+			err = fail.Wrap(diag.StageDiscover, fmt.Errorf("%s was built without the BPF target", t.Path),
+				"install LLVM from https://apt.llvm.org or Homebrew, whose llc has it, or name another llc")
+		}
 		if err != nil {
 			fmt.Fprintf(cfg.Stdout, "  [FAIL] %s: (unusable; see the error below)\n", t.Name)
-			errs = append(errs, fail.Wrap(diag.StageDiscover, fmt.Errorf("%s %s: %w", t.Path, flag, err),
-				"the file is not a working "+t.Name+"; reinstall it, or name another"))
+			errs = append(errs, err)
 			continue
 		}
+		line := versionLine(out)
 		fmt.Fprintf(cfg.Stdout, "  [OK]   %s: %s\n", t.Name, line)
 		if t.Name == "tinygo" {
 			tinygo, tinygoLine = t.Path, line
@@ -127,7 +134,7 @@ func tinygoGoWarning(ctx context.Context, cfg Config, path string) string {
 	return fmt.Sprintf("TinyGo can't build: tinygo info failed: %s", msg)
 }
 
-// toolVersion returns the first line the tool at path prints when run with flag, or an error if it fails.
+// toolVersion returns what the tool at path prints when run with flag, or an error if it fails.
 func toolVersion(ctx context.Context, cfg Config, path, flag string) (string, error) {
 	res, err := llvm.Run(ctx, cfg.Timeout, nil, path, flag)
 	if err != nil {
@@ -136,7 +143,30 @@ func toolVersion(ctx context.Context, cfg Config, path, flag string) (string, er
 		}
 		return "", err
 	}
-	return cmp.Or(firstNonEmptyLine(res.Stdout), firstNonEmptyLine(res.Stderr), "(no version output)"), nil
+	if firstNonEmptyLine(res.Stdout) == "" {
+		return res.Stderr, nil
+	}
+	return res.Stdout, nil
+}
+
+// versionLine returns the line of out, a tool's version output, that names its version: the one with LLVM's, which
+// LLVM's own releases print second, or else the first.
+func versionLine(out string) string {
+	for line := range strings.Lines(out) {
+		if _, ok := llvm.Major(line); ok {
+			return strings.TrimSpace(line)
+		}
+	}
+	return cmp.Or(firstNonEmptyLine(out), "(no version output)")
+}
+
+// lacksBPF reports whether out, llc's version output, lists the targets llc was built with, and BPF is not one.
+func lacksBPF(out string) bool {
+	_, targets, ok := strings.Cut(out, "Registered Targets:")
+	return ok && !slices.ContainsFunc(strings.Split(targets, "\n"), func(line string) bool {
+		name, _, _ := strings.Cut(strings.TrimSpace(line), " ")
+		return name == "bpf"
+	})
 }
 
 // printSummary prints the warnings and the counts of failed checks and warnings.
