@@ -18,15 +18,15 @@ const maxBPFCallArgs = 5
 const funcParamSuffix = ".funcptr"
 
 // forceInlineModule marks alwaysinline each function that must be inlined into its callers, so that opt inlines it,
-// as C BPF code marks such functions __always_inline: one that a BPF call cannot express, a subprogram that can panic,
-// since a panic ends the program, which a subprogram cannot do for the program that called it, and a string comparison,
-// as clang compiles C's memcmp.
+// as C BPF code marks such functions __always_inline: one that a BPF call cannot express, a program that another function
+// calls, a subprogram that can panic, since a panic ends the program, which a subprogram cannot do for the program that
+// called it, and a string comparison, as clang compiles C's memcmp.
 func forceInlineModule(m *ir.Module) error {
-	noInline := noInlineAttrRefs(m)
+	noInline, users := noInlineAttrRefs(m), functionUsers(m)
 	var errs []error
 	for _, fn := range m.Functions {
 		reason, loc := mustInline(m, fn)
-		if reason == "" {
+		if reason == "" || isProgram(fn) && len(users[fn.Name]) == 0 {
 			continue
 		}
 		if isNoInline(fn, noInline) {
@@ -37,8 +37,9 @@ func forceInlineModule(m *ir.Module) error {
 	}
 	return fail.WrapErrors(diag.StageTransform, errs,
 		"remove //go:noinline from the function: one that can panic is inlined into the programs that call it, "+
-			"since a panic ends the program, and one that takes a function, returns or takes a struct by value, or has "+
-			"more than five parameters, since a BPF call cannot, unless it takes and returns pointers instead")
+			"since a panic ends the program, a program into the functions that call it, and one that takes a function, "+
+			"returns or takes a struct by value, or has more than five parameters, since a BPF call cannot, unless it "+
+			"takes and returns pointers instead")
 }
 
 // isNoInline reports whether fn is marked noinline, itself or by its attribute group, which refs, noInlineAttrRefs',
@@ -61,14 +62,14 @@ func mustInline(m *ir.Module, fn *ir.Function) (reason, loc string) {
 	if isGlobalFunc(fn) {
 		return "", ""
 	}
+	if isProgram(fn) {
+		return "is a program, which only the kernel can call,", funcLoc(m, fn)
+	}
 	if reason := bpfCallUnsupported(fn); reason != "" {
 		return reason + ", which a BPF call cannot do,", funcLoc(m, fn)
 	}
 	if isStringComparison(fn.Name) {
 		return "compares strings, which C's memcmp does inline,", ""
-	}
-	if isProgram(fn) {
-		return "", "" // a panic returns from a program
 	}
 	for _, block := range fn.Blocks {
 		for _, inst := range block.Instructions {

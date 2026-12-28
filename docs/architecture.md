@@ -126,7 +126,7 @@ the module partially rewritten. **None** means the stage itself returns no error
 | 20 | **core-field-info** | Lower field checks and bitfield reads using relocations for offset, size, signedness, and shifts. | Collect-all |
 | 21 | **core-type-info** | Lower generic type queries such as `CoreTypeExists[T]` to `llvm.bpf.preserve.type.info` for the debug type of `T`. | Collect-all |
 | 22 | **core-sanitize** | Rename kernel structs and their members to snake case and associate typed integer fields with kernel enums. | None |
-| 23 | **force-inline** | Mark calls the BPF ABI cannot express, panic-capable functions, and string comparisons for inlining. | Collect-all |
+| 23 | **force-inline** | Mark calls the BPF ABI cannot express, programs that other functions call, panic-capable functions, and string comparisons for inlining. | Collect-all |
 | 24 | **inline-allocators** | Inline functions whose storage outlives the call, after CO-RE has captured field accesses that inlining could erase. | Collect-all |
 | 25 | **large-values** | Keep aggregates of more than eight scalars in memory to avoid expanding them into stack slots for individual elements. | None |
 | 26 | **replace-alloc** | Replace `runtime.alloc` with aligned, zeroed stack storage. Unroll bounded loops that keep allocations across iterations. | Collect-all |

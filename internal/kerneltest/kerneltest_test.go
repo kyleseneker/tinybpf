@@ -262,6 +262,19 @@ var programs = map[string]program{
 			l.want(want)
 		}
 	}},
+	"program_calls": {section: rawTracepoint, check: func(l *loaded) {
+		l.set("in", record(0))
+		sum := uint32(0)
+		for i := range uint32(16) {
+			sum += record(0).Words[(i*5+3)&15] ^ i
+		}
+		l.give(7, 5)
+		l.run("program_calls", 2)
+		l.want(2*(sum+100/7) + 1)
+		l.give(0, 5) // the first call ends the program
+		l.run("program_calls", 0)
+		l.want(sum)
+	}},
 	"context_fields": {section: "classifier", check: func(l *loaded) {
 		for k, want := range []uint32{5, 0, 0, 5} {
 			l.give(uint32(k), 5)
@@ -322,7 +335,7 @@ var programs = map[string]program{
 
 // parts are the sections of the programs that others call, are replaced by, or share maps with.
 var parts = map[string]string{
-	"call_first": rawTracepoint, "call_second": rawTracepoint, "replace_scale": "freplace/scale",
+	"call_first": rawTracepoint, "call_second": rawTracepoint, "call_sum": rawTracepoint, "replace_scale": "freplace/scale",
 	"replace_length": "freplace/length", "add_ends": "sockops", "count_texts": "tcx/ingress",
 	"redirect_to_devices": "xdp", "redirect_frags_to_devices": "xdp.frags", "redirect_to_cpu": "xdp",
 	"close_socket": "cgroup/sock_release", "hash_packet": "tc",

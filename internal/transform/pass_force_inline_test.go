@@ -15,12 +15,16 @@ const forceInlineMeta = `
 `
 
 func TestForceInlineModule(t *testing.T) {
-	const panics = "  call void @tinybpf.panic(), !dbg !22\n  unreachable"
+	const (
+		panics    = "  call void @tinybpf.panic(), !dbg !22\n  unreachable"
+		callsProg = "define i32 @caller(ptr %ctx) section \"xdp\" {\nentry:\n  %0 = call i32 @prog(ptr %ctx)\n  ret i32 %0\n}\n"
+	)
 	tests := []struct {
 		name       string
 		define     string
 		body       string // the entry block's instructions, unreachable if empty
 		attrs      string
+		caller     string // another function
 		wantInline bool
 		wantErr    string
 	}{
@@ -85,6 +89,24 @@ func TestForceInlineModule(t *testing.T) {
 			body:   panics,
 		},
 		{
+			name:       "program that another calls",
+			define:     `define i32 @prog(ptr %ctx) #0 section "xdp" {`,
+			caller:     callsProg,
+			wantInline: true,
+		},
+		{
+			name:   "program marked noinline",
+			define: `define i32 @prog(ptr %ctx) #0 section "xdp" {`,
+			attrs:  "noinline nounwind",
+		},
+		{
+			name:    "program that another calls, marked noinline",
+			define:  `define i32 @prog(ptr %ctx) #0 section "xdp" !dbg !20 {`,
+			attrs:   "noinline nounwind",
+			caller:  callsProg,
+			wantErr: "function prog is a program, which only the kernel can call, and is marked noinline (probe.go:12)",
+		},
+		{
 			name:    "subprogram that can panic, marked noinline",
 			define:  `define internal i32 @main.helper(i32 %i, ptr %context) #0 section ".text" {`,
 			body:    panics,
@@ -102,7 +124,7 @@ func TestForceInlineModule(t *testing.T) {
 			if body == "" {
 				body = "  unreachable"
 			}
-			src := tt.define + "\nentry:\n" + body + "\n}\n\nattributes #0 = { " + attrs + " }\n" + forceInlineMeta
+			src := tt.define + "\nentry:\n" + body + "\n}\n\n" + tt.caller + "\nattributes #0 = { " + attrs + " }\n" + forceInlineMeta
 			m, err := ir.Parse(src)
 			if err != nil {
 				t.Fatal(err)
