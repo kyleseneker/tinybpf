@@ -13,9 +13,6 @@ import (
 // coreTypeInfoName is the bpf package function whose calls the core pass replaces with CO-RE type relocations.
 const coreTypeInfoName = bpfPackage + ".coreTypeInfo"
 
-// typeInfoIntrinsic is the LLVM intrinsic llc turns into a CO-RE type relocation.
-const typeInfoIntrinsic = "llvm.bpf.preserve.type.info"
-
 // rewriteCoreTypeInfoModule replaces each call to bpf.coreTypeInfo, which an instance of a generic bpf package
 // function such as CoreTypeExists[T] makes, with llvm.bpf.preserve.type.info for T's debug type, as clang does for
 // bpf_core_type_exists(T).
@@ -23,6 +20,15 @@ func rewriteCoreTypeInfoModule(m *ir.Module) error {
 	typeMeta := coreTypeMeta(m)
 	var errs []error
 	seq := 0
+	for _, fn := range m.Functions {
+		for _, block := range fn.Blocks {
+			for _, inst := range block.Instructions {
+				if inst.CalleeName() == typeInfoIntrinsic { // core-access's
+					seq++
+				}
+			}
+		}
+	}
 	for _, fn := range m.Functions {
 		for _, block := range fn.Blocks {
 			for _, inst := range block.Instructions {
@@ -48,8 +54,7 @@ func rewriteCoreTypeInfoModule(m *ir.Module) error {
 		"pass a bpfCore struct type, such as bpf.CoreTypeExists[bpfCoreTaskStruct]()")
 }
 
-// rewriteTypeInfoCall makes inst, a call to bpf.coreTypeInfo(flag), call typeInfoIntrinsic with flag against comp.
-// seq makes each call distinct, so that opt does not merge relocations, as clang numbers them.
+// rewriteTypeInfoCall makes inst, a call to bpf.coreTypeInfo(flag), the typeInfoCall for flag against comp.
 func rewriteTypeInfoCall(inst *ir.Instruction, comp *ir.MetadataNode, seq int) error {
 	var typ, arg string
 	if args := stripContextArg(inst.Call.Args); len(args) == 1 {
@@ -62,9 +67,9 @@ func rewriteTypeInfoCall(inst *ir.Instruction, comp *ir.MetadataNode, seq int) e
 	if err != nil {
 		return errors.New("a call to bpf.coreTypeInfo passes a flag that is not a constant")
 	}
-	inst.Call.Callee = typeInfoIntrinsic
-	inst.Call.Args = []ir.Operand{{Type: "i32", Value: strconv.Itoa(seq)}, {Type: "i64", Value: strconv.FormatInt(flag, 10)}}
-	inst.Metadata = append(inst.Metadata, ir.MetaAttach{Key: "llvm.preserve.access.index", Value: comp.Ref()})
+	call := typeInfoCall(seq, flag, comp)
+	inst.Call.Callee, inst.Call.Args = call.Call.Callee, call.Call.Args
+	inst.Metadata = append(inst.Metadata, call.Metadata...)
 	return nil
 }
 

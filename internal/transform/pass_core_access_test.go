@@ -8,18 +8,86 @@ import (
 	"github.com/kyleseneker/tinybpf/internal/ir"
 )
 
-func TestRewriteCoreGEPInst(t *testing.T) {
-	inst := ir.ParseInstruction("  %0 = getelementptr %main.bpfCoreTaskStruct, ptr %p, i32 0, i32 2, !dbg !3")
-	m, err := ir.Parse("%main.bpfCoreTaskStruct = type { i32, i32, ptr }\n")
-	if err != nil {
-		t.Fatal(err)
+func TestCoreAccessContextRewriteAccess(t *testing.T) {
+	const field = "%0 = call ptr @llvm.preserve.struct.access.index.p0.p0(ptr elementtype(%core.7) %p, i32 2, i32 2), " +
+		"!dbg !3, !llvm.preserve.access.index !7"
+	const element = "%0 = call ptr @llvm.preserve.array.access.index.p0.p0(ptr elementtype([4 x { i32, ptr }]) %p, " +
+		"i32 1, i32 3), !dbg !3, !llvm.preserve.access.index !7"
+	tests := []struct {
+		name     string
+		gep      string
+		wantDecl string
+		want     string
+	}{
+		{"a field", "%main.bpfCoreTaskStruct, ptr %p, i32 0, i32 2", "", field},
+		{"an element", "[4 x { i32, ptr }], ptr %p, i32 0, i64 3", elementIntrinsicDecl, element},
 	}
-	ctx := &coreAccessContext{m: m, layout: newIRLayout(m), accessTypes: map[string]bool{}}
-	rewriteCoreGEPInst(inst, &ir.MetadataNode{ID: 7}, ctx)
-	want := "%0 = call ptr @llvm.preserve.struct.access.index.p0.p0(ptr elementtype(%core.7) %p, i32 2, i32 2), !dbg !3, " +
-		"!llvm.preserve.access.index !7"
-	if got := strings.TrimSpace(inst.String()); got != want {
-		t.Errorf("rewritten = %q, want %q", got, want)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m, err := ir.Parse("%main.bpfCoreTaskStruct = type { i32, i32, ptr }\n")
+			if err != nil {
+				t.Fatal(err)
+			}
+			ctx := &coreAccessContext{m: m, layout: newIRLayout(m), accessTypes: map[string]bool{}}
+			inst := ir.ParseInstruction("  %0 = getelementptr inbounds " + tt.gep + ", !dbg !3")
+			if before := ctx.rewriteAccess(inst, &ir.MetadataNode{ID: 7}, false); before != nil {
+				t.Errorf("instructions before it = %v, want none", before)
+			}
+			if got := strings.TrimSpace(inst.String()); got != tt.want {
+				t.Errorf("rewritten = %q, want %q", got, tt.want)
+			}
+			if out := ir.Serialize(m); !strings.Contains(out, tt.wantDecl) {
+				t.Errorf("module = %q, want %q", out, tt.wantDecl)
+			}
+		})
+	}
+}
+
+func TestCoreAccessContextRewriteStrided(t *testing.T) {
+	tests := []struct {
+		name  string
+		gep   string
+		array string
+		want  []string
+	}{
+		{"an element", "[4 x %s], ptr %p, i32 0, i64 %i", "!1", []string{
+			"%element.5.size = call i32 @llvm.bpf.preserve.type.info(i32 5, i64 1), !llvm.preserve.access.index !4",
+			"%element.5.wide = zext i32 %element.5.size to i64",
+			"%element.5.stride = mul i64 %element.5.wide, 1",
+			`%element.5.offset = call i64 asm "$0 *= $2", "=r,0,r"(i64 %i, i64 %element.5.stride)`,
+			"%0 = getelementptr i8, ptr %p, i64 %element.5.offset, !dbg !3",
+		}},
+		{"an array in an array", "[4 x [2 x [3 x %s]]], ptr %p, i32 0, i64 1", "!2", []string{
+			"%element.5.size = call i32 @llvm.bpf.preserve.type.info(i32 5, i64 1), !llvm.preserve.access.index !4",
+			"%element.5.wide = zext i32 %element.5.size to i64",
+			"%element.5.stride = mul i64 %element.5.wide, 6",
+			`%element.5.offset = call i64 asm "$0 *= $2", "=r,0,r"(i64 1, i64 %element.5.stride)`,
+			"%0 = getelementptr i8, ptr %p, i64 %element.5.offset, !dbg !3",
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m, err := ir.Parse(`!1 = !DICompositeType(tag: DW_TAG_array_type, baseType: !3)
+!2 = !DICompositeType(tag: DW_TAG_array_type, baseType: !1)
+!3 = !DIDerivedType(tag: DW_TAG_typedef, name: "main.bpfCoreRlimit", baseType: !4)
+!4 = !DICompositeType(tag: DW_TAG_structure_type)
+`)
+			if err != nil {
+				t.Fatal(err)
+			}
+			ctx := &coreAccessContext{m: m, strided: 5}
+			inst := ir.ParseInstruction("  %0 = getelementptr inbounds " + tt.gep + ", !dbg !3")
+			var got []string
+			for _, i := range append(ctx.rewriteStrided(inst, m.Meta(tt.array)), inst) {
+				got = append(got, strings.TrimSpace(i.String()))
+			}
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("rewritten = %q, want %q", got, tt.want)
+			}
+			if out := ir.Serialize(m); !strings.Contains(out, typeInfoIntrinsicDecl) || ctx.strided != 6 {
+				t.Errorf("strided = %d, want 6, and the module lacks %q:\n%s", ctx.strided, typeInfoIntrinsicDecl, out)
+			}
+		})
 	}
 }
 
@@ -173,6 +241,52 @@ var elementCoreIR = strings.NewReplacer(
 	"%t = alloca %main.bpfCoreTaskStruct, align 8", "%h = alloca %main.held, align 8\n  %t = getelementptr inbounds ELEMENT",
 	"%main.bpfCoreTaskStruct, ptr %t", "%runtime.timespec, ptr %t").Replace(heldCoreIR)
 
+// arrayCoreIR reads a field of an element of an array in a bpfCore struct, signal.rlim[7].rlim_cur.
+const arrayCoreIR = `%main.bpfCoreSignal = type { i64, [16 x %main.bpfCoreRlimit] }
+%main.bpfCoreRlimit = type { i64, i64 }
+
+define i64 @prog(ptr %s, i64 %i) !dbg !10 {
+entry:
+    #dbg_value(ptr %s, !11, !DIExpression(), !20)
+  %0 = getelementptr inbounds %main.bpfCoreSignal, ptr %s, i32 0, i32 1, !dbg !21
+  %1 = getelementptr inbounds [16 x %main.bpfCoreRlimit], ptr %0, i32 0, i64 7, !dbg !22
+  %2 = getelementptr inbounds %main.bpfCoreRlimit, ptr %1, i32 0, i32 0, !dbg !23
+  %3 = load i64, ptr %2, align 8
+  ret i64 %3
+}
+
+!10 = distinct !DISubprogram(name: "prog", spFlags: DISPFlagDefinition)
+!11 = !DILocalVariable(name: "s", scope: !10, type: !12)
+!12 = !DIDerivedType(tag: DW_TAG_pointer_type, baseType: !13, size: 64)
+!13 = !DIDerivedType(tag: DW_TAG_typedef, name: "main.bpfCoreSignal", baseType: !14)
+!14 = !DICompositeType(tag: DW_TAG_structure_type, size: 2112, elements: !15)
+!15 = !{!16, !17}
+!16 = !DIDerivedType(tag: DW_TAG_member, name: "Flags", baseType: !19, size: 64)
+!17 = !DIDerivedType(tag: DW_TAG_member, name: "Rlim", baseType: !18, size: 2048, offset: 64)
+!18 = !DICompositeType(tag: DW_TAG_array_type, baseType: !24, size: 2048, elements: !{})
+!19 = !DIBasicType(name: "uint64", size: 64, encoding: DW_ATE_unsigned)
+!20 = !DILocation(line: 1, column: 5, scope: !10)
+!21 = !DILocation(line: 1, column: 7, scope: !10)
+!22 = !DILocation(line: 1, column: 11, scope: !10)
+!23 = !DILocation(line: 1, column: 15, scope: !10)
+!24 = !DIDerivedType(tag: DW_TAG_typedef, name: "main.bpfCoreRlimit", baseType: !25)
+!25 = !DICompositeType(tag: DW_TAG_structure_type, size: 128, elements: !26)
+!26 = !{!27, !28}
+!27 = !DIDerivedType(tag: DW_TAG_member, name: "RlimCur", baseType: !19, size: 64)
+!28 = !DIDerivedType(tag: DW_TAG_member, name: "RlimMax", baseType: !19, size: 64, offset: 64)
+`
+
+// arraysCoreIR is arrayCoreIR with the elements in an array of arrays, signal.rlim[7][1].rlim_cur.
+var arraysCoreIR = strings.NewReplacer(
+	"[16 x %main.bpfCoreRlimit]", "[8 x [2 x %main.bpfCoreRlimit]]",
+	"  %2 = getelementptr inbounds %main.bpfCoreRlimit, ptr %1,",
+	"  %4 = getelementptr inbounds [2 x %main.bpfCoreRlimit], ptr %1, i32 0, i64 1, !dbg !22\n"+
+		"  %2 = getelementptr inbounds %main.bpfCoreRlimit, ptr %4,",
+	"!18 = !DICompositeType(tag: DW_TAG_array_type, baseType: !24, size: 2048, elements: !{})",
+	"!8 = !DISubrange(count: 8, lowerBound: 0)\n!9 = !DISubrange(count: 2, lowerBound: 0)\n"+
+		"!18 = !DICompositeType(tag: DW_TAG_array_type, baseType: !29, size: 2048, elements: !{!8})\n"+
+		"!29 = !DICompositeType(tag: DW_TAG_array_type, baseType: !24, size: 256, elements: !{!9})").Replace(arrayCoreIR)
+
 func TestCheckCoreRead(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -319,45 +433,50 @@ entry:
 			},
 		},
 		{
-			name: "field of a bpfCore struct in an array field of another",
-			src: `%main.bpfCoreSignal = type { i64, [16 x %main.bpfCoreRlimit] }
-%main.bpfCoreRlimit = type { i64, i64 }
-
-define i64 @prog(ptr %s) !dbg !10 {
-entry:
-    #dbg_value(ptr %s, !11, !DIExpression(), !20)
-  %0 = getelementptr inbounds %main.bpfCoreSignal, ptr %s, i32 0, i32 1, !dbg !21
-  %1 = getelementptr inbounds [16 x %main.bpfCoreRlimit], ptr %0, i32 0, i64 7, !dbg !22
-  %2 = getelementptr inbounds %main.bpfCoreRlimit, ptr %1, i32 0, i32 0, !dbg !23
-  %3 = load i64, ptr %2, align 8
-  ret i64 %3
-}
-
-!10 = distinct !DISubprogram(name: "prog", spFlags: DISPFlagDefinition)
-!11 = !DILocalVariable(name: "s", scope: !10, type: !12)
-!12 = !DIDerivedType(tag: DW_TAG_pointer_type, baseType: !13, size: 64)
-!13 = !DIDerivedType(tag: DW_TAG_typedef, name: "main.bpfCoreSignal", baseType: !14)
-!14 = !DICompositeType(tag: DW_TAG_structure_type, size: 2112, elements: !15)
-!15 = !{!16, !17}
-!16 = !DIDerivedType(tag: DW_TAG_member, name: "Flags", baseType: !19, size: 64)
-!17 = !DIDerivedType(tag: DW_TAG_member, name: "Rlim", baseType: !18, size: 2048, offset: 64)
-!18 = !DICompositeType(tag: DW_TAG_array_type, baseType: !24, size: 2048, elements: !{})
-!19 = !DIBasicType(name: "uint64", size: 64, encoding: DW_ATE_unsigned)
-!20 = !DILocation(line: 1, column: 5, scope: !10)
-!21 = !DILocation(line: 1, column: 7, scope: !10)
-!22 = !DILocation(line: 1, column: 11, scope: !10)
-!23 = !DILocation(line: 1, column: 15, scope: !10)
-!24 = !DIDerivedType(tag: DW_TAG_typedef, name: "main.bpfCoreRlimit", baseType: !25)
-!25 = !DICompositeType(tag: DW_TAG_structure_type, size: 128, elements: !26)
-!26 = !{!27, !28}
-!27 = !DIDerivedType(tag: DW_TAG_member, name: "RlimCur", baseType: !19, size: 64)
-!28 = !DIDerivedType(tag: DW_TAG_member, name: "RlimMax", baseType: !19, size: 64, offset: 64)
-`,
+			name: "an element of an array in a bpfCore struct",
+			src:  arrayCoreIR,
 			want: []string{
 				`%0 = call ptr @llvm.preserve.struct.access.index.p0.p0(ptr elementtype(%core.29) %s, i32 1, i32 1), !dbg !21, !llvm.preserve.access.index !29`,
-				`%1 = getelementptr inbounds [16 x %main.bpfCoreRlimit], ptr %0, i32 0, i64 7`,
+				`%1 = call ptr @llvm.preserve.array.access.index.p0.p0(ptr elementtype([16 x %main.bpfCoreRlimit]) %0, i32 1, i32 7), !dbg !22, !llvm.preserve.access.index !18`,
 				`%2 = call ptr @llvm.preserve.struct.access.index.p0.p0(ptr elementtype(%core.30) %1, i32 0, i32 0), !dbg !23, !llvm.preserve.access.index !30`,
 			},
+		},
+		{
+			name: "an element of an array of structs of no bpfCore type",
+			src:  strings.ReplaceAll(arrayCoreIR, "main.bpfCoreRlimit", "main.rlimit"),
+			want: []string{
+				`%1 = call ptr @llvm.preserve.array.access.index.p0.p0(ptr elementtype([16 x %main.rlimit]) %0, i32 1, i32 7), !dbg !22, !llvm.preserve.access.index !18`,
+				`%2 = call ptr @llvm.preserve.struct.access.index.p0.p0(ptr elementtype(%core.25) %1, i32 0, i32 0), !dbg !23, !llvm.preserve.access.index !25`,
+			},
+		},
+		{
+			name: "an element at an index that is not a constant",
+			src:  strings.Replace(arrayCoreIR, "i64 7", "i64 %i", 1),
+			want: []string{
+				`%element.0.size = call i32 @llvm.bpf.preserve.type.info(i32 0, i64 1), !llvm.preserve.access.index !30`,
+				`%element.0.offset = call i64 asm "$0 *= $2", "=r,0,r"(i64 %i, i64 %element.0.stride)`,
+				`%1 = getelementptr i8, ptr %0, i64 %element.0.offset, !dbg !22`,
+				`%2 = call ptr @llvm.preserve.struct.access.index.p0.p0(ptr elementtype(%core.30) %1, i32 0, i32 0), !dbg !23, !llvm.preserve.access.index !30`,
+			},
+			absent: []string{"preserve.array"},
+		},
+		{
+			name:    "an element of an array of structs of no bpfCore type, at an index that is not a constant",
+			src:     strings.NewReplacer("main.bpfCoreRlimit", "main.rlimit", "i64 7", "i64 %i").Replace(arrayCoreIR),
+			wantErr: "an index that is not a constant, or is one of an array of arrays, needs the kernel's size of the struct that an array in a kernel struct holds",
+		},
+		{
+			name: "an element of an array of arrays",
+			src:  arraysCoreIR,
+			want: []string{
+				`%element.0.stride = mul i64 %element.0.wide, 2`,
+				`%element.0.offset = call i64 asm "$0 *= $2", "=r,0,r"(i64 7, i64 %element.0.stride)`,
+				`%1 = getelementptr i8, ptr %0, i64 %element.0.offset, !dbg !22`,
+				`%element.1.size = call i32 @llvm.bpf.preserve.type.info(i32 1, i64 1), !llvm.preserve.access.index !31`,
+				`%element.1.offset = call i64 asm "$0 *= $2", "=r,0,r"(i64 1, i64 %element.1.stride)`,
+				`%4 = getelementptr i8, ptr %1, i64 %element.1.offset, !dbg !22`,
+			},
+			absent: []string{"preserve.array"},
 		},
 		{
 			name: "accesses through variables of two flavors of one layout",

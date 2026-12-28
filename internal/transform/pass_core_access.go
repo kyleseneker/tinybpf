@@ -17,10 +17,12 @@ type coreAccessContext struct {
 	layout      irLayout                    // lays out IR types, named ones included
 	typeMeta    map[string]*ir.MetadataNode // bpfCore type name -> struct DI node
 	accessTypes map[string]bool             // the IR types accessType has added
+	strided     int                         // the elements rewriteStrided has found the address of
 }
 
-// rewriteCoreAccessModule converts GEPs that access a field of a bpfCore struct, or of a struct nested in one, to
-// llvm.preserve.struct.access.index calls, which llc chains into one CO-RE relocation per access.
+// rewriteCoreAccessModule converts GEPs that access a field of a bpfCore struct, or of a struct nested in one, or an
+// element of an array of structs there, to llvm.preserve.struct.access.index and llvm.preserve.array.access.index
+// calls, which llc chains into one CO-RE relocation per access.
 func rewriteCoreAccessModule(m *ir.Module) error {
 	ctx := &coreAccessContext{
 		m:           m,
@@ -40,17 +42,21 @@ func rewriteCoreAccessModule(m *ir.Module) error {
 
 	var errs []error
 	for _, fn := range m.Functions {
-		accesses, accessErrs := coreAccesses(fn, newCorePointers(fn, ctx), ctx)
+		ptrs := newCorePointers(fn, ctx)
+		accesses, accessErrs := coreAccesses(fn, ptrs, ctx)
 		errs = append(errs, accessErrs...)
 		for _, block := range fn.Blocks {
+			insts := make([]*ir.Instruction, 0, len(block.Instructions))
 			for _, inst := range block.Instructions {
 				if err := checkCoreRead(inst, ctx); err != nil {
 					errs = append(errs, err)
 				}
 				if comp := accesses[inst.SSAName]; comp != nil {
-					rewriteCoreGEPInst(inst, comp, ctx)
+					insts = append(insts, ctx.rewriteAccess(inst, comp, ptrs.strided[inst.SSAName])...)
 				}
+				insts = append(insts, inst)
 			}
+			block.Instructions = insts
 		}
 	}
 
@@ -109,6 +115,7 @@ type corePointers struct {
 	derived  map[string]*ir.MetadataNode      // the pointee of a field or element address, or of a pointer loaded from one
 	core     map[string]bool                  // SSA pointers a variable of a bpfCore pointer type holds
 	held     map[string]bool                  // SSA pointers to memory of Go's layout: allocations, and what holds reports
+	strided  map[string]bool                  // SSA pointers to kernel array elements that no relocation finds
 }
 
 // newCorePointers types fn's SSA pointers. TinyGo records the variable a field selector reads through just before the
@@ -122,6 +129,7 @@ func newCorePointers(fn *ir.Function, ctx *coreAccessContext) *corePointers {
 		derived:  make(map[string]*ir.MetadataNode),
 		core:     make(map[string]bool),
 		held:     make(map[string]bool),
+		strided:  make(map[string]bool),
 	}
 	for _, block := range fn.Blocks {
 		for _, inst := range block.Instructions {
@@ -250,7 +258,7 @@ func gepElementType(m *ir.Module, gep *ir.Instruction, base *ir.MetadataNode) *i
 		return nil
 	}
 	arr := resolveTypedefs(m, base)
-	if arr == nil || arr.Kind != "DICompositeType" || arr.Fields["tag"] != "DW_TAG_array_type" {
+	if !isArrayType(arr) {
 		return nil
 	}
 	return m.Meta(arr.Fields["baseType"])
@@ -273,11 +281,11 @@ func pointerBase(m *ir.Module, n *ir.MetadataNode) *ir.MetadataNode {
 	return m.Meta(ptr.Fields["baseType"])
 }
 
-// coreAccesses returns the debug struct type each of fn's CO-RE field accesses must be relocated against, by the
-// GEP's SSA name: a bpfCore struct's, or, for a field of a struct nested in a relocated access, such as an anonymous
-// struct field, the nested struct's. llc chains the accesses into one relocation from the outermost bpfCore struct.
-// A field access through a relocated access that has no matching debug type is an error: left alone, it would read
-// the Go struct's offset rather than the kernel's.
+// coreAccesses returns the debug type each of fn's CO-RE accesses must be relocated against, by the GEP's SSA name: a
+// bpfCore struct's, or, for a field of a struct nested in a relocated access, such as an anonymous struct field, the
+// nested struct's, or, for an element of an array of structs there, the array's. llc chains the accesses into one
+// relocation from the outermost bpfCore struct. A field access through a relocated access that has no matching debug
+// type is an error: left alone, it would read the Go struct's offset rather than the kernel's.
 func coreAccesses(fn *ir.Function, ptrs *corePointers, ctx *coreAccessContext) (map[string]*ir.MetadataNode, []error) {
 	accesses := make(map[string]*ir.MetadataNode)
 	var errs []error
@@ -306,8 +314,8 @@ func coreAccesses(fn *ir.Function, ptrs *corePointers, ctx *coreAccessContext) (
 	return accesses, errs
 }
 
-// coreAccessMeta returns the debug struct type a GEP must be relocated against and whether it is a CO-RE access at
-// all, or nil and an error if it must be relocated but cannot be.
+// coreAccessMeta returns the debug type a GEP must be relocated against and whether it is a CO-RE access at all, or nil
+// and an error if it must be relocated but cannot be.
 func coreAccessMeta(inst *ir.Instruction, accesses map[string]*ir.MetadataNode, ptrs *corePointers,
 	ctx *coreAccessContext) (*ir.MetadataNode, bool, error) {
 	if !isFieldGEP(inst) {
@@ -315,7 +323,7 @@ func coreAccessMeta(inst *ir.Instruction, accesses map[string]*ir.MetadataNode, 
 			return nil, true, fmt.Errorf("an access to a bpfCore struct is not to one field%s",
 				goLine(sourceLoc(ctx.m, inst)))
 		}
-		return nil, false, nil
+		return coreElementAccess(inst, accesses, ptrs, ctx)
 	}
 	fields, isStruct := ctx.layout.structFields(inst.Type)
 	if !isStruct {
@@ -334,6 +342,34 @@ func coreAccessMeta(inst *ir.Instruction, accesses map[string]*ir.MetadataNode, 
 			"the same layout, so it cannot be relocated%s", goLine(sourceLoc(ctx.m, inst)))
 	}
 	return comp, true, nil
+}
+
+// coreElementAccess returns the array of structs that inst, a GEP, addresses an element of and whether it is in a
+// kernel struct, whose elements are the kernel's size of the struct apart, not Go's. llc relocates an element at a
+// constant index as it does a field. One at another index, or in an array of arrays, is strided: the program multiplies
+// the index by the size, which it can ask only of a struct that the kernel has by name. No relocation finds an element
+// of an array of arrays on every kernel, as the BTF of many, made by pahole, has one array of all their elements.
+func coreElementAccess(inst *ir.Instruction, accesses map[string]*ir.MetadataNode, ptrs *corePointers,
+	ctx *coreAccessContext) (*ir.MetadataNode, bool, error) {
+	base := inst.Operands[0].Value
+	t, err := ir.ParseType(inst.Type)
+	if accesses[base] == nil || err != nil || t.Kind != ir.ArrayType || !ctx.layout.holdsStruct(t) {
+		return nil, false, nil
+	}
+	array := resolveTypedefs(ctx.m, ptrs.baseOf(ctx.m, inst))
+	if !isArrayType(array) {
+		return nil, true, fmt.Errorf("an access to an element of an array in a kernel struct has no debug type, so it "+
+			"cannot be relocated%s", goLine(sourceLoc(ctx.m, inst)))
+	}
+	if ptrs.strided[base] || t.Elem.Kind == ir.ArrayType || !isInteger(inst.Operands[2]) {
+		if elem := arrayStruct(ctx.m, array); elem == nil || !isCoreTypeName(elem.Fields["name"]) {
+			return nil, true, fmt.Errorf("an index that is not a constant, or is one of an array of arrays, needs "+
+				"the kernel's size of the struct that an array in a kernel struct holds%s; declare that struct as a type of "+
+				"its own, with the prefix bpfCore and the kernel's name", goLine(sourceLoc(ctx.m, inst)))
+		}
+		ptrs.strided[inst.SSAName] = true
+	}
+	return array, true, nil
 }
 
 // coreStructAccess returns the bpfCore struct a field GEP reads and whether it reads one, as the type of the
@@ -428,20 +464,56 @@ func sameCoreLayout(m *ir.Module, layout irLayout, fields []*ir.Type, comp *ir.M
 	return true
 }
 
-// rewriteCoreGEPInst rewrites inst, a GEP that coreAccesses found to be a CO-RE access to a field of comp, a debug
-// struct type, to a preserve_struct_access_index call against it.
-func rewriteCoreGEPInst(inst *ir.Instruction, comp *ir.MetadataNode, ctx *coreAccessContext) {
-	index := inst.Operands[2].Value
-	*inst = ir.Instruction{
-		SSAName: inst.SSAName,
-		Op:      "call",
-		Call: &ir.CallInst{
-			RetType: "ptr",
-			Callee:  coreIntrinsicName,
-			Args:    preserveAccessIndexArgs(ctx.accessType(inst.Type, comp), inst.Operands[0].Value, index, index),
-		},
-		Metadata: append(inst.Metadata, ir.MetaAttach{Key: "llvm.preserve.access.index", Value: comp.Ref()}),
+// rewriteAccess makes inst, a GEP that coreAccesses found to be a CO-RE access to a field or an element of comp, a debug
+// struct or array type, one that llc relocates against comp, or, if it is strided, one that adds up kernel sizes, and
+// returns the instructions to put before it.
+func (ctx *coreAccessContext) rewriteAccess(inst *ir.Instruction, comp *ir.MetadataNode, strided bool) []*ir.Instruction {
+	if strided {
+		return ctx.rewriteStrided(inst, comp)
 	}
+	base, index := inst.Operands[0].Value, inst.Operands[2].Value
+	var access *ir.Instruction
+	if isFieldGEP(inst) {
+		access = coreAccess(coreIntrinsicName, ctx.accessType(inst.Type, comp), comp, base, index, index)
+	} else {
+		ctx.m.AddDeclaration(elementIntrinsicDecl)
+		access = coreAccess(elementIntrinsicName, inst.Type, comp, base, "1", index)
+	}
+	access.SSAName, access.Metadata = inst.SSAName, append(inst.Metadata, access.Metadata...)
+	*inst = *access
+	return nil
+}
+
+// elementPrefix starts the name of each value that rewriteStrided computes.
+const elementPrefix = "%element."
+
+// rewriteStrided makes inst, a GEP to an element of array, a debug type, add as many of the kernel's sizes of the struct
+// that array holds to the array's address as there are structs before the element, and returns the instructions to put
+// before it, which compute that.
+func (ctx *coreAccessContext) rewriteStrided(inst *ir.Instruction, array *ir.MetadataNode) []*ir.Instruction {
+	t, _ := ir.ParseType(inst.Type)
+	structs := 1 // in an element
+	for t = t.Elem; t.Kind == ir.ArrayType; t = t.Elem {
+		structs *= t.Len
+	}
+	ctx.m.AddDeclaration(typeInfoIntrinsicDecl)
+	name := elementPrefix + strconv.Itoa(ctx.strided)
+	size := typeInfoCall(ctx.strided, coreTypeSize, arrayStruct(ctx.m, array))
+	size.SSAName = name + ".size"
+	ctx.strided++
+	before := []*ir.Instruction{
+		size,
+		ir.ParseInstruction(fmt.Sprintf("  %s.wide = zext i32 %s.size to i64", name, name)),
+		ir.ParseInstruction(fmt.Sprintf("  %s.stride = mul i64 %s.wide, %d", name, name, structs)),
+		// Kernels such as 6.1 know the bounds of a product only if what it multiplies by is the constant.
+		ir.ParseInstruction(fmt.Sprintf(`  %s.offset = call i64 asm "$0 *= $2", "=r,0,r"(%s, i64 %s.stride)`, name,
+			inst.Operands[2], name)),
+	}
+	metadata := inst.Metadata
+	*inst = *ir.ParseInstruction(fmt.Sprintf("  %s = getelementptr i8, ptr %s, i64 %s.offset", inst.SSAName,
+		inst.Operands[0].Value, name))
+	inst.Metadata = metadata
+	return before
 }
 
 // accessType returns the IR type that a CO-RE access to a field of comp, a debug struct type, gives its struct: one of

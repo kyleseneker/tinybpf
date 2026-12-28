@@ -49,8 +49,8 @@ func rewriteCoreFieldInfoModule(m *ir.Module) error {
 }
 
 // rewriteFieldInfoCall rewrites inst, an instruction of fn, a function of m, if it calls one of the bpf package's
-// CO-RE field functions, and returns the instructions to put before it: for bpf.CoreReadBitfield, the n-th of fn, the
-// relocations its read takes. A program's own CO-RE check, or a call whose argument is no field's address, fails.
+// CO-RE field functions, and returns the instructions to put before it: for the n-th call of fn that takes more than one
+// relocation, those. A program's own CO-RE check, or a call whose argument is no field's address, fails.
 func rewriteFieldInfoCall(m *ir.Module, fn *ir.Function, inst *ir.Instruction, n int) ([]*ir.Instruction, error) {
 	kind, goName := declOf(inst.CalleeName())
 	if kind != coreDecl {
@@ -64,41 +64,79 @@ func rewriteFieldInfoCall(m *ir.Module, fn *ir.Function, inst *ir.Instruction, n
 	if !check && goName != "CoreReadBitfield" {
 		return nil, nil
 	}
-	ref, def, err := fieldAddress(m, fn, inst, goName)
+	ref, err := fieldAddress(m, fn, inst, goName)
 	if err != nil {
 		return nil, err
 	}
 	m.AddDeclaration(fieldInfoIntrinsicDecl)
 	if check {
+		if goName == "CoreFieldOffset" && stridedElement(fn, accessRoot(fn, ref)) != nil {
+			return fieldOffset(fn, inst, ref, n), nil
+		}
 		inst.Call.Callee = fieldInfoIntrinsic
 		inst.Call.Args = []ir.Operand{{Type: "ptr", Value: ref}, {Type: "i64", Value: strconv.Itoa(info)}}
 		return nil, nil
 	}
-	return readBitfield(fn, inst, ref, def, n), nil
+	return readBitfield(fn, inst, ref, n), nil
 }
 
 // fieldAddress returns the argument of inst, a call in fn, a function of m, to the bpf package's CO-RE field function
-// name, and the instruction that defines it, which must be the address of a bpfCore struct's field: a relocated field
-// access that the core-access pass made. Any other argument fails, since the relocation would not know which field it
-// asks about.
-func fieldAddress(m *ir.Module, fn *ir.Function, inst *ir.Instruction, name string) (string, *ir.Instruction, error) {
+// name, which must be the address of a bpfCore struct's field: a relocated field access that the core-access pass made.
+// Any other argument fails, since the relocation would not know which field it asks about.
+func fieldAddress(m *ir.Module, fn *ir.Function, inst *ir.Instruction, name string) (string, error) {
 	ref := inst.Call.Arg(0).Value
-	var def *ir.Instruction
-	if ir.IsLocal(ref) {
-		def = findSSADef(fn.Blocks, ref)
-	}
-	if def == nil || def.CalleeName() != coreIntrinsicName {
-		return "", nil, fmt.Errorf("bpf.%s needs the address of a field of a bpfCore struct read through a typed "+
+	if def := findSSADef(fn.Blocks, ref); def == nil || def.CalleeName() != coreIntrinsicName {
+		return "", fmt.Errorf("bpf.%s needs the address of a field of a bpfCore struct read through a typed "+
 			"pointer%s; pass one, such as unsafe.Pointer(&task.Tgid)", name, goLine(sourceLoc(m, inst)))
 	}
-	return ref, def, nil
+	return ref, nil
 }
 
-// readBitfield rewrites inst, the n-th call in fn to bpf.CoreReadBitfield, whose argument ref, defined by def, is a
-// field's address, to call the bpf package's coreReadBitfield with the struct the field's offset counts from and the
-// relocations bitfieldInfoKinds lists, and returns the instructions that compute them.
-func readBitfield(fn *ir.Function, inst *ir.Instruction, ref string, def *ir.Instruction, n int) []*ir.Instruction {
-	args := []ir.Operand{{Type: "ptr", Value: accessRoot(fn, def)}}
+// fieldOffset rewrites inst, the n-th call in fn that takes more than one relocation, to the offset of the field at ref
+// in the outermost struct around it, and returns the instructions that compute its parts. llc's relocation of a field
+// in an element at an index that is no constant counts from the element, so the element's offset in its array, which
+// core-access computes, and the array's own are the other parts.
+func fieldOffset(fn *ir.Function, inst *ir.Instruction, ref string, n int) []*ir.Instruction {
+	var insts []*ir.Instruction
+	sum := "0"
+	add := func(part string) {
+		name := fmt.Sprintf("%%field.%d.%d", n, len(insts)/2)
+		insts = append(insts, ir.ParseInstruction("  "+name+" = "+part),
+			ir.ParseInstruction(fmt.Sprintf("  %s.sum = add i32 %s, %s", name, sum, name)))
+		sum = name + ".sum"
+	}
+	for {
+		if elem := stridedElement(fn, ref); elem != nil {
+			add("trunc i64 " + elem.Operands[1].Value + " to i32")
+			ref = elem.Operands[0].Value
+		} else if root := accessRoot(fn, ref); root != ref {
+			add("call i32 " + ir.Ref(fieldInfoIntrinsic) + "(ptr " + ref + ", i64 0)")
+			ref = root
+		} else {
+			break
+		}
+	}
+	last := insts[len(insts)-1]
+	last.SSAName, last.Metadata = inst.SSAName, inst.Metadata
+	*inst = *last
+	return insts[:len(insts)-1]
+}
+
+// stridedElement returns the instruction of fn that defines ref if it is core-access's address of an element at an index
+// that is no constant, or else nil.
+func stridedElement(fn *ir.Function, ref string) *ir.Instruction {
+	def := findSSADef(fn.Blocks, ref)
+	if def == nil || def.Op != "getelementptr" || !strings.HasPrefix(def.Operands[1].Value, elementPrefix) {
+		return nil
+	}
+	return def
+}
+
+// readBitfield rewrites inst, the n-th call in fn that takes more than one relocation, one to bpf.CoreReadBitfield whose
+// argument ref is a field's address, to call the bpf package's coreReadBitfield with the struct the field's offset
+// counts from and the relocations bitfieldInfoKinds lists, and returns the instructions that compute them.
+func readBitfield(fn *ir.Function, inst *ir.Instruction, ref string, n int) []*ir.Instruction {
+	args := []ir.Operand{{Type: "ptr", Value: accessRoot(fn, ref)}}
 	infos := make([]*ir.Instruction, 0, len(bitfieldInfoKinds))
 	for _, k := range bitfieldInfoKinds {
 		value := fmt.Sprintf("%%bitfield.%d.%s", n, k.name)
@@ -111,18 +149,15 @@ func readBitfield(fn *ir.Function, inst *ir.Instruction, ref string, def *ir.Ins
 	return infos
 }
 
-// accessRoot returns the pointer that def, a relocated field access in fn, and the accesses it is nested in start
-// from, such as the socket of sk.Common.SkcReuse, which the field's relocated offset counts from.
-func accessRoot(fn *ir.Function, def *ir.Instruction) string {
+// accessRoot returns the pointer that the relocated access of fn that ref is the address of, and the accesses it is
+// nested in, start from, such as the socket of sk.Common.SkcReuse, which the relocated offset counts from. It is ref
+// itself if that is no access.
+func accessRoot(fn *ir.Function, ref string) string {
 	for {
-		base := def.Call.Arg(0).Value
-		var outer *ir.Instruction
-		if ir.IsLocal(base) {
-			outer = findSSADef(fn.Blocks, base)
+		def := findSSADef(fn.Blocks, ref)
+		if def == nil || def.CalleeName() != coreIntrinsicName && def.CalleeName() != elementIntrinsicName {
+			return ref
 		}
-		if outer == nil || outer.CalleeName() != coreIntrinsicName {
-			return base
-		}
-		def = outer
+		ref = def.Call.Arg(0).Value
 	}
 }

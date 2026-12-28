@@ -1358,7 +1358,10 @@ or slice uses Go's layout, so tinybpf rejects those field reads. Omit the prefix
 yourself, such as kfunc options.
 
 For an embedded kernel struct, declare a nested `bpfCore` or anonymous struct and follow the fields,
-for example `&sk.__skCommon.SkcDport` for a member of `struct sock`.
+for example `&sk.__skCommon.SkcDport` for a member of `struct sock`. An array of kernel structs works the same
+way, as in `task.Signal.Rlim[7].RlimMax`; to index it with a variable, declare the elements as a `bpfCore` struct.
+An array of arrays, such as `samples.Ts[i][2]`, needs that at any index. Declare its inner dimensions as the kernel
+does: many kernels' type information doesn't have them.
 
 For an enum field, declare a `bpfCore` integer type with the kernel enum's name and width. A plain
 integer can cause a type mismatch at load time.
@@ -1393,7 +1396,7 @@ The `bpf` package asks about the kernel's types as libbpf's `bpf_core_*` macros 
 | `bpf.CoreTypeSize[T]()` | the size in bytes of the kernel's type |
 | `bpf.CoreFieldExists(field)` | 1 if the kernel's struct has the field, or 0 |
 | `bpf.CoreFieldSize(field)` | the size in bytes of the kernel's field |
-| `bpf.CoreFieldOffset(field)` | the offset in bytes of the field in the kernel's struct |
+| `bpf.CoreFieldOffset(field)` | the offset in bytes of the field in the outermost of the kernel's structs around it |
 | `bpf.CoreEnumValue[E](name)` | the kernel's value of the enumerator `name` of E's enum |
 | `bpf.CoreEnumValueExists[E](name)` | 1 if E's enum in the kernel has the enumerator `name`, or 0 |
 
