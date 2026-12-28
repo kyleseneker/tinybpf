@@ -1357,11 +1357,18 @@ Access `bpfCore` fields through kernel pointers. A local value, composite litera
 or slice uses Go's layout, so tinybpf rejects those field reads. Omit the prefix for structs you lay out
 yourself, such as kfunc options.
 
+The compiler knows the address of a kernel symbol or a map, and folds a field access on it before tinybpf can
+relocate it, which fails the build. Pass the address through `bpf.BarrierVar`, as in
+`task := bpf.BarrierVar((*bpfCoreTaskStruct)(unsafe.Pointer(&initTask)))`.
+
 For an embedded kernel struct, declare a nested `bpfCore` or anonymous struct and follow the fields,
 for example `&sk.__skCommon.SkcDport` for a member of `struct sock`. An array of kernel structs works the same
 way, as in `task.Signal.Rlim[7].RlimMax`; to index it with a variable, declare the elements as a `bpfCore` struct.
 An array of arrays, such as `samples.Ts[i][2]`, needs that at any index. Declare its inner dimensions as the kernel
 does: many kernels' type information doesn't have them.
+
+Go checks an index against the length you declare. Where a kernel's array may be shorter, check that the element ends
+within `bpf.CoreFieldSize` of the array first.
 
 For an enum field, declare a `bpfCore` integer type with the kernel enum's name and width. A plain
 integer can cause a type mismatch at load time.

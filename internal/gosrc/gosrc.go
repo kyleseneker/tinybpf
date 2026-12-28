@@ -1,7 +1,7 @@
 // Package gosrc reads the Go source of a program TinyGo compiles, for what its IR does not describe: the types of a
 // function the program only declares, such as a kfunc, whose IR declaration TinyGo gives no debug info, the types of the
 // structs it reads fields of, which TinyGo describes only for pointer variables, the license, in a variable TinyGo
-// leaves out if the program does not use it, and the directives TinyGo ignores.
+// leaves out if the program does not use it, the field accesses it compiles to constants, and the directives it ignores.
 package gosrc
 
 import (
@@ -27,6 +27,9 @@ type Program struct {
 	pkgs  map[string]*types.Package // by import path
 	files []file                    // of the program's own package and those of modules, not the standard library's
 	reads map[position][]types.Type // Pointees of each field selector in files, by its field name's position
+
+	// ConstantReads are the field accesses at constant addresses in files, by position.
+	ConstantReads []ConstantRead
 }
 
 // file is a source file, with the types of its package.
@@ -64,6 +67,8 @@ func Load(ctx context.Context, dir, pattern string, env, tags []string) (*Progra
 	}
 	p := &Program{fset: cfg.Fset, root: roots[0].Types, pkgs: map[string]*types.Package{},
 		reads: map[position][]types.Type{}}
+	// The package of files a build names, rather than a package's path, is in no module.
+	inFiles := func(pkg *packages.Package) bool { return pkg.Module != nil || pkg == roots[0] }
 	var errs []error
 	packages.Visit(roots, nil, func(pkg *packages.Package) {
 		for _, e := range pkg.Errors {
@@ -72,8 +77,7 @@ func Load(ctx context.Context, dir, pattern string, env, tags []string) (*Progra
 		if pkg.Types != nil {
 			p.pkgs[pkg.PkgPath] = pkg.Types
 		}
-		// The package of files a build names, rather than a package's path, is in no module.
-		if pkg.Module != nil || pkg == roots[0] {
+		if inFiles(pkg) {
 			for _, f := range pkg.Syntax {
 				p.files = append(p.files, file{f, pkg.TypesInfo})
 			}
@@ -83,6 +87,7 @@ func Load(ctx context.Context, dir, pattern string, env, tags []string) (*Progra
 	if err := errors.Join(errs...); err != nil {
 		return nil, fmt.Errorf("type-checking %s: %w", pattern, err)
 	}
+	p.ConstantReads = constantReads(roots, inFiles)
 	return p, nil
 }
 

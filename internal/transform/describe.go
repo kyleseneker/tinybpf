@@ -26,6 +26,9 @@ func Describe(path, arch string, prog *gosrc.Program) error {
 		return fail.Wrap(diag.StageCompile, fmt.Errorf("parse TinyGo's output: %w", err), fail.BugHint)
 	}
 	d := &describer{m: m, prog: prog, sizes: types.SizesFor("gc", arch), typedefs: goTypedefs(m)}
+	if err := d.checkConstantReads(); err != nil {
+		return err
+	}
 	if err := d.describeReads(); err != nil {
 		return fail.Wrap(diag.StageCompile, err, fail.BugHint)
 	}
