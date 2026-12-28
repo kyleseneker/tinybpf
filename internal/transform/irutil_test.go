@@ -54,16 +54,16 @@ func TestIsMapType(t *testing.T) {
 		t    string
 		want bool
 	}{
-		{`%"github.com/kyleseneker/tinybpf/bpf.MapDef"`, true},
-		{`%"github.com/kyleseneker/tinybpf/bpf.Map[uint32, main.stats]"`, true},
-		{`%"github.com/kyleseneker/tinybpf/bpf.ProgArray"`, true},
-		{`%"github.com/kyleseneker/tinybpf/bpf.MapOfMaps[uint32, github.com/kyleseneker/tinybpf/bpf.MapDef]"`, true},
-		{`%"github.com/kyleseneker/tinybpf/bpf.PtRegs"`, false},
-		{`%main.Map`, false},
-		{`%main.MapDef`, false},
-		{`%main.bpfMapDef`, false},
+		{`github.com/kyleseneker/tinybpf/bpf.MapDef`, true},
+		{`github.com/kyleseneker/tinybpf/bpf.Map[uint32, main.stats]`, true},
+		{`github.com/kyleseneker/tinybpf/bpf.ProgArray`, true},
+		{`github.com/kyleseneker/tinybpf/bpf.MapOfMaps[uint32, github.com/kyleseneker/tinybpf/bpf.MapDef]`, true},
+		{`github.com/kyleseneker/tinybpf/bpf.PtRegs`, false},
+		{`main.Map`, false},
+		{`main.MapDef`, false},
+		{`main.bpfMapDef`, false},
 		{`[2 x %"github.com/kyleseneker/tinybpf/bpf.Map[uint32, uint64]"]`, false},
-		{`{ %"github.com/kyleseneker/tinybpf/bpf.MapDef", i32 }`, false},
+		{`struct{github.com/kyleseneker/tinybpf/bpf.MapDef}`, false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.t, func(t *testing.T) {
@@ -80,10 +80,10 @@ func TestIsGenericInstance(t *testing.T) {
 		prefix string
 		want   bool
 	}{
-		{`%"github.com/kyleseneker/tinybpf/bpf.Map[uint32, main.stats]"`, bpfPackageMapPrefix, true},
-		{`%"github.com/kyleseneker/tinybpf/bpf.MapOfMaps[uint32, main.inner]"`, bpfPackageMapOfMapsPrefix, true},
-		{`%"github.com/kyleseneker/tinybpf/bpf.MapOfMaps[uint32, main.inner]"`, bpfPackageMapPrefix, false},
-		{`%"github.com/kyleseneker/tinybpf/bpf.MapDef"`, bpfPackageMapPrefix, false},
+		{`github.com/kyleseneker/tinybpf/bpf.Map[uint32, main.stats]`, bpfPackageMapPrefix, true},
+		{`github.com/kyleseneker/tinybpf/bpf.MapOfMaps[uint32, main.inner]`, bpfPackageMapOfMapsPrefix, true},
+		{`github.com/kyleseneker/tinybpf/bpf.MapOfMaps[uint32, main.inner]`, bpfPackageMapPrefix, false},
+		{`github.com/kyleseneker/tinybpf/bpf.MapDef`, bpfPackageMapPrefix, false},
 		{`[2 x %"github.com/kyleseneker/tinybpf/bpf.Map[uint32, uint64]"]`, bpfPackageMapPrefix, false},
 	}
 	for _, tt := range tests {
@@ -226,50 +226,50 @@ func TestBPFPackageLayout(t *testing.T) {
 	withInner[mapOfMapsInnerField] = "Inner"
 	withInner[mapOfMapsValuesField] = "Values"
 	tests := []struct {
-		name   string
-		typ    reflect.Type
-		irName string         // the transform's IR name for the type, or the prefix of its instances'
-		fields map[int]string // the field at each index the transform reads
-		ints   int            // the leading uint32 fields, which the transform reads as i32
-		count  int            // the fields the transform requires
+		name     string
+		typ      reflect.Type
+		typeName string         // the transform's IR name for the type, or the prefix of its instances'
+		fields   map[int]string // the field at each index the transform reads
+		ints     int            // the leading uint32 fields, which the transform reads as i32
+		count    int            // the fields the transform requires
 	}{
 		{
-			name:   "MapDef",
-			typ:    reflect.TypeFor[bpf.MapDef](),
-			irName: bpfPackageMapDef,
-			fields: goNames(mapFields),
-			ints:   len(mapFields),
-			count:  len(mapFields),
+			name:     "MapDef",
+			typ:      reflect.TypeFor[bpf.MapDef](),
+			typeName: bpfPackageMapDef,
+			fields:   goNames(mapFields),
+			ints:     len(mapFields),
+			count:    len(mapFields),
 		},
 		{
-			name:   "Map",
-			typ:    reflect.TypeFor[bpf.Map[uint32, uint64]](),
-			irName: bpfPackageMapPrefix,
-			fields: goNames(typedMapFields),
-			ints:   len(typedMapFields),
-			count:  len(typedMapFields) + 2,
+			name:     "Map",
+			typ:      reflect.TypeFor[bpf.Map[uint32, uint64]](),
+			typeName: bpfPackageMapPrefix,
+			fields:   goNames(typedMapFields),
+			ints:     len(typedMapFields),
+			count:    len(typedMapFields) + 2,
 		},
 		{
-			name:   "ProgArray",
-			typ:    reflect.TypeFor[bpf.ProgArray](),
-			irName: bpfPackageProgArray,
-			fields: map[int]string{0: "MaxEntries", 1: "Pinning", progArraysField: "Programs"},
-			ints:   2,
-			count:  progArraysField + 1,
+			name:     "ProgArray",
+			typ:      reflect.TypeFor[bpf.ProgArray](),
+			typeName: bpfPackageProgArray,
+			fields:   map[int]string{0: "MaxEntries", 1: "Pinning", progArraysField: "Programs"},
+			ints:     2,
+			count:    progArraysField + 1,
 		},
 		{
-			name:   "MapOfMaps",
-			typ:    reflect.TypeFor[bpf.MapOfMaps[uint32, bpf.Map[uint32, uint64]]](),
-			irName: bpfPackageMapOfMapsPrefix,
-			fields: withInner,
-			ints:   len(typedMapFields),
-			count:  mapOfMapsFields,
+			name:     "MapOfMaps",
+			typ:      reflect.TypeFor[bpf.MapOfMaps[uint32, bpf.Map[uint32, uint64]]](),
+			typeName: bpfPackageMapOfMapsPrefix,
+			fields:   withInner,
+			ints:     len(typedMapFields),
+			count:    mapOfMapsFields,
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if name := `%"` + tt.typ.PkgPath() + "." + tt.typ.Name() + `"`; !strings.HasPrefix(name, tt.irName) {
-				t.Errorf("IR name %s, want one starting %s", name, tt.irName)
+			if name := tt.typ.PkgPath() + "." + tt.typ.Name(); !strings.HasPrefix(name, tt.typeName) {
+				t.Errorf("name %s, want one starting %s", name, tt.typeName)
 			}
 			if n := tt.typ.NumField(); n != tt.count {
 				t.Errorf("%d fields, want %d", n, tt.count)

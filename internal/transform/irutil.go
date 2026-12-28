@@ -14,31 +14,26 @@ import (
 // alongside the bpfXxx functions a program declares itself.
 const bpfPackage = "github.com/kyleseneker/tinybpf/bpf"
 
-// bpfPackageMapDef is the bpf package's MapDef type as LLVM IR names it.
-const bpfPackageMapDef = `%"` + bpfPackage + `.MapDef"`
+// The names of the bpf package's map types, as typeName returns them. That of an instance of a generic one starts with
+// its prefix, such as github.com/kyleseneker/tinybpf/bpf.Map[uint32, main.stats].
+const (
+	bpfPackageMapDef          = bpfPackage + ".MapDef"
+	bpfPackageMapPrefix       = bpfPackage + ".Map["
+	bpfPackageProgArray       = bpfPackage + ".ProgArray"
+	bpfPackageMapOfMapsPrefix = bpfPackage + ".MapOfMaps["
+)
 
-// bpfPackageMapPrefix starts the name LLVM IR gives an instance of the bpf package's generic Map type, such as
-// %"github.com/kyleseneker/tinybpf/bpf.Map[uint32, main.stats]".
-const bpfPackageMapPrefix = `%"` + bpfPackage + `.Map[`
-
-// bpfPackageProgArray is the bpf package's ProgArray type as LLVM IR names it.
-const bpfPackageProgArray = `%"` + bpfPackage + `.ProgArray"`
-
-// bpfPackageMapOfMapsPrefix starts the name LLVM IR gives an instance of the bpf package's generic MapOfMaps type, such
-// as %"github.com/kyleseneker/tinybpf/bpf.MapOfMaps[uint32, github.com/kyleseneker/tinybpf/bpf.Map[uint32, uint64]]".
-const bpfPackageMapOfMapsPrefix = `%"` + bpfPackage + `.MapOfMaps[`
-
-// isMapType reports whether t, an LLVM type, is a map's: the bpf package's MapDef or ProgArray, or an instance of its
-// Map or MapOfMaps. A type that only holds maps, such as an array of them, is not.
+// isMapType reports whether t, the name of a Go type, is a map's: the bpf package's MapDef or ProgArray, or an instance
+// of its Map or MapOfMaps. A type that only holds maps, such as an array of them, is not.
 func isMapType(t string) bool {
 	return t == bpfPackageMapDef || t == bpfPackageProgArray || isGenericInstance(t, bpfPackageMapPrefix) ||
 		isGenericInstance(t, bpfPackageMapOfMapsPrefix)
 }
 
-// isGenericInstance reports whether t, an LLVM type, is an instance of the generic type whose name starts with
-// prefix, such as %"github.com/kyleseneker/tinybpf/bpf.Map[uint32, uint64]" for bpfPackageMapPrefix.
+// isGenericInstance reports whether t, the name of a Go type, is an instance of the generic type whose name starts with
+// prefix, such as github.com/kyleseneker/tinybpf/bpf.Map[uint32, uint64] for bpfPackageMapPrefix.
 func isGenericInstance(t, prefix string) bool {
-	return strings.HasPrefix(t, prefix) && strings.HasSuffix(t, `]"`)
+	return strings.HasPrefix(t, prefix) && strings.HasSuffix(t, "]")
 }
 
 // The LLVM intrinsics that set and copy memory, and their declarations.

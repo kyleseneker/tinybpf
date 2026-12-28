@@ -80,6 +80,15 @@ func (l irLayout) hasPointer(t *ir.Type) bool {
 	return r.Kind == ir.PointerType || slices.ContainsFunc(r.Fields, l.hasPointer)
 }
 
+// holdsMap reports whether a value of type t holds a map: t is a map's type, or an array or struct with one in it.
+func (l irLayout) holdsMap(t *ir.Type) bool {
+	if t.Kind == ir.NamedType && isMapType(ir.LocalName(t.Name)) {
+		return true
+	}
+	r, ok := l.resolve(t)
+	return ok && (r.Elem != nil && l.holdsMap(r.Elem) || slices.ContainsFunc(r.Fields, l.holdsMap))
+}
+
 // scalars returns how many scalars a value of type t has, such as 4 for [4 x i8], or 0 for a type l does not know, and
 // their size in bytes, which is less than t's if it has padding.
 func (l irLayout) scalars(t *ir.Type) (n, size int) {

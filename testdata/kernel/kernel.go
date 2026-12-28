@@ -56,6 +56,18 @@ type visit struct {
 	Count uint64
 }
 
+// flow has the layout of a bpf.MapDef, so LLVM's linker may give the two one name.
+type flow struct {
+	Source, Destination uint32
+	From, To            uint32
+	Protocol, Interface uint32
+}
+
+// last is the flow that last_flow saw last.
+var last flow
+
+var totals = bpf.MapDef{Type: bpf.MapTypeArray, KeySize: 4, ValueSize: 4, MaxEntries: 1}
+
 var numbers = bpf.Map[uint32, uint32]{Type: bpf.MapTypeArray, MaxEntries: 16}
 
 var alarms = bpf.Map[uint32, alarm]{Type: bpf.MapTypeArray, MaxEntries: 1}
@@ -226,6 +238,19 @@ func callbacks(unsafe.Pointer) int32 {
 	bpf.Loop(n, t.add, 0)
 	out.Line = line
 	result = t.sum
+	return 0
+}
+
+// last_flow keeps a flow in a variable and adds to a total in a map of its layout.
+//
+//export last_flow
+func last_flow(unsafe.Pointer) int32 {
+	last = flow{Source: k, Protocol: n}
+	key := uint32(0)
+	if total := (*uint32)(bpf.MapLookupElem(unsafe.Pointer(&totals), unsafe.Pointer(&key))); total != nil {
+		*total += last.Source + last.Protocol
+		result = *total
+	}
 	return 0
 }
 

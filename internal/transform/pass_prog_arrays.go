@@ -22,7 +22,7 @@ func progArraysModule(m *ir.Module, programs programSet) error {
 	var renames []symbolRename
 	var errs []error
 	for _, g := range m.Globals {
-		if g.Type != bpfPackageProgArray {
+		if globalTypeName(m, g) != bpfPackageProgArray {
 			continue
 		}
 		r, err := lowerProgArray(g, globals, funcs, programs)

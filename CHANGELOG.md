@@ -35,6 +35,8 @@ All notable changes to tinybpf are documented in this file. Format follows [Keep
 - `copy` of a length that a loop multiplies by itself, such as `i*i`, copies its last bytes
 - `min` of a `uint64` sum such as `x&^7 + 16` no longer gives a lower value than Go does
 - `copy` of a one-byte string to an index such as `i-j+8`, and a write at a byte index such as `129-i`, go where Go puts them
+- A variable whose struct has the fields of a `bpf.MapDef` or a `bpf.Map` is no longer taken for a map, nor a map for it
+- `MaxEntries` and a map's other fields can be above 2147483647
 - A helper used as a function value, and a call of a function chosen at run time, fail the build and `verify`
 - A `math/bits` call between a string's conversion and its comparison no longer fails the build
 - An atomic add whose result is unused compiles to one that kernels before 5.12 accept when debug information names it

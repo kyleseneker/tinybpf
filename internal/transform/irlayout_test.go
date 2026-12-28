@@ -329,6 +329,23 @@ func TestIRLayoutHasPointer(t *testing.T) {
 	}
 }
 
+func TestIRLayoutHoldsMap(t *testing.T) {
+	const mapDef = `%"github.com/kyleseneker/tinybpf/bpf.MapDef"`
+	layout := irLayout{named: map[string]*ir.Type{
+		mapDef:         mustParseType(t, "{ i32, i32 }"),
+		"%main.shards": mustParseType(t, "{ i64, [2 x "+mapDef+"] }"),
+		"%main.flow":   mustParseType(t, "{ i32, i32 }"),
+	}}
+	for typ, want := range map[string]bool{
+		mapDef: true, "[2 x " + mapDef + "]": true, "%main.shards": true, "{ i32, %main.shards }": true,
+		"%main.flow": false, "[2 x %main.flow]": false, "%main.missing": false, "ptr": false,
+	} {
+		if got := layout.holdsMap(mustParseType(t, typ)); got != want {
+			t.Errorf("holdsMap(%s) = %t, want %t", typ, got, want)
+		}
+	}
+}
+
 func TestIRLayoutConstantOffset(t *testing.T) {
 	l := newIRLayout(&ir.Module{TypeDefs: []*ir.TypeDef{{Name: "%main.pair", Type: mustParseType(t, "{ i32, ptr, [2 x i16] }")}}})
 	tests := []struct {

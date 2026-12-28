@@ -159,6 +159,11 @@ var programs = map[string]program{
 			l.t.Errorf("line = %v, want %v", out.Line, want.Line)
 		}
 	}},
+	"last_flow": {section: rawTracepoint, check: func(l *loaded) {
+		l.give(30, 12)
+		l.run("last_flow", 0)
+		l.want(42)
+	}},
 	"each_element": {section: rawTracepoint, check: func(l *loaded) {
 		in := record(0)
 		l.set("in", in)

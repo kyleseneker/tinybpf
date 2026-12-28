@@ -14,33 +14,20 @@ import (
 
 func TestI32Values(t *testing.T) {
 	tests := []struct {
-		name    string
-		input   string
-		wantLen int
-		wantNil bool
+		name  string
+		input string
+		want  []int
 	}{
-		{"valid 5 fields", "i32 27, i32 0, i32 0, i32 16777216, i32 0", 5, false},
-		{"valid 1 field", "i32 42", 1, false},
-		{"per-cpu hash 5 fields", "i32 9, i32 4, i32 8, i32 1024, i32 0", 5, false},
-		{"per-cpu array 5 fields", "i32 6, i32 0, i32 8, i32 256, i32 0", 5, false},
-		{"lru hash 5 fields", "i32 9, i32 4, i32 8, i32 1024, i32 0", 5, false},
-		{"prog array 5 fields", "i32 3, i32 4, i32 4, i32 8, i32 0", 5, false},
-		{"array of maps 7 fields", "i32 12, i32 4, i32 4, i32 16, i32 0, i32 0, i32 0", 7, false},
-		{"lpm trie 5 fields", "i32 11, i32 8, i32 8, i32 1024, i32 1", 5, false},
-		{"malformed value", "i32 abc, i32 1", 0, true},
-		{"empty string", "", 0, true},
+		{"fields", "i32 27, i32 0, i32 0, i32 16777216, i32 0", []int{27, 0, 0, 16777216, 0}},
+		{"one field", "i32 42", []int{42}},
+		{"fields above the highest int32", "i32 -2147483648, i32 -1", []int{1 << 31, 1<<32 - 1}},
+		{"malformed value", "i32 abc, i32 1", nil},
+		{"empty string", "", nil},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := i32Values(ir.SplitOperands(tt.input))
-			if tt.wantNil {
-				if got != nil {
-					t.Fatalf("expected nil, got %v", got)
-				}
-				return
-			}
-			if len(got) != tt.wantLen {
-				t.Fatalf("expected %d values, got %d: %v", tt.wantLen, len(got), got)
+			if got := i32Values(ir.SplitOperands(tt.input)); !slices.Equal(got, tt.want) {
+				t.Errorf("i32Values(%s) = %v, want %v", tt.input, got, tt.want)
 			}
 		})
 	}
@@ -104,11 +91,11 @@ func TestMapBTFPassModule(t *testing.T) {
 		{
 			name: "MapDef of a bpf package with other fields",
 			module: &ir.Module{
-				TypeDefs: []*ir.TypeDef{{Name: bpfPackageMapDef, Type: mustParseType(t, "{ i32 }")}},
+				TypeDefs: []*ir.TypeDef{{Name: mapOfMapsMapDefType, Type: mustParseType(t, "{ i32 }")}},
 				Entries: []ir.TopLevelEntry{{Kind: ir.TopGlobal,
-					Global: &ir.Global{Name: "m", Type: bpfPackageMapDef, Initializer: "zeroinitializer", Section: ".maps"}}},
+					Global: &ir.Global{Name: "m", Type: mapOfMapsMapDefType, Initializer: "zeroinitializer", Section: ".maps"}}},
 			},
-			wantErr: `map "m": its type ` + bpfPackageMapDef + " has 1 fields, want 6",
+			wantErr: `map "m": its type bpf.MapDef has 1 fields, want 6`,
 		},
 		{
 			name: "maps of two packages with one Go name",
@@ -153,6 +140,20 @@ func TestCollectMapDefs(t *testing.T) {
 			want: map[string][]int{},
 		},
 		{
+			name: "types that LLVM's linker names for each other",
+			ir: mapDefType + "%main.flow = type { i32, i32, i32, i32, i32, i32 }\n" +
+				`@last = global %"github.com/kyleseneker/tinybpf/bpf.MapDef" zeroinitializer, align 4, !dbg !1` + "\n" +
+				`@events = global %main.flow { i32 27, i32 0, i32 0, i32 4096, i32 0, i32 0 }, section ".maps", align 4, !dbg !4` + "\n" +
+				`!1 = !DIGlobalVariableExpression(var: !2, expr: !DIExpression())` + "\n" +
+				`!2 = distinct !DIGlobalVariable(name: "main.last", type: !3)` + "\n" +
+				`!3 = !DIDerivedType(tag: DW_TAG_typedef, name: "main.flow", baseType: !7)` + "\n" +
+				`!4 = !DIGlobalVariableExpression(var: !5, expr: !DIExpression())` + "\n" +
+				`!5 = distinct !DIGlobalVariable(name: "main.events", type: !6)` + "\n" +
+				`!6 = !DIDerivedType(tag: DW_TAG_typedef, name: "github.com/kyleseneker/tinybpf/bpf.MapDef", baseType: !7)` + "\n" +
+				`!7 = !DICompositeType(tag: DW_TAG_structure_type, size: 192, elements: !{})`,
+			want: map[string][]int{"events": {27, 0, 0, 4096, 0, 0}},
+		},
+		{
 			name: "no maps",
 			ir:   `@x = global i32 0`,
 			want: map[string][]int{},
@@ -171,7 +172,7 @@ func TestCollectMapDefs(t *testing.T) {
 			ir: `%"github.com/kyleseneker/tinybpf/bpf.MapDef" = type { i32, i32 }` + "\n" +
 				`@m = global %"github.com/kyleseneker/tinybpf/bpf.MapDef" zeroinitializer, section ".maps"`,
 			wantErrs:  1,
-			wantError: `map "m": its type %"github.com/kyleseneker/tinybpf/bpf.MapDef" has 2 fields, want 6`,
+			wantError: `map "m": its type bpf.MapDef has 2 fields, want 6`,
 		},
 	}
 	for _, tt := range tests {
@@ -215,8 +216,8 @@ func TestReadMapDef(t *testing.T) {
 	}{
 		{name: "zeroinitializer", init: "zeroinitializer", n: 6, want: []int{0, 0, 0, 0, 0, 0}},
 		{name: "initializer", init: "{ i32 27, i32 4, i32 8, i32 1024, i32 0, i32 1 }", n: 6, want: []int{27, 4, 8, 1024, 0, 1}},
-		{name: "type of fewer fields", init: "zeroinitializer", n: 5, wantErr: "its type %T has 5 fields, want 6"},
-		{name: "type of more fields", init: "zeroinitializer", n: 7, wantErr: "its type %T has 7 fields, want 6"},
+		{name: "type of fewer fields", init: "zeroinitializer", n: 5, wantErr: "its type bpf.MapDef has 5 fields, want 6"},
+		{name: "type of more fields", init: "zeroinitializer", n: 7, wantErr: "its type bpf.MapDef has 7 fields, want 6"},
 		{name: "initializer of other fields", init: "{ i32 1, i32 2 }", n: 6, wantErr: "initializer has 2 fields, want 6"},
 		{name: "field that is not a constant", init: "{ i32 1, i32 ptrtoint (ptr @x to i32), i32 3, i32 4, i32 5, i32 6 }", n: 6,
 			wantErr: "give each field a constant value"},

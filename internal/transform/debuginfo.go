@@ -47,6 +47,32 @@ func globalVar(m *ir.Module, g *ir.Global) (*ir.MetadataNode, error) {
 	return gv, nil
 }
 
+// typeName returns the name of a Go type, such as main.stats, from its debug type, the node of m that ref refers to, or
+// "" if it has none. LLVM's name for the type, irType, does not tell, as its linker gives the structs of one layout in
+// different packages the same one. It is what typeName returns without debug info.
+func typeName(m *ir.Module, ref, irType string) string {
+	switch t := m.Meta(ref); {
+	case t == nil:
+		return ir.LocalName(irType)
+	case t.Fields["tag"] == "DW_TAG_typedef":
+		return t.Fields["name"]
+	}
+	return ""
+}
+
+// globalType returns the reference to the debug type of g, a global of m, or "" if it has none.
+func globalType(m *ir.Module, g *ir.Global) string {
+	if gv, err := globalVar(m, g); err == nil && gv != nil {
+		return gv.Fields["type"]
+	}
+	return ""
+}
+
+// globalTypeName returns the name of the Go type of g, a global of m, as typeName does.
+func globalTypeName(m *ir.Module, g *ir.Global) string {
+	return typeName(m, globalType(m, g), g.Type)
+}
+
 // location returns the DILocation attached to inst, an instruction of m, or nil.
 func location(m *ir.Module, inst *ir.Instruction) *ir.MetadataNode {
 	if loc := m.Meta(inst.Metadata.Get("dbg")); loc != nil && loc.Kind == "DILocation" {

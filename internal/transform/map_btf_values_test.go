@@ -300,10 +300,10 @@ func TestReadMapOfMaps(t *testing.T) {
 			wantErr:   "it has no debug information",
 		},
 		{
-			name:    "Inner that is not a map",
+			name:    "Inner that is not a constant",
 			global:  "outer",
-			init:    mapOfMapsInit("i32 0", outerValues),
-			wantErr: "its Inner, a i32, is not a bpf.Map or a bpf.MapDef",
+			init:    mapOfMapsInit(mapOfMapsMapType+" { i32 ptrtoint (ptr @parse to i32), i32 1, i32 0, i32 0, ptr null, ptr null }", outerValues),
+			wantErr: "its Inner: give each field a constant value",
 		},
 		{
 			name:    "Values whose elements are not a global",
@@ -372,7 +372,6 @@ func TestReadInnerMap(t *testing.T) {
 		{
 			name:    "Map whose debug type has no key and value",
 			field:   mapOfMapsMapType + " zeroinitializer",
-			ref:     "!56",
 			wantErr: "the debug type of its Inner has no key and value members",
 		},
 		{
@@ -381,7 +380,13 @@ func TestReadInnerMap(t *testing.T) {
 			ref:     "!56",
 			wantErr: "its Inner: give each field a constant value",
 		},
-		{name: "not a map", field: "i32 0", wantErr: "its Inner, a i32, is not a bpf.Map or a bpf.MapDef"},
+		{
+			name:  "MapDef that LLVM's linker names for another type of its layout",
+			field: "%main.flow { i32 1, i32 4, i32 4, i32 16, i32 0, i32 0 }",
+			ref:   "!56",
+			want:  &mapDefinition{fields: mapFields, values: []int{1, 4, 4, 16, 0, 0}},
+		},
+		{name: "not a map", field: "i32 0", ref: "!2", wantErr: "its Inner, a i32, is not a bpf.Map or a bpf.MapDef"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -412,7 +417,7 @@ func TestLeadingInts(t *testing.T) {
 		wantErr string
 	}{
 		{"first fields", "{ i32 1, i32 2, { ptr, i64, i64 } zeroinitializer }", 2, []int{1, 2}, ""},
-		{"all fields", "{ i32 1, i32 -2 }", 2, []int{1, -2}, ""},
+		{"all fields", "{ i32 1, i32 2 }", 2, []int{1, 2}, ""},
 		{"zero", "zeroinitializer", 3, []int{0, 0, 0}, ""},
 		{"too few fields", "{ i32 1 }", 2, nil, "its initializer has 1 fields, want at least 2"},
 		{"field that is not a constant", "{ i32 1, ptr null }", 2, nil, "give each field a constant value"},
