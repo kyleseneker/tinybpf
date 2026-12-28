@@ -232,11 +232,7 @@ func (w *arrayWriter) compile(inst *ir.Instruction) bool {
 // little of the latter as if at were any in the word, and returns it. llc knows nothing of the parts, of which it would
 // make at again.
 func (w *arrayWriter) inWords(at offset) string {
-	from := at.by
-	if at.bytes != 0 {
-		from = w.name()
-		w.emit("%s = add i64 %s, %d", from, at.by, at.bytes)
-	}
+	from := w.total(at)
 	word, in, both := w.name(), w.name(), w.name()
 	w.emit(`%s = call i64 asm "$0 >>= 3\0A$0 <<= 3", "=r,0"(i64 %s)`, word, from)
 	w.emit("%s = and i64 %s, 7", in, from)

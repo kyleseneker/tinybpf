@@ -1,6 +1,7 @@
 package transform
 
 import (
+	"math/bits"
 	"slices"
 	"strconv"
 	"strings"
@@ -65,13 +66,13 @@ func (f *limitFinder) unsignedLimit(inst *ir.Instruction) (int64, bool) {
 		return f.limitOf("umin", inst.Operands[1]) // a constant, if there is one
 	}
 	n, ok := f.limitOf("umin", inst.Operands[0])
-	most := highest(resultType(inst))
 	if inst.Op == "add" {
 		more, isLimited := f.limitOf("umin", inst.Operands[1])
-		ok = ok && isLimited && slices.Contains(inst.Flags, "nuw") && uint64(more) <= most //nolint:gosec // unsigned
-		n, most = n+more, most-uint64(more)                                                //nolint:gosec // unsigned
+		sum, carry := bits.Add64(uint64(n), uint64(more), 0) //nolint:gosec // unsigned
+		ok = ok && isLimited && slices.Contains(inst.Flags, "nuw") && carry == 0
+		n = int64(sum) //nolint:gosec // unsigned
 	}
-	return n, ok && uint64(n) <= most //nolint:gosec // unsigned
+	return n, ok && uint64(n) <= highest(resultType(inst)) //nolint:gosec // unsigned
 }
 
 // highest returns the highest unsigned value of typ, an integer type of up to 64 bits.

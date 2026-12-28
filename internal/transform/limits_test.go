@@ -63,6 +63,17 @@ func TestLimitOf(t *testing.T) {
 				"  %v = add i64 %a, -1",
 		},
 		{
+			name: "a sum with a constant that may carry", op: "umin", value: ir.Operand{Type: "i64", Value: "%v"},
+			body: "  %a = and i64 %n, -8\n" +
+				"  %v = add nuw i64 %a, 16",
+		},
+		{
+			name: "a sum with a constant up to its type's highest value", op: "umin", value: ir.Operand{Type: "i8", Value: "%v"}, want: 255, wantOK: true,
+			body: "  %a = trunc i64 %n to i8\n" +
+				"  %b = and i8 %a, 127\n" +
+				"  %v = add nuw i8 %b, -128",
+		},
+		{
 			name: "a remainder", op: "umin", value: ir.Operand{Type: "i64", Value: "%v"}, want: 9, wantOK: true,
 			body: "  %v = urem i64 %n, 10",
 		},

@@ -73,6 +73,7 @@ var language = map[string]func(in, out *shared.Record, k, n uint32) uint32{
 	"string_length":     shared.StringLength,
 	"string_kept":       shared.StringKept,
 	"bound_min":         shared.BoundMin,
+	"bound_sum":         shared.BoundSum,
 	"bound_range":       shared.BoundRange,
 	"allocate_array":    shared.AllocateArray,
 	"allocate_list":     shared.AllocateList,
