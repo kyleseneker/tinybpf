@@ -13,7 +13,7 @@ import (
 )
 
 // Describe gives the IR at path, TinyGo's, the debug info the transform reads that TinyGo leaves out, from the
-// program's Go source: the type of each struct a program that reads a bpfCore struct reads through a pointer, and the
+// program's Go source: the type of each struct in memory that a program that reads a bpfCore struct reads, and the
 // prototype of each kfunc; and the program's license. prog is the program, type-checked for arch, the GOARCH TinyGo
 // compiled it for.
 func Describe(path, arch string, prog *gosrc.Program) error {

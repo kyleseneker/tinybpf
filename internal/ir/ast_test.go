@@ -346,6 +346,8 @@ func entryKinds(m *Module) []string {
 	var kinds []string
 	for _, e := range m.Entries {
 		switch {
+		case e.TypeDef != nil:
+			kinds = append(kinds, "type "+e.TypeDef.Name)
 		case e.Global != nil:
 			kinds = append(kinds, "global "+e.Global.Name)
 		case e.Declare != nil:
@@ -429,6 +431,43 @@ func TestAddGlobal(t *testing.T) {
 			}
 			if g := m.GlobalsByName()["_license"]; g == nil || g.Section != "license" {
 				t.Errorf("m.Globals has _license %+v, want it in the license section", g)
+			}
+			if out := Serialize(m); !strings.Contains(out, tt.def) {
+				t.Errorf("output lacks %q:\n%s", tt.def, out)
+			}
+		})
+	}
+}
+
+func TestAddTypeDef(t *testing.T) {
+	const event = "%main.event = type { i32, ptr }"
+	tests := []struct {
+		name      string
+		src       string
+		def       string
+		want      []string
+		wantPanic bool
+	}{
+		{"before the first function", "@x = global i32 0\n\ndefine void @f() {\nentry:\n  ret void\n}\n", event,
+			[]string{"global x", "type %main.event", "define f"}, false},
+		{"after the last entry of a module without code", "%t = type { i32 }\n", event,
+			[]string{"type %t", "type %main.event"}, false},
+		{"a definition it does not read", "", "%main.event = global i32 0", nil, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m := mustParse(t, tt.src)
+			defer func() {
+				if r := recover(); (r != nil) != tt.wantPanic {
+					t.Errorf("AddTypeDef(%q) panicked with %v, want a panic %v", tt.def, r, tt.wantPanic)
+				}
+			}()
+			m.AddTypeDef(tt.def)
+			if got := entryKinds(m); !slices.Equal(got, tt.want) {
+				t.Errorf("entries = %q, want %q", got, tt.want)
+			}
+			if td := m.TypeDefsByName()["%main.event"]; td == nil || len(td.Type.Fields) != 2 {
+				t.Errorf("m.TypeDefs has %%main.event %+v, want its two fields", td)
 			}
 			if out := Serialize(m); !strings.Contains(out, tt.def) {
 				t.Errorf("output lacks %q:\n%s", tt.def, out)

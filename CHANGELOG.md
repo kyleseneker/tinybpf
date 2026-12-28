@@ -49,6 +49,10 @@ All notable changes to tinybpf are documented in this file. Format follows [Keep
 - `verify` and `generate` reject an object with two `.BTF` sections
 - The released binaries build packages with Go 1.27
 - `build` and `doctor` say when the Go on `PATH` is newer than the one that built tinybpf
+- Two kernel structs with Go fields of the same types, read at one address, each give their own field
+- A kernel struct with a member of no size, such as `[0]uint64`, is read at the kernel's offsets
+- Every field read from a copy of a kernel struct fails the build
+- A kernel enum is read through a pointer that no variable holds, and with `bpf.CoreRead`
 
 ## [0.13.1] - 2026-12-24
 

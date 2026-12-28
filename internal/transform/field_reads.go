@@ -9,8 +9,8 @@ import (
 	"github.com/kyleseneker/tinybpf/internal/ir"
 )
 
-// describeReads records the type of the struct that each field access of d's module reads through a pointer, if one
-// reads a bpfCore struct, for core-access to tell those by. TinyGo records only a variable's type, and the struct's IR
+// describeReads records the type of the struct in memory that each field access of d's module starts from, if one is a
+// bpfCore struct, for core-access to tell those by. TinyGo records only a variable's type, and the struct's IR
 // type cannot tell, since LLVM gives structs of one layout one type, of any one's name: nothing in the IR says that
 // (*bpfCoreTaskStruct)(p).Tgid, or a field of a call's result, reads a kernel struct.
 func (d *describer) describeReads() error {
@@ -149,8 +149,8 @@ func (d *describer) structType(t types.Type, irType *ir.Type, layout irLayout) (
 }
 
 // memberType returns a debug type of d's module for t, the Go type of a struct's field, whose IR type is irType, as
-// loaders match a kernel struct's member by: a struct, an array, an integer, or a bool, a pointer to anything, or, for
-// a type C has none like, such as a string, a struct of its size with no members.
+// loaders match a kernel struct's member by: a struct, an array, an integer, one named for a kernel enum, or a bool, a
+// pointer to anything, or, for a type C has none like, such as a string, a struct of its size with no members.
 func (d *describer) memberType(t types.Type, irType *ir.Type, layout irLayout) (string, error) {
 	size, err := layout.size(irType)
 	if err != nil {
@@ -170,9 +170,15 @@ func (d *describer) memberType(t types.Type, irType *ir.Type, layout irLayout) (
 	case *types.Pointer:
 		return d.debugType(types.Typ[types.UnsafePointer])
 	case *types.Basic:
-		if ref, err := d.debugType(u); err == nil {
-			return ref, nil
+		ref, err := d.debugType(u)
+		if err != nil {
+			break
 		}
+		if isCoreType(t) { // a kernel enum
+			ref = d.m.AddMetadata(fmt.Sprintf("!DIDerivedType(tag: DW_TAG_typedef, name: %q, baseType: %s)",
+				goSymbolName(types.Unalias(t).(*types.Named).Obj()), ref))
+		}
+		return ref, nil
 	}
 	return d.m.AddMetadata(fmt.Sprintf("!DICompositeType(tag: DW_TAG_structure_type, size: %d, elements: !{})",
 		size*8)), nil
