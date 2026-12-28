@@ -185,6 +185,7 @@ func TestStructOpsModuleFunctions(t *testing.T) {
 		name     string
 		fn       string
 		params   string
+		running  string // the debug type of the type's Running member, or "" for an unnamed function type
 		other    string // the other variable main declares, or "" to declare the same one again
 		ir       string // the other variable's IR
 		sections map[string]string
@@ -208,6 +209,18 @@ func TestStructOpsModuleFunctions(t *testing.T) {
 				`!107 = !DIDerivedType(tag: DW_TAG_pointer_type, baseType: !106, size: 64, align: 64)`,
 				`!108 = !DIDerivedType(tag: DW_TAG_member, name: "Name", baseType: !14, size: 64, align: 8, offset: 128)`,
 				`!109 = !{!103, !105, !108}`,
+			},
+		},
+		{
+			name:    "function member of a type with a name",
+			fn:      "@main.countRunning",
+			params:  "ptr %context",
+			running: "!30",
+			ir:      "!30 = !DIDerivedType(tag: DW_TAG_typedef, name: \"main.operation\", baseType: !10)\n",
+			want: []string{
+				`@main.ops = internal global { ptr, ptr, [8 x i8] } { ptr @countRunning, ptr null, [8 x i8] c"a,b}\00\00\00\00" }, section ".struct_ops.link"`,
+				`!103 = !DIDerivedType(tag: DW_TAG_member, name: "Running", baseType: !104, size: 64, align: 64)`,
+				`!104 = !DIDerivedType(tag: DW_TAG_pointer_type, baseType: !21, size: 64, align: 64)`,
 			},
 		},
 		{
@@ -320,7 +333,8 @@ entry:
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			src := strings.NewReplacer("FUNC", tt.fn, "PARAMS", tt.params, "OTHER", cmp.Or(tt.other, "@main.ops")).
+			src := strings.NewReplacer("FUNC", tt.fn, "PARAMS", tt.params, "OTHER", cmp.Or(tt.other, "@main.ops"),
+				`name: "Running", baseType: !10`, `name: "Running", baseType: `+cmp.Or(tt.running, "!10")).
 				Replace(structOpsFuncsIR)
 			m, err := ir.Parse(src + tt.ir)
 			if err != nil {

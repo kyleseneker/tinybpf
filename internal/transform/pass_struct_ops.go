@@ -203,9 +203,9 @@ func memberFunc(member *ir.MetadataNode, val string, funcs map[string]*ir.Functi
 }
 
 // isFuncMember reports whether member, a struct member of m, is a Go function, which TinyGo describes as an unnamed
-// struct of its closure context and its function.
+// struct of its closure context and its function, or as a typedef of one if its type has a name.
 func isFuncMember(m *ir.Module, member *ir.MetadataNode) bool {
-	typ := m.Meta(member.Fields["baseType"])
+	typ := resolveTypedefs(m, m.Meta(member.Fields["baseType"]))
 	if typ == nil || typ.Kind != "DICompositeType" || typ.Fields["name"] != "" {
 		return false
 	}
