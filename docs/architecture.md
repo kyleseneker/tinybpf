@@ -159,7 +159,7 @@ the module partially rewritten. **None** means the stage itself returns no error
 | 6 | **relax-atomics** | Use monotonic ordering for unused atomic add results so `llc` can emit non-fetching adds on older kernels. | None |
 | 7 | **release-iterators** | Destroy live kernel iterators on each path to a panic before the program returns. | None |
 | 8 | **clamps** | Preserve limits from `min` and `max` on the result register for verifiers that cannot propagate the bound through a copy. | None |
-| 9 | **range-checks** | Restore lower and upper comparisons after LLVM combines them, and compare 8- and 16-bit values in the register the program uses, so the verifier learns the bounds on the original value. | None |
+| 9 | **range-checks** | Restore lower and upper comparisons after LLVM combines them, and compare 8- and 16-bit values in the register the program uses, so the verifier learns the bounds on the original value. Compute an address after the check of its index when LLVM moved it ahead, as out of a loop. | None |
 | 10 | **copies** | Lower copies and fills to aligned loads and stores or loops, preserving overlap semantics and limiting stack use. | None |
 | 11 | **word-comparisons** | Infer load alignment and split unaligned comparisons into smaller aligned parts that can short-circuit. | None |
 | 12 | **stack-arrays** | Rewrite narrow stores at variable stack indices so the verifier can track which words are initialized. | None |

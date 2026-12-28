@@ -131,6 +131,12 @@ func bound_sum(unsafe.Pointer) int32 { return run(shared.BoundSum) }
 //export bound_range
 func bound_range(unsafe.Pointer) int32 { return run(shared.BoundRange) }
 
+//export bound_loop
+func bound_loop(unsafe.Pointer) int32 { return run(shared.BoundLoop) }
+
+//export bound_length
+func bound_length(unsafe.Pointer) int32 { return run(shared.BoundLength) }
+
 //export allocate_array
 func allocate_array(unsafe.Pointer) int32 { return run(shared.AllocateArray) }
 
