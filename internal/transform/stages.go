@@ -69,6 +69,7 @@ func postOptStages(opts Options) []moduleStage {
 		}},
 		{"context-marks", infallible(contextMarksModule)},
 		{"map-arguments", mapArgumentsModule},
+		{"loaded-pointers", loadedPointersModule},
 		{"callbacks", callbacksModule},
 		{"relax-atomics", infallible(relaxUnusedAtomicAddsModule)},
 		{"release-iterators", infallible(releaseIteratorsModule)},

@@ -170,6 +170,7 @@ A runtime dependency in a BPF program can cause a build error such as `Go maps a
 | Goroutines, channels, and `select` | Move concurrent work to the userspace command |
 | Floating point | Integers, such as values scaled by a power of ten |
 | Signed division and remainder at `--cpu v3` | Unsigned values, or `--cpu v4` (Linux 6.6) |
+| Reading through a pointer, or a string, kept in a package-level variable, a map, or an array indexed at run time | The value itself there, or a `switch` that picks one of several |
 | Large stack buffers | A per-CPU array map |
 | A loop whose bound the verifier can't prove | A constant bound, a variable one capped by a constant (`i < n && i < 64`), [`bpf.For`](#kernel-iterators), or [`bpf.CanLoop`](#loops-on-a-condition) |
 

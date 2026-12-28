@@ -153,16 +153,17 @@ the module partially rewritten. **None** means the stage itself returns no error
 | 1 | **inline-remaining** | Repeat required inlining and cleanup if optimization exposed calls that cannot remain in BPF. | Fail-fast |
 | 2 | **context-marks** | Remove the marks of context-fields that optimization left. | None |
 | 3 | **map-arguments** | Check that helpers receive the expected map references after inlining map methods. | Collect-all |
-| 4 | **callbacks** | Convert Go closures to kernel callback arguments. Validate capture storage and reject captures where the callback can outlive the stack. | Collect-all |
-| 5 | **relax-atomics** | Use monotonic ordering for unused atomic add results so `llc` can emit non-fetching adds on older kernels. | None |
-| 6 | **release-iterators** | Destroy live kernel iterators on each path to a panic before the program returns. | None |
-| 7 | **clamps** | Preserve limits from `min` and `max` on the result register for verifiers that cannot propagate the bound through a copy. | None |
-| 8 | **range-checks** | Restore lower and upper comparisons after LLVM combines them, and compare 8- and 16-bit values in the register the program uses, so the verifier learns the bounds on the original value. | None |
-| 9 | **copies** | Lower copies and fills to aligned loads and stores or loops, preserving overlap semantics and limiting stack use. | None |
-| 10 | **word-comparisons** | Infer load alignment and split unaligned comparisons into smaller aligned parts that can short-circuit. | None |
-| 11 | **stack-arrays** | Rewrite narrow stores at variable stack indices so the verifier can track which words are initialized. | None |
-| 12 | **unreachable** | Return zero on a panic and reject panic paths left in non-inlined subprograms. Replace remaining traps and unreachable terminators. | Collect-all |
-| 13 | **source-paths** | Normalize source paths to import paths and embed source text in `DIFile` for BTF line information. | None |
+| 4 | **loaded-pointers** | Reject accesses through a pointer read from a variable, a map, or a computed element of a local array, where the verifier does not follow pointers. | Collect-all |
+| 5 | **callbacks** | Convert Go closures to kernel callback arguments. Validate capture storage and reject captures where the callback can outlive the stack. | Collect-all |
+| 6 | **relax-atomics** | Use monotonic ordering for unused atomic add results so `llc` can emit non-fetching adds on older kernels. | None |
+| 7 | **release-iterators** | Destroy live kernel iterators on each path to a panic before the program returns. | None |
+| 8 | **clamps** | Preserve limits from `min` and `max` on the result register for verifiers that cannot propagate the bound through a copy. | None |
+| 9 | **range-checks** | Restore lower and upper comparisons after LLVM combines them, and compare 8- and 16-bit values in the register the program uses, so the verifier learns the bounds on the original value. | None |
+| 10 | **copies** | Lower copies and fills to aligned loads and stores or loops, preserving overlap semantics and limiting stack use. | None |
+| 11 | **word-comparisons** | Infer load alignment and split unaligned comparisons into smaller aligned parts that can short-circuit. | None |
+| 12 | **stack-arrays** | Rewrite narrow stores at variable stack indices so the verifier can track which words are initialized. | None |
+| 13 | **unreachable** | Return zero on a panic and reject panic paths left in non-inlined subprograms. Replace remaining traps and unreachable terminators. | Collect-all |
+| 14 | **source-paths** | Normalize source paths to import paths and embed source text in `DIFile` for BTF line information. | None |
 
 ### Fail Loud on Partial Match
 

@@ -434,6 +434,7 @@ func TestSourceLoc(t *testing.T) {
 		{"inlined from the bpf package", "  call void @f(), !dbg !33", "probe.go:7"},
 		{"inlined from the bpf package, through the bpf package", "  call void @f(), !dbg !36", "probe.go:7"},
 		{"inlined from the bpf package at a missing node", "  call void @f(), !dbg !35", ""},
+		{"inlined from the runtime", "  call void @f(), !dbg !45", "probe.go:7"},
 		{"inlined from package main", "  call void @f(), !dbg !43", "probe.go:5"},
 	}
 	for _, tt := range tests {
@@ -477,7 +478,7 @@ func TestLocSubprogram(t *testing.T) {
 	}
 }
 
-func TestIsBPFPackageFunc(t *testing.T) {
+func TestIsLibraryFunc(t *testing.T) {
 	tests := []struct {
 		name string
 		sp   *ir.MetadataNode
@@ -488,12 +489,14 @@ func TestIsBPFPackageFunc(t *testing.T) {
 		{"linkage name", &ir.MetadataNode{Fields: map[string]string{"name": "Lookup", "linkageName": "github.com/kyleseneker/tinybpf/bpf.MapLookupElem"}}, true},
 		{"package main", &ir.MetadataNode{Fields: map[string]string{"name": "main.bump"}}, false},
 		{"package with the bpf package's path as a prefix", &ir.MetadataNode{Fields: map[string]string{"name": "github.com/kyleseneker/tinybpf/bpfx.F"}}, false},
+		{"runtime", &ir.MetadataNode{Fields: map[string]string{"name": "runtime.stringEqual", "linkageName": "runtime.stringEqual"}}, true},
+		{"runtime's BTF identifier", &ir.MetadataNode{Fields: map[string]string{"name": "runtime_stringEqual", "linkageName": "runtime_stringEqual"}}, true},
 		{"none", nil, false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := isBPFPackageFunc(tt.sp); got != tt.want {
-				t.Errorf("isBPFPackageFunc() = %v, want %v", got, tt.want)
+			if got := isLibraryFunc(tt.sp); got != tt.want {
+				t.Errorf("isLibraryFunc() = %v, want %v", got, tt.want)
 			}
 		})
 	}

@@ -124,11 +124,12 @@ func goLine(loc string) string {
 
 // sourceLoc returns "<file>:<line>" for the debug location of inst, an instruction of m, or "" if it has none that
 // resolves to a file: the file of the innermost scope that has one. Code opt inlined from the bpf package, such as a
-// map's Lookup, is located where it was inlined, in the program's code.
+// map's Lookup, or from TinyGo's runtime, such as a comparison of strings, is located where it was inlined, in the
+// program's code.
 func sourceLoc(m *ir.Module, inst *ir.Instruction) string {
 	loc := location(m, inst)
 	seen := make(map[*ir.MetadataNode]bool)
-	for loc != nil && !seen[loc] && loc.Fields["inlinedAt"] != "" && isBPFPackageFunc(locSubprogram(m, loc)) {
+	for loc != nil && !seen[loc] && loc.Fields["inlinedAt"] != "" && isLibraryFunc(locSubprogram(m, loc)) {
 		seen[loc] = true
 		loc = m.Meta(loc.Fields["inlinedAt"])
 	}
@@ -184,14 +185,15 @@ func fileLine(file *ir.MetadataNode, line string) string {
 	return unescapeLLVMString(file.Fields["filename"]) + ":" + line
 }
 
-// isBPFPackageFunc reports whether sp, a DISubprogram, is a function or method of the bpf package, by its Go name or
-// the name map-btf makes a BTF identifier of.
-func isBPFPackageFunc(sp *ir.MetadataNode) bool {
+// isLibraryFunc reports whether sp, a DISubprogram, is a function or method of the bpf package or of TinyGo's runtime, by
+// its Go name or the BTF identifier that btf-names makes of it.
+func isLibraryFunc(sp *ir.MetadataNode) bool {
 	if sp == nil {
 		return false
 	}
-	name := sp.Fields["name"] + " " + sp.Fields["linkageName"]
-	return strings.Contains(name, bpfPackage+".") || strings.Contains(name, btfIdentifier(bpfPackage)+"_")
+	name, symbol := sp.Fields["name"]+" "+sp.Fields["linkageName"], sp.Fields["linkageName"]
+	return strings.Contains(name, bpfPackage+".") || strings.Contains(name, btfIdentifier(bpfPackage)+"_") ||
+		strings.HasPrefix(symbol, "runtime.") || strings.HasPrefix(symbol, "runtime_")
 }
 
 // elements returns the elements of comp, a composite type of m: a struct's members, or an array's subranges.

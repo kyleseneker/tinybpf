@@ -74,15 +74,49 @@ func elementValue(v string, defs map[string]*ir.Instruction) string {
 	if def == nil || def.Op != "extractvalue" {
 		return v
 	}
-	for agg := defs[def.Operands[0].Value]; agg != nil && agg.Op == "insertvalue"; agg = defs[agg.Operands[0].Value] {
-		switch {
-		case slices.Equal(agg.Indices, def.Indices):
-			return elementValue(agg.Operands[1].Value, defs)
-		case agg.Indices[0] == def.Indices[0]: // a part of the element, or a struct that it is part of
-			return v
-		}
+	if given, ok := insertedValue(def.Operands[0].Value, def.Indices, defs); ok {
+		return elementValue(given, defs)
 	}
 	return v
+}
+
+// elementValues returns the values that def, an extractvalue, may be: what the function gives the element of each struct
+// that it builds and chooses between, and each struct there that it doesn't build, such as one it loads.
+func elementValues(def *ir.Instruction, defs map[string]*ir.Instruction) []string {
+	var values []string
+	seen := make(map[string]bool)
+	var follow func(agg string)
+	follow = func(agg string) {
+		v, ok := insertedValue(agg, def.Indices, defs)
+		switch from := defs[v]; {
+		case seen[v]:
+		case !ok && from != nil && len(chosenValues(from)) > 0:
+			seen[v] = true
+			for _, chosen := range chosenValues(from) {
+				follow(chosen)
+			}
+		default:
+			seen[v] = true
+			values = append(values, v)
+		}
+	}
+	follow(def.Operands[0].Value)
+	return values
+}
+
+// insertedValue returns the value that the insertvalues that build agg, a struct, give its element at indices, and true,
+// or, if none does, the struct that has the element before them, and false.
+func insertedValue(agg string, indices []string, defs map[string]*ir.Instruction) (string, bool) {
+	for def := defs[agg]; def != nil && def.Op == "insertvalue"; def = defs[agg] {
+		switch {
+		case slices.Equal(def.Indices, indices):
+			return def.Operands[1].Value, true
+		case def.Indices[0] == indices[0]: // a part of the element, or a struct that it is part of
+			return agg, false
+		}
+		agg = def.Operands[0].Value
+	}
+	return agg, false
 }
 
 // valueRef returns v, a value such as @counts or %3, or, if v is a constant expression such as

@@ -95,6 +95,38 @@ func TestElementValue(t *testing.T) {
 	}
 }
 
+func TestElementValues(t *testing.T) {
+	const built = "  %s = load { ptr, i64 }, ptr %p, align 8\n  %a = insertvalue { ptr, i64 } undef, ptr %p, 0\n" +
+		"  %b = insertvalue { ptr, i64 } %a, i64 4, 1\n  %c = insertvalue { ptr, i64 } %s, i64 8, 1\n"
+	tests := []struct {
+		name string
+		body string
+		want []string
+	}{
+		{"struct that is built", built + "  %v = extractvalue { ptr, i64 } %b, 0", []string{"%p"}},
+		{"struct that is loaded", built + "  %v = extractvalue { ptr, i64 } %s, 0", []string{"%s"}},
+		{"one of two structs", built + "  %e = select i1 true, { ptr, i64 } %b, { ptr, i64 } %c\n" +
+			"  %v = extractvalue { ptr, i64 } %e, 1", []string{"4", "8"}},
+		{"one of three structs, of which one is loaded and one constant", built +
+			"  %e = select i1 true, { ptr, i64 } %b, { ptr, i64 } %c\n" +
+			"  %f = select i1 true, { ptr, i64 } %e, { ptr, i64 } zeroinitializer\n  %v = extractvalue { ptr, i64 } %f, 0",
+			[]string{"%p", "%s", "zeroinitializer"}},
+		{"struct that a loop builds from the one before", built + "  br label %loop\nloop:\n" +
+			"  %e = phi { ptr, i64 } [ %b, %entry ], [ %f, %loop ]\n  %v = extractvalue { ptr, i64 } %e, 0\n" +
+			"  %q = getelementptr i8, ptr %v, i64 1\n  %f = insertvalue { ptr, i64 } %e, ptr %q, 0\n  br label %loop",
+			[]string{"%p", "%q"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, fn := valuesFunc(t, tt.body)
+			defs := ssaDefs(fn)
+			if got := elementValues(defs["%v"], defs); !slices.Equal(got, tt.want) {
+				t.Errorf("elementValues() = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
 func TestValueRef(t *testing.T) {
 	tests := []struct {
 		v    string

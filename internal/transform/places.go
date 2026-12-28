@@ -328,6 +328,29 @@ func (f *placeFinder) elementOf(ptr string) (element, bool) {
 	return element{array: gep.Operands[0].Value, index: gep.Operands[1].Value, size: size, after: after}, err == nil
 }
 
+// isKnownElement reports whether the verifier knows which element ptr, an address, is of each array it is in, also if ptr
+// is one of several. seen holds the phis it follows.
+func (f *placeFinder) isKnownElement(ptr string, seen map[string]bool) bool {
+	def := f.definition(ptr)
+	if def == nil || seen[ptr] {
+		return true
+	}
+	isUnknown := func(ptr string) bool { return !f.isKnownElement(ptr, seen) }
+	switch def.Op {
+	case "getelementptr":
+		return !isUnknown(def.Operands[0].Value) && !slices.ContainsFunc(def.Operands[1:], func(index ir.Operand) bool {
+			return !f.isKnown(index.Value, make(map[string]bool))
+		})
+	case "phi", "select":
+		seen[ptr] = true
+		return !slices.ContainsFunc(chosenValues(def), isUnknown)
+	case "extractvalue":
+		seen[ptr] = true
+		return !slices.ContainsFunc(elementValues(def, f.defs), isUnknown)
+	}
+	return true
+}
+
 // lengthLeft returns n if size, a number of bytes, is at most n-index elements of so many bytes, and that is not negative,
 // or 0 if it finds no such n.
 func (f *placeFinder) lengthLeft(size, index string, element int) int {

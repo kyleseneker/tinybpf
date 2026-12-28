@@ -57,6 +57,7 @@ All notable changes to tinybpf are documented in this file. Format follows [Keep
 - A `struct_ops` variable can hold a function whose type has a name, such as `type operation func(ctx unsafe.Pointer) int32`
 - A kernel enum is read through a pointer that no variable holds, and with `bpf.CoreRead`
 - A program can call another program, such as the target of a tail call that failed
+- Reading through a pointer or a string that the verifier can't follow, such as `names[i]` in a local array, fails the build
 
 ## [0.13.1] - 2026-12-24
 
