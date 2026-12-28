@@ -73,15 +73,14 @@ func runFile(ctx context.Context, inputLL, outputLL string, stages []moduleStage
 
 // runStages runs stages on m in order, stopping at the first error or when ctx is done, and writes a snapshot of m
 // after each to opts.DumpDir when it is set, numbered after the dumped snapshots an earlier run wrote. An error a
-// stage returns without a diagnosis of the program, such as one of the IR's shape, becomes stage's, as tinybpf's bug,
-// unless ctx is done, which caused it.
+// stage returns without a diagnosis of the program, such as one of the IR's shape, becomes stage's, as tinybpf's bug.
 func runStages(ctx context.Context, m *ir.Module, stages []moduleStage, dumped int, opts Options,
 	stage diag.Stage) error {
 	for i, s := range stages {
 		if err := s.fn(m); err != nil {
 			var one *diag.Error
 			var many *diag.Errors
-			if errors.As(err, &one) || errors.As(err, &many) || ctx.Err() != nil {
+			if errors.As(err, &one) || errors.As(err, &many) {
 				return err
 			}
 			return fail.Wrap(stage, fmt.Errorf("%s: %w", s.name, err), fail.BugHint)

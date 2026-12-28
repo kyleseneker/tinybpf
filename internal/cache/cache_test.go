@@ -1,6 +1,7 @@
 package cache
 
 import (
+	"crypto/sha256"
 	"os"
 	"path/filepath"
 	"runtime/debug"
@@ -103,74 +104,57 @@ func TestNewStore(t *testing.T) {
 }
 
 func TestLookup(t *testing.T) {
-	dir := t.TempDir()
-	s, err := NewStore(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-
 	tests := []struct {
 		name    string
-		setup   func(t *testing.T)
-		key     string
+		isPut   bool
+		since   func(path string) error // what became of the entry since it was put
 		wantHit bool
-		check   func(t *testing.T, path string)
 	}{
+		{name: "nothing put"},
+		{name: "an entry", isPut: true, wantHit: true},
 		{
-			name:    "miss on empty cache",
-			key:     "ab" + strings.Repeat("0", 62),
-			wantHit: false,
-		},
-		{
-			name: "hit after put",
-			key:  "cd" + strings.Repeat("1", 62),
-			setup: func(t *testing.T) {
-				t.Helper()
-				src := testutil.WriteFile(t, t.TempDir(), "src", "data")
-				if err := s.Put("cd"+strings.Repeat("1", 62), src); err != nil {
-					t.Fatal(err)
-				}
+			name:  "an entry put long ago, which it marks used, so Evict keeps it",
+			isPut: true,
+			since: func(path string) error {
+				old := time.Now().Add(-2 * DefaultMaxAge)
+				return os.Chtimes(path, old, old)
 			},
 			wantHit: true,
 		},
 		{
-			name: "an entry stored long ago, which it marks used, so Evict keeps it",
-			key:  "ef" + strings.Repeat("2", 62),
-			setup: func(t *testing.T) {
-				t.Helper()
-				src := testutil.WriteFile(t, t.TempDir(), "src", "data")
-				key := "ef" + strings.Repeat("2", 62)
-				if err := s.Put(key, src); err != nil {
-					t.Fatal(err)
-				}
-				old := time.Now().Add(-60 * 24 * time.Hour)
-				if err := os.Chtimes(s.path(key), old, old); err != nil {
-					t.Fatal(err)
-				}
-			},
-			wantHit: true,
-			check: func(t *testing.T, path string) {
-				t.Helper()
-				if n, err := s.Evict(DefaultMaxAge); err != nil || n != 0 {
-					t.Fatalf("Evict = %d, %v; want the entry kept", n, err)
-				}
-				if _, err := os.Stat(path); err != nil {
-					t.Fatal(err)
-				}
-			},
+			name:  "an entry that lost its end",
+			isPut: true,
+			since: func(path string) error { return os.Truncate(path, sha256.Size+3) },
+		},
+		{
+			name:  "an entry that lost its contents",
+			isPut: true,
+			since: func(path string) error { return os.Truncate(path, 0) },
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if tt.setup != nil {
-				tt.setup(t)
+			s, err := NewStore(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
 			}
-			path, hit := s.Lookup(tt.key)
-			if hit != tt.wantHit || (path != "") != tt.wantHit {
-				t.Fatalf("Lookup = %q, %v; want a path only with a hit, %v", path, hit, tt.wantHit)
+			key := "ab" + strings.Repeat("0", 62)
+			if tt.isPut {
+				if err := s.Put(key, testutil.WriteFile(t, t.TempDir(), "src", "data")); err != nil {
+					t.Fatal(err)
+				}
 			}
-			if tt.check != nil {
-				tt.check(t, path)
+			if tt.since != nil {
+				if err := tt.since(s.path(key)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			data, hit := s.Lookup(key)
+			if hit != tt.wantHit || hit && string(data) != "data" || !hit && data != nil {
+				t.Fatalf("Lookup = %q, %v; want what was put only with a hit, %v", data, hit, tt.wantHit)
+			}
+			if n, err := s.Evict(DefaultMaxAge); hit && (err != nil || n != 0) {
+				t.Errorf("Evict = %d, %v; want the entry kept", n, err)
 			}
 		})
 	}
@@ -191,13 +175,9 @@ func TestPut(t *testing.T) {
 			},
 			check: func(t *testing.T, s *Store, key string) {
 				t.Helper()
-				path, hit := s.Lookup(key)
+				data, hit := s.Lookup(key)
 				if !hit {
 					t.Fatal("expected cache hit")
-				}
-				data, err := os.ReadFile(path)
-				if err != nil {
-					t.Fatal(err)
 				}
 				if string(data) != "hello cache" {
 					t.Errorf("cached content = %q, want %q", data, "hello cache")
@@ -220,13 +200,9 @@ func TestPut(t *testing.T) {
 			},
 			check: func(t *testing.T, s *Store, key string) {
 				t.Helper()
-				path, hit := s.Lookup(key)
+				data, hit := s.Lookup(key)
 				if !hit {
 					t.Fatal("expected hit")
-				}
-				data, err := os.ReadFile(path)
-				if err != nil {
-					t.Fatal(err)
 				}
 				if string(data) != "version2" {
 					t.Errorf("got %q, want %q", data, "version2")

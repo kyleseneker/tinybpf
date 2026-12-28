@@ -15,6 +15,7 @@ import (
 	"strings"
 
 	"github.com/kyleseneker/tinybpf"
+	"github.com/kyleseneker/tinybpf/diag"
 )
 
 // multiStringFlag is a flag that can be set multiple times.
@@ -176,6 +177,7 @@ var settings = []setting{
 	{"Cache", "--cache", "build.cache"},
 	{"Timeout", "--timeout", "build.timeout"},
 	{"Jobs", "--jobs", ""},
+	{"TempDir", "--tmpdir", ""},
 	{"Toolchain.LLVMDir", "--llvm-dir", "toolchain.llvm_dir"},
 	{"Toolchain.LLVMLink", "--llvm-link", "toolchain.llvm_link"},
 	{"Toolchain.Opt", "--opt", "toolchain.opt"},
@@ -208,6 +210,42 @@ func nameSettings(msg string, flags, file tinybpf.Config) string {
 	})
 }
 
+// nameErrorSettings returns err, an error of tinybpf's, with each setting its messages name named as nameSettings names
+// it. The command of a tool that failed and the tool's output stay as they are: a Config they name is the program's.
+func nameErrorSettings(err error, flags, file tinybpf.Config) error {
+	switch e := err.(type) { //nolint:errorlint // what e wraps is named in its turn
+	case nil:
+		return nil
+	case *diag.Error:
+		named := *e
+		named.Err, named.Hint = nameErrorSettings(e.Err, flags, file), nameSettings(e.Hint, flags, file)
+		return &named
+	case *diag.Errors:
+		return &diag.Errors{Stage: e.Stage, Errs: nameEach(e.Errs, flags, file), Hint: nameSettings(e.Hint, flags, file)}
+	case interface{ Unwrap() []error }:
+		return errors.Join(nameEach(e.Unwrap(), flags, file)...)
+	}
+	return errors.New(nameSettings(err.Error(), flags, file))
+}
+
+// nameEach returns errs, each as nameErrorSettings returns it.
+func nameEach(errs []error, flags, file tinybpf.Config) []error {
+	named := make([]error, len(errs))
+	for i, err := range errs {
+		named[i] = nameErrorSettings(err, flags, file)
+	}
+	return named
+}
+
+// fail reports that c's command failed with err, with each setting it names named as the CLI sets it, or that the user
+// interrupted it, and returns exit code 1.
+func (c *call) fail(err error, flags, file tinybpf.Config) int {
+	if errors.Is(err, context.Canceled) {
+		return c.errorf("interrupted")
+	}
+	return c.errorf("%v", nameErrorSettings(err, flags, file))
+}
+
 // settingsWriter writes each write to w with the settings it names named as nameSettings names them.
 type settingsWriter struct {
 	w           io.Writer
@@ -232,14 +270,14 @@ func isSet(cfg tinybpf.Config, name string) bool {
 }
 
 // buildAndReport builds the Config of flags, the command line's, over file's, tinybpf.json's, and reports the result,
-// or the error, with each setting it names named as the CLI sets it, to c's writers.
+// or the error, to c's writers.
 func buildAndReport(ctx context.Context, c *call, file, flags tinybpf.Config) int {
 	cfg := file
 	cfg.Override(flags)
 	cfg.Stdout, cfg.Stderr = c.stdout, c.stderr
 	result, err := tinybpf.Build(ctx, cfg)
 	if err != nil {
-		return c.errorf("%s", nameSettings(err.Error(), flags, file))
+		return c.fail(err, flags, file)
 	}
 	// Intermediates are deleted after the build unless kept, dumped, or written to a directory of the user's.
 	if result.TempDir != "" {

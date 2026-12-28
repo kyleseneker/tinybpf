@@ -320,6 +320,9 @@ type Result struct {
 // commandRunner is a function that executes a command and returns the stdout and stderr.
 type commandRunner func(ctx context.Context, bin string, args, env []string) (stdout, stderr []byte, err error)
 
+// ErrTimeout is what the error of a tool that Run stopped after its timeout wraps.
+var ErrTimeout = errors.New("timed out")
+
 // Run runs the tool bin with args, with the variables env sets, which its command shows before it, as GOOS=linux, and
 // stops it after timeout.
 func Run(ctx context.Context, timeout time.Duration, env []string, bin string, args ...string) (Result, error) {
@@ -344,8 +347,8 @@ func runWith(ctx context.Context, timeout time.Duration, env []string, bin strin
 	if runErr == nil {
 		return result, nil
 	}
-	if errors.Is(cmdCtx.Err(), context.DeadlineExceeded) {
-		return result, fmt.Errorf("command timed out after %s: %w", timeout, runErr)
+	if cmdCtx.Err() != nil && ctx.Err() == nil {
+		return result, fmt.Errorf("%w after %s", ErrTimeout, timeout)
 	}
 	return result, runErr
 }

@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime/debug"
+	"slices"
 	"sync"
 	"time"
 
@@ -63,24 +64,30 @@ func (s *Store) Dir() string {
 	return s.dir
 }
 
-// Lookup returns the path of the artifact cached under key, and true if there is one. It marks the artifact used, so
-// Evict, which removes the artifacts unused longest, keeps it.
-func (s *Store) Lookup(key string) (string, bool) {
+// Lookup returns the artifact cached under key, and true if there is one that is whole: a crash of the system can leave
+// a part of one. It marks the artifact used, so Evict, which removes the artifacts unused longest, keeps it.
+func (s *Store) Lookup(key string) ([]byte, bool) {
 	p := s.path(key)
-	now := time.Now()
-	if err := os.Chtimes(p, now, now); err != nil {
-		return "", false
+	entry, err := os.ReadFile(p)
+	if err != nil || len(entry) < sha256.Size {
+		return nil, false
 	}
-	return p, true
+	data := entry[sha256.Size:]
+	if sha256.Sum256(data) != [sha256.Size]byte(entry) {
+		return nil, false
+	}
+	now := time.Now()
+	return data, os.Chtimes(p, now, now) == nil
 }
 
-// Put copies the file at srcPath into the cache under the given key.
+// Put copies the file at srcPath into the cache under the given key, after its SHA-256, which Lookup checks.
 func (s *Store) Put(key, srcPath string) error {
 	data, err := os.ReadFile(srcPath)
 	if err != nil {
 		return fmt.Errorf("cache: read source: %w", err)
 	}
-	return files.Write(s.path(key), data)
+	sum := sha256.Sum256(data)
+	return files.Write(s.path(key), slices.Concat(sum[:], data))
 }
 
 // Key returns the cache key of what parts describe: the SHA-256 of their JSON encoding, which tells apart any two

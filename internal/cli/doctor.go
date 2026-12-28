@@ -34,7 +34,7 @@ func doctorCommand(fs *flag.FlagSet) action {
 			Stdout:  settingsWriter{c.stdout, flags, file},
 			Timeout: timeout,
 		}); err != nil {
-			return c.errorf("%s", nameSettings(err.Error(), flags, file))
+			return c.fail(err, flags, file)
 		}
 		return 0
 	}
