@@ -68,7 +68,7 @@ func TestDescriberDescribeReads(t *testing.T) {
 		{name: "a call's result", expr: "rq().Clock", body: read, want: []string{"%ctx main.bpfCoreRq"}},
 		{name: "a dereference", expr: "(*rq()).Clock", body: read, want: []string{"%ctx main.bpfCoreRq"}},
 		{name: "an element of a slice", expr: "rqs[1].Clock", body: read, want: []string{"%ctx main.bpfCoreRq"}},
-		{name: "a variable's field", expr: "held.Clock", body: read},
+		{name: "a variable's field", expr: "held.Clock", body: read, want: []string{"%ctx main.bpfCoreRq"}},
 		{name: "no bpfCore struct", expr: "(*plain)(ctx).A", body: read},
 		{
 			name: "a bpfCore struct and another, both of a layout",
@@ -154,7 +154,10 @@ type bpfCoreSignal struct {
 	Rlim   [16]bpfCoreRlimit
 	Common struct{ Port uint16 }
 	Ops    func()
+	Kind   bpfCoreSignalKind
 }
+
+type bpfCoreSignalKind int32
 
 func local() any {
 	type bpfCoreRlimit struct{ RlimCur uint64 }
@@ -176,9 +179,9 @@ func main() {}
 	}{
 		{
 			name: "a struct TinyGo does not describe", typ: global("bpfCoreSignal"),
-			irType: "{ i32, i1, ptr, ptr, [16 x { i64, i64 }], { i16 }, { ptr, ptr } }",
+			irType: "{ i32, i1, ptr, ptr, [16 x { i64, i64 }], { i16 }, { ptr, ptr }, i32 }",
 			want: []string{
-				`name: "main.bpfCoreSignal", size: 2432,`,
+				`name: "main.bpfCoreSignal", size: 2496,`,
 				`name: "Flags", baseType: !`, `size: 32, offset: 0)`,
 				`name: "Live", baseType: !`, `size: 8, offset: 32)`,
 				`name: "Parent", baseType: !`, `size: 64, offset: 64)`,
@@ -188,6 +191,7 @@ func main() {}
 				`name: "Common", baseType: !`, `name: "Port", baseType: !`,
 				`name: "Ops", baseType: !`, `size: 128, offset: 2304)`, // a func is two words
 				`!DICompositeType(tag: DW_TAG_structure_type, size: 128, elements: !{})`,
+				`name: "Kind", baseType: !`, `!DIDerivedType(tag: DW_TAG_typedef, name: "main.bpfCoreSignalKind", baseType: !`,
 			},
 		},
 		{name: "a struct TinyGo describes", typ: global("bpfCoreRlimit"), irType: "{ i64, i64 }",

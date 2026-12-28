@@ -1,7 +1,7 @@
 // Package gosrc reads the Go source of a program TinyGo compiles, for what its IR does not describe: the types of a
 // function the program only declares, such as a kfunc, whose IR declaration TinyGo gives no debug info, the types of the
-// pointers it reads fields through, which TinyGo describes only for variables, the license, in a variable TinyGo leaves
-// out if the program does not use it, and the directives TinyGo ignores.
+// structs it reads fields of, which TinyGo describes only for pointer variables, the license, in a variable TinyGo
+// leaves out if the program does not use it, and the directives TinyGo ignores.
 package gosrc
 
 import (
@@ -111,10 +111,10 @@ func (p *Program) line(pos token.Pos) string {
 	return fmt.Sprintf("%s:%d", at.Filename, at.Line)
 }
 
-// Pointees returns what the pointer that each field access of a field selector, as in task.Tgid, goes through points to,
-// by the position of the field's name: one type, or, for a field promoted from embedded structs, one for each of them
-// and the field, outermost first. A type is nil if the access goes through no pointer, but to a field of a variable or
-// of the access before it. Pointees returns nil if p has no field selector there.
+// Pointees returns the struct that each field access of a field selector, as in task.Tgid, starts from, what a pointer
+// points to or a variable, by the position of the field's name: one type, or, for a field promoted from embedded
+// structs, one for each of them and the field, outermost first. A type is nil if the access is to a field of the access
+// before it, or of a value in no variable. Pointees returns nil if p has no field selector there.
 func (p *Program) Pointees(file string, line, column int) []types.Type {
 	return p.reads[position{file, line, column}]
 }
@@ -126,7 +126,7 @@ func (p *Program) addReads(info *types.Info) {
 			continue
 		}
 		pointee := pointeeOf(s.Recv())
-		if pointee == nil && isIndirect(info, sel.X) {
+		if pointee == nil && isInMemory(info, sel.X) {
 			pointee = s.Recv()
 		}
 		pointees := []types.Type{pointee}
@@ -151,16 +151,21 @@ func pointeeOf(t types.Type) types.Type {
 	return nil
 }
 
-// isIndirect reports whether e, a struct, is what a pointer points to: *p, or an element of a slice or of the array a
-// pointer points to.
-func isIndirect(info *types.Info, e ast.Expr) bool {
+// isInMemory reports whether e, a struct or an array, is a variable, what a pointer points to, or an element of a slice
+// or of such an array, rather than a field of another struct, or a value.
+func isInMemory(info *types.Info, e ast.Expr) bool {
 	switch e := ast.Unparen(e).(type) {
-	case *ast.StarExpr:
+	case *ast.Ident, *ast.StarExpr:
 		return true
+	case *ast.SelectorExpr:
+		return info.Selections[e] == nil // another package's variable
 	case *ast.IndexExpr:
-		x := info.TypeOf(e.X)
-		_, slice := x.Underlying().(*types.Slice)
-		return slice || pointeeOf(x) != nil
+		switch info.TypeOf(e.X).Underlying().(type) {
+		case *types.Slice, *types.Pointer:
+			return true
+		case *types.Array:
+			return isInMemory(info, e.X)
+		}
 	}
 	return false
 }

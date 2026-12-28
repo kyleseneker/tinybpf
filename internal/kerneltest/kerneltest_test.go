@@ -14,6 +14,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -99,6 +100,22 @@ func version(major, minor uint32) uint32 {
 }
 
 var programs = map[string]program{
+	"core_two_views": {section: rawTracepoint, check: func(l *loaded) {
+		priority, err := syscall.Getpriority(syscall.PRIO_PROCESS, 0) // which Linux returns as 20 less the nice value
+		if err != nil {
+			l.t.Fatal(err)
+		}
+		l.run("core_two_views", 0)
+		l.want(uint32(os.Getpid())<<8 | uint32(140-priority))
+	}},
+	"core_no_size": {section: rawTracepoint, check: func(l *loaded) {
+		l.run("core_no_size", 0)
+		l.want(uint32(os.Getpid()))
+	}},
+	"core_enum": {section: rawTracepoint, check: func(l *loaded) {
+		l.run("core_enum", 0)
+		l.want(uint32(ebpf.Array))
+	}},
 	"global_functions": {section: "tc", check: func(l *loaded) {
 		l.give(6, 100)
 		l.run("global_functions", 0)

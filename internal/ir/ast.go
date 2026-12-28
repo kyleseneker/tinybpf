@@ -161,6 +161,17 @@ func (m *Module) AddGlobal(def string) {
 	m.insertBeforeCode(TopLevelEntry{Kind: TopGlobal, Global: g})
 }
 
+// AddTypeDef adds def, a named type's definition such as "%main.event = type { i32, ptr }", to m before its first
+// function or declaration. It panics if def is not a definition tinybpf reads, which only a bug in its caller gives it.
+func (m *Module) AddTypeDef(def string) {
+	td, err := parseTypeDef(def)
+	if err != nil {
+		panic("ir: AddTypeDef: " + err.Error())
+	}
+	m.TypeDefs = append(m.TypeDefs, td)
+	m.insertBeforeCode(TopLevelEntry{Kind: TopTypeDef, TypeDef: td})
+}
+
 // SetEntryText makes m's i-th entry the one text is, parsed into the node the entry holds, so that m's lists of nodes
 // hold it still, or returns an error if text is not one entry of its kind.
 func (m *Module) SetEntryText(i int, text string) error {

@@ -432,7 +432,7 @@ declare i32 @"github.com/kyleseneker/tinybpf/bpf.CoreFieldExists"(ptr, ptr)
 !16 = !DISubroutineType(types: !{})` + debugUnit,
 			opts: Options{Programs: myFuncSections},
 			contains: []string{
-				"call ptr @llvm.preserve.struct.access.index.p0.p0(ptr elementtype(%main.bpfCoreTaskStruct) %ctx, i32 1, i32 1)",
+				"call ptr @llvm.preserve.struct.access.index.p0.p0(ptr elementtype(%core.16) %ctx, i32 1, i32 1)",
 				"call i32 @llvm.bpf.preserve.field.info.p0(ptr %0, i64 2)",
 			},
 			absent: []string{"bpf.CoreFieldExists"},

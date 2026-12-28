@@ -100,10 +100,12 @@ func (outer) method() {}
 
 func get() *outer
 
+func value() outer
+
 func main() {
 	var v outer
-	p, pp, s, a := &v, new(*outer), []outer{v}, &[2]outer{}
-	_, _, _, _ = p, pp, s, a
+	p, pp, s, a, arr := &v, new(*outer), []outer{v}, &[2]outer{}, [2]outer{}
+	_, _, _, _, _ = p, pp, s, a, arr
 	_ = EXPR
 }
 `
@@ -117,12 +119,15 @@ func main() {
 		{"(**pp).In", []string{"main.outer"}},
 		{"s[0].In", []string{"main.outer"}},
 		{"a[1].In", []string{"main.outer"}},
-		{"v.In", []string{""}},
+		{"v.In", []string{"main.outer"}},
+		{"arr[1].In", []string{"main.outer"}},
+		{"(*a)[1].In", []string{"main.outer"}},
+		{"value().In", []string{""}},
 		{"p.In.F", []string{""}},
 		{"p.Arr[1].F", []string{""}},
 		{"p.F", []string{"main.outer", ""}},
 		{"p.G", []string{"main.outer", "main.other"}},
-		{"v.G", []string{"", "main.other"}},
+		{"v.G", []string{"main.outer", "main.other"}},
 		{"p.method", nil},
 	}
 	for _, tt := range tests {

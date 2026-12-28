@@ -12,20 +12,22 @@ import (
 
 // coreAccessContext holds what is needed to recognize bpfCore field accesses in a module.
 type coreAccessContext struct {
-	m         *ir.Module
-	coreTypes map[string]bool             // IR struct types named bpfCore*
-	layout    irLayout                    // lays out IR types, named ones included
-	typeMeta  map[string]*ir.MetadataNode // bpfCore type name -> struct DI node
+	m           *ir.Module
+	coreTypes   map[string]bool             // IR struct types named bpfCore*
+	layout      irLayout                    // lays out IR types, named ones included
+	typeMeta    map[string]*ir.MetadataNode // bpfCore type name -> struct DI node
+	accessTypes map[string]bool             // the IR types accessType has added
 }
 
 // rewriteCoreAccessModule converts GEPs that access a field of a bpfCore struct, or of a struct nested in one, to
 // llvm.preserve.struct.access.index calls, which llc chains into one CO-RE relocation per access.
 func rewriteCoreAccessModule(m *ir.Module) error {
 	ctx := &coreAccessContext{
-		m:         m,
-		coreTypes: make(map[string]bool),
-		layout:    newIRLayout(m),
-		typeMeta:  coreTypeMeta(m),
+		m:           m,
+		coreTypes:   make(map[string]bool),
+		layout:      newIRLayout(m),
+		typeMeta:    coreTypeMeta(m),
+		accessTypes: make(map[string]bool),
 	}
 	for _, td := range m.TypeDefs {
 		if isCoreTypeName(ir.LocalName(td.Name)) && td.Type != nil && len(td.Type.Fields) > 0 {
@@ -37,21 +39,16 @@ func rewriteCoreAccessModule(m *ir.Module) error {
 	}
 
 	var errs []error
-	modified := false
 	for _, fn := range m.Functions {
 		accesses, accessErrs := coreAccesses(fn, newCorePointers(fn, ctx), ctx)
 		errs = append(errs, accessErrs...)
 		for _, block := range fn.Blocks {
 			for _, inst := range block.Instructions {
-				if err := checkCoreRead(m, inst); err != nil {
+				if err := checkCoreRead(inst, ctx); err != nil {
 					errs = append(errs, err)
 				}
-				ok, err := rewriteCoreGEPInst(inst, fn, accesses)
-				if err != nil {
-					errs = append(errs, err)
-				}
-				if ok {
-					modified = true
+				if comp := accesses[inst.SSAName]; comp != nil {
+					rewriteCoreGEPInst(inst, comp, ctx)
 				}
 			}
 		}
@@ -62,21 +59,22 @@ func rewriteCoreAccessModule(m *ir.Module) error {
 		return err
 	}
 
-	if !modified {
-		return nil
+	if len(ctx.accessTypes) > 0 {
+		m.AddDeclaration(coreIntrinsicDecl)
 	}
-
-	m.AddDeclaration(coreIntrinsicDecl)
 	return nil
 }
 
-// checkCoreRead returns an error if inst, an instruction of m, calls bpf.CoreRead for a whole kernel struct, a bpfCore
-// one or an anonymous one that a bpfCore struct embeds, or for an array of them: the copy would have the Go struct's
-// layout, not the kernel's. TinyGo spells the type it reads in the name of the instance it calls.
-func checkCoreRead(m *ir.Module, inst *ir.Instruction) error {
+// checkCoreRead returns an error if inst calls bpf.CoreRead for a whole kernel struct, a bpfCore one or an anonymous
+// one that a bpfCore struct embeds, or for an array of them: the copy would have the Go struct's layout, not the
+// kernel's. TinyGo spells the type it reads in the name of the instance it calls.
+func checkCoreRead(inst *ir.Instruction, ctx *coreAccessContext) error {
 	arg, ok := strings.CutPrefix(inst.CalleeName(), bpfPackage+".CoreRead[")
 	if !ok {
 		return nil
+	}
+	if t, err := ir.ParseType(inst.Call.RetType); err == nil && !ctx.layout.holdsStruct(t) {
+		return nil // such as a kernel enum
 	}
 	for {
 		array, isArray := strings.CutPrefix(arg, "array:")
@@ -94,7 +92,7 @@ func checkCoreRead(m *ir.Module, inst *ir.Instruction) error {
 		what = "a " + goName(typeName)
 	}
 	return fmt.Errorf("bpf.CoreRead reads the whole of %s, whose layout is Go's, not the kernel's%s", what,
-		goLine(sourceLoc(m, inst)))
+		goLine(sourceLoc(ctx.m, inst)))
 }
 
 // selectorUse identifies a field selector on a variable, as in n.Field: the SSA value the variable holds, and the
@@ -423,20 +421,16 @@ func sameCoreLayout(m *ir.Module, layout irLayout, fields []*ir.Type, comp *ir.M
 	}
 	for i, member := range members {
 		size, err := layout.size(fields[i])
-		if err != nil || member.Fields["size"] != strconv.Itoa(size*8) {
+		if err != nil || atoiOrZero(member.Fields["size"]) != size*8 { // LLVM leaves out a size of 0
 			return false
 		}
 	}
 	return true
 }
 
-// rewriteCoreGEPInst rewrites a GEP that coreAccesses found to be a CO-RE field access to a
-// preserve_struct_access_index call against the struct's debug type.
-func rewriteCoreGEPInst(inst *ir.Instruction, fn *ir.Function, accesses map[string]*ir.MetadataNode) (bool, error) {
-	comp := accesses[inst.SSAName]
-	if inst.Op != "getelementptr" || comp == nil {
-		return false, nil
-	}
+// rewriteCoreGEPInst rewrites inst, a GEP that coreAccesses found to be a CO-RE access to a field of comp, a debug
+// struct type, to a preserve_struct_access_index call against it.
+func rewriteCoreGEPInst(inst *ir.Instruction, comp *ir.MetadataNode, ctx *coreAccessContext) {
 	index := inst.Operands[2].Value
 	*inst = ir.Instruction{
 		SSAName: inst.SSAName,
@@ -444,9 +438,21 @@ func rewriteCoreGEPInst(inst *ir.Instruction, fn *ir.Function, accesses map[stri
 		Call: &ir.CallInst{
 			RetType: "ptr",
 			Callee:  coreIntrinsicName,
-			Args:    preserveAccessIndexArgs(inst.Type, inst.Operands[0].Value, index, index),
+			Args:    preserveAccessIndexArgs(ctx.accessType(inst.Type, comp), inst.Operands[0].Value, index, index),
 		},
 		Metadata: append(inst.Metadata, ir.MetaAttach{Key: "llvm.preserve.access.index", Value: comp.Ref()}),
 	}
-	return true, nil
+}
+
+// accessType returns the IR type that a CO-RE access to a field of comp, a debug struct type, gives its struct: one of
+// comp's own, like irType, which LLVM gives every struct of its layout. opt takes accesses of one pointer that differ
+// only in their debug type for one access.
+func (ctx *coreAccessContext) accessType(irType string, comp *ir.MetadataNode) string {
+	name := "%core." + strconv.Itoa(comp.ID)
+	if !ctx.accessTypes[name] {
+		ctx.accessTypes[name] = true
+		fields, _ := ctx.layout.structFields(irType)
+		ctx.m.AddTypeDef(name + " = type " + (&ir.Type{Kind: ir.StructType, Fields: fields}).String())
+	}
+	return name
 }
