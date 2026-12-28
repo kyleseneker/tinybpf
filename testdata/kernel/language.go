@@ -62,6 +62,9 @@ func index_bits(unsafe.Pointer) int32 { return run(shared.IndexBits) }
 //export index_from_end
 func index_from_end(unsafe.Pointer) int32 { return run(shared.IndexFromEnd) }
 
+//export index_narrow
+func index_narrow(unsafe.Pointer) int32 { return run(shared.IndexNarrow) }
+
 //export length_remainder
 func length_remainder(unsafe.Pointer) int32 { return run(shared.LengthRemainder) }
 

@@ -192,6 +192,27 @@ func IndexFromEnd(in, out *Record, k, n uint32) uint32 {
 	return in.Words[15-uint64(k&7)] + buf[39-uint64(n&31)]
 }
 
+// IndexNarrow indexes arrays by 8- and 16-bit results of arithmetic that comparisons bound.
+func IndexNarrow(in, out *Record, k, n uint32) uint32 {
+	var buf [64]byte
+	if i := uint8(n * 3); i < 64 {
+		buf[63-i] = byte(k) + 1
+	}
+	out.Data = buf
+	if i := int8(n*5 + k); i > 3 && i < 40 {
+		out.Line[i]++
+	}
+	if c := uint8(n * 7); c >= '0' && c <= '9' {
+		out.Line[c]++
+	}
+	i := in.Key.Port + uint16(n*k)
+	if i >= 300 {
+		return 1
+	}
+	out.Path[i] = 'x'
+	return uint32(i)
+}
+
 // LengthRemainder copies and loops as often as remainders say.
 func LengthRemainder(in, out *Record, k, n uint32) uint32 {
 	sum := uint32(copy(out.Data[k%30:], in.Data[:n%30]))
