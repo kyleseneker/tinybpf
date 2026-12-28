@@ -23,6 +23,11 @@ type input struct {
 	path, name, work string
 }
 
+// newInput returns the ith of Config.Inputs, path.
+func newInput(i int, path string) input {
+	return input{path: path, name: path, work: strconv.Itoa(i) + "_" + filepath.Base(path)}
+}
+
 // inputKind is what an input holds, by its extension.
 type inputKind int
 
@@ -57,8 +62,7 @@ func (rc *runContext) normalizeInputs(inputs []string) ([]string, error) {
 		wg.Go(func() {
 			sem <- struct{}{}
 			defer func() { <-sem }()
-			in := input{path: path, name: path, work: strconv.Itoa(i) + "_" + filepath.Base(path)}
-			modules[i], errs[i] = rc.normalizeInput(in)
+			modules[i], errs[i] = rc.normalizeInput(newInput(i, path))
 		})
 	}
 	wg.Wait()

@@ -1,7 +1,9 @@
 package cli
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"os"
@@ -13,6 +15,7 @@ import (
 	"time"
 
 	"github.com/kyleseneker/tinybpf"
+	"github.com/kyleseneker/tinybpf/diag"
 	"github.com/kyleseneker/tinybpf/internal/testutil"
 )
 
@@ -254,6 +257,63 @@ func TestNameSettings(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			if got := nameSettings(tt.msg, tt.flags, tt.file); got != tt.want {
 				t.Errorf("nameSettings(%q) = %q, want %q", tt.msg, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestNameErrorSettings(t *testing.T) {
+	inner := errors.New("Config.CPU is wrong")
+	flags := tinybpf.Config{CPU: "v9", OptProfile: "fast"}
+	tests := []struct {
+		name string
+		err  error
+		want string
+	}{
+		{name: "an error, and its hint", err: &diag.Error{Err: inner, Hint: "set Config.OptProfile"},
+			want: "--cpu is wrong\nhint: set --opt-profile"},
+		{
+			name: "a tool's command and output, which name the program's Config",
+			err: &diag.Error{Err: errors.New("exit status 1"), Command: "opt Config.CPU",
+				Stderr: "main.go:3:9: cannot use Config.CPU", Hint: "set Config.CPU"},
+			want: "opt failed: exit status 1\ncommand: opt Config.CPU\noutput:\n  main.go:3:9: cannot use Config.CPU\n" +
+				"hint: set --cpu",
+		},
+		{
+			name: "several errors, and their hint",
+			err: &diag.Errors{Errs: []error{inner, &diag.Error{Err: inner, Command: "opt", Stderr: "Config.CPU"}},
+				Hint: "set Config.CPU"},
+			want: "2 problems:\n  --cpu is wrong\n  opt failed: --cpu is wrong\ncommand: opt\noutput:\n  Config.CPU\n" +
+				"hint: set --cpu",
+		},
+		{name: "joined errors", err: errors.Join(inner, &diag.Error{Err: inner, Command: "opt", Stderr: "Config.CPU"}),
+			want: "--cpu is wrong\nopt failed: --cpu is wrong\ncommand: opt\noutput:\n  Config.CPU"},
+		{name: "a hint without an error", err: &diag.Error{Hint: "set Config.CPU"}, want: "\nhint: set --cpu"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := nameErrorSettings(tt.err, flags, tinybpf.Config{}).Error(); got != tt.want {
+				t.Errorf("nameErrorSettings =\n%s\nwant\n%s", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestCallFail(t *testing.T) {
+	tests := []struct {
+		name string
+		err  error
+		want string
+	}{
+		{name: "an error, with its settings named", err: errors.New("Config.CPU is wrong"), want: "error: --cpu is wrong\n"},
+		{name: "the user's interrupt", err: context.Canceled, want: "error: interrupted\n"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c, stderr := testCall(nil, func(*flag.FlagSet) {})
+			code := c.fail(tt.err, tinybpf.Config{CPU: "v9"}, tinybpf.Config{})
+			if code != 1 || stderr.String() != tt.want {
+				t.Errorf("fail = %d, wrote %q; want 1, %q", code, stderr.String(), tt.want)
 			}
 		})
 	}

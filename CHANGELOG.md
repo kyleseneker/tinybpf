@@ -61,6 +61,11 @@ All notable changes to tinybpf are documented in this file. Format follows [Keep
 - `generate` fails for two different types of one name, such as the `Stat` of two packages named `flow`
 - `generate` takes a struct with a field such as `_1`, which it names `X1`
 - A loader's `Load` fails for an object that lacks one of its programs, maps, or variables
+- `link` fails instead of writing over one of its inputs
+- A damaged cache entry is built again instead of failing every build
+- An interrupted build says so, and one whose tool runs out of time names `--timeout`
+- `tinybpf.Build` returns its context's error once the context is done
+- Errors show TinyGo's output unchanged when the program names a variable `Config`
 
 ## [0.13.1] - 2026-12-24
 

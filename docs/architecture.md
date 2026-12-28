@@ -82,6 +82,7 @@ For a local build it comes from the executable, so local edits that change the b
 | Code generation | `llc` path and arguments including `-mcpu` |
 
 Input and work directory paths in tool arguments use placeholders. Only successful stages populate the cache.
+Each entry starts with the SHA-256 of its contents. A build runs the stage again if they don't match.
 The optimization cache contains LLVM's output before the post-opt stages. Those stages always run, so the
 input to `llc` includes the current source text for line information.
 

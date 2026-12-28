@@ -195,6 +195,34 @@ esac`})
 			notInStdout: []string{"all checks passed", "[OK]   llc"},
 		},
 		{
+			name: "a context canceled during a version check, which is no tool's fault",
+			tools: func(t *testing.T) llvm.ToolOverrides {
+				t.Helper()
+				return fakeToolOverrides(t, `: > "$CANCEL"; exec sleep 60`)
+			},
+			wantErr:     true,
+			wantErrText: "context canceled",
+			notInStdout: []string{"unusable, "},
+		},
+		{
+			name: "a context canceled during tinygo info, which is no warning",
+			tools: func(t *testing.T) llvm.ToolOverrides {
+				t.Helper()
+				return fakeToolOverrides(t, "echo 'LLVM version 22.1.4'")
+			},
+			setupPath: func(t *testing.T) {
+				t.Helper()
+				addFakeToolsToPath(t, map[string]string{"tinygo": `case "$1" in
+info) : > "$CANCEL"; exec sleep 60;;
+*) echo 'tinygo version 0.45.0';;
+esac`})
+			},
+			wantErr:     true,
+			wantErrText: "context canceled",
+			wantStdout:  []string{"[OK]   tinygo:"},
+			notInStdout: []string{"warning"},
+		},
+		{
 			name:      "nil writer and default timeout",
 			nilWriter: true,
 			tools: func(t *testing.T) llvm.ToolOverrides {
@@ -347,6 +375,8 @@ esac`})
 			if tt.setupPath != nil {
 				tt.setupPath(t)
 			}
+			cancelFile := filepath.Join(t.TempDir(), "cancel") // a tool that makes it cancels the caller's context
+			t.Setenv("CANCEL", cancelFile)
 
 			var stdout bytes.Buffer
 			cfg := Config{
@@ -363,7 +393,17 @@ esac`})
 				cfg.Timeout = 0
 			}
 
-			err := Run(context.Background(), cfg)
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			go func() {
+				for ctx.Err() == nil {
+					if _, err := os.Stat(cancelFile); err == nil {
+						cancel()
+					}
+					time.Sleep(time.Millisecond)
+				}
+			}()
+			err := Run(ctx, cfg)
 			if (err != nil) != tt.wantErr {
 				t.Fatalf("Run error = %v, want an error: %v", err, tt.wantErr)
 			}

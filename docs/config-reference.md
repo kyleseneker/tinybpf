@@ -214,6 +214,8 @@ Set exactly one of `Package` and `Inputs`. For a build without JSON, supply `Pro
 [Go config](https://github.com/kyleseneker/tinybpf#library-usage). `Config.Override` applies nonzero fields,
 replacing whole slices and maps. Set `cfg.Cache = new(false)` to disable caching.
 
+When `ctx` is done, `Build` stops the running tool and returns the context's error.
+
 On success, `Result.Output` names the validated file and `Programs` and `Maps` list its contents.
 `Result.TempDir` names the intermediate directory if you set `KeepTemp`, `DumpIR`, or `TempDir`.
 For progress output, set `Verbose` and `Stdout`. Both output streams default to `io.Discard`.

@@ -17,6 +17,7 @@ import (
 
 	"github.com/kyleseneker/tinybpf/diag"
 	"github.com/kyleseneker/tinybpf/internal/cache"
+	"github.com/kyleseneker/tinybpf/internal/fail"
 	"github.com/kyleseneker/tinybpf/internal/llvm"
 	"github.com/kyleseneker/tinybpf/internal/llvm/llvmtest"
 	"github.com/kyleseneker/tinybpf/internal/testutil"
@@ -110,9 +111,27 @@ func TestRunErrors(t *testing.T) {
 	tests := []struct {
 		name      string
 		setup     func(t *testing.T, env *pipelineEnv, cfg *Config)
+		deadline  time.Duration // of the caller's context, if not 0: the error is the context's
 		wantStage diag.Stage
 		wantErr   string // a part of the error; any error if ""
 	}{
+		{
+			name: "a tool that the caller's context stops",
+			setup: func(t *testing.T, env *pipelineEnv, _ *Config) {
+				t.Helper()
+				testutil.MakeFakeTool(t, env.ToolDir, "llvm-link", "exec sleep 60")
+			},
+			deadline: 100 * time.Millisecond,
+		},
+		{
+			name: "an input that the output replaces",
+			setup: func(t *testing.T, _ *pipelineEnv, cfg *Config) {
+				t.Helper()
+				cfg.Output = cfg.Inputs[0]
+			},
+			wantStage: diag.StageConfig,
+			wantErr:   "Config.Output names the input ",
+		},
 		{
 			name: "transform error",
 			setup: func(t *testing.T, env *pipelineEnv, cfg *Config) {
@@ -213,9 +232,18 @@ echo "not-an-elf" > "$out"; exit 0`)
 			if tt.setup != nil {
 				tt.setup(t, env, &cfg)
 			}
-			_, err := Run(context.Background(), cfg)
+			ctx := context.Background()
+			if tt.deadline != 0 {
+				var cancel context.CancelFunc
+				ctx, cancel = context.WithTimeout(ctx, tt.deadline)
+				defer cancel()
+			}
+			_, err := Run(ctx, cfg)
 			if err == nil {
 				t.Fatal("expected error")
+			}
+			if tt.deadline != 0 && err != context.DeadlineExceeded { //nolint:errorlint // the error itself
+				t.Fatalf("error = %v, want the context's", err)
 			}
 			if tt.wantStage != "" && !diag.IsStage(err, tt.wantStage) {
 				t.Fatalf("expected stage %v, got: %v", tt.wantStage, err)
@@ -439,6 +467,61 @@ func TestRunDumpIR(t *testing.T) {
 	}
 }
 
+func TestCheckInputs(t *testing.T) {
+	tests := []struct {
+		name    string
+		inputs  []string // in the test's directory, whose work is the work directory
+		output  string
+		passes  string // Config.PassPipeline
+		wantErr string // with the test's directory for <dir>
+	}{
+		{name: "inputs that no other file of the build is", inputs: []string{"a.ll", "work/a.ll"}, output: "a.o"},
+		{name: "a package's build, without inputs", output: "a.o"},
+		{name: "the output", inputs: []string{"a.ll", "a.o"}, output: "a.o",
+			wantErr: "Config.Output names the input <dir>/a.o, which the object would replace"},
+		{name: "the output, by another path", inputs: []string{"a.o"}, output: "work/../a.o",
+			wantErr: "Config.Output names the input <dir>/a.o, which the object would replace"},
+		{name: "an earlier build's files, each", inputs: []string{"work/01-linked.ll", "a.ll", "work/transform-opt-in.ll"},
+			output: "a.o", wantErr: "2 problems:\n" +
+				"  Config.TempDir holds the input <dir>/work/01-linked.ll, which an intermediate file of the build would replace\n" +
+				"  Config.TempDir holds the input <dir>/work/transform-opt-in.ll, which an intermediate file of the build would replace"},
+		{name: "files that normalizing the inputs writes",
+			inputs: []string{"a.o", "work/0_a.o.bc", "b.a", "work/2_b.a_0_c.o", "work/2_b.a_1_c.o.x/c.o"}, output: "c.o", wantErr: "3 problems:\n" +
+				"  Config.TempDir holds the input <dir>/work/0_a.o.bc, which an intermediate file of the build would replace\n" +
+				"  Config.TempDir holds the input <dir>/work/2_b.a_0_c.o, which an intermediate file of the build would replace\n" +
+				"  Config.TempDir holds the input <dir>/work/2_b.a_1_c.o.x/c.o, which an intermediate file of the build would replace"},
+		{name: "files of an earlier build that normalizing these inputs doesn't write",
+			inputs: []string{"work/0_a.o.bc", "a.o", "b.ll", "work/2_b.ll.bc"}, output: "c.o"},
+		{name: "files whose names only begin as those do",
+			inputs: []string{"a.o", "work/0_a.o.notes.ll", "b.a", "work/2_b.a.ll"}, output: "c.o"},
+		{name: "a file of a build with one run of opt", inputs: []string{"work/opt-run-1.ll"}, output: "a.o"},
+		{name: "a file of a build with two runs of opt", inputs: []string{"work/opt-run-1.ll"}, output: "a.o",
+			passes: "function(dce)", wantErr: "Config.TempDir holds the input <dir>/work/opt-run-1.ll, which an " +
+				"intermediate file of the build would replace"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			cfg := testConfig(dir + "/" + tt.output)
+			cfg.TempDir, cfg.PassPipeline = filepath.Join(dir, "work"), tt.passes
+			for _, input := range tt.inputs {
+				cfg.Inputs = append(cfg.Inputs, testutil.WriteFile(t, dir, input, "ir"))
+			}
+			rc, _, err := prepareRunContext(context.Background(), cfg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got string
+			if err := rc.checkInputs(); err != nil {
+				got = err.Error()
+			}
+			if want := strings.ReplaceAll(tt.wantErr, "<dir>", dir); got != want {
+				t.Errorf("checkInputs error =\n%s\nwant\n%s", got, want)
+			}
+		})
+	}
+}
+
 func TestCheckPasses(t *testing.T) {
 	found := llvmtest.Tools(t)
 	tests := []struct {
@@ -457,6 +540,8 @@ func TestCheckPasses(t *testing.T) {
 				`  Config.CustomPasses ["inline"]: opt: unknown function pass 'inline'`},
 		{name: "a pipeline opt cannot read", opt: found.Opt, pipeline: "function(sroa",
 			wantErr: `Config.PassPipeline "function(sroa": opt: invalid pipeline 'function(sroa'`},
+		{name: "an opt that does not run, whose error is not the passes'", opt: testutil.BadPath("opt"), pipeline: "function(dce)",
+			wantErr: "opt failed: fork/exec " + testutil.BadPath("opt")},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -481,8 +566,9 @@ func TestRunTool(t *testing.T) {
 		script     string
 		verbose    bool
 		hint       func(string) string
-		wantLog    string // what -v writes to stdout, with the tool for <bin>
-		wantStderr string // what -v writes to stderr
+		timeout    time.Duration // 5s if 0
+		wantLog    string        // what -v writes to stdout, with the tool for <bin>
+		wantStderr string        // what -v writes to stderr
 		wantErr    []string
 	}{
 		{name: "a tool that succeeds, quietly", script: "echo out; echo err >&2"},
@@ -504,13 +590,21 @@ func TestRunTool(t *testing.T) {
 			script:  "exit 1",
 			wantErr: []string{"test-tool failed: exit status 1"},
 		},
+		{
+			name:    "a tool that runs out of time, whatever its hint",
+			script:  "exec sleep 60",
+			hint:    fixedHint(fail.BugHint),
+			timeout: 100 * time.Millisecond,
+			wantErr: []string{"test-tool failed: timed out after 100ms\n",
+				"hint: set a longer Config.Timeout, which each run of a tool has"},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			bin := testutil.MakeFakeTool(t, t.TempDir(), "test-tool", tt.script)
 			var stdout, stderr bytes.Buffer
 			rc := &runContext{ctx: context.Background(),
-				cfg: Config{Timeout: 5 * time.Second, Verbose: tt.verbose, Stdout: &stdout, Stderr: &stderr}}
+				cfg: Config{Timeout: cmp.Or(tt.timeout, 5*time.Second), Verbose: tt.verbose, Stdout: &stdout, Stderr: &stderr}}
 			_, err := rc.runTool(diag.StageLink, []string{"GOOS=linux"}, bin, []string{"-o", "out.ll"}, tt.hint)
 			if tt.wantErr != nil {
 				for _, w := range tt.wantErr {
@@ -967,13 +1061,8 @@ func TestCachedStage(t *testing.T) {
 			if got, _ := os.ReadFile(path); string(got) != tt.wantPath {
 				t.Errorf("output = %q, want %q", got, tt.wantPath)
 			}
-			var gotEntry string
-			if entry, hit := store.Lookup(key); hit {
-				data, _ := os.ReadFile(entry)
-				gotEntry = string(data)
-			}
-			if gotEntry != tt.wantEntry {
-				t.Errorf("cache entry = %q, want %q", gotEntry, tt.wantEntry)
+			if entry, _ := store.Lookup(key); string(entry) != tt.wantEntry {
+				t.Errorf("cache entry = %q, want %q", entry, tt.wantEntry)
 			}
 		})
 	}

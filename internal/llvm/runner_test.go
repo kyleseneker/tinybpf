@@ -2,6 +2,7 @@ package llvm
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math"
 	"os"
@@ -497,6 +498,7 @@ func TestRunWith(t *testing.T) {
 	tests := []struct {
 		name      string
 		timeout   time.Duration
+		isDone    bool // the caller's context is done
 		run       commandRunner
 		wantErr   bool
 		errSubstr string
@@ -537,7 +539,18 @@ func TestRunWith(t *testing.T) {
 				return nil, nil, ctx.Err()
 			},
 			wantErr:   true,
-			errSubstr: "timed out",
+			errSubstr: "timed out after 10ms",
+		},
+		{
+			name:    "a command the caller's context stops, which did not time out",
+			timeout: 5 * time.Second,
+			isDone:  true,
+			run: func(ctx context.Context, _ string, _, _ []string) ([]byte, []byte, error) {
+				<-ctx.Done()
+				return nil, nil, errors.New("signal: terminated")
+			},
+			wantErr:   true,
+			errSubstr: "signal: terminated",
 		},
 		{
 			name:    "default timeout applied",
@@ -568,7 +581,12 @@ func TestRunWith(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			res, err := runWith(context.Background(), tt.timeout, nil, "/usr/bin/echo", []string{"test"}, tt.run)
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			if tt.isDone {
+				cancel()
+			}
+			res, err := runWith(ctx, tt.timeout, nil, "/usr/bin/echo", []string{"test"}, tt.run)
 			if tt.wantErr {
 				if err == nil {
 					t.Fatal("expected error")

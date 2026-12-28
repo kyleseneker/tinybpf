@@ -29,7 +29,7 @@ type Config struct {
 }
 
 // Run reports the path and version of each tool a build would use and warns of each problem it finds. It returns
-// an error, after reporting every check, if a tool a build needs can't be used.
+// an error, after reporting every check, if a tool a build needs can't be used, and ctx's error once ctx is done.
 func Run(ctx context.Context, cfg Config) error {
 	normalizeConfig(&cfg)
 
@@ -56,6 +56,9 @@ func Run(ctx context.Context, cfg Config) error {
 		warnings = append(warnings, w)
 	}
 
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
 	printSummary(cfg.Stdout, warnings, len(errs))
 	return errors.Join(errs...)
 }

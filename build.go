@@ -18,7 +18,8 @@ import (
 )
 
 // Build compiles Go source or links pre-compiled LLVM IR into a BPF ELF object, as c, over [Defaults], describes. It
-// reports each of c's settings that is wrong at once, before it runs any tool, and then finds the tools.
+// reports each of c's settings that is wrong at once, before it runs any tool, and then finds the tools. When ctx is
+// done, it stops the tool that runs, and returns ctx's error.
 func Build(ctx context.Context, c Config) (*Result, error) {
 	cfg := Defaults()
 	cfg.Override(c)

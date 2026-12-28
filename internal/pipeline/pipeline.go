@@ -3,6 +3,7 @@
 package pipeline
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -76,10 +77,10 @@ type runContext struct {
 	logMu     sync.Mutex // serializes the -v log of the tools normalization runs at once
 }
 
-// Run builds the object in its steps, in order: check the passes opt is to run; compile the package with TinyGo, or
-// normalize the inputs; link them;
-// transform the IR; optimize it with opt and run the transform's post-opt stages; generate code with llc; and finalize
-// the object, with its BTF, validate it, and install it.
+// Run builds the object in its steps, in order: check the inputs, and the passes opt is to run; compile the package with
+// TinyGo, or normalize the inputs; link them; transform the IR; optimize it with opt and run the transform's post-opt
+// stages; generate code with llc; and finalize the object, with its BTF, validate it, and install it. The error of a
+// build that ctx stops is ctx's.
 func Run(ctx context.Context, cfg Config) (*Artifacts, error) {
 	rc, cleanup, err := prepareRunContext(ctx, cfg)
 	if err != nil {
@@ -89,10 +90,11 @@ func Run(ctx context.Context, cfg Config) (*Artifacts, error) {
 		defer cleanup()
 	}
 	for _, step := range []func() error{
-		rc.checkPasses, rc.compile, rc.normalize, rc.link, rc.transform, rc.optimize, rc.postOptimize, rc.codegen, rc.finalize,
+		rc.checkInputs, rc.checkPasses, rc.compile, rc.normalize, rc.link, rc.transform, rc.optimize, rc.postOptimize,
+		rc.codegen, rc.finalize,
 	} {
 		if err := step(); err != nil {
-			return nil, err
+			return nil, cmp.Or(ctx.Err(), err)
 		}
 	}
 	return rc.artifacts, nil
@@ -138,6 +140,52 @@ func prepareRunContext(ctx context.Context, cfg Config) (*runContext, func(), er
 		rc.artifacts.TempDir = workDir
 	}
 	return rc, cleanup, nil
+}
+
+// checkInputs returns an error for each of Config.Inputs that the build would write its output or one of its other files
+// over, as it would an earlier build's linked module in the same work directory.
+func (rc *runContext) checkInputs() error {
+	a := rc.artifacts
+	made := []string{a.LinkedLL, a.TransformedLL, a.OptimizedLL, a.CodegenObj, a.FinalObj,
+		filepath.Join(rc.workDir, transformOptIn), filepath.Join(rc.workDir, transformOptOut)}
+	for i := range rc.optRuns() {
+		made = append(made, rc.optRunFile(i))
+	}
+	var errs []error
+	for _, input := range rc.cfg.Inputs {
+		if isSameFile(input, rc.cfg.Output) {
+			errs = append(errs, fmt.Errorf("Config.Output names the input %s, which the object would replace", input))
+		} else if slices.ContainsFunc(made, func(path string) bool { return isSameFile(input, path) }) || rc.isNormalized(input) {
+			errs = append(errs, fmt.Errorf("Config.TempDir holds the input %s, which an intermediate file of the build "+
+				"would replace", input))
+		}
+	}
+	return fail.WrapErrors(diag.StageConfig, errs, "")
+}
+
+// isNormalized reports whether path names a file in the work directory that normalizing one of Config.Inputs could write,
+// or one in a directory that it could.
+func (rc *runContext) isNormalized(path string) bool {
+	for ; path != filepath.Dir(path); path = filepath.Dir(path) {
+		if !isSameFile(filepath.Dir(path), rc.workDir) {
+			continue
+		}
+		for i := range rc.cfg.Inputs {
+			in, name := newInput(i, rc.cfg.Inputs[i]), filepath.Base(path)
+			kind, _ := kindOf(in)
+			if kind == objectInput && name == in.work+".bc" || kind == archiveInput && strings.HasPrefix(name, in.work+"_") {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// isSameFile reports whether the paths a and b name one file.
+func isSameFile(a, b string) bool {
+	infoA, errA := os.Stat(a)
+	infoB, errB := os.Stat(b)
+	return errA == nil && errB == nil && os.SameFile(infoA, infoB)
 }
 
 // normalize resolves the inputs, or the IR TinyGo compiled the package to, to the LLVM modules link links.
@@ -186,10 +234,17 @@ func (rc *runContext) transform() error {
 	})
 }
 
+// transformOptIn and transformOptOut are the names in the work directory of the module that transformOpt gives opt, and of
+// the one opt writes.
+const (
+	transformOptIn  = "transform-opt-in.ll"
+	transformOptOut = "transform-opt-out.ll"
+)
+
 // transformOpt runs opt with args on the module text ir, for the transform's stages that run LLVM's passes, and returns
 // the text of the module it writes. An error is tinybpf's: those stages run fixed passes on the IR the transform made.
 func (rc *runContext) transformOpt(ir string, args ...string) (string, error) {
-	in, out := filepath.Join(rc.workDir, "transform-opt-in.ll"), filepath.Join(rc.workDir, "transform-opt-out.ll")
+	in, out := filepath.Join(rc.workDir, transformOptIn), filepath.Join(rc.workDir, transformOptOut)
 	if err := files.Write(in, []byte(ir)); err != nil {
 		return "", err
 	}
@@ -210,11 +265,10 @@ func (rc *runContext) checkPasses() error {
 		res, err := rc.runTool(diag.StageConfig, nil, rc.cfg.Tools.Opt,
 			[]string{"-passes=" + passes, "-disable-output", os.DevNull}, nil)
 		if err != nil {
-			reason := strings.TrimPrefix(strings.TrimSpace(res.Stderr), rc.cfg.Tools.Opt+": ")
-			if reason == "" {
-				reason = err.Error()
+			if reason := strings.TrimPrefix(strings.TrimSpace(res.Stderr), rc.cfg.Tools.Opt+": "); reason != "" {
+				err = fmt.Errorf("%s %q: opt: %s", setting, value, reason)
 			}
-			errs = append(errs, fmt.Errorf("%s %q: opt: %s", setting, value, reason))
+			errs = append(errs, err)
 		}
 	}
 	if rc.cfg.PassPipeline != "" {
@@ -231,14 +285,19 @@ func (rc *runContext) optRuns() [][]string {
 	return llvm.OptRuns(rc.cfg.PassPipeline, rc.cfg.OptProfile, rc.cfg.CustomPasses)
 }
 
+// optRunFile returns the path of the module that the ith of optRuns writes: the last writes the optimized module.
+func (rc *runContext) optRunFile(i int) string {
+	if i == len(rc.optRuns())-1 {
+		return rc.artifacts.OptimizedLL
+	}
+	return filepath.Join(rc.workDir, fmt.Sprintf("opt-run-%d.ll", i+1))
+}
+
 // optimize runs opt's pass pipeline, with the custom passes, on the transformed module.
 func (rc *runContext) optimize() error {
-	in, runs := rc.artifacts.TransformedLL, rc.optRuns()
-	for i, passes := range runs {
-		out := rc.artifacts.OptimizedLL
-		if i < len(runs)-1 {
-			out = filepath.Join(rc.workDir, fmt.Sprintf("opt-run-%d.ll", i+1))
-		}
+	in := rc.artifacts.TransformedLL
+	for i, passes := range rc.optRuns() {
+		out := rc.optRunFile(i)
 		if err := rc.runToolStage(toolStage{
 			stage: diag.StageOpt, bin: rc.cfg.Tools.Opt, args: slices.Concat(passes, []string{"-S", in, "-o", out}),
 			inputs: []string{in}, output: out,
@@ -389,7 +448,8 @@ func setupDumpIR(cfg Config, workDir string) (string, error) {
 }
 
 // runTool runs the tool bin with args and the variables env sets, as stage. With -v it logs the command and what the
-// tool wrote to stderr. A failure is an error of stage, with the hint that hint, if not nil, gives for that stderr.
+// tool wrote to stderr. A failure is an error of stage, with the hint that hint, if not nil, gives for that stderr, unless
+// the tool ran out of time.
 func (rc *runContext) runTool(stage diag.Stage, env []string, bin string, args []string,
 	hint func(stderr string) string) (llvm.Result, error) {
 	res, err := llvm.Run(rc.ctx, rc.cfg.Timeout, env, bin, args...)
@@ -403,7 +463,10 @@ func (rc *runContext) runTool(stage diag.Stage, env []string, bin string, args [
 	}
 	if err != nil {
 		var h string
-		if hint != nil {
+		switch {
+		case errors.Is(err, llvm.ErrTimeout):
+			h = "set a longer Config.Timeout, which each run of a tool has"
+		case hint != nil:
 			h = hint(res.Stderr)
 		}
 		return res, fail.WrapCmd(stage, err, res.Command, res.Stderr, h)
@@ -457,13 +520,9 @@ func (rc *runContext) logCache(stage diag.Stage, key string, hit bool) {
 func (rc *runContext) cachedStage(stage diag.Stage, key, path string, produce func() error) error {
 	cached := rc.store != nil && key != ""
 	if cached {
-		if entry, hit := rc.store.Lookup(key); hit {
+		if data, hit := rc.store.Lookup(key); hit {
 			rc.logCache(stage, key, true)
-			data, err := os.ReadFile(entry)
-			if err == nil {
-				err = files.Write(path, data)
-			}
-			if err != nil {
+			if err := files.Write(path, data); err != nil {
 				return fail.Wrap(stage, fmt.Errorf("copying the cached %s output: %w", stage, err), "")
 			}
 			return nil
