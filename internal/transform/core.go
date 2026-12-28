@@ -2,6 +2,7 @@ package transform
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/kyleseneker/tinybpf/internal/ir"
@@ -10,17 +11,43 @@ import (
 const (
 	coreIntrinsicDecl      = "declare ptr @llvm.preserve.struct.access.index.p0.p0(ptr, i32 immarg, i32 immarg)"
 	coreIntrinsicName      = "llvm.preserve.struct.access.index.p0.p0"
+	elementIntrinsicDecl   = "declare ptr @llvm.preserve.array.access.index.p0.p0(ptr, i32 immarg, i32 immarg)"
+	elementIntrinsicName   = "llvm.preserve.array.access.index.p0.p0"
 	fieldInfoIntrinsicDecl = "declare i32 @llvm.bpf.preserve.field.info.p0(ptr, i64 immarg)"
 	fieldInfoIntrinsic     = "llvm.bpf.preserve.field.info.p0"
 	typeInfoIntrinsicDecl  = "declare i32 @llvm.bpf.preserve.type.info(i32, i64 immarg)"
+	typeInfoIntrinsic      = "llvm.bpf.preserve.type.info"
 )
 
-// preserveAccessIndexArgs returns the arguments of a preserve.struct.access.index call.
-func preserveAccessIndexArgs(elementType, base, gepIndex, diIndex string) []ir.Operand {
-	return []ir.Operand{
-		{Type: "ptr", Attrs: "elementtype(" + elementType + ")", Value: base},
-		{Type: "i32", Value: gepIndex},
-		{Type: "i32", Value: diIndex},
+// coreTypeSize is the flag of typeInfoIntrinsic that asks for a type's size.
+const coreTypeSize = 1
+
+// coreAccess returns a call of intrinsic, coreIntrinsicName or elementIntrinsicName, on base, whose IR type is irType
+// and debug type is comp: the access of the field at index second, whose IR index is first too, or of the element at
+// index second of an array, whose dimension is first.
+func coreAccess(intrinsic, irType string, comp *ir.MetadataNode, base, first, second string) *ir.Instruction {
+	return &ir.Instruction{
+		Op: "call",
+		Call: &ir.CallInst{RetType: "ptr", Callee: intrinsic, Args: []ir.Operand{
+			{Type: "ptr", Attrs: "elementtype(" + irType + ")", Value: base},
+			{Type: "i32", Value: first},
+			{Type: "i32", Value: second},
+		}},
+		Metadata: []ir.MetaAttach{{Key: "llvm.preserve.access.index", Value: comp.Ref()}},
+	}
+}
+
+// typeInfoCall returns a call of typeInfoIntrinsic, which llc turns into a CO-RE type relocation, that asks what flag
+// says of comp, a debug type. seq makes each call of a module distinct, so that opt does not merge relocations, as clang
+// numbers them.
+func typeInfoCall(seq int, flag int64, comp *ir.MetadataNode) *ir.Instruction {
+	return &ir.Instruction{
+		Op: "call",
+		Call: &ir.CallInst{RetType: "i32", Callee: typeInfoIntrinsic, Args: []ir.Operand{
+			{Type: "i32", Value: strconv.Itoa(seq)},
+			{Type: "i64", Value: strconv.FormatInt(flag, 10)},
+		}},
+		Metadata: []ir.MetaAttach{{Key: "llvm.preserve.access.index", Value: comp.Ref()}},
 	}
 }
 

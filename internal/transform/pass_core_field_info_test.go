@@ -49,6 +49,22 @@ func TestRewriteCoreFieldInfoModule(t *testing.T) {
 			},
 		},
 		{
+			name: "the offset of a field in an element at an index that is not a constant, of an array in another",
+			body: []string{
+				fieldAccess,
+				"  %1 = getelementptr i8, ptr %0, i64 %element.0.offset",
+				"  %2 = getelementptr i8, ptr %1, i64 %element.1.offset",
+				"  %3 = call ptr @llvm.preserve.struct.access.index.p0.p0(ptr elementtype(%main.bpfCoreRlimit) %2, i32 1, i32 1)",
+				"  %4 = call i32 @\"github.com/kyleseneker/tinybpf/bpf.CoreFieldOffset\"(ptr %3, ptr undef), !dbg !7",
+			},
+			want: []string{
+				"  %field.0.0 = call i32 @llvm.bpf.preserve.field.info.p0(ptr %3, i64 0)\n  %field.0.0.sum = add i32 0, %field.0.0\n",
+				"  %field.0.1 = trunc i64 %element.1.offset to i32\n  %field.0.1.sum = add i32 %field.0.0.sum, %field.0.1\n",
+				"  %field.0.2 = trunc i64 %element.0.offset to i32\n  %field.0.2.sum = add i32 %field.0.1.sum, %field.0.2\n",
+				"  %field.0.3 = call i32 @llvm.bpf.preserve.field.info.p0(ptr %0, i64 0)\n  %4 = add i32 %field.0.2.sum, %field.0.3, !dbg !7\n",
+			},
+		},
+		{
 			name: "no CO-RE field function",
 			body: []string{"  %1 = call i32 @\"github.com/kyleseneker/tinybpf/bpf.coreTypeInfo\"(i64 0, ptr undef)"},
 		},
@@ -197,7 +213,7 @@ func TestFieldAddress(t *testing.T) {
 			fn := m.Functions[0]
 			last := fn.Blocks[len(fn.Blocks)-1]
 			inst := last.Instructions[len(last.Instructions)-2]
-			ref, def, err := fieldAddress(m, fn, inst, "CoreFieldOffset")
+			ref, err := fieldAddress(m, fn, inst, "CoreFieldOffset")
 			if (err != nil) != tt.wantErr {
 				t.Fatalf("error = %v, want one: %v", err, tt.wantErr)
 			}
@@ -208,8 +224,8 @@ func TestFieldAddress(t *testing.T) {
 				}
 				return
 			}
-			if ref != "%0" || def != fn.Blocks[0].Instructions[0] {
-				t.Errorf("fieldAddress = %q, %v; want %%0 and the field access", ref, def)
+			if ref != "%0" {
+				t.Errorf("fieldAddress = %q, want %%0", ref)
 			}
 		})
 	}
@@ -218,8 +234,8 @@ func TestFieldAddress(t *testing.T) {
 func TestReadBitfield(t *testing.T) {
 	m := fieldInfoFunc(t, []string{fieldAccess, readBitfieldCall("%1", "%0") + ", !dbg !7"})
 	fn := m.Functions[0]
-	def, inst := fn.Blocks[0].Instructions[0], fn.Blocks[0].Instructions[1]
-	infos := readBitfield(fn, inst, "%0", def, 3)
+	inst := fn.Blocks[0].Instructions[1]
+	infos := readBitfield(fn, inst, "%0", 3)
 	var got []string
 	for _, info := range infos {
 		got = append(got, strings.TrimSpace(info.String()))
@@ -257,6 +273,29 @@ func TestAccessRoot(t *testing.T) {
 			want: "%t",
 		},
 		{
+			name: "a field of an element of an array",
+			body: []string{
+				fieldAccess,
+				"  %1 = call ptr @llvm.preserve.array.access.index.p0.p0(ptr elementtype([4 x %main.bpfCoreRlimit]) %0, i32 1, i32 2)",
+				"  %2 = call ptr @llvm.preserve.struct.access.index.p0.p0(ptr elementtype(%main.bpfCoreRlimit) %1, i32 1, i32 1)",
+			},
+			want: "%t",
+		},
+		{
+			name: "a field of an element at an index that is not a constant",
+			body: []string{
+				fieldAccess,
+				"  %1 = getelementptr i8, ptr %0, i64 %i",
+				"  %2 = call ptr @llvm.preserve.struct.access.index.p0.p0(ptr elementtype(%main.bpfCoreRlimit) %1, i32 1, i32 1)",
+			},
+			want: "%1",
+		},
+		{
+			name: "a pointer that is no access",
+			body: []string{"  %p = load ptr, ptr %t"},
+			want: "%p",
+		},
+		{
 			name: "a field of a struct a field points to",
 			body: []string{
 				fieldAccess,
@@ -271,7 +310,7 @@ func TestAccessRoot(t *testing.T) {
 			m := fieldInfoFunc(t, tt.body)
 			fn := m.Functions[0]
 			insts := fn.Blocks[0].Instructions
-			if got := accessRoot(fn, insts[len(insts)-2]); got != tt.want {
+			if got := accessRoot(fn, insts[len(insts)-2].SSAName); got != tt.want {
 				t.Errorf("accessRoot = %q, want %q", got, tt.want)
 			}
 		})

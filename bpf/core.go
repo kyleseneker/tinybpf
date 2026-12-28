@@ -13,8 +13,8 @@ func CoreFieldExists(field unsafe.Pointer) int32
 // libbpf's bpf_core_field_size does. field is as CoreFieldExists takes it.
 func CoreFieldSize(field unsafe.Pointer) uint32
 
-// CoreFieldOffset returns the offset in bytes of the field field addresses in its struct in the kernel the program is
-// loaded on, as libbpf's bpf_core_field_offset does. field is as CoreFieldExists takes it.
+// CoreFieldOffset returns the offset in bytes of the field field addresses in the outermost struct around it, in the
+// kernel the program is loaded on, as libbpf's bpf_core_field_offset does. field is as CoreFieldExists takes it.
 func CoreFieldOffset(field unsafe.Pointer) uint32
 
 // CoreRead returns the value of the field field addresses, read with bpf_probe_read_kernel at its offset in the kernel

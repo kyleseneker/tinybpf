@@ -75,7 +75,7 @@ func sanitizeMemberNames(m *ir.Module, comp *ir.MetadataNode, visited map[*ir.Me
 		}
 		member.SetString("name", camelToSnake(member.Fields["name"]))
 		t := resolveTypedefs(m, m.Meta(member.Fields["baseType"]))
-		for t != nil && t.Kind == "DICompositeType" && t.Fields["tag"] == "DW_TAG_array_type" {
+		for isArrayType(t) {
 			t = resolveTypedefs(m, m.Meta(t.Fields["baseType"]))
 		}
 		if t == nil || t.Kind != "DICompositeType" || isCoreTypeName(t.Fields["name"]) {

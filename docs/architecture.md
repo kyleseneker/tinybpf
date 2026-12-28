@@ -122,7 +122,7 @@ the module partially rewritten. **None** means the stage itself returns no error
 | 16 | **unsupported** | Report unsupported runtime operations at the source line, including calls through library code. | Collect-all |
 | 17 | **panics** | Preserve panic paths across optimization using an opaque non-returning call. The post-opt `unreachable` stage handles their exits. | None |
 | 18 | **rewrite-helpers** | Replace helper declarations at call sites with calls through numeric BPF helper IDs and drop the hidden Go context. | Collect-all |
-| 19 | **core-access** | Preserve field accesses through pointers to `bpfCore` structs and nested members. Reject reads through Go-owned copies. | Collect-all |
+| 19 | **core-access** | Preserve accesses through pointers to `bpfCore` structs to their fields, nested members, and elements of arrays of structs. Reject reads through Go-owned copies. | Collect-all |
 | 20 | **core-field-info** | Lower field checks and bitfield reads using relocations for offset, size, signedness, and shifts. | Collect-all |
 | 21 | **core-type-info** | Lower generic type queries such as `CoreTypeExists[T]` to `llvm.bpf.preserve.type.info` for the debug type of `T`. | Collect-all |
 | 22 | **core-sanitize** | Rename kernel structs and their members to snake case and associate typed integer fields with kernel enums. | None |

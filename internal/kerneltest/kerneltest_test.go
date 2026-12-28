@@ -99,6 +99,19 @@ func version(major, minor uint32) uint32 {
 	return major<<16 | minor<<8
 }
 
+// rlimitNofile is Linux's RLIMIT_NOFILE, which is another number where the test is built.
+const rlimitNofile = 7
+
+// openFiles returns the most files that this process may raise its limit of open files to.
+func openFiles(t *testing.T) uint32 {
+	t.Helper()
+	var limit syscall.Rlimit
+	if err := syscall.Getrlimit(rlimitNofile, &limit); err != nil {
+		t.Fatal(err)
+	}
+	return uint32(limit.Max)
+}
+
 var programs = map[string]program{
 	"core_two_views": {section: rawTracepoint, check: func(l *loaded) {
 		priority, err := syscall.Getpriority(syscall.PRIO_PROCESS, 0) // which Linux returns as 20 less the nice value
@@ -115,6 +128,30 @@ var programs = map[string]program{
 	"core_enum": {section: rawTracepoint, check: func(l *loaded) {
 		l.run("core_enum", 0)
 		l.want(uint32(ebpf.Array))
+	}},
+	"core_element": {section: rawTracepoint, check: func(l *loaded) {
+		l.run("core_element", 0)
+		l.want(openFiles(l.t))
+	}},
+	"core_element_at": {section: rawTracepoint, check: func(l *loaded) {
+		l.give(rlimitNofile, 0)
+		l.run("core_element_at", 0)
+		l.want(openFiles(l.t))
+	}},
+	"core_element_offset": {section: rawTracepoint, check: func(l *loaded) {
+		l.give(rlimitNofile, 0)
+		l.run("core_element_offset", 0)
+		l.want(openFiles(l.t))
+	}},
+	"core_element_row": {section: rawTracepoint, needs: "ptp_sys_offset_extended", check: func(l *loaded) {
+		l.give(7, 1)
+		l.run("core_element_row", 0)
+		// The times start at 16, and are 16 bytes each, with the nanoseconds at 8.
+		l.want((16+(7*3+1)*16+8)<<16 | (16 + (24*3+2)*16 + 8))
+	}},
+	"core_element_unnamed": {section: rawTracepoint, check: func(l *loaded) {
+		l.run("core_element_unnamed", 0)
+		l.want(openFiles(l.t))
 	}},
 	"global_functions": {section: "tc", check: func(l *loaded) {
 		l.give(6, 100)

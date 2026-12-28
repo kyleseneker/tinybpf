@@ -206,6 +206,20 @@ func elements(m *ir.Module, comp *ir.MetadataNode) []*ir.MetadataNode {
 	return nodes
 }
 
+// isArrayType reports whether t, a debug type or nil, is an array's.
+func isArrayType(t *ir.MetadataNode) bool {
+	return t != nil && t.Kind == "DICompositeType" && t.Fields["tag"] == "DW_TAG_array_type"
+}
+
+// arrayStruct returns what array, an array type of m, holds: its elements' type, or, if they are arrays, theirs.
+func arrayStruct(m *ir.Module, array *ir.MetadataNode) *ir.MetadataNode {
+	t := array
+	for isArrayType(t) {
+		t = resolveTypedefs(m, m.Meta(t.Fields["baseType"]))
+	}
+	return t
+}
+
 // resolveTypedefs follows typedefs from n, a type of m, to the type they name.
 func resolveTypedefs(m *ir.Module, n *ir.MetadataNode) *ir.MetadataNode {
 	for n != nil && n.Kind == "DIDerivedType" && n.Fields["tag"] == "DW_TAG_typedef" {

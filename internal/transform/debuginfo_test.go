@@ -243,6 +243,34 @@ func TestResolveTypedefs(t *testing.T) {
 	}
 }
 
+func TestArrayStruct(t *testing.T) {
+	m, err := ir.Parse(`!1 = !DICompositeType(tag: DW_TAG_array_type, baseType: !3)
+!2 = !DICompositeType(tag: DW_TAG_array_type, baseType: !1)
+!3 = !DIDerivedType(tag: DW_TAG_typedef, name: "main.a", baseType: !4)
+!4 = !DICompositeType(tag: DW_TAG_structure_type)
+!5 = !DICompositeType(tag: DW_TAG_array_type, baseType: !9)
+`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tests := []struct {
+		name  string
+		array string
+		want  *ir.MetadataNode
+	}{
+		{"an array of structs", "!1", m.Meta("!4")},
+		{"an array of arrays", "!2", m.Meta("!4")},
+		{"an array of a missing type", "!5", nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := arrayStruct(m, m.Meta(tt.array)); got != tt.want {
+				t.Errorf("arrayStruct(%s) = %v, want %v", tt.array, got, tt.want)
+			}
+		})
+	}
+}
+
 func TestLocation(t *testing.T) {
 	m := mustParse(t, "!1 = distinct !DISubprogram(name: \"main.f\")\n!2 = !DILocation(line: 3, column: 4, scope: !1)\n")
 	tests := []struct {
