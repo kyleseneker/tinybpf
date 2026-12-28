@@ -76,7 +76,7 @@ type Config struct {
 	// Stdout receives the log. Defaults to [io.Discard].
 	Stdout io.Writer `json:"-"`
 
-	// Stderr receives warnings and the tools' stderr. Defaults to [io.Discard].
+	// Stderr receives what each tool writes to stderr, if Verbose is set. Defaults to [io.Discard].
 	Stderr io.Writer `json:"-"`
 }
 

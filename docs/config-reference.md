@@ -193,7 +193,6 @@ package buildtool
 
 import (
 	"context"
-	"os"
 
 	"github.com/kyleseneker/tinybpf"
 )
@@ -204,7 +203,6 @@ func Compile(ctx context.Context) (*tinybpf.Result, error) {
 		return nil, err
 	}
 	cfg.Package = "./bpf"
-	cfg.Stderr = os.Stderr
 	return tinybpf.Build(ctx, cfg)
 }
 ```

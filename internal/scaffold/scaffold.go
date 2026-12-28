@@ -195,12 +195,16 @@ import (
 	"os/signal"
 	"syscall"
 
+	"github.com/cilium/ebpf"
 	"github.com/cilium/ebpf/link"
 	"github.com/cilium/ebpf/ringbuf"
 )
 
 func main() {
 	if err := run(); err != nil {
+		if ve, ok := errors.AsType[*ebpf.VerifierError](err); ok {
+			fmt.Fprintf(os.Stderr, "%+v\n", ve) // the kernel's log of the program it refused
+		}
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}

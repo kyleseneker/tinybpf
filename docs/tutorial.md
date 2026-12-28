@@ -121,17 +121,22 @@ package main
 import (
 	"bytes"
 	"cmp"
+	"errors"
 	"fmt"
 	"os"
 	"os/signal"
 	"slices"
 	"time"
 
+	"github.com/cilium/ebpf"
 	"github.com/cilium/ebpf/link"
 )
 
 func main() {
 	if err := run(); err != nil {
+		if ve, ok := errors.AsType[*ebpf.VerifierError](err); ok {
+			fmt.Fprintf(os.Stderr, "%+v\n", ve) // the kernel's log of the program it refused
+		}
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
@@ -241,28 +246,9 @@ go build -o execcount .
 sudo ./execcount
 ```
 
-The offline checks still pass. At `Load()`, the kernel rejects the unchecked pointer. The exact instruction
-number and wording vary by kernel.
-
-```
-load collection: program execcount: load program: permission denied: 13: (db) lock *(u64 *)(r0 +0) += r1: R0 invalid mem access 'map_value_or_null' (19 line(s) omitted)
-```
-
-`map_value_or_null` means that the lookup can return nil. To print the complete log, add `"errors"` and
-`"github.com/cilium/ebpf"` to the imports in `main.go` and replace the body of `main` with this error handler.
-
-```go
-	if err := run(); err != nil {
-		var ve *ebpf.VerifierError
-		if errors.As(err, &ve) {
-			fmt.Fprintf(os.Stderr, "%+v\n", ve)
-		}
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
-	}
-```
-
-Rebuild and run the command again. Look for the lookup that produced register `R0` and the instruction that used it.
+The offline checks still pass. At `Load()`, the kernel rejects the unchecked pointer, and `main` prints the
+verifier's log. Look for the lookup that produced register `R0` and the instruction that used it. The exact
+instruction numbers and wording vary by kernel, and the newest ones, such as Linux 7.3, add a report of the cause.
 
 ```
 	; return (*V)(MapLookupElem(unsafe.Pointer(m), unsafe.Pointer(key))) //nolint:gosec // helpers take maps and keys by address @ map.go:26
@@ -275,10 +261,11 @@ Rebuild and run the command again. Look for the lookup that produced register `R
 	R0 invalid mem access 'map_value_or_null'
 ```
 
-The helper leaves a possibly nil pointer in `R0`. Instruction 13 adds through that pointer without a branch
-to rule out nil. The source lines may point inside `bpf.Map.Lookup` and `atomic.AddUint64` because the compiler
-inlined those calls. Restore the original lookup and insertion code, run `make generate` and `go build -o execcount .`,
-and repeat the workload. See [Debugging Verifier Rejections](verifier-debugging.md) for other errors.
+`map_value_or_null` means that the lookup can return nil: the helper leaves the pointer in `R0`. Instruction
+13 adds through that pointer without a branch to rule out nil. The source lines may point inside `bpf.Map.Lookup`
+and `atomic.AddUint64` because the compiler inlined those calls. Restore the original lookup and insertion code, run
+`make generate` and `go build -o execcount .`, and repeat the workload. See
+[Debugging Verifier Rejections](verifier-debugging.md) for other errors.
 
 ## Next
 
