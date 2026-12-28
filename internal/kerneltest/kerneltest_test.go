@@ -53,6 +53,7 @@ var language = map[string]func(in, out *shared.Record, k, n uint32) uint32{
 	"index_quotient":    shared.IndexQuotient,
 	"index_bits":        shared.IndexBits,
 	"index_from_end":    shared.IndexFromEnd,
+	"index_narrow":      shared.IndexNarrow,
 	"length_remainder":  shared.LengthRemainder,
 	"copy_length":       shared.CopyLength,
 	"copy_rest":         shared.CopyRest,

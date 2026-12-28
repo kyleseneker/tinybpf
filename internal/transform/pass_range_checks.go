@@ -11,10 +11,14 @@ import (
 // rangeChecksModule makes two comparisons of each that opt made of two, of a value with the ends of a range, if a branch
 // depends on it. opt makes n < 8 || n > 64 the comparison n-8 > 56, from which the verifier of Linux 6.12 and older
 // learns the bounds of n-8 but not those of n, which C programs keep the compiler from with barrier_var. A value that the
-// program uses only through n-8 needs no others.
+// program uses only through n-8 needs no others. It also compares each 8- or 16-bit value in the register that the program
+// uses it from, for the verifier to learn that one's bounds.
 func rangeChecksModule(m *ir.Module) {
 	for _, fn := range m.Functions {
+		restoreComparisons(fn)
+		restoreNarrow(fn)
 		splitRangeChecks(fn)
+		widenNarrow(fn)
 	}
 }
 
