@@ -4,6 +4,8 @@ All notable changes to tinybpf are documented in this file. Format follows [Keep
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-12-29
+
 ### Added
 - `bpf.XDPMd`, `bpf.SkBuff`, `bpf.BpfSockAddr`, and the other contexts of network and cgroup programs
 - `bpf.BpfTCPSock`, for the TCP socket that `bpf.TCPSock` returns

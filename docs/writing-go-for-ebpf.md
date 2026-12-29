@@ -5,7 +5,8 @@ a call in maps or globals. The [`bpf` package](https://github.com/kyleseneker/ti
 the helpers, types, and constants. Your userspace command can use ordinary Go.
 
 Start with the [tutorial](tutorial.md) for a complete program. This guide follows [main](getting-started.md#choosing-a-version).
-Typed program arguments, Go callbacks, `bpf.For`, and `bpf.CoreRead` require `v0.13.0` or later.
+Typed program arguments, Go callbacks, `bpf.For`, and `bpf.CoreRead` require `v0.13.0` or later. The
+[context structs](#context-structs), such as `bpf.XDPMd`, require `v0.14.0` or later.
 After the first program, snippets show individual declarations or parts of a function.
 
 | Task | Start Here |

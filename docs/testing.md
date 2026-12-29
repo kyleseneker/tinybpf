@@ -15,13 +15,12 @@ Both need Linux and root. [Where to Run Tests](#where-to-run-tests) covers macOS
 
 ## Run a Program on a Packet
 
-This project drops UDP packets by destination port. Create it as in the [tutorial](tutorial.md#create-the-project),
-but from `main`, since `bpf.XDPMd` is [not in a release yet](getting-started.md#choosing-a-version).
+This project drops UDP packets by destination port. Create it as in the [tutorial](tutorial.md#create-the-project).
 
 ```bash
 mkdir udpfilter && cd udpfilter
 go mod init udpfilter
-go get -tool github.com/kyleseneker/tinybpf/cmd/tinybpf@main
+go get -tool github.com/kyleseneker/tinybpf/cmd/tinybpf@v0.14.0
 go tool tinybpf init udpfilter
 rm main.go
 ```
