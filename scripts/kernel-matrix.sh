@@ -23,6 +23,11 @@ KERNEL_VERSION="${1:?Usage: $0 <kernel-version>}"
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 
 if [[ "${KERNEL_VERSION}" == --run ]]; then
+  # Loaders read the kernel's configuration in /boot, as Ubuntu's kernels have no /proc/config.gz. vng unpacks the kernel's
+  # packages, which have it, and links to the modules there, in lib/modules or, for newer kernels, usr/lib/modules.
+  packages="$(readlink -f "/lib/modules/$(uname -r)")"
+  packages="${packages%/lib/modules/*}"
+  mount --bind "${packages%/usr}/boot" /boot
   rc=0
   bash "${SCRIPT_DIR}/smoke-examples.sh" --run || rc=1
   bash "${SCRIPT_DIR}/kernel-tests.sh" --run || rc=1

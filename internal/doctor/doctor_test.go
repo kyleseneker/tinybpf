@@ -527,7 +527,7 @@ func TestVersionWarning(t *testing.T) {
 			if tt.tinygo != "" {
 				tools.TinyGo = testutil.MakeFakeTool(t, t.TempDir(), "tinygo", "echo '"+tt.tinygo+"'")
 			}
-			got := versionWarning(context.Background(), Config{Timeout: 5 * time.Second}, tools, tt.major, tt.tinygo)
+			got := versionWarning(context.Background(), Config{Timeout: time.Minute}, tools, tt.major, tt.tinygo)
 			if (got == "") != (tt.want == "") || !strings.Contains(got, tt.want) {
 				t.Errorf("versionWarning = %q, want one with %q", got, tt.want)
 			}

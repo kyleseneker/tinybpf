@@ -44,6 +44,9 @@ func array_grid(unsafe.Pointer) int32 { return run(shared.ArrayGrid) }
 //export array_field
 func array_field(unsafe.Pointer) int32 { return run(shared.ArrayField) }
 
+//export array_words
+func array_words(unsafe.Pointer) int32 { return run(shared.ArrayWords) }
+
 //export index_remainder
 func index_remainder(unsafe.Pointer) int32 { return run(shared.IndexRemainder) }
 
@@ -80,6 +83,9 @@ func copy_line(unsafe.Pointer) int32 { return run(shared.CopyLine) }
 //export copy_overlap
 func copy_overlap(unsafe.Pointer) int32 { return run(shared.CopyOverlap) }
 
+//export copy_within
+func copy_within(unsafe.Pointer) int32 { return run(shared.CopyWithin) }
+
 //export copy_elements
 func copy_elements(unsafe.Pointer) int32 { return run(shared.CopyElements) }
 
@@ -98,6 +104,9 @@ func clear_length(unsafe.Pointer) int32 { return run(shared.ClearLength) }
 //export fill_large
 func fill_large(unsafe.Pointer) int32 { return run(shared.FillLarge) }
 
+//export fill_length
+func fill_length(unsafe.Pointer) int32 { return run(shared.FillLength) }
+
 //export fill_local
 func fill_local(unsafe.Pointer) int32 { return run(shared.FillLocal) }
 
@@ -106,6 +115,12 @@ func loop_fill(unsafe.Pointer) int32 { return run(shared.LoopFill) }
 
 //export compare_arrays
 func compare_arrays(unsafe.Pointer) int32 { return run(shared.CompareArrays) }
+
+//export compare_before
+func compare_before(unsafe.Pointer) int32 { return run(shared.CompareBefore) }
+
+//export compare_constant
+func compare_constant(unsafe.Pointer) int32 { return run(shared.CompareConstant) }
 
 //export compare_structs
 func compare_structs(unsafe.Pointer) int32 { return run(shared.CompareStructs) }

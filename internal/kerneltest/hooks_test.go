@@ -83,7 +83,6 @@ var hooks = map[string]program{
 			l.t.Fatal(err)
 		}
 		if err := raw.Control(func(fd uintptr) {
-			const tcpUserTimeout = 18
 			if got, err := syscall.GetsockoptInt(int(fd), syscall.IPPROTO_TCP, tcpUserTimeout); err != nil || got != timeout {
 				l.t.Errorf("TCP_USER_TIMEOUT is %d, %v, want %d", got, err, timeout)
 			}

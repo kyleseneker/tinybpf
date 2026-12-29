@@ -46,6 +46,13 @@ func TestRunBuild(t *testing.T) {
 			wantCode: 1,
 			wantErr:  filepath.Join("bin", "tinygo") + ": no such file or directory\nhint: install tinygo, or name it with toolchain.tinygo",
 		},
+		{
+			name:     "--tinygo, over the project config's",
+			args:     []string{"build", "--tinygo", testutil.BadPath("tinygo"), "./bpf"},
+			config:   `{"toolchain": {"tinygo": "bin/tinygo"}}`,
+			wantCode: 1,
+			wantErr:  testutil.BadPath("tinygo") + ": not a directory\nhint: install tinygo, or name it with --tinygo",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

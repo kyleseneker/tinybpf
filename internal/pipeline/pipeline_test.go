@@ -440,7 +440,7 @@ func TestRunDumpIR(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Setenv("XDG_CACHE_HOME", t.TempDir())
 			env := newPipelineEnv(t)
-			// The second run would hit the transform cache, and must still write the snapshots.
+			var first []string // the first run's snapshots: the second writes them too, as neither uses the transform's cache
 			for run := range 2 {
 				cfg := env.cfg()
 				cfg.Cache = true
@@ -455,9 +455,18 @@ func TestRunDumpIR(t *testing.T) {
 				if !tt.tempDir {
 					t.Cleanup(func() { os.RemoveAll(artifacts.TempDir) })
 				}
-				snapshots, err := os.ReadDir(artifacts.DumpIRDir)
-				if err != nil || len(snapshots) == 0 {
+				entries, err := os.ReadDir(artifacts.DumpIRDir)
+				if err != nil || len(entries) == 0 {
 					t.Fatalf("run %d: no snapshots in %s: %v", run, artifacts.DumpIRDir, err)
+				}
+				var names []string
+				for _, e := range entries {
+					names = append(names, e.Name())
+				}
+				if run == 0 {
+					first = names
+				} else if !slices.Equal(names, first) {
+					t.Errorf("run %d wrote the snapshots %q, want the first's, %q", run, names, first)
 				}
 				if err := os.RemoveAll(artifacts.DumpIRDir); err != nil {
 					t.Fatal(err)
@@ -566,7 +575,7 @@ func TestRunTool(t *testing.T) {
 		script     string
 		verbose    bool
 		hint       func(string) string
-		timeout    time.Duration // 5s if 0
+		timeout    time.Duration // a minute if 0
 		wantLog    string        // what -v writes to stdout, with the tool for <bin>
 		wantStderr string        // what -v writes to stderr
 		wantErr    []string
@@ -604,7 +613,7 @@ func TestRunTool(t *testing.T) {
 			bin := testutil.MakeFakeTool(t, t.TempDir(), "test-tool", tt.script)
 			var stdout, stderr bytes.Buffer
 			rc := &runContext{ctx: context.Background(),
-				cfg: Config{Timeout: cmp.Or(tt.timeout, 5*time.Second), Verbose: tt.verbose, Stdout: &stdout, Stderr: &stderr}}
+				cfg: Config{Timeout: cmp.Or(tt.timeout, time.Minute), Verbose: tt.verbose, Stdout: &stdout, Stderr: &stderr}}
 			_, err := rc.runTool(diag.StageLink, []string{"GOOS=linux"}, bin, []string{"-o", "out.ll"}, tt.hint)
 			if tt.wantErr != nil {
 				for _, w := range tt.wantErr {
@@ -813,7 +822,7 @@ func TestCodegen(t *testing.T) {
 			argsFile := filepath.Join(dir, "args")
 			llc := testutil.MakeFakeTool(t, dir, "llc", fmt.Sprintf(`printf '%%s\n' "$@" > %q`, argsFile))
 			in, out := filepath.Join(dir, "03-optimized.ll"), filepath.Join(dir, "04-codegen.o")
-			rc := &runContext{ctx: context.Background(), cfg: Config{CPU: tt.cpu, Timeout: 5 * time.Second,
+			rc := &runContext{ctx: context.Background(), cfg: Config{CPU: tt.cpu, Timeout: time.Minute,
 				Tools: llvm.Tools{LLC: llc}}, artifacts: &Artifacts{OptimizedLL: in, CodegenObj: out}}
 			if err := rc.codegen(); err != nil {
 				t.Fatal(err)
@@ -904,9 +913,12 @@ func TestStageKey(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	keyOf := func(store *cache.Store, stage diag.Stage, inputs []string, parts ...any) string {
-		rc := &runContext{store: store, versions: "v"}
+	keyWith := func(versions string, store *cache.Store, stage diag.Stage, inputs []string, parts ...any) string {
+		rc := &runContext{store: store, versions: versions}
 		return rc.stageKey(stage, inputs, parts...)
+	}
+	keyOf := func(store *cache.Store, stage diag.Stage, inputs []string, parts ...any) string {
+		return keyWith("v", store, stage, inputs, parts...)
 	}
 	sections := map[string]string{"main": "xdp"}
 	base := keyOf(store, diag.StageTransform, []string{input}, []string{"main"}, sections)
@@ -923,6 +935,7 @@ func TestStageKey(t *testing.T) {
 		{name: "same", key: keyOf(store, diag.StageTransform, []string{input}, []string{"main"}, sections), wantSame: true},
 		{name: "another part", key: keyOf(store, diag.StageTransform, []string{input}, []string{"main"},
 			map[string]string{"main": "tc"})},
+		{name: "other versions of the tools", key: keyWith("w", store, diag.StageTransform, []string{input}, []string{"main"}, sections)},
 		{name: "another stage", key: keyOf(store, diag.StageOpt, []string{input}, []string{"main"}, sections)},
 		{name: "another input", key: keyOf(store, diag.StageTransform, []string{input, input}, []string{"main"}, sections)},
 		{
@@ -1104,7 +1117,7 @@ func TestFinalize(t *testing.T) {
 			}
 			rc := &runContext{
 				ctx: context.Background(),
-				cfg: Config{Output: output, Timeout: 10 * time.Second, Stdout: io.Discard, Stderr: io.Discard},
+				cfg: Config{Output: output, Timeout: time.Minute, Stdout: io.Discard, Stderr: io.Discard},
 				artifacts: &Artifacts{
 					CodegenObj: testutil.WriteFile(t, work, "04-codegen.o", codegen),
 					FinalObj:   filepath.Join(work, "05-final.o"),

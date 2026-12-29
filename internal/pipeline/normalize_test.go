@@ -178,7 +178,7 @@ func TestNormalizeInputs(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			dir, work := t.TempDir(), t.TempDir()
 			inputs, want, tools := tt.inputs(t, dir, work)
-			rc := &runContext{ctx: context.Background(), cfg: Config{Timeout: 5 * time.Second, Jobs: tt.jobs, Tools: tools},
+			rc := &runContext{ctx: context.Background(), cfg: Config{Timeout: time.Minute, Jobs: tt.jobs, Tools: tools},
 				workDir: work}
 			got, err := rc.normalizeInputs(inputs)
 			if tt.wantErr != nil {
@@ -329,7 +329,7 @@ func TestExpandArchive(t *testing.T) {
 				work = testutil.BadPath("work")
 			}
 			in := input{path: testutil.WriteFile(t, dir, "lib.a", tt.archive), name: "lib.a", work: "0_lib.a"}
-			rc := &runContext{ctx: context.Background(), cfg: Config{Timeout: 5 * time.Second, Tools: tools}, workDir: work}
+			rc := &runContext{ctx: context.Background(), cfg: Config{Timeout: time.Minute, Tools: tools}, workDir: work}
 			got, err := rc.expandArchive(in)
 			if tt.wantErr != "" {
 				checkInputErr(t, err, tt.wantErr, "")

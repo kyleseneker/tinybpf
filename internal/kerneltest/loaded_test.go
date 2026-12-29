@@ -92,7 +92,8 @@ func (l *loaded) load(name, with string, change func(p *ebpf.ProgramSpec)) *ebpf
 		}
 	}
 	for name := range spec.Maps {
-		if !used[name] && !strings.HasPrefix(name, ".") { // those hold the variables
+		// Those whose names start with a period hold the variables, but .kconfig the kernel's configuration.
+		if !used[name] && (name == ".kconfig" || !strings.HasPrefix(name, ".")) {
 			delete(spec.Maps, name)
 		}
 	}

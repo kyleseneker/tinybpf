@@ -325,6 +325,40 @@ entry:
 			},
 		},
 		{
+			name:   "variable of another type, with members before and after a function that are not as aligned",
+			fn:     "@main.countRunning",
+			params: "ptr %context",
+			other:  "@main.other",
+			ir: `
+%main.bpfCoreOtherOps = type { i8, { ptr, ptr }, i32 }
+
+@main.other = internal global %main.bpfCoreOtherOps { i8 1, { ptr, ptr } { ptr null, ptr @main.enqueue }, i32 2 }, align 8, !dbg !30
+
+define internal void @main.enqueue(ptr %ctx, ptr %context) unnamed_addr #0 !dbg !32 {
+entry:
+  ret void
+}
+
+!30 = !DIGlobalVariableExpression(var: !31, expr: !DIExpression())
+!31 = distinct !DIGlobalVariable(name: "main.other", linkageName: "main.other", scope: !9, file: !9, type: !34, isLocal: false, isDefinition: true)
+!32 = distinct !DISubprogram(name: "main.enqueue", linkageName: "main.enqueue", scope: !9, file: !9, type: !33, unit: !100, spFlags: DISPFlagDefinition)
+!33 = !DISubroutineType(types: !{null, !15})
+!34 = !DIDerivedType(tag: DW_TAG_typedef, name: "main.bpfCoreOtherOps", baseType: !35)
+!35 = !DICompositeType(tag: DW_TAG_structure_type, name: "main.bpfCoreOtherOps", size: 256, align: 64, elements: !36)
+!36 = !{!37, !38, !39}
+!37 = !DIDerivedType(tag: DW_TAG_member, name: "Kind", baseType: !16, size: 8, align: 8)
+!38 = !DIDerivedType(tag: DW_TAG_member, name: "Enqueue", baseType: !10, size: 128, align: 64, offset: 64)
+!39 = !DIDerivedType(tag: DW_TAG_member, name: "Timeout", baseType: !40, size: 32, align: 32, offset: 192)
+!40 = !DIBasicType(name: "uint32", size: 32, encoding: DW_ATE_unsigned)
+`,
+			want: []string{
+				`@main.other = internal global { i8, ptr, i32 } { i8 1, ptr @enqueue, i32 2 }, section ".struct_ops.link"`,
+				`name: "main.bpfCoreOtherOps", size: 192, align: 64,`,
+				`!111 = !DIDerivedType(tag: DW_TAG_member, name: "Enqueue", baseType: !112, size: 64, align: 64, offset: 64)`,
+				`name: "Timeout", baseType: !40, size: 32, align: 32, offset: 128)`,
+			},
+		},
+		{
 			name:    "function that is not in the program",
 			fn:      "@main.missing",
 			params:  "ptr %context",
