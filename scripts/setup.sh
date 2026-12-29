@@ -13,6 +13,18 @@ set -euo pipefail
 
 OS="$(uname -s)"
 
+# download and apt try again for about two minutes after a network error, as llvm.org's name servers time out at times.
+# They use IPv4 alone, which GitHub needs anyway: they would otherwise keep an answer that has IPv6 addresses only.
+
+# download URL FILE saves what is at URL.
+download() {
+  curl -4 -fsSL --retry 6 --retry-all-errors -o "$2" "$1"
+}
+
+apt() {
+  apt-get -qq -o Acquire::ForceIPv4=true -o Acquire::Retries=6 "$@"
+}
+
 # shellcheck source=../toolchain.env
 . "$(dirname "${BASH_SOURCE[0]}")/../toolchain.env"
 
@@ -106,25 +118,27 @@ setup_linux() {
   echo "llvm:   $LLVM_VERSION"
   echo ""
 
+  downloads="$(mktemp -d)"
+  trap 'rm -rf "${downloads}"' EXIT
+
   # --- System packages ---
   echo "[1/5] System packages..."
-  apt-get update -qq
-  apt-get install -y -qq build-essential curl git wget ca-certificates
+  apt update
+  apt install -y build-essential curl git ca-certificates
   # bpftool is for verifier debugging and the e2e tests: Debian's bpftool, or Ubuntu's linux-tools for the running
   # kernel, which a container's or a custom kernel lacks.
-  apt-get install -y -qq bpftool 2>/dev/null \
-    || apt-get install -y -qq linux-tools-common "linux-tools-$(uname -r)" 2>/dev/null \
+  apt install -y bpftool 2>/dev/null \
+    || apt install -y linux-tools-common "linux-tools-$(uname -r)" 2>/dev/null \
     || echo "  warning: no bpftool for kernel $(uname -r); install one to debug the verifier or run make e2e"
 
   # Distributions' LLVM lags TinyGo's; apt.llvm.org has every release.
   if [[ ! -f /etc/apt/sources.list.d/llvm-${LLVM_VERSION}.list ]]; then
     echo "  adding apt.llvm.org for LLVM ${LLVM_VERSION}..."
-    wget -qO- https://apt.llvm.org/llvm-snapshot.gpg.key \
-      | tee /etc/apt/trusted.gpg.d/apt.llvm.org.asc > /dev/null
+    download https://apt.llvm.org/llvm-snapshot.gpg.key /etc/apt/trusted.gpg.d/apt.llvm.org.asc
     echo "${LLVM_REPO}" > "/etc/apt/sources.list.d/llvm-${LLVM_VERSION}.list"
-    apt-get update -qq
+    apt update
   fi
-  apt-get install -y -qq "llvm-${LLVM_VERSION}"
+  apt install -y "llvm-${LLVM_VERSION}"
 
   # tinybpf finds LLVM in /usr/lib/llvm-N/bin; PATH has it for this script's checks.
   export PATH="/usr/lib/llvm-${LLVM_VERSION}/bin:${PATH}"
@@ -135,16 +149,15 @@ setup_linux() {
     echo "  already installed"
   else
     # go.dev lists every release, the newest first.
-    releases=$(curl -fsSL 'https://go.dev/dl/?mode=json&include=all')
-    if [[ ! ${releases} =~ \"(go${GO_VERSION//./\\.}\.[0-9]+)\" ]]; then
+    download 'https://go.dev/dl/?mode=json&include=all' "${downloads}/go-releases.json"
+    if [[ ! $(<"${downloads}/go-releases.json") =~ \"(go${GO_VERSION//./\\.}\.[0-9]+)\" ]]; then
       echo "error: go.dev lists no Go ${GO_VERSION} release" >&2
       exit 1
     fi
     GO_TAR="${BASH_REMATCH[1]}.linux-${ARCH_LABEL}.tar.gz"
-    curl -fsSL "https://go.dev/dl/${GO_TAR}" -o "/tmp/${GO_TAR}"
+    download "https://go.dev/dl/${GO_TAR}" "${downloads}/${GO_TAR}"
     rm -rf /usr/local/go
-    tar -C /usr/local -xzf "/tmp/${GO_TAR}"
-    rm -f "/tmp/${GO_TAR}"
+    tar -C /usr/local -xzf "${downloads}/${GO_TAR}"
   fi
   export PATH="/usr/local/go/bin:${PATH}"
 
@@ -158,10 +171,8 @@ setup_linux() {
     echo "  already installed"
   else
     TINYGO_DEB="tinygo_${TINYGO_VERSION}_${ARCH_LABEL}.deb"
-    curl -fsSL "https://github.com/tinygo-org/tinygo/releases/download/v${TINYGO_VERSION}/${TINYGO_DEB}" \
-      -o "/tmp/${TINYGO_DEB}"
-    dpkg -i "/tmp/${TINYGO_DEB}" || apt-get install -f -y -qq
-    rm -f "/tmp/${TINYGO_DEB}"
+    download "https://github.com/tinygo-org/tinygo/releases/download/v${TINYGO_VERSION}/${TINYGO_DEB}" "${downloads}/${TINYGO_DEB}"
+    dpkg -i "${downloads}/${TINYGO_DEB}" || apt install -f -y
   fi
 
   # --- Verify ---

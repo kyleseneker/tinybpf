@@ -1,6 +1,9 @@
 name: Setup Toolchain
 description: Install Go, TinyGo, and LLVM (and optionally bpftool) for tinybpf CI workflows on Linux or macOS.
 
+# Downloads are tried again for about two minutes, as llvm.org's name servers time out at times. They use IPv4 alone: curl
+# and apt would otherwise keep an answer that has IPv6 addresses only, which GitHub's runners can't reach.
+
 # The versions default to toolchain.env's, which the action also puts in the job's environment, as GO_VERSION and the
 # others, for its later steps.
 inputs:
@@ -50,7 +53,7 @@ runs:
       run: |
         v=${{ steps.versions.outputs.tinygo }}
         arch=$(dpkg --print-architecture)
-        wget -qO /tmp/tinygo.deb "https://github.com/tinygo-org/tinygo/releases/download/v${v}/tinygo_${v}_${arch}.deb"
+        curl -4 -fsSL --retry 6 --retry-all-errors -o /tmp/tinygo.deb "https://github.com/tinygo-org/tinygo/releases/download/v${v}/tinygo_${v}_${arch}.deb"
         sudo dpkg -i /tmp/tinygo.deb
 
     - name: Install TinyGo (macOS)
@@ -59,7 +62,8 @@ runs:
       run: |
         v=${{ steps.versions.outputs.tinygo }}
         case "$(uname -m)" in arm64) arch=arm64 ;; *) arch=amd64 ;; esac
-        curl -fsSL "https://github.com/tinygo-org/tinygo/releases/download/v${v}/tinygo${v}.darwin-${arch}.tar.gz" | tar -xz -C "$RUNNER_TEMP"
+        curl -4 -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/tinygo.tar.gz" "https://github.com/tinygo-org/tinygo/releases/download/v${v}/tinygo${v}.darwin-${arch}.tar.gz"
+        tar -xzf "$RUNNER_TEMP/tinygo.tar.gz" -C "$RUNNER_TEMP"
         echo "$RUNNER_TEMP/tinygo/bin" >> "$GITHUB_PATH"
 
     - name: Install LLVM (Linux)
@@ -68,10 +72,11 @@ runs:
       run: |
         v=${{ steps.versions.outputs.llvm }}
         codename=$(lsb_release -cs)
-        wget -qO- https://apt.llvm.org/llvm-snapshot.gpg.key | sudo tee /etc/apt/trusted.gpg.d/apt.llvm.org.asc > /dev/null
+        sudo curl -4 -fsSL --retry 6 --retry-all-errors -o /etc/apt/trusted.gpg.d/apt.llvm.org.asc https://apt.llvm.org/llvm-snapshot.gpg.key
         echo "deb http://apt.llvm.org/${codename}/ llvm-toolchain-${codename}-${v} main" | sudo tee /etc/apt/sources.list.d/llvm-${v}.list
-        sudo apt-get update -qq
-        sudo apt-get install -y -qq llvm-${v}
+        apt="sudo apt-get -qq -o Acquire::ForceIPv4=true -o Acquire::Retries=6"
+        $apt update
+        $apt install -y llvm-${v}
         echo "/usr/lib/llvm-${v}/bin" >> "$GITHUB_PATH"
 
     - name: Install LLVM (macOS)
