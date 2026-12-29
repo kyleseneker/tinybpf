@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"debug/elf"
 	"encoding/binary"
+	"fmt"
 	"os"
 	"os/exec"
 	"slices"
@@ -51,6 +52,37 @@ func elfLayout(t *testing.T, obj string) (sections, symbols []string) {
 	return sections, symbols
 }
 
+// elfReferences returns what the sections of an object refer to by index, by name: the section that each links to, the one
+// that relocations apply to or the number of local symbols, and the symbol of each relocation.
+func elfReferences(t *testing.T, obj string) []string {
+	t.Helper()
+	f, err := Read(obj)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sections, symbols := elfLayout(t, obj)
+	var references []string
+	for _, s := range f.elf.Sections {
+		if !isRelocation(s.Type) {
+			references = append(references, fmt.Sprintf("%s: %s, %d", s.Name, sections[s.Link], s.Info))
+			continue
+		}
+		references = append(references, fmt.Sprintf("%s: %s, %s", s.Name, sections[s.Link], sections[s.Info]))
+		data, err := s.Data()
+		if err != nil {
+			t.Fatal(err)
+		}
+		relocations, err := readRelocations(data, s.Type, f.elf.ByteOrder)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, r := range relocations {
+			references = append(references, fmt.Sprintf("%s+%d: %s", s.Name, r.off, symbols[r.sym-1])) // without the first, which is none
+		}
+	}
+	return references
+}
+
 // sourceLines returns the source lines of main_prog's instructions, as cilium/ebpf reads them from line information.
 func sourceLines(t *testing.T, obj string) string {
 	t.Helper()
@@ -67,14 +99,27 @@ func sourceLines(t *testing.T, obj string) string {
 	return strings.Join(lines, "|")
 }
 
-// objcopyLayout returns the names of the sections and symbols of the object llvm-objcopy makes of obj with args.
-func objcopyLayout(t *testing.T, obj string, args []string) (sections, symbols []string) {
+// objcopy returns the path of the object llvm-objcopy makes of obj with args.
+func objcopy(t *testing.T, obj string, args []string) string {
 	t.Helper()
 	ref := obj + ".objcopy"
 	if out, err := exec.Command(llvmtest.Tool(t, "llvm-objcopy"), append(slices.Clone(args), obj, ref)...).CombinedOutput(); err != nil {
 		t.Fatalf("llvm-objcopy: %v\n%s", err, out)
 	}
-	return elfLayout(t, ref)
+	return ref
+}
+
+// checkSame checks that the object at obj has the sections and symbols of the one at ref, and refers to them as it does.
+func checkSame(t *testing.T, obj, ref string) {
+	t.Helper()
+	sections, symbols := elfLayout(t, obj)
+	refSections, refSymbols := elfLayout(t, ref)
+	if !slices.Equal(sections, refSections) || !slices.Equal(symbols, refSymbols) {
+		t.Fatalf("sections %q, symbols %q; llvm-objcopy's are %q, %q", sections, symbols, refSections, refSymbols)
+	}
+	if got, want := elfReferences(t, obj), elfReferences(t, ref); !slices.Equal(got, want) {
+		t.Errorf("sections refer to\n%s\nllvm-objcopy's to\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
 }
 
 // setSectionType changes the type of the section named name in the ELF64 object data.
@@ -173,11 +218,12 @@ func TestFileRewrite(t *testing.T) {
 		name    string
 		corrupt func(t *testing.T, data []byte) // changes the object before the rewrite
 		drop    func(name string) bool
-		objcopy []string // the llvm-objcopy arguments whose sections and symbols the rewrite's must be
+		objcopy []string // the llvm-objcopy arguments whose sections and symbols the rewrite's must be, or nil
 		wantErr string
 	}{
 		{
-			name: "nothing to drop",
+			name:    "nothing to drop, as llvm-objcopy copies it",
+			objcopy: []string{},
 		},
 		{
 			name:    "DWARF, with its relocations and symbols, as llvm-objcopy --remove-section drops it",
@@ -212,9 +258,9 @@ func TestFileRewrite(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			obj := debugObject(t)
 			beforeSections, beforeSymbols := elfLayout(t, obj)
-			var refSections, refSymbols []string
+			ref := ""
 			if tt.objcopy != nil {
-				refSections, refSymbols = objcopyLayout(t, obj, tt.objcopy)
+				ref = objcopy(t, obj, tt.objcopy)
 			}
 			if tt.corrupt != nil {
 				corruptFile(t, obj, tt.corrupt)
@@ -227,10 +273,8 @@ func TestFileRewrite(t *testing.T) {
 				return
 			}
 			checkRewritten(t, obj, tt.drop, beforeSections, beforeSymbols)
-			if tt.objcopy != nil {
-				if sections, symbols := elfLayout(t, obj); !slices.Equal(sections, refSections) || !slices.Equal(symbols, refSymbols) {
-					t.Errorf("sections %q, symbols %q; llvm-objcopy's are %q, %q", sections, symbols, refSections, refSymbols)
-				}
+			if ref != "" {
+				checkSame(t, obj, ref)
 			}
 		})
 	}

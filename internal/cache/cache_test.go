@@ -422,6 +422,24 @@ func TestHashFiles(t *testing.T) {
 			},
 		},
 		{
+			name: "differs in another order",
+			setup: func(t *testing.T) []string {
+				t.Helper()
+				dir := t.TempDir()
+				return []string{testutil.WriteFile(t, dir, "a", "aaa"), testutil.WriteFile(t, dir, "b", "bbb")}
+			},
+			check: func(t *testing.T, hash string, paths []string) {
+				t.Helper()
+				other, err := HashFiles([]string{paths[1], paths[0]})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if hash == other {
+					t.Error("b, a hashes the same as a, b")
+				}
+			},
+		},
+		{
 			name: "missing file returns error",
 			setup: func(t *testing.T) []string {
 				t.Helper()

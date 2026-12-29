@@ -49,6 +49,7 @@ var language = map[string]func(in, out *shared.Record, k, n uint32) uint32{
 	"array_odd":         shared.ArrayOdd,
 	"array_grid":        shared.ArrayGrid,
 	"array_field":       shared.ArrayField,
+	"array_words":       shared.ArrayWords,
 	"index_remainder":   shared.IndexRemainder,
 	"index_signed":      shared.IndexSigned,
 	"index_digits":      shared.IndexDigits,
@@ -61,15 +62,19 @@ var language = map[string]func(in, out *shared.Record, k, n uint32) uint32{
 	"copy_rest":         shared.CopyRest,
 	"copy_line":         shared.CopyLine,
 	"copy_overlap":      shared.CopyOverlap,
+	"copy_within":       shared.CopyWithin,
 	"copy_elements":     shared.CopyElements,
 	"copy_string":       shared.CopyString,
 	"copy_array":        shared.CopyArray,
 	"copy_large":        shared.CopyLarge,
 	"clear_length":      shared.ClearLength,
 	"fill_large":        shared.FillLarge,
+	"fill_length":       shared.FillLength,
 	"fill_local":        shared.FillLocal,
 	"loop_fill":         shared.LoopFill,
 	"compare_arrays":    shared.CompareArrays,
+	"compare_before":    shared.CompareBefore,
+	"compare_constant":  shared.CompareConstant,
 	"compare_structs":   shared.CompareStructs,
 	"string_switch":     shared.StringSwitch,
 	"string_prefix":     shared.StringPrefix,
@@ -104,8 +109,11 @@ func version(major, minor uint32) uint32 {
 	return major<<16 | minor<<8
 }
 
-// rlimitNofile is Linux's RLIMIT_NOFILE, which is another number where the test is built.
-const rlimitNofile = 7
+// Linux's RLIMIT_NOFILE and TCP_USER_TIMEOUT, which are other numbers where the test is built.
+const (
+	rlimitNofile   = 7
+	tcpUserTimeout = 18
+)
 
 // openFiles returns the most files that this process may raise its limit of open files to.
 func openFiles(t *testing.T) uint32 {
@@ -161,6 +169,31 @@ var programs = map[string]program{
 	"core_symbol": {section: rawTracepoint, check: func(l *loaded) {
 		l.run("core_symbol", 0)
 		l.want(binary.LittleEndian.Uint32([]byte("swapper/0")))
+	}},
+	"kernel_config": {section: rawTracepoint, check: func(l *loaded) {
+		kernel, err := features.LinuxVersionCode()
+		if err != nil {
+			l.t.Fatal(err)
+		}
+		l.run("kernel_config", 0)
+		l.want(kernel)
+	}},
+	"syscall_arguments": {section: "kprobe", check: func(l *loaded) {
+		attached, err := link.Kprobe("sys_setsockopt", l.Programs["syscall_arguments"], nil)
+		if err != nil {
+			l.t.Fatal(err)
+		}
+		defer attached.Close()
+		socket, err := syscall.Socket(syscall.AF_INET, syscall.SOCK_STREAM, 0)
+		if err != nil {
+			l.t.Fatal(err)
+		}
+		defer syscall.Close(socket)
+		l.give(uint32(socket), uint32(os.Getpid()))
+		if err := syscall.SetsockoptInt(socket, syscall.IPPROTO_TCP, tcpUserTimeout, 5); err != nil {
+			l.t.Fatal(err)
+		}
+		l.want(syscall.IPPROTO_TCP<<24 | tcpUserTimeout<<16 | 5<<8 | 4)
 	}},
 	"global_functions": {section: "tc", check: func(l *loaded) {
 		l.give(6, 100)

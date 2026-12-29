@@ -1,10 +1,10 @@
 package files
 
 import (
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
-	"strings"
 	"syscall"
 	"testing"
 
@@ -41,6 +41,8 @@ func TestWrite(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
+			reader, _ := os.Open(path) // nil without an old file
+			defer reader.Close()
 			err := Write(path, []byte("new"))
 			if (err != nil) != tt.wantErr {
 				t.Fatalf("Write error = %v, want error %v", err, tt.wantErr)
@@ -51,14 +53,14 @@ func TestWrite(t *testing.T) {
 			if got, err := os.ReadFile(path); err != nil || string(got) != tt.want {
 				t.Fatalf("file = %q, %v; want %q", got, err, tt.want)
 			}
+			if got, err := io.ReadAll(reader); reader != nil && (err != nil || string(got) != tt.old) {
+				t.Errorf("a reader of the file it replaced reads %q, %v; want %q", got, err, tt.old)
+			}
 			if info, err := os.Stat(path); err != nil || info.Mode().Perm() != tt.wantMode {
 				t.Errorf("mode = %v, %v; want %v", info.Mode().Perm(), err, tt.wantMode)
 			}
-			entries, _ := os.ReadDir(filepath.Dir(path))
-			for _, e := range entries {
-				if strings.HasPrefix(e.Name(), ".") {
-					t.Errorf("temporary file %s left beside the file", e.Name())
-				}
+			if left, _ := filepath.Glob(filepath.Join(filepath.Dir(path), ".*")); len(left) != 0 {
+				t.Errorf("temporary files %q left beside the file", left)
 			}
 		})
 	}

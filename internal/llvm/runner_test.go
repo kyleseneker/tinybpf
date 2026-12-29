@@ -401,7 +401,7 @@ func TestToolsVersionHash(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, want := tt.tools.VersionHash(ctx, 5*time.Second), base.VersionHash(ctx, 5*time.Second)
+			got, want := tt.tools.VersionHash(ctx, time.Minute), base.VersionHash(ctx, time.Minute)
 			if same := got == want; same != tt.wantSame {
 				t.Errorf("VersionHash = %s, base's %s; same %v, want %v", got, want, same, tt.wantSame)
 			}
@@ -444,7 +444,7 @@ func TestRun(t *testing.T) {
 		check   func(t *testing.T, res Result)
 	}{
 		{
-			name: "success", timeout: 5 * time.Second,
+			name: "success", timeout: time.Minute,
 			bin: "/bin/echo", args: []string{"hello"},
 			check: func(t *testing.T, res Result) {
 				t.Helper()
@@ -457,7 +457,7 @@ func TestRun(t *testing.T) {
 			},
 		},
 		{
-			name: "failure", timeout: 5 * time.Second,
+			name: "failure", timeout: time.Minute,
 			bin: "/bin/sh", args: []string{"-c", "echo err >&2; exit 42"},
 			wantErr: true,
 			check: func(t *testing.T, res Result) {

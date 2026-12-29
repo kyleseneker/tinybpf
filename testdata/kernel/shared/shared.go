@@ -131,6 +131,15 @@ func ArrayField(_, out *Record, k, n uint32) uint32 {
 	return uint32(key.IP[0])
 }
 
+// ArrayWords writes words to a local array at indices that are not multiples of their sizes.
+func ArrayWords(in, out *Record, k, n uint32) uint32 {
+	var buf [64]byte
+	copy(buf[n&31:][:8], in.Path[k&7:])
+	copy(buf[k&15+40:][:4], in.Data[n&31:])
+	out.Data = buf
+	return uint32(buf[n&31])
+}
+
 // IndexRemainder indexes arrays by remainders, whose checks the compiler drops, as they always pass.
 func IndexRemainder(in, out *Record, k, n uint32) uint32 {
 	var buf [10]byte
@@ -253,19 +262,37 @@ func CopyOverlap(in, _ *Record, k, n uint32) uint32 {
 	return uint32(up + copy(in.Path[:n], in.Path[k:64]))
 }
 
+// CopyWithin copies constant numbers of bytes between parts of an array that overlap, at constant and variable offsets.
+func CopyWithin(in, out *Record, k, n uint32) uint32 {
+	copy(out.Path[1:8], out.Path[:])
+	copy(out.Path[20:29], out.Path[23:])
+	copy(in.Path[2:], in.Path[:200])
+	k, n = k&31, n&31
+	copy(out.Path[30+k:30+k+7], out.Path[30+n:])
+	copy(out.Path[50+k:50+k+31], out.Path[50+n:])
+	copy(out.Path[100+k:100+k+129], out.Path[100+n:])
+	return uint32(out.Path[50+n])
+}
+
 // CopyElements copies elements that are not bytes.
 func CopyElements(in, out *Record, k, n uint32) uint32 {
 	at := copy(out.Words[min(k, 16):], in.Words[:min(n, 16)])
 	return uint32(at + copy(out.Longs[:min(n, 8)], in.Longs[:]))
 }
 
-// CopyString copies a part of a constant string, and one to a constant more than a difference that may be negative.
+// text is a constant string to copy parts of.
+const text = "a constant string to copy a part of"
+
+// CopyString copies parts of a constant string, and short ones to a constant more than a difference that may be negative
+// and to the end of an array.
 func CopyString(_, out *Record, k, n uint32) uint32 {
 	var buf [16]byte
 	up, down := int(k%9), int(n&7)
 	copy(buf[up-down+8:], "/")
+	copy(buf[min(n, 16):], "ab")
 	copy(out.Line[:], buf[:])
-	return uint32(copy(out.Data[:min(n, 64)], "a constant string to copy a part of"))
+	at := copy(out.Data[:min(n, 64)], text)
+	return uint32(at + copy(out.Path[:], text[11:]))
 }
 
 // CopyArray changes an array and a struct after it copies them.
@@ -300,6 +327,11 @@ func FillLarge(_, out *Record, _, n uint32) uint32 {
 	return uint32(out.Path[n])
 }
 
+// FillLength fills a number of bytes known only at run time.
+func FillLength(_, out *Record, k, n uint32) uint32 {
+	return uint32(copy(out.Data[k&15:], ones[:min(n, 16)]))
+}
+
 // FillLocal fills a part of a local array at a variable index.
 func FillLocal(_, out *Record, k, n uint32) uint32 {
 	buf := out.Data
@@ -328,6 +360,33 @@ func CompareArrays(in, out *Record, k, n uint32) uint32 {
 	out.Longs[n&7] ^= uint64(k&8) << 40
 	return bit(in.MAC == out.MAC, 0) | bit(in.Odd == out.Odd, 1) | bit(in.Data == out.Data, 2) |
 		bit(in.Longs != out.Longs, 3) | bit(out.MAC == [6]byte{1, 2, 3, 4, 5, 6}, 4) | bit(in.Words == [16]uint32{}, 5)
+}
+
+// CompareBefore compares words that are not aligned, and writes them before it branches on the comparison.
+func CompareBefore(in, out *Record, k, n uint32) uint32 {
+	out.Path[1+n>>3&7] ^= byte(k & 2)
+	same := *(*[8]byte)(in.Path[1:]) == *(*[8]byte)(out.Path[1:])
+	out.Path[1+n&7] ^= byte(k)
+	in.Path[1+k&7] ^= byte(n)
+	if same {
+		out.Data[0]++
+		return 1
+	}
+	out.Data[1]++
+	return 2
+}
+
+// CompareConstant branches on comparisons of arrays that are not aligned with constants.
+func CompareConstant(in, out *Record, k, n uint32) uint32 {
+	copy(in.Path[3:], "constant")
+	in.Path[3+n&7] ^= byte(k & 1)
+	if *(*[8]byte)(in.Path[3:]) == [8]byte{'c', 'o', 'n', 's', 't', 'a', 'n', 't'} {
+		out.Data[0]++
+	}
+	if *(*[4]byte)(in.Path[7:]) != [4]byte{'t', 'a', 'n', 't'} {
+		out.Data[1]++
+	}
+	return n
 }
 
 // CompareStructs compares structs that may differ in one field.

@@ -78,6 +78,12 @@ type bpfCoreTaskStruct___comm struct {
 //go:extern init_task
 var initTask byte
 
+//go:extern LINUX_KERNEL_VERSION
+var kernelVersion uint32
+
+//go:extern CONFIG_BPF_SYSCALL
+var hasBPF bool
+
 var (
 	reads      count
 	numbersMap unsafe.Pointer
@@ -170,5 +176,15 @@ func core_symbol(unsafe.Pointer) int32 {
 	task := bpf.BarrierVar((*bpfCoreTaskStruct___comm)(unsafe.Pointer(&initTask)))
 	name := bpf.CoreRead(&task.Comm)
 	result = uint32(name[0]) | uint32(name[1])<<8 | uint32(name[2])<<16 | uint32(name[3])<<24
+	return 0
+}
+
+// kernel_config reads the kernel's version and its configuration, which has BPF, as it runs this.
+//
+//export kernel_config
+func kernel_config(unsafe.Pointer) int32 {
+	if hasBPF {
+		result = kernelVersion
+	}
 	return 0
 }

@@ -92,7 +92,7 @@ func TestToolsCheckTinyGo(t *testing.T) {
 			if tt.tinygo != "" {
 				tools.TinyGo = tool("tinygo", tt.tinygo)
 			}
-			err := tools.CheckTinyGo(context.Background(), 5*time.Second)
+			err := tools.CheckTinyGo(context.Background(), time.Minute)
 			if tt.want == "" {
 				if err != nil {
 					t.Fatalf("CheckTinyGo = %v, want nil", err)

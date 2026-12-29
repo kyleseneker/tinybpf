@@ -465,3 +465,16 @@ var scheduler = bpfCoreSchedExtOps{Init: start, Name: [128]byte{'t', 'e', 's', '
 func main() {
 	bpf.StructOps(unsafe.Pointer(&scheduler))
 }
+
+// syscall_arguments reads the arguments of the call of setsockopt that process n makes for its file k. The fourth points
+// to a number.
+//
+//export syscall_arguments
+func syscall_arguments(ctx *bpf.PtRegs) int32 {
+	if uint32(bpf.GetCurrentPidTgid()>>32) == n && uint32(ctx.SyscallParm1()) == k {
+		var value byte
+		bpf.ProbeReadUser(unsafe.Pointer(&value), 1, unsafe.Pointer(uintptr(ctx.SyscallParm4())))
+		result = uint32(ctx.SyscallParm2())<<24 | uint32(ctx.SyscallParm3())<<16 | uint32(value)<<8 | uint32(ctx.SyscallParm5())
+	}
+	return 0
+}
