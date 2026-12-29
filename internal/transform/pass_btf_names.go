@@ -43,7 +43,7 @@ func sanitizeBTFNamesModule(m *ir.Module) error {
 		}
 	}
 	return fail.WrapErrors(diag.StageTransform, errs, "a variable of a package other than main is named for the last "+
-		"part of its import path and its Go name in the object: rename one of them")
+		"part of its import path and its Go name in the object: give it another name")
 }
 
 // nameVariables names the symbol of each variable of a package other than main, whose variables have their Go names by
@@ -102,13 +102,14 @@ func sourceName(name string) string {
 	})
 }
 
-// btfIdentifier replaces each character the kernel rejects in a BTF type, function, or variable name with an
-// underscore, such as the dots, slashes, and parentheses in Go names.
+// btfIdentifier returns name, a type's, function's, or variable's, as the kernel takes one in BTF: with an underscore for
+// each character it rejects, such as the dots, slashes, and parentheses in Go names, and cut to the length it takes.
 func btfIdentifier(name string) string {
-	return strings.Map(func(r rune) rune {
+	id := strings.Map(func(r rune) rune {
 		if r == '_' || (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') {
 			return r
 		}
 		return '_'
 	}, name)
+	return id[:min(len(id), object.BTFMaxNameLen)]
 }

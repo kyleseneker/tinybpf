@@ -54,7 +54,7 @@ entry:
 			},
 		},
 		{
-			name: "variable whose name needs quotes",
+			name: "variable whose name the kernel rejects",
 			src: `@"main.caf\C3\A9" = internal global i32 1, section ".data", align 4
 
 define i32 @prog(ptr %ctx) {
@@ -63,7 +63,7 @@ entry:
   ret i32 %v
 }
 `,
-			want: []string{`@"caf\C3\A9" = global i32 1, section ".data"`, `load i32, ptr @"caf\C3\A9"`},
+			wantErr: "a name the kernel rejects",
 		},
 		{
 			name: "variable with a program's name",

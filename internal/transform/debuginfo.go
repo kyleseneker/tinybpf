@@ -187,7 +187,7 @@ func fileLine(file *ir.MetadataNode, line string) string {
 	if file == nil || file.Fields["filename"] == "" {
 		return ""
 	}
-	return unescapeLLVMString(file.Fields["filename"]) + ":" + line
+	return ir.UnescapeString(file.Fields["filename"]) + ":" + line
 }
 
 // isLibraryFunc reports whether sp, a DISubprogram, is a function or method of the bpf package or of TinyGo's runtime, by

@@ -59,7 +59,7 @@ func (c *stringConverter) convert(fn *ir.Function, conv use, defs map[string]*ir
 	data, size := inst.Call.Arg(0).Value, elementValue(inst.Call.Arg(1).Value, defs)
 	var lines []string
 	if !toString || !c.readInPlace(fn, conv) {
-		if !isDecimal(size) {
+		if !ir.IsDecimal(size) {
 			return nil
 		}
 		lines = []string{

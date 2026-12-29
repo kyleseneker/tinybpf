@@ -48,8 +48,11 @@ func TestQuoteIdent(t *testing.T) {
 		{"a-b_c.d", "a-b_c.d"},
 		{"main$string", `"main$string"`},
 		{"github.com/kyleseneker/tinybpf/bpf.StructOps", `"github.com/kyleseneker/tinybpf/bpf.StructOps"`},
-		{`main.caf\C3\A9`, `"main.caf\C3\A9"`},
+		{"main.café", `"main.caf\C3\A9"`},
+		{`a"b\c`, `"a\22b\5Cc"`},
 		{"0x", `"0x"`},
+		{"5", "5"},
+		{`"5"`, `"5"`},
 		{"", `""`},
 	}
 	for _, tt := range tests {
@@ -76,6 +79,10 @@ func TestRefName(t *testing.T) {
 	}{
 		{"@main.x", "main.x"},
 		{` @"main$alloc" `, "main$alloc"},
+		{`@"main.caf\C3\A9"`, "main.café"},
+		{"@5", "5"},
+		{`@"5"`, `"5"`},
+		{`@"\225\22"`, `"\225\22"`},
 		{"@a-b$c", "a-b$c"},
 		{"%0", ""},
 		{"null", ""},

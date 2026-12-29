@@ -286,7 +286,7 @@ func compactSorted(names []string) []string {
 	return slices.Compact(names)
 }
 
-// validateClassAndMachine checks for 64-bit class and EM_BPF machine type.
+// validateClassAndMachine checks that f is a relocatable object of 64-bit BPF, in either byte order.
 func validateClassAndMachine(f *File) error {
 	if f.elf.Class != elf.ELFCLASS64 {
 		return fail.Wrap(diag.StageValidate,
@@ -297,6 +297,10 @@ func validateClassAndMachine(f *File) error {
 		return fail.Wrap(diag.StageValidate,
 			fmt.Errorf("expected machine %s, got %s", elf.EM_BPF, f.elf.Machine),
 			"ensure llc uses -march=bpf")
+	}
+	if f.elf.Type != elf.ET_REL {
+		return fail.Wrap(diag.StageValidate, fmt.Errorf("expected a relocatable object, %s, got %s", elf.ET_REL,
+			f.elf.Type), "loaders read the object llc writes, not one a linker made of it")
 	}
 	return nil
 }

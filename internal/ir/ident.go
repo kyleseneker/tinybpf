@@ -26,27 +26,45 @@ func identEnd(s string, start int) int {
 	return end
 }
 
-// unquoteIdent strips the quotes from a quoted identifier name.
+// isQuoted reports whether s is in quotes.
+func isQuoted(s string) bool {
+	return len(s) >= 2 && s[0] == '"' && s[len(s)-1] == '"'
+}
+
+// IsDecimal reports whether s is a non-empty string of decimal digits.
+func IsDecimal(s string) bool {
+	return s != "" && strings.Trim(s, "0123456789") == ""
+}
+
+// unquoteIdent returns the name that s, an identifier without its sigil, spells: what is between a quoted one's quotes,
+// unescaped. The name "5" stays in its quotes, as a bare 5 is the number of a value without a name, and so does a name
+// that has quotes of its own, which would look like one.
 func unquoteIdent(s string) string {
-	if len(s) >= 2 && s[0] == '"' && s[len(s)-1] == '"' {
-		return s[1 : len(s)-1]
+	if !isQuoted(s) {
+		return s
+	}
+	if name := UnescapeString(s[1 : len(s)-1]); !IsDecimal(name) && !isQuoted(name) {
+		return name
 	}
 	return s
 }
 
-// quoteIdent returns name as LLVM writes it after an @ or % sigil: bare when it starts with no digit and each of its
-// characters is a letter, a digit, or one of "-._", and quoted otherwise. LLVM's lexer also reads $ in a bare name,
-// but its printer quotes one, as TinyGo's @"main$string" is.
+// quoteIdent returns name, one that unquoteIdent returns or a Go name, as LLVM writes it after an @ or % sigil: as it is
+// when it is a number or in quotes, bare when it starts with no digit and each of its characters is a letter, a digit, or
+// one of "-._", and quoted otherwise. LLVM's lexer also reads $ in a bare name, but its printer quotes one, as TinyGo's
+// @"main$string" is.
 func quoteIdent(name string) string {
-	if name == "" || name[0] >= '0' && name[0] <= '9' {
-		return `"` + name + `"`
+	if IsDecimal(name) || isQuoted(name) {
+		return name
 	}
-	for i := range len(name) {
-		if c := name[i]; !IsIdentChar(c) || c == '$' {
-			return `"` + name + `"`
-		}
+	isBare := name != "" && (name[0] < '0' || name[0] > '9')
+	for i := 0; isBare && i < len(name); i++ {
+		isBare = IsIdentChar(name[i]) && name[i] != '$'
 	}
-	return name
+	if isBare {
+		return name
+	}
+	return `"` + EscapeString(name) + `"`
 }
 
 // Ref returns the reference to the global or function named name, as LLVM writes it: @main.x, or @"main$string".

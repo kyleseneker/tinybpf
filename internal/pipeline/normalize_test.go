@@ -199,6 +199,25 @@ func TestNormalizeInputs(t *testing.T) {
 	}
 }
 
+func TestFileArg(t *testing.T) {
+	tests := []struct {
+		path string
+		want string
+	}{
+		{"prog.ll", "prog.ll"},
+		{"/src/-x.ll", "/src/-x.ll"},
+		{"-x.ll", "./-x.ll"},
+		{"@x.ll", "./@x.ll"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.path, func(t *testing.T) {
+			if got := fileArg(tt.path); got != tt.want {
+				t.Errorf("fileArg(%q) = %q, want %q", tt.path, got, tt.want)
+			}
+		})
+	}
+}
+
 func TestExpandArchive(t *testing.T) {
 	members := map[string][]byte{
 		"x.bc":       []byte("BC"),

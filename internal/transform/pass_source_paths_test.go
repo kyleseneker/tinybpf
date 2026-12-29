@@ -145,9 +145,9 @@ func TestSourcePathsModule(t *testing.T) {
 			sourcePathsModule(m)
 			f := m.Meta(fmt.Sprintf("!%d", tt.node))
 			got := diFile{
-				unescapeLLVMString(f.Fields["filename"]),
-				unescapeLLVMString(f.Fields["directory"]),
-				unescapeLLVMString(f.Fields["source"]),
+				ir.UnescapeString(f.Fields["filename"]),
+				ir.UnescapeString(f.Fields["directory"]),
+				ir.UnescapeString(f.Fields["source"]),
 			}
 			if got != tt.want {
 				t.Errorf("DIFile = %+v, want %+v", got, tt.want)
@@ -271,39 +271,5 @@ func TestGoModPath(t *testing.T) {
 				t.Errorf("goModPath = %q, want %q", got, tt.want)
 			}
 		})
-	}
-}
-
-func TestEscapeLLVMString(t *testing.T) {
-	tests := []struct {
-		in, want string
-	}{
-		{"plain text", "plain text"},
-		{"a \"quote\" and a \\", `a \22quote\22 and a \5C`},
-		{"line\n\ttab", `line\0A\09tab`},
-		{"é", `\C3\A9`},
-	}
-	for _, tt := range tests {
-		if got := escapeLLVMString(tt.in); got != tt.want {
-			t.Errorf("escapeLLVMString(%q) = %q, want %q", tt.in, got, tt.want)
-		}
-	}
-}
-
-func TestUnescapeLLVMString(t *testing.T) {
-	tests := []struct {
-		in, want string
-	}{
-		{"plain text", "plain text"},
-		{`a \22quote\22 and a \5C`, "a \"quote\" and a \\"},
-		{`two backslashes \\ are one`, `two backslashes \ are one`},
-		{`line\0A\09tab`, "line\n\ttab"},
-		{`\C3\A9`, "é"},
-		{`not hex \zz, and an end \4`, `not hex \zz, and an end \4`},
-	}
-	for _, tt := range tests {
-		if got := unescapeLLVMString(tt.in); got != tt.want {
-			t.Errorf("unescapeLLVMString(%q) = %q, want %q", tt.in, got, tt.want)
-		}
 	}
 }

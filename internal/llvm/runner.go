@@ -34,12 +34,9 @@ var allowedToolBases = map[string]bool{
 	"tinygo":    true,
 }
 
-// ValidateBinary checks that a resolved binary path refers to an allowed
-// tool and does not contain characters indicative of shell injection.
+// ValidateBinary checks that a resolved binary path refers to an allowed tool. Its directory can have any name, since no
+// shell reads the path.
 func ValidateBinary(binPath string) error {
-	if strings.ContainsAny(binPath, ";|&$`\n") {
-		return fmt.Errorf("binary path %q contains prohibited characters", binPath)
-	}
 	if !isAllowedTool(binPath) {
 		return fmt.Errorf("binary %q (basename %q) is not in the allowed tool set",
 			binPath, filepath.Base(binPath))

@@ -67,7 +67,7 @@ func contextStructs(m *ir.Module, params map[*ir.Function]map[int]bool) map[stri
 		for i := range contexts {
 			if i+1 < len(types) {
 				if typ := pointerBase(m, m.Meta(types[i+1])); typ != nil && typ.Fields["name"] != "" {
-					structs[ir.LocalRef(typ.Fields["name"])] = true
+					structs[ir.LocalRef(ir.UnescapeString(typ.Fields["name"]))] = true
 				}
 			}
 		}

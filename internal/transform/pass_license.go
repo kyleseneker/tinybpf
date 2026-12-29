@@ -18,7 +18,7 @@ const licenseHint = "declare one license, as text: //go:section license above va
 
 // licenseGlobal returns the definition of a global that declares the license text.
 func licenseGlobal(text string) string {
-	return fmt.Sprintf(`@_license = global [%d x i8] c"%s\00", section "%s", align 1`, len(text)+1, escapeLLVMString(text),
+	return fmt.Sprintf(`@_license = global [%d x i8] c"%s\00", section "%s", align 1`, len(text)+1, ir.EscapeString(text),
 		licenseSection)
 }
 

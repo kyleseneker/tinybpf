@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	"github.com/kyleseneker/tinybpf/internal/ir"
+	"github.com/kyleseneker/tinybpf/internal/object"
 )
 
 // symbolRename renames the global, function, or declaration named old, such as main.events, to new.
@@ -82,16 +83,25 @@ func renameInFunction(fn *ir.Function, names map[string]string) {
 	}
 }
 
-// checkRenames returns the renames that change a symbol's name, each once, and an error for each whose new name
-// another symbol of m has or an earlier rename takes. kind names the renamed symbols in errors, such as "map".
+// checkRenames returns the renames that change a symbol's name, each once, and an error for each whose new name the
+// kernel rejects, even if it is the old one, another symbol of m has, or an earlier rename takes. kind names the renamed
+// symbols in errors, such as "map".
 func checkRenames(m *ir.Module, renames []symbolRename, kind string) ([]symbolRename, []error) {
 	taken := symbolNames(m) // and each renamed symbol's new name, mapped to its old one
+	seen := make(map[symbolRename]bool, len(renames))
 	var checked []symbolRename
 	var errs []error
 	for _, r := range renames {
+		if seen[r] {
+			continue
+		}
+		seen[r] = true
 		other, ok := taken[r.new]
 		switch {
-		case r.new == r.old || ok && other == r.old:
+		case !object.ValidBTFIdentifier(r.new):
+			errs = append(errs, fmt.Errorf("%s %s has a name the kernel rejects: it takes up to %d of the letters a to z "+
+				"and A to Z, digits, and underscores", kind, r.new, object.BTFMaxNameLen))
+		case r.new == r.old:
 		case ok:
 			errs = append(errs, fmt.Errorf("%s %s and %s would both be named %s in the object", kind, r.old, other, r.new))
 		default:

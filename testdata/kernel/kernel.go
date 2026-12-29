@@ -224,7 +224,8 @@ func (t *tally) add(i uint64) int64 {
 	return 0
 }
 
-// callbacks gives a helper a function literal, which writes the program's local variables, and a method value.
+// callbacks gives a helper a function literal, which writes the program's local variables, and a method value, and checks
+// the error for more passes than the helper takes, -E2BIG.
 //
 //export callbacks
 func callbacks(unsafe.Pointer) int32 {
@@ -240,7 +241,9 @@ func callbacks(unsafe.Pointer) int32 {
 	var t tally
 	bpf.Loop(n, t.add, 0)
 	out.Line = line
-	result = t.sum
+	if bpf.Loop(1<<23+n, t.add, 0) == -7 {
+		result = t.sum
+	}
 	return 0
 }
 

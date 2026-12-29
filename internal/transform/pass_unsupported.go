@@ -241,11 +241,6 @@ func unsupportedUse(insts []*ir.Instruction, i int, defined, startup map[string]
 	return goConstruct{}, false, false
 }
 
-// isDecimal reports whether s is a non-empty string of decimal digits.
-func isDecimal(s string) bool {
-	return s != "" && strings.Trim(s, "0123456789") == ""
-}
-
 // describeUse returns the report of a use of c, at loc, in fn, a function of m. A use in a library function is
 // reported at the call in the program's own code that leads to it.
 func describeUse(m *ir.Module, fn *ir.Function, loc string, c goConstruct, graph *callGraph) unsupportedReport {
