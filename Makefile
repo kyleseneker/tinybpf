@@ -32,8 +32,8 @@ help:
 	@echo "  vm                 Create and boot a QEMU VM (macOS only)"
 	@echo "  sync               Sync repo into the VM"
 	@echo "  e2e                Run e2e.sh and every example's smoke check (Linux, requires root)"
-	@echo "  docs               Build the docs site, failing on a broken link (needs Python 3.11)"
-	@echo "  docs-serve         Serve the docs site locally (needs Python 3.11)"
+	@echo "  docs               Build the docs site, failing on a broken link (needs Python 3.11 or later)"
+	@echo "  docs-serve         Serve the docs site locally (needs Python 3.11 or later)"
 	@echo "  clean              Remove build artifacts"
 
 build:
@@ -118,7 +118,7 @@ e2e:
 
 MKDOCS := .docs-venv/bin/mkdocs
 
-# MkDocs gets its own environment, since Homebrew's Python refuses pip install. Needs Python 3.11.
+# MkDocs gets its own environment, since Homebrew's Python refuses pip install. Needs Python 3.11 or later.
 $(MKDOCS): docs-requirements.txt
 	python3 -m venv --clear .docs-venv
 	.docs-venv/bin/pip install -q --disable-pip-version-check -r docs-requirements.txt
