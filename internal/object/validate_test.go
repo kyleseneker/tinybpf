@@ -94,6 +94,15 @@ func TestValidate(t *testing.T) {
 			wantHint: "-march=bpf",
 		},
 		{
+			name: "wrong type (executable)",
+			path: func(t *testing.T) string {
+				t.Helper()
+				return testutil.WriteFile(t, t.TempDir(), "exec.o", testutil.ELF{Type: elf.ET_EXEC}.Bytes())
+			},
+			wantErr:  "expected a relocatable object, ET_REL, got ET_EXEC",
+			wantHint: "the object llc writes",
+		},
+		{
 			name: "missing code section",
 			path: func(t *testing.T) string {
 				t.Helper()

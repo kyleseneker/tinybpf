@@ -194,7 +194,7 @@ func isAllocCall(inst *ir.Instruction) bool {
 // as an alloca's must be.
 func constantAllocSize(inst *ir.Instruction) (string, bool) {
 	arg := inst.Call.Arg(0)
-	return arg.Value, arg.Type == "i64" && isDecimal(arg.Value)
+	return arg.Value, arg.Type == "i64" && ir.IsDecimal(arg.Value)
 }
 
 // replaceZeroAllocs replaces each call of zeroAllocCallee in fn with a zero-offset getelementptr of zeroSizedPointer,

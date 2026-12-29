@@ -1026,6 +1026,11 @@ func TestRoundTrip(t *testing.T) {
 		{name: "runtimeAndAlloc", ir: runtimeAndAllocIR},
 		{name: "cleanup", ir: cleanupIR},
 		{name: "multi-line", ir: multiLineIR},
+		{name: "numbers, and names that look like one", ir: `@0 = global i32 1, align 4
+@"0" = global i32 2, align 4
+@"\220\22" = global i32 3, align 4
+@refs = global [3 x ptr] [ptr @0, ptr @"0", ptr @"\220\22"], align 8
+`},
 		{name: "minimal.ll", file: "minimal.ll"},
 		{name: "tinygo_probe.ll", file: "tinygo_probe.ll", opt: true},
 		{name: "tinygo_core.ll", file: "tinygo_core.ll", opt: true},

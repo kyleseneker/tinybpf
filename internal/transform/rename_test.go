@@ -53,8 +53,8 @@ entry:
 		wantRenames []symbolRename
 	}{
 		{name: "to its Go name", globals: []string{"main.x"}, wantRenames: []symbolRename{{"main.x", "x"}}},
-		{name: "name that needs quotes", globals: []string{`main.caf\C3\A9`},
-			wantRenames: []symbolRename{{`main.caf\C3\A9`, `caf\C3\A9`}}},
+		{name: "name that needs quotes", globals: []string{"main.café"},
+			wantRenames: []symbolRename{{"main.café", "café"}}},
 		{name: "name without a package", globals: []string{"events"}, wantRenames: []symbolRename{{"events", "events"}}},
 		{name: "two globals with one Go name", globals: []string{"example.com/a.Counts", "example.com/b.Counts"},
 			wantRenames: []symbolRename{{"example.com/a.Counts", "Counts"}, {"example.com/b.Counts", "Counts"}}},
@@ -225,6 +225,12 @@ entry:
 		{name: "to the name it has", renames: []symbolRename{{"prog", "prog"}}},
 		{name: "to a name another symbol has", renames: []symbolRename{{"main.prog", "prog"}},
 			wantErrs: []string{"variable main.prog and prog would both be named prog in the object"}},
+		{name: "to a name the kernel rejects", renames: []symbolRename{{"main.größe", "größe"}},
+			wantErrs: []string{"variable größe has a name the kernel rejects: it takes up to 127 of the letters a to z and " +
+				"A to Z, digits, and underscores"}},
+		{name: "to the name it has, which the kernel rejects, twice", renames: []symbolRename{{"café", "café"}, {"café", "café"}},
+			wantErrs: []string{"variable café has a name the kernel rejects: it takes up to 127 of the letters a to z and " +
+				"A to Z, digits, and underscores"}},
 		{name: "to a name an earlier rename takes",
 			renames: []symbolRename{{"example.com/a.Counts", "Counts"}, {"example.com/b.Counts", "Counts"}},
 			want:    []symbolRename{{"example.com/a.Counts", "Counts"}},

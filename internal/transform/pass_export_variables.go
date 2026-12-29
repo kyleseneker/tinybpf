@@ -11,7 +11,7 @@ import (
 )
 
 // exportUserGlobalsModule gives main-package variables external linkage and their Go names, so loaders can set them,
-// and fails for a variable whose Go name another symbol has.
+// and fails for a variable whose Go name another symbol has or the kernel rejects.
 func exportUserGlobalsModule(m *ir.Module) error {
 	var vars []*ir.Global
 	for _, e := range m.Entries {
@@ -22,7 +22,7 @@ func exportUserGlobalsModule(m *ir.Module) error {
 	errs := applyRenames(m, goNameRenames(vars), "variable")
 	if err := fail.WrapErrors(diag.StageTransform, errs,
 		"a variable is named for its Go name in the object, as C names a variable, so a loader can set it by name: "+
-			"rename one of them"); err != nil {
+			"give it another name"); err != nil {
 		return err
 	}
 	for _, g := range vars { // each named for its Go name now

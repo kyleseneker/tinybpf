@@ -546,5 +546,5 @@ func (fn *Function) AttrRef() string {
 
 // isAttrGroupRef reports whether w is a reference to an attribute group, such as #4.
 func isAttrGroupRef(w string) bool {
-	return len(w) > 1 && w[0] == '#' && strings.Trim(w[1:], "0123456789") == ""
+	return len(w) > 1 && w[0] == '#' && IsDecimal(w[1:])
 }

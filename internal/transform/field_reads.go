@@ -87,8 +87,8 @@ func (d *describer) pointees(inst *ir.Instruction) []types.Type {
 	}
 	for _, s := range scopes(d.m, loc) {
 		if f := fileOf(d.m, s); f != nil {
-			return d.prog.Pointees(filepath.Join(unescapeLLVMString(f.Fields["directory"]),
-				unescapeLLVMString(f.Fields["filename"])), line, column)
+			return d.prog.Pointees(filepath.Join(ir.UnescapeString(f.Fields["directory"]),
+				ir.UnescapeString(f.Fields["filename"])), line, column)
 		}
 	}
 	return nil

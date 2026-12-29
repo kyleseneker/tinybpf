@@ -72,9 +72,10 @@ func rewriteHelperInst(m *ir.Module, inst *ir.Instruction, defined map[string]*i
 // asks for.
 const tailCallHelper = 12
 
-// intResultHelpers are the helpers whose calls kernels before 6.4 replace with direct calls of a map operation that
-// returns an int, which leaves the upper 32 bits of the result zero: an error such as -EEXIST is then a large positive
-// number, and a check for it fails. Linux 6.4 made the operations return long (commit d7ba4cc900bf).
+// intResultHelpers are the helpers whose calls kernels replace with code that leaves the upper 32 bits of the result
+// zero: an error such as -EEXIST is then a large positive number, and a check for it fails. Every kernel does so for
+// bpf_loop, and those before 6.4 for the others, with direct calls of a map operation that returns an int, which Linux
+// 6.4 made a long (commit d7ba4cc900bf).
 var intResultHelpers = map[int64]bool{
 	2:   true, // map_update_elem
 	3:   true, // map_delete_elem
@@ -83,6 +84,7 @@ var intResultHelpers = map[int64]bool{
 	88:  true, // map_pop_elem
 	89:  true, // map_peek_elem
 	164: true, // for_each_map_elem
+	181: true, // loop
 }
 
 // signExtendResult returns nil unless inst calls one of intResultHelpers, helperID, and uses its result. Then it

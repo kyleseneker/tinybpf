@@ -268,6 +268,7 @@ func BadPath(segments ...string) string {
 type ELF struct {
 	Class     elf.Class   // ELFCLASS64 when zero; another only marks the header, whose layout stays ELF64's
 	Machine   elf.Machine // EM_BPF when zero
+	Type      elf.Type    // ET_REL when zero
 	NoProgram bool        // leaves out the program and its section, which leaves test_sym undefined
 	Symbols   Symbols     // what .symtab holds
 	BTF       []byte      // a .BTF section's contents; none when nil
@@ -335,17 +336,20 @@ func (e ELF) Bytes() []byte {
 	}
 	sections[shstrndx].data = shstrtab
 
-	class, machine := e.Class, e.Machine
+	class, machine, typ := e.Class, e.Machine, e.Type
 	if class == 0 {
 		class = elf.ELFCLASS64
 	}
 	if machine == 0 {
 		machine = elf.EM_BPF
 	}
+	if typ == 0 {
+		typ = elf.ET_REL
+	}
 	out := make([]byte, 64)
 	copy(out, elf.ELFMAG)
 	out[elf.EI_CLASS], out[elf.EI_DATA], out[elf.EI_VERSION] = byte(class), byte(elf.ELFDATA2LSB), byte(elf.EV_CURRENT)
-	binary.LittleEndian.PutUint16(out[16:18], uint16(elf.ET_REL))
+	binary.LittleEndian.PutUint16(out[16:18], uint16(typ))
 	binary.LittleEndian.PutUint16(out[18:20], uint16(machine))
 	binary.LittleEndian.PutUint32(out[20:24], uint32(elf.EV_CURRENT))
 	binary.LittleEndian.PutUint16(out[52:54], 64)       // e_ehsize

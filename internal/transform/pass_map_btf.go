@@ -55,11 +55,11 @@ func mapBTFPassModule(m *ir.Module) error {
 
 // stripMapPrefixModule names each map global for its Go name, as C names a map for its variable: events for
 // main.events, and Counts for example.com/pkg.Counts. It updates every reference, and fails for a map whose Go name
-// another symbol has.
+// another symbol has or the kernel rejects.
 func stripMapPrefixModule(m *ir.Module) error {
 	errs := applyRenames(m, collectMapRenames(m), "map")
 	return fail.WrapErrors(diag.StageTransform, errs,
-		"a map is named for its Go name in the object, as C names a map for its variable: rename one of them")
+		"a map is named for its Go name in the object, as C names a map for its variable: give it another name")
 }
 
 // collectMapRenames returns a rename to its Go name for each map global.

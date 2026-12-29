@@ -30,6 +30,7 @@ func TestValidateBinary(t *testing.T) {
 		{"allowed llc", "/usr/local/bin/llc", false},
 		{"allowed llvm-link-18", "/usr/bin/llvm-link-18", false},
 		{"allowed tinygo", "/usr/bin/tinygo", false},
+		{"allowed in a directory of any name", "/opt/R&D; $x/opt", false},
 		{"rejects a tool tinybpf does not run", "/usr/bin/ld.lld", true},
 		{"rejects shell semicolon", "/bin/sh;rm -rf /", true},
 		{"rejects shell pipe", "/bin/opt|cat", true},

@@ -75,6 +75,12 @@ All notable changes to tinybpf are documented in this file. Format follows [Keep
 - Importing a package for its constants, such as `time`, no longer fails the build
 - Errors for variables set at program start, and for loops over a string, give the program's line
 - An error names the tool that failed when its path has a space, and prints a command that a shell can run
+- `verify` rejects an object that a linker made an executable
+- `link` takes an input whose name starts with `-` or `@`, and tools can be in a directory of any name, such as `R&D`
+- A relative `XDG_CACHE_HOME` is ignored instead of making a cache in the working directory
+- `bpf.Loop` returns -7, not 4294967289, for more than 8388608 passes
+- A map or variable whose name the kernel rejects, such as `größe`, fails the build with an error that says so
+- `link` takes a module whose globals have no names, such as `@0`
 - `tinybpf doctor` fails for an `llc` without the BPF target, and shows the version of LLVM's own releases
 
 ## [0.13.1] - 2026-12-24

@@ -23,14 +23,14 @@ func sourcePathsModule(m *ir.Module) {
 		if mn.Kind != "DIFile" {
 			continue
 		}
-		name, dir := unescapeLLVMString(mn.Fields["filename"]), unescapeLLVMString(mn.Fields["directory"])
+		name, dir := ir.UnescapeString(mn.Fields["filename"]), ir.UnescapeString(mn.Fields["directory"])
 		file := name
 		if !filepath.IsAbs(name) && dir != "" {
 			file = filepath.Join(dir, name)
 		}
 		if embed[mn] && mn.Fields["source"] == "" {
 			if data, err := os.ReadFile(filepath.Clean(file)); err == nil { //nolint:gosec // the build's own source file, which its line information names
-				mn.SetString("source", escapeLLVMString(string(data)))
+				mn.SetString("source", ir.EscapeString(string(data)))
 			}
 		}
 		if !filepath.IsAbs(file) {
@@ -42,8 +42,8 @@ func sourcePathsModule(m *ir.Module) {
 			trimmed = importDir(absDir)
 			importDirs[absDir] = trimmed
 		}
-		mn.SetString("filename", escapeLLVMString(filepath.Base(file)))
-		mn.SetString("directory", escapeLLVMString(trimmed))
+		mn.SetString("filename", ir.EscapeString(filepath.Base(file)))
+		mn.SetString("directory", ir.EscapeString(trimmed))
 	}
 }
 
@@ -134,46 +134,4 @@ func goModPath(file string) string {
 		return rest
 	}
 	return ""
-}
-
-// escapeLLVMString returns s as LLVM writes it between the quotes of a string in IR: a printable ASCII character
-// other than a backslash or a quote as itself, and any other byte as a backslash and two hex digits.
-func escapeLLVMString(s string) string {
-	var b strings.Builder
-	for i := range len(s) {
-		c := s[i]
-		if c >= 0x20 && c <= 0x7e && c != '\\' && c != '"' {
-			b.WriteByte(c)
-			continue
-		}
-		b.WriteByte('\\')
-		b.WriteByte("0123456789ABCDEF"[c>>4])
-		b.WriteByte("0123456789ABCDEF"[c&0xf])
-	}
-	return b.String()
-}
-
-// unescapeLLVMString returns the string an LLVM IR string's text between its quotes, s, holds: a backslash and two
-// hex digits are the byte they spell, and two backslashes one backslash.
-func unescapeLLVMString(s string) string {
-	if !strings.Contains(s, `\`) {
-		return s
-	}
-	var b strings.Builder
-	for i := 0; i < len(s); i++ {
-		if s[i] == '\\' && i+1 < len(s) && s[i+1] == '\\' {
-			b.WriteByte('\\')
-			i++
-			continue
-		}
-		if s[i] == '\\' && i+2 < len(s) {
-			if v, err := strconv.ParseUint(s[i+1:i+3], 16, 8); err == nil {
-				b.WriteByte(byte(v))
-				i += 2
-				continue
-			}
-		}
-		b.WriteByte(s[i])
-	}
-	return b.String()
 }

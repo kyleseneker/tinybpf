@@ -7,8 +7,8 @@ import (
 	"github.com/kyleseneker/tinybpf/internal/fail"
 )
 
-// btfMaxNameLen is the longest name every supported kernel accepts: KSYM_NAME_LEN is 128 before Linux 6.1.
-const btfMaxNameLen = 127
+// BTFMaxNameLen is the longest name every supported kernel accepts: KSYM_NAME_LEN is 128 before Linux 6.1.
+const BTFMaxNameLen = 127
 
 // validateBTFNames rejects BTF names the kernel would reject when loading the object, so the build fails rather
 // than the load. It rejects a second .BTF section too, since debug/elf reads the first and cilium/ebpf the last.
@@ -68,11 +68,11 @@ func (r *rawBTF) checkNames(rec btfRecord) error {
 			return fmt.Errorf("%s has name %q; the kernel requires none", kindName, name)
 		}
 	case btfKindTypedef, btfKindFwd, btfKindFunc, btfKindVar:
-		if !validBTFIdentifier(name) {
+		if !ValidBTFIdentifier(name) {
 			return invalidName(kindName, name)
 		}
 	case btfKindStruct, btfKindUnion, btfKindEnum, btfKindEnum64:
-		if name != "" && !validBTFIdentifier(name) {
+		if name != "" && !ValidBTFIdentifier(name) {
 			return invalidName(kindName, name)
 		}
 	case btfKindDatasec:
@@ -100,7 +100,7 @@ func (r *rawBTF) checkMembers(kindName, typeName string, data []byte, vlen int, 
 		if err != nil {
 			return err
 		}
-		if (member != "" || !optional) && !validBTFIdentifier(member) {
+		if (member != "" || !optional) && !ValidBTFIdentifier(member) {
 			return fmt.Errorf("%s %q member %d has name %q, which the kernel rejects", kindName, typeName, i, member)
 		}
 	}
@@ -112,10 +112,10 @@ func invalidName(kindName, name string) error {
 	return fmt.Errorf("%s has name %q, which the kernel rejects", kindName, name)
 }
 
-// validBTFIdentifier reports whether every supported kernel accepts name for a type, member, function, or variable:
+// ValidBTFIdentifier reports whether every supported kernel accepts name for a type, member, function, or variable:
 // a letter or underscore, then letters, digits, and underscores. Kernels before 6.4 also reject dots.
-func validBTFIdentifier(name string) bool {
-	if name == "" || len(name) > btfMaxNameLen {
+func ValidBTFIdentifier(name string) bool {
+	if name == "" || len(name) > BTFMaxNameLen {
 		return false
 	}
 	for i := range len(name) {
@@ -131,7 +131,7 @@ func validBTFIdentifier(name string) bool {
 // validBTFSectionName reports whether every supported kernel accepts name for a DATASEC: identifier characters and
 // dots, as kernels before 6.4 require; newer kernels accept any printable character.
 func validBTFSectionName(name string) bool {
-	if name == "" || len(name) > btfMaxNameLen {
+	if name == "" || len(name) > BTFMaxNameLen {
 		return false
 	}
 	for i := range len(name) {

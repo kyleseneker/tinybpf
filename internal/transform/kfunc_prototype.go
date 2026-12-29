@@ -50,7 +50,7 @@ func (d *describer) describeKfunc(decl *ir.Declare) error {
 		return fmt.Errorf("kfunc %s: %w%s", name, err, at)
 	}
 	file := d.m.AddMetadata(fmt.Sprintf(`!DIFile(filename: "%s", directory: "%s")`,
-		escapeLLVMString(filepath.Base(pos.Filename)), escapeLLVMString(filepath.Dir(pos.Filename))))
+		ir.EscapeString(filepath.Base(pos.Filename)), ir.EscapeString(filepath.Dir(pos.Filename))))
 	decl.Metadata = append(decl.Metadata, ir.MetaAttach{Key: "dbg", Value: d.m.AddMetadata(fmt.Sprintf(
 		`!DISubprogram(name: %q, scope: %s, file: %s, line: %d, type: %s, flags: DIFlagPrototyped, spFlags: 0)`,
 		kernelKfuncName(name), file, file, pos.Line, proto))})

@@ -178,7 +178,7 @@ func constantString(g *ir.Global) (string, bool) {
 	if !ok {
 		return "", false
 	}
-	return unescapeLLVMString(strings.TrimSuffix(text, `"`)), true
+	return ir.UnescapeString(strings.TrimSuffix(text, `"`)), true
 }
 
 // buildModuleIdentRefs returns, for the name of each global and function, the indices of m's entries that refer to it.

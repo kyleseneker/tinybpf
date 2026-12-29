@@ -28,11 +28,12 @@ type Store struct {
 	dir string
 }
 
-// DefaultDir returns the default cache directory, respecting $XDG_CACHE_HOME. Without a home directory there is none:
-// others could put objects in one they can write to, such as the system's temporary directory.
+// DefaultDir returns the default cache directory, respecting $XDG_CACHE_HOME, unless it is relative, as its specification
+// says: that would be a cache in each directory a build runs in. Without a home directory there is none: others could put
+// objects in one they can write to, such as the system's temporary directory.
 func DefaultDir() (string, error) {
 	base := os.Getenv("XDG_CACHE_HOME")
-	if base == "" {
+	if !filepath.IsAbs(base) {
 		home, err := os.UserHomeDir()
 		if err != nil {
 			return "", fmt.Errorf("cache: find the home directory: %w", err)

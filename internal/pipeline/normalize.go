@@ -25,7 +25,7 @@ type input struct {
 
 // newInput returns the ith of Config.Inputs, path.
 func newInput(i int, path string) input {
-	return input{path: path, name: path, work: strconv.Itoa(i) + "_" + filepath.Base(path)}
+	return input{path: fileArg(path), name: path, work: strconv.Itoa(i) + "_" + filepath.Base(path)}
 }
 
 // inputKind is what an input holds, by its extension.
@@ -70,6 +70,15 @@ func (rc *runContext) normalizeInputs(inputs []string) ([]string, error) {
 		return nil, err
 	}
 	return slices.Concat(modules...), nil
+}
+
+// fileArg returns path as LLVM's tools take it for a file: they take -x.ll for an option, and @x.ll for a file of
+// arguments, but not ./-x.ll.
+func fileArg(path string) string {
+	if strings.HasPrefix(path, "-") || strings.HasPrefix(path, "@") {
+		return "./" + path
+	}
+	return path
 }
 
 // normalizeInput resolves in to its LLVM modules.

@@ -36,6 +36,15 @@ func TestDefaultDir(t *testing.T) {
 			contain: filepath.Join(".cache", "tinybpf", formatVersion),
 		},
 		{
+			name: "ignores a relative XDG_CACHE_HOME",
+			setup: func(t *testing.T) {
+				t.Helper()
+				t.Setenv("XDG_CACHE_HOME", "xdg-test")
+				t.Setenv("HOME", "/home/dev")
+			},
+			contain: filepath.Join("/home/dev/.cache", "tinybpf", formatVersion),
+		},
+		{
 			name: "none without a home",
 			setup: func(t *testing.T) {
 				t.Helper()
