@@ -20,6 +20,9 @@ permissions:
 jobs:
   goreleaser:
     runs-on: ubuntu-24.04
+    env:
+      # Build tinybpf with the versions its go.mod names, as go install does, not with those the examples raise.
+      GOWORK: "off"
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -85,9 +88,6 @@ jobs:
             find dist -type f
             exit 1
           fi
-
-      - name: Setup toolchain
-        uses: ./.github/actions/setup-toolchain
 
       # The README's quick start, run against the tagged module as a user would get it: the release is published only
       # if a tinybpf init project builds, generates its loader, and reports a known exec. A dry run uses this checkout.
