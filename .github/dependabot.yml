@@ -14,7 +14,14 @@ updates:
     schedule:
       interval: weekly
 
+  # One pull request updates a dependency in every module: CI fails while an example's go.mod names an older version than
+  # the root's.
   - package-ecosystem: gomod
-    directory: /
+    directories:
+      - /
+      - /examples/*
     schedule:
       interval: weekly
+    groups:
+      go:
+        group-by: dependency-name

@@ -4,8 +4,7 @@ build
 dist
 site
 .docs-venv
-docs/ROADMAP.md
-docs/ARCHITECTURE-REVIEW.md
+docs
 examples/*/build
 **/*.bpf.o
 /tinybpf
