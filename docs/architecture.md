@@ -138,7 +138,7 @@ the module partially rewritten. **None** means the stage itself returns no error
 | 31 | **export-variables** | Export package `main` variables under their Go names and check for symbol collisions. | Collect-all |
 | 32 | **map-btf** | Emit libbpf map definitions for `MapDef`, `Map`, `ProgArray`, and `MapOfMaps`. Reject duplicate map names. | Collect-all |
 | 33 | **string-debug-info** | Omit BTF variables for string literals by stripping their debug declarations. | None |
-| 34 | **kernel-structs** | Give kernel-defined types such as `BpfSpinLock` and `BpfTimer` their kernel names and struct references. | None |
+| 34 | **kernel-structs** | Give kernel-defined types such as `BpfSpinLock` and `BpfTimer` their kernel names and struct references. Tag the pointer in each `Kptr`. | Collect-all |
 | 35 | **btf-names** | Normalize symbol and type names for BTF, set global function linkage, and reject variable name collisions. | Collect-all |
 | 36 | **closed-world** | Reject uses of functions without a body other than the known helpers, kfuncs, and intrinsics, and helpers used as function values. | Collect-all |
 | 37 | **kfuncs** | Merge matching declarations, report conflicting prototypes, remove Go context arguments, and emit kernel-named externs in `.ksyms`. | Collect-all |

@@ -84,8 +84,8 @@ program tail_target
 program tc_callbacks
 	section tc
 	type SchedCLS
-	helpers FnForEachMapElem FnLoop FnMapLookupElem FnTimerInit FnTimerSetCallback FnTimerStart
-	kfuncs bpf_wq_init bpf_wq_set_callback bpf_wq_start
+	helpers FnForEachMapElem FnKptrXchg FnLoop FnMapLookupElem FnTimerInit FnTimerSetCallback FnTimerStart
+	kfuncs bpf_task_from_pid bpf_task_release bpf_wq_init bpf_wq_set_callback bpf_wq_start
 	maps jobs perCPU ticks
 program xdp_count
 	section xdp
@@ -144,7 +144,7 @@ map events
 map jobs
 	type Array
 	key 4 Int:"uint32"[unsigned size=4]
-	value 24 Typedef:"job"[Struct]
+	value 32 Typedef:"job"[Struct]
 	max entries 1
 map jumps
 	type ProgramArray

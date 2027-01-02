@@ -59,6 +59,22 @@ type visit struct {
 	Count uint64
 }
 
+// keeper is the value in keepers, which keeps a task between runs.
+type keeper struct {
+	Count uint64
+	Task  bpf.Kptr[bpfCoreTaskStruct]
+}
+
+// couple is an array of a type with a name.
+type couple [2]bpf.Kptr[bpfCoreTaskStruct]
+
+// pairs is the value in paired, which keeps tasks in arrays and in a struct.
+type pairs struct {
+	Tasks  [2]bpf.Kptr[bpfCoreTaskStruct]
+	Named  couple
+	Nested keeper
+}
+
 // flow has the layout of a bpf.MapDef, so LLVM's linker may give the two one name.
 type flow struct {
 	Source, Destination uint32
@@ -78,6 +94,12 @@ var alarms = bpf.Map[uint32, alarm]{Type: bpf.MapTypeArray, MaxEntries: 1}
 var jobs = bpf.Map[uint32, job]{Type: bpf.MapTypeArray, MaxEntries: 1}
 
 var visits = bpf.Map[uint32, visit]{Type: bpf.MapTypeArray, MaxEntries: 1}
+
+var keepers = bpf.Map[uint32, keeper]{Type: bpf.MapTypePerCPUArray, MaxEntries: 1}
+
+var kept = bpf.Map[uint32, bpf.Kptr[bpfCoreTaskStruct]]{Type: bpf.MapTypeArray, MaxEntries: 1}
+
+var paired = bpf.Map[uint32, pairs]{Type: bpf.MapTypeArray, MaxEntries: 1}
 
 var calls = bpf.ProgArray{MaxEntries: 4, Programs: []bpf.Program{call_first, call_second, 3: call_sum}}
 
@@ -376,6 +398,94 @@ func task_work_impl(unsafe.Pointer) int32 {
 	}
 	task := (*bpfCoreTaskStruct)(bpf.GetCurrentTaskBtf())
 	return bpfKfuncBpfTaskWorkScheduleSignalImpl(task, &v.Work, unsafe.Pointer(&visits), arrive, nil)
+}
+
+func bpfKfuncBpfTaskFromPid(pid int32) *bpfCoreTaskStruct
+
+func bpfKfuncBpfTaskRelease(task *bpfCoreTaskStruct)
+
+func bpfKfuncBpfRcuReadLock()
+
+func bpfKfuncBpfRcuReadUnlock()
+
+// keep puts process k in slot, and releases the one there.
+func keep(slot *bpf.Kptr[bpfCoreTaskStruct]) {
+	if task := bpfKfuncBpfTaskFromPid(int32(k)); task != nil {
+		if old := slot.Xchg(task); old != nil {
+			bpfKfuncBpfTaskRelease(old)
+		}
+	}
+}
+
+// held returns the process that slot holds, or 0.
+func held(slot *bpf.Kptr[bpfCoreTaskStruct]) uint32 {
+	id := uint32(0)
+	bpfKfuncBpfRcuReadLock()
+	if task := slot.Load(); task != nil {
+		id = uint32(task.Tgid)
+	}
+	bpfKfuncBpfRcuReadUnlock()
+	return id
+}
+
+// kptr_field keeps a task in a field of a per-CPU map's value.
+//
+//export kptr_field
+func kptr_field(unsafe.Pointer) int32 {
+	key := uint32(0)
+	v := keepers.Lookup(&key)
+	if v == nil {
+		return -1
+	}
+	keep(&v.Task)
+	result = held(&v.Task)
+	return 0
+}
+
+// kptr_keep keeps a task in a map's value, and kptr_take takes it out again.
+//
+//export kptr_keep
+func kptr_keep(unsafe.Pointer) int32 {
+	key := uint32(0)
+	v := kept.Lookup(&key)
+	if v == nil {
+		return -1
+	}
+	keep(v)
+	result = held(v)
+	return 0
+}
+
+//export kptr_take
+func kptr_take(unsafe.Pointer) int32 {
+	key := uint32(0)
+	v := kept.Lookup(&key)
+	if v == nil {
+		return -1
+	}
+	task := v.Xchg(nil)
+	if task == nil {
+		return -1
+	}
+	result = uint32(task.Tgid) + held(v)
+	bpfKfuncBpfTaskRelease(task)
+	return 0
+}
+
+// kptr_nested keeps a task in an element of each array and in a struct's field.
+//
+//export kptr_nested
+func kptr_nested(unsafe.Pointer) int32 {
+	key := uint32(0)
+	v := paired.Lookup(&key)
+	if v == nil {
+		return -1
+	}
+	keep(&v.Tasks[1])
+	keep(&v.Named[1])
+	keep(&v.Nested.Task)
+	result = held(&v.Tasks[0]) + held(&v.Tasks[1]) + held(&v.Named[0]) + held(&v.Named[1]) + held(&v.Nested.Task)
+	return 0
 }
 
 func call_first(unsafe.Pointer) int32 {

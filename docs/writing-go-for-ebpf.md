@@ -48,6 +48,7 @@ After the first program, snippets show individual declarations or parts of a fun
 | `__builtin_memcmp(p, "GET ", 4) == 0` | `string(p[:4]) == "GET "` | [Strings](#strings) |
 | `__weak int parse(struct xdp_md *ctx, struct stats *s)`, `__arg_ctx`, `__arg_trusted` | `//export parse` on a function your programs call | [Global functions](#global-functions) |
 | `struct bpf_timer timer;`, `bpf_timer_set_callback(&v->timer, callback)` | `Timer bpf.BpfTimer`, `timers.TimerSetCallback(&v.Timer, callback)` | [Timers](#timers) |
+| `struct task_struct __kptr *task;`, `bpf_kptr_xchg(&v->task, task)` | `Task bpf.Kptr[bpfCoreTaskStruct]`, `v.Task.Xchg(task)` | [Kernel pointers](#kernel-pointers) |
 | `struct bpf_wq work;`, `bpf_wq_set_callback(&v->work, callback, 0)` | `Work bpf.BpfWq`, `bpfKfuncBpfWqSetCallback(&v.Work, callback, 0)` | [kfuncs that take a function](#kfuncs-that-take-a-function) |
 | A `BPF_MAP_TYPE_PROG_ARRAY` with `__array(values, int(void *))`, `bpf_tail_call`, `bpf_tail_call_static` | `bpf.ProgArray`, `jumpTable.TailCall(ctx, i)` | [Tail calls](#tail-calls) |
 | A map of maps with `__array(values, struct inner)` | `bpf.MapOfMaps[K, I]` | [Maps of maps](#maps-of-maps) |
@@ -440,6 +441,40 @@ if s := sessions.Lookup(&id); s != nil && sessions.TimerInit(&s.Timer, bpf.Clock
 - It runs after the program returns, so one that captures the program's local variables fails the build. Keep what it needs in the value.
 - The kernel cancels a map's timers when userspace closes the map without pinning it.
 - Kprobe, tracepoint, raw tracepoint, and perf event programs can't use timers before Linux 7.0.
+
+### Kernel Pointers
+
+A `bpf.Kptr` in a map value keeps an object of the kernel's, such as a task or a cpumask, after the program returns, as C's `__kptr` does. Give it the object's `bpfCore` type. This program keeps a task and releases the one it kept before:
+
+```go
+type watch struct {
+    Since uint64
+    Task  bpf.Kptr[bpfCoreTaskStruct]
+}
+
+var watches = bpf.Map[uint32, watch]{Type: bpf.MapTypeArray, MaxEntries: 1}
+
+if task := bpfKfuncBpfTaskFromPid(pid); task != nil {
+    if old := w.Task.Xchg(task); old != nil {
+        bpfKfuncBpfTaskRelease(old)
+    }
+}
+```
+
+`Load` reads the pointer and leaves it in the map. Another program can release the object meanwhile, so use it between `bpf_rcu_read_lock` and `bpf_rcu_read_unlock`:
+
+```go
+bpfKfuncBpfRcuReadLock()
+if task := w.Task.Load(); task != nil {
+    tgid = task.Tgid
+}
+bpfKfuncBpfRcuReadUnlock()
+```
+
+- The map must be a `bpf.Map`. It needs Linux 6.4, and 6.11 for a `bpf.Kptr` in an array or in a struct within the value.
+- `Xchg` gives the map the program's reference to the object, and the program the one it returns, which it must release or keep elsewhere. `Xchg(nil)` takes the object out.
+- The kernel releases what a value holds when the value is deleted or the map is freed.
+- [kfuncs](#kfuncs) acquire and release each type of object, and the kernel sets which program types can call them.
 
 ### Tail Calls
 

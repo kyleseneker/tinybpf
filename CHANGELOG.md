@@ -4,6 +4,9 @@ All notable changes to tinybpf are documented in this file. Format follows [Keep
 
 ## [Unreleased]
 
+### Added
+- `bpf.Kptr[T]`, a map value's pointer to an object of the kernel's, as C's `__kptr` declares
+
 ## [0.14.0] - 2026-12-29
 
 ### Added
