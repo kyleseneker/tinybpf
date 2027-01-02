@@ -315,7 +315,7 @@ var programs = map[string]program{
 		l.give(uint32(os.Getpid()), 0)
 		for range 2 {
 			l.run("kptr_nested", 0)
-			l.want(2 * uint32(os.Getpid()))
+			l.want(3 * uint32(os.Getpid()))
 		}
 	}},
 	"tail_calls": {section: rawTracepoint, check: func(l *loaded) {

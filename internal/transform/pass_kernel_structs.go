@@ -11,11 +11,11 @@ import (
 )
 
 // kernelStructsModule gives each bpf package type that is a kernel struct, such as BpfSpinLock, its kernel name in
-// BTF, by which the kernel knows a program's context, and tags the pointer in each bpf.Kptr as C's __kptr does. It points
-// the struct members and array elements of these types at the kernel's type rather than at their typedef, and those of a
-// struct that holds one at the struct: the verifier finds a bpf_spin_lock in a map value as a member whose type is a
-// struct of that name, and does not look through the typedef TinyGo makes of every named Go type. It fails for a
-// bpf.Kptr of anything but a kernel struct.
+// BTF, by which the kernel knows a program's context, and tags the pointer in each bpf.Kptr as C's __kptr does. It
+// points the struct members and array elements of these types at the kernel's type rather than at their typedef, and
+// those of a struct or array that holds one at the struct or array: the verifier finds a bpf_spin_lock in a map value
+// as a member whose type is a struct of that name, and does not look through the typedef TinyGo makes of every named
+// Go type. It fails for a bpf.Kptr of anything but a kernel struct.
 func kernelStructsModule(m *ir.Module) error {
 	typeFor := make(map[string]string) // a typedef's reference to the type the kernel looks for
 	var errs []error
@@ -53,7 +53,8 @@ func kernelStructsModule(m *ir.Module) error {
 }
 
 // repointTypedefs points each struct member and array element of m whose type is a typedef in typeFor, which gives the
-// type the kernel looks for, at that type, and each whose type is a typedef of a struct that holds one at the struct.
+// type the kernel looks for, at that type, and each whose type is a typedef of a struct or array that holds one at the
+// struct or array.
 func repointTypedefs(m *ir.Module, typeFor map[string]string) {
 	points := make(map[*ir.MetadataNode]string) // found before any changes, which would hide what a struct holds
 	for _, mn := range m.MetadataNodes {
@@ -75,20 +76,22 @@ func repointTypedefs(m *ir.Module, typeFor map[string]string) {
 	}
 }
 
-// holdsType reports whether typ, a debug type of m, is a struct, or a typedef of one, that holds by value a typedef in
-// typeFor: in a member, an array, or another struct.
+// holdsType reports whether typ, a debug type of m, is a typedef in typeFor, or holds one by value, through typedefs,
+// arrays, and structs.
 func holdsType(m *ir.Module, typ *ir.MetadataNode, typeFor map[string]string) bool {
-	comp := resolveTypedefs(m, typ)
-	if comp == nil || comp.Fields["tag"] != "DW_TAG_structure_type" {
+	switch {
+	case typ == nil:
 		return false
+	case typeFor[typ.Ref()] != "":
+		return true
+	case typ.Fields["tag"] == "DW_TAG_typedef" || isArrayType(typ):
+		return holdsType(m, m.Meta(typ.Fields["baseType"]), typeFor)
+	case typ.Fields["tag"] == "DW_TAG_structure_type":
+		return slices.ContainsFunc(elements(m, typ), func(member *ir.MetadataNode) bool {
+			return holdsType(m, m.Meta(member.Fields["baseType"]), typeFor)
+		})
 	}
-	return slices.ContainsFunc(elements(m, comp), func(member *ir.MetadataNode) bool {
-		held := m.Meta(member.Fields["baseType"])
-		for isArrayType(held) {
-			held = m.Meta(held.Fields["baseType"])
-		}
-		return held != nil && (typeFor[held.Ref()] != "" || holdsType(m, held, typeFor))
-	})
+	return false
 }
 
 // tagKptr gives the pointer in the struct that typedef, a bpf.Kptr of m, names the BTF type tag kptr, by which the
@@ -98,8 +101,9 @@ func tagKptr(m *ir.Module, typedef *ir.MetadataNode) (string, error) {
 	comp := typedefStruct(m, typedef)
 	member := elements(m, comp)[0]
 	ptr := m.Meta(member.Fields["baseType"])
-	if object := m.Meta(ptr.Fields["baseType"]); object == nil || !isCoreTypeName(object.Fields["name"]) ||
-		typedefStruct(m, object) == nil {
+	object := m.Meta(ptr.Fields["baseType"])
+	if target := resolveTypedefs(m, object); target == nil || target.Fields["tag"] != "DW_TAG_structure_type" ||
+		!isCoreTypeName(object.Fields["name"]) {
 		return "", fmt.Errorf("bpf.%s is of a type that is not a kernel struct",
 			strings.TrimPrefix(typedef.Fields["name"], bpfPackage+"."))
 	}

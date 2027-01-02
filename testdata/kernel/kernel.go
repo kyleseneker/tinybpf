@@ -65,9 +65,13 @@ type keeper struct {
 	Task  bpf.Kptr[bpfCoreTaskStruct]
 }
 
-// pairs is the value in paired, which keeps tasks in an array and in a struct.
+// couple is an array of a type with a name.
+type couple [2]bpf.Kptr[bpfCoreTaskStruct]
+
+// pairs is the value in paired, which keeps tasks in arrays and in a struct.
 type pairs struct {
 	Tasks  [2]bpf.Kptr[bpfCoreTaskStruct]
+	Named  couple
 	Nested keeper
 }
 
@@ -468,7 +472,7 @@ func kptr_take(unsafe.Pointer) int32 {
 	return 0
 }
 
-// kptr_nested keeps a task in an array's element and in a struct's field.
+// kptr_nested keeps a task in an element of each array and in a struct's field.
 //
 //export kptr_nested
 func kptr_nested(unsafe.Pointer) int32 {
@@ -478,8 +482,9 @@ func kptr_nested(unsafe.Pointer) int32 {
 		return -1
 	}
 	keep(&v.Tasks[1])
+	keep(&v.Named[1])
 	keep(&v.Nested.Task)
-	result = held(&v.Tasks[0]) + held(&v.Tasks[1]) + held(&v.Nested.Task)
+	result = held(&v.Tasks[0]) + held(&v.Tasks[1]) + held(&v.Named[0]) + held(&v.Named[1]) + held(&v.Nested.Task)
 	return 0
 }
 

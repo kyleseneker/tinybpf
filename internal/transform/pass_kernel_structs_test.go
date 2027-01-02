@@ -143,6 +143,19 @@ func TestKernelStructsModule(t *testing.T) {
 			},
 		},
 		{
+			name: "a timer in an array of a type with a name",
+			src: `!1 = !DIDerivedType(tag: DW_TAG_member, name: "Slots", baseType: !2, size: 256, align: 64)
+!2 = !DIDerivedType(tag: DW_TAG_typedef, name: "main.slots", baseType: !3)
+!3 = !DICompositeType(tag: DW_TAG_array_type, baseType: !4, size: 256, elements: !{})
+!4 = !DIDerivedType(tag: DW_TAG_typedef, name: "github.com/kyleseneker/tinybpf/bpf.BpfTimer", baseType: !5)
+!5 = !DICompositeType(tag: DW_TAG_structure_type, size: 128, align: 64, elements: !{})`,
+			want: []string{
+				`!1 = !DIDerivedType(tag: DW_TAG_member, name: "Slots", baseType: !3, size: 256, align: 64)`,
+				`!3 = !DICompositeType(tag: DW_TAG_array_type, baseType: !6, size: 256, elements: !{})`,
+				`!6 = !DICompositeType(tag: DW_TAG_structure_type, size: 128, align: 64, elements: !{}, name: "bpf_timer")`,
+			},
+		},
+		{
 			name: "a kernel pointer to a program's struct",
 			src: `!1 = !DIDerivedType(tag: DW_TAG_typedef, name: "github.com/kyleseneker/tinybpf/bpf.Kptr[main.stats]", baseType: !2)
 !2 = !DICompositeType(tag: DW_TAG_structure_type, size: 64, align: 64, elements: !3)
@@ -163,6 +176,18 @@ func TestKernelStructsModule(t *testing.T) {
 !6 = !DIDerivedType(tag: DW_TAG_typedef, name: "main.bpfCoreCgroupSubsysID", baseType: !7)
 !7 = !DIBasicType(name: "int32", size: 32, encoding: DW_ATE_signed)`,
 			wantErr: "bpf.Kptr[main.bpfCoreCgroupSubsysID] is of a type that is not a kernel struct",
+		},
+		{
+			name: "a kernel pointer to an array",
+			src: `!1 = !DIDerivedType(tag: DW_TAG_typedef, name: "github.com/kyleseneker/tinybpf/bpf.Kptr[main.bpfCoreWords]", baseType: !2)
+!2 = !DICompositeType(tag: DW_TAG_structure_type, size: 64, align: 64, elements: !3)
+!3 = !{!4}
+!4 = !DIDerivedType(tag: DW_TAG_member, name: "ptr", baseType: !5, size: 64, align: 64)
+!5 = !DIDerivedType(tag: DW_TAG_pointer_type, baseType: !6, size: 64, align: 64)
+!6 = !DIDerivedType(tag: DW_TAG_typedef, name: "main.bpfCoreWords", baseType: !7)
+!7 = !DICompositeType(tag: DW_TAG_array_type, baseType: !8, size: 128, elements: !{})
+!8 = !DIBasicType(name: "uint64", size: 64, encoding: DW_ATE_unsigned)`,
+			wantErr: "bpf.Kptr[main.bpfCoreWords] is of a type that is not a kernel struct",
 		},
 	}
 	for _, tt := range tests {
