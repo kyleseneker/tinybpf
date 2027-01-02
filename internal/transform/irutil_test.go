@@ -266,6 +266,13 @@ func TestBPFPackageLayout(t *testing.T) {
 			ints:     len(typedMapFields),
 			count:    mapOfMapsFields,
 		},
+		{
+			name:     "Kptr",
+			typ:      reflect.TypeFor[bpf.Kptr[uint32]](),
+			typeName: bpfPackageKptrPrefix,
+			fields:   map[int]string{0: "ptr"},
+			count:    1,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

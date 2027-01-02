@@ -292,6 +292,32 @@ var programs = map[string]program{
 		l.run("task_work_impl", 0)
 		l.wantSoon(uint32(os.Getpid()))
 	}},
+	// Each runs twice, to release the task that the first run keeps.
+	"kptr_field": {section: "tc", since: version(6, 4), check: func(l *loaded) {
+		l.give(uint32(os.Getpid()), 0)
+		for range 2 {
+			l.run("kptr_field", 0)
+			l.want(uint32(os.Getpid()))
+		}
+	}},
+	"kptr_keep": {section: "tc", since: version(6, 4), with: "kptr_take", check: func(l *loaded) {
+		l.give(uint32(os.Getpid()), 0)
+		for range 2 {
+			l.run("kptr_keep", 0)
+			l.want(uint32(os.Getpid()))
+		}
+		l.run("kptr_take", 0)
+		l.want(uint32(os.Getpid()))
+		l.run("kptr_take", ^uint32(0)) // the map holds nothing now
+	}},
+	"kptr_take": {section: "tc", since: version(6, 4)},
+	"kptr_nested": {section: "tc", since: version(6, 11), check: func(l *loaded) {
+		l.give(uint32(os.Getpid()), 0)
+		for range 2 {
+			l.run("kptr_nested", 0)
+			l.want(2 * uint32(os.Getpid()))
+		}
+	}},
 	"tail_calls": {section: rawTracepoint, check: func(l *loaded) {
 		for n, want := range map[uint32]uint32{6: 1, 17: 2, 0: 3} {
 			l.give(0, n)

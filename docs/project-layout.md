@@ -27,7 +27,7 @@ the failing stage, command, stderr, and hint, or a `*diag.Errors` for the proble
 |-----------|---------------|
 | `helpers.go`, `helpers_stub.go`, `maptypes.go`, `contexts.go` | Generated declarations, standard Go stubs, map type constants, and context structs with their constants |
 | `map.go`, `mapdef.go`, `mapofmaps.go`, `progarray.go` | Typed maps, flags, nested maps, and tail calls |
-| `spinlock.go`, `timer.go`, `work.go` | Kernel-managed state embedded in map values |
+| `spinlock.go`, `timer.go`, `work.go`, `kptr.go` | Kernel-managed state embedded in map values |
 | `ptregs_amd64.go`, `ptregs_arm64.go`, `syscall.go` | Register layouts, Go and C calling conventions, and syscall arguments |
 | `core.go`, `ksym.go`, `structops.go` | Relocatable reads, symbol checks, and struct_ops declarations |
 | `iter.go`, `asm.go`, `printk.go`, `endian*.go` | Iteration, compiler barriers, formatted output, and byte order |

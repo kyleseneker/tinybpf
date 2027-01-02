@@ -1,13 +1,13 @@
 // The source of tinygo_kitchensink.ll, real TinyGo output that uses every feature of the bpf package and the shapes
 // that have broken builds: a panic path the transform keeps, a kfunc of five parameters, a program array, a map of
 // maps, a map, a variable, and a kfunc in another package, CO-RE checks and a bit field read, kconfig variables, a
-// kernel symbol and a kfunc checked with KsymExists, a spin lock, a timer, a work queue, callbacks that capture
-// variables, struct_ops, with a sleepable operation that reads an enum field, packet bounds checks, an allocation of
-// size zero, global functions, which are no programs, programs that take the arguments of the functions they run on,
-// an iterator program with a loop over one of the kernel's iterators, whose body can panic, a loop that CanLoop
-// bounds, with a length that min does, bytes compared with strings, a loop that clears bytes, and copies of an array and of
-// what is left of one. make fixtures regenerates it, for linux/amd64 with a pinned TinyGo image, and the pipeline tests
-// build it into an object and compare it with kitchensink.manifest.
+// kernel symbol and a kfunc checked with KsymExists, a spin lock, a timer, a work queue, a kernel pointer, callbacks
+// that capture variables, struct_ops, with a sleepable operation that reads an enum field, packet bounds checks, an
+// allocation of size zero, global functions, which are no programs, programs that take the arguments of the
+// functions they run on, an iterator program with a loop over one of the kernel's iterators, whose body can panic, a
+// loop that CanLoop bounds, with a length that min does, bytes compared with strings, a loop that clears bytes, and
+// copies of an array and of what is left of one. make fixtures regenerates it, for linux/amd64 with a pinned TinyGo
+// image, and the pipeline tests build it into an object and compare it with kitchensink.manifest.
 
 //go:build tinygo
 
@@ -118,6 +118,7 @@ type tick struct {
 type job struct {
 	Work bpf.BpfWq
 	Runs uint64
+	Task bpf.Kptr[bpfCoreTaskStruct]
 }
 
 // event is what the ring buffer carries.
@@ -370,6 +371,9 @@ func tc_callbacks(ctx unsafe.Pointer) int32 {
 	if v := jobs.Lookup(&key); v != nil && bpfKfuncBpfWqInit(&v.Work, unsafe.Pointer(&jobs), 0) == 0 {
 		bpfKfuncBpfWqSetCallback(&v.Work, onWork, 0)
 		bpfKfuncBpfWqStart(&v.Work, 0)
+		if old := v.Task.Xchg(bpfKfuncBpfTaskFromPid(1)); old != nil {
+			shared.TaskRelease(unsafe.Pointer(old))
+		}
 	}
 	return bpf.TCActOK
 }

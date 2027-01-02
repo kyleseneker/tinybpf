@@ -23,6 +23,10 @@ const (
 	bpfPackageMapOfMapsPrefix = bpfPackage + ".MapOfMaps["
 )
 
+// bpfPackageKptrPrefix starts the name of each instance of bpf.Kptr, a pointer in a map value to an object of the
+// kernel's, as those of the generic map types do.
+const bpfPackageKptrPrefix = bpfPackage + ".Kptr["
+
 // isMapType reports whether t, the name of a Go type, is a map's: the bpf package's MapDef or ProgArray, or an instance
 // of its Map or MapOfMaps. A type that only holds maps, such as an array of them, is not.
 func isMapType(t string) bool {
